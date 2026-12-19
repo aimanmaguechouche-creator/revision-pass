@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   attenteAvantEssai, classerErreur, doitRenouveler, estDossierS1, idDossierDepuisLien, jetonUtilisable, lireRetourRedirection,
-  memeCompte, renouvellerAuAppui, type ContexteAppui,
+  jetonStockeValable, lireJetonStocke, memeCompte, renouvellerAuAppui, type ContexteAppui,
 } from '../src/domain/google';
 
 const MIN = 60_000;
@@ -87,5 +87,30 @@ describe('semestre 1', () => {
   it('ignore les dossiers S1', () => {
     expect(['S1', ' s1 ', 'Semestre 1'].every(estDossierS1)).toBe(true);
     expect(['S2', 'S10', 'Cours S1 actu'].some(estDossierS1)).toBe(false);
+  });
+});
+
+describe('jeton gardé entre deux ouvertures (décision de l\'utilisateur : sa seule heure de vie)', () => {
+  const t0 = 5_000_000;
+  const stocke = { jeton: 'tok', expiration: t0 + 50 * MIN, permissionId: 'P1', clientId: 'C1' };
+  const compte = { email: 'moi@gmail.com', permissionId: 'P1' };
+  it('repris seulement pour le même compte et le même identifiant client, encore valable', () => {
+    expect(jetonStockeValable(stocke, compte, 'C1', t0)).toBe(true);
+    expect(jetonStockeValable(stocke, { ...compte, permissionId: 'P2' }, 'C1', t0)).toBe(false); // autre compte
+    expect(jetonStockeValable(stocke, compte, 'C2', t0)).toBe(false); // autre identifiant client
+    expect(jetonStockeValable(stocke, null, 'C1', t0)).toBe(false); // aucun compte lié
+    expect(jetonStockeValable(null, compte, 'C1', t0)).toBe(false);
+  });
+  it('jamais repris quand il est expiré ou sur le point de l\'être', () => {
+    expect(jetonStockeValable(stocke, compte, 'C1', t0 + 50 * MIN)).toBe(false);
+    expect(jetonStockeValable(stocke, compte, 'C1', t0 + 49.5 * MIN)).toBe(false); // moins d'une minute
+    expect(jetonStockeValable(stocke, compte, 'C1', t0 + 60 * MIN)).toBe(false);
+  });
+  it('un contenu abîmé ou incomplet est ignoré', () => {
+    expect(lireJetonStocke(null)).toBeNull();
+    expect(lireJetonStocke('pas du json')).toBeNull();
+    expect(lireJetonStocke(JSON.stringify({ jeton: 'x' }))).toBeNull();
+    expect(lireJetonStocke(JSON.stringify({ ...stocke, jeton: '' }))).toBeNull();
+    expect(lireJetonStocke(JSON.stringify(stocke))).toEqual(stocke);
   });
 });

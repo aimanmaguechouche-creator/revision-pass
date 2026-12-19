@@ -56,7 +56,13 @@ describe('classement des données (section 2.3 bis, point 1)', () => {
       expect(sansCommentaires, f).not.toMatch(/sessionStorage|caches\.open|openDatabase/);
     }
   });
-  it('la clé Gemini et les jetons ne sont jamais écrits dans le stockage', () => {
-    for (const { f, t } of code) expect(t.replace(/\/\/.*$/gm, ''), f).not.toMatch(/setItem\([^)]*(jeton|token|gemini)/i);
+  // Exception décidée par l'utilisateur (CLAUDE.md, étape 3) : le jeton Google, et lui seul, est gardé sur l'appareil pendant son heure de vie,
+  // par un seul fichier. La clé Gemini, elle, n'est jamais écrite dans le stockage.
+  it('la clé Gemini n\'est jamais écrite dans le stockage ; le jeton Google ne l\'est que par stockageJeton.ts', () => {
+    for (const { f, t } of code) {
+      const sansCommentaires = t.replace(/\/\/.*$/gm, '');
+      expect(sansCommentaires, f).not.toMatch(/setItem\([^)]*gemini/i);
+      if (!f.endsWith('stockageJeton.ts')) expect(sansCommentaires, f).not.toMatch(/setItem\([^)]*(jeton|token)/i);
+    }
   });
 });

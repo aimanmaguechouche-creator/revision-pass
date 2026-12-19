@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { FauxDrive } from '../tests/aides/fauxDrive';
 
@@ -219,4 +220,23 @@ test('retour de la connexion Google par redirection : l\'app revient sur la page
   await page.goto('/#access_token=tokredir&expires_in=3599&state=etat-test&token_type=Bearer'); // Google renvoie sur le site avec le jeton
   await expect(page.locator('h1')).toHaveText('Flashcards');
   expect(new URL(page.url()).hash).toBe('#/flashcards');
+});
+
+test('le jeton Google n\'est jamais dans une sauvegarde : ni dans les fichiers du Drive, ni dans l\'export', async ({ page }) => {
+  const drive = new FauxDrive();
+  await demarrerPret(page, drive);
+  await page.goto('/#/reglages/cours');
+  await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
+  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await expect(page.locator('.fichier-nom')).toHaveCount(1);
+  await page.waitForTimeout(4500); // l'envoi suit la modification
+  const stocke = await page.evaluate(() => localStorage.getItem('preview.pass.google.jeton'));
+  expect(stocke).toContain('"jeton":"tok"'); // il est bien gardé sur l'appareil...
+  const fichiers = [...drive.fichiers.values()].filter((f) => f.contenu);
+  expect(fichiers.length).toBeGreaterThan(0);
+  for (const f of fichiers) {
+    const texte = gunzipSync(f.contenu!).toString('utf8');
+    expect(texte, f.name).not.toContain('"tok"'); // ...mais jamais dans ce qui part sur le Drive
+    expect(texte, f.name).not.toMatch(/jeton|access_token/i);
+  }
 });

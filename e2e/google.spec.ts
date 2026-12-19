@@ -88,6 +88,61 @@ test.describe('connexion Google (simulée)', () => {
     expect((await appels(page)).length).toBe(avant);
   });
 
+  // Décision de l'utilisateur : le jeton est gardé sur l'appareil pendant son heure de vie, pour ne pas rouvrir la fenêtre Google à chaque réouverture.
+  const CLE_JETON = 'pass.google.jeton';
+  const jetonGarde = (page: Page) => page.evaluate((k) => localStorage.getItem(k), CLE_JETON);
+
+  test('réouverture de l\'app dans l\'heure : aucune nouvelle fenêtre Google, la connexion est reprise', async ({ page }) => {
+    await simulerGoogle(page, { compte: MOI });
+    await connecter(page);
+    expect(JSON.parse((await jetonGarde(page))!)).toMatchObject({ jeton: 'tok1', permissionId: 'P1', clientId: CLIENT });
+    await page.reload(); // réouverture : la mémoire de la page est vide
+    await expect(page.locator('[data-statut]')).toHaveText('Connecté');
+    await page.locator('.reglages-version').click(); // un appui ordinaire
+    await page.waitForTimeout(400);
+    expect(await appels(page)).toEqual([]); // le script Google est rechargé à neuf : aucune demande de jeton
+  });
+
+  test('un jeton expiré est effacé à la réouverture, et le renouvellement reste demandé au prochain appui', async ({ page }) => {
+    await simulerGoogle(page, { compte: MOI });
+    await connecter(page);
+    await page.evaluate((k) => { const j = JSON.parse(localStorage.getItem(k)!); j.expiration = Date.now() - 1000; localStorage.setItem(k, JSON.stringify(j)); }, CLE_JETON);
+    await page.reload();
+    expect(await jetonGarde(page)).toBeNull(); // effacé dès qu'il est trouvé expiré
+    await page.locator('.reglages-version').click();
+    await page.waitForFunction(() => (window as unknown as { __gis: { calls: unknown[] } }).__gis.calls.length >= 1);
+  });
+
+  test('un jeton gardé pour un autre compte n\'est jamais repris', async ({ page }) => {
+    await simulerGoogle(page, { compte: MOI });
+    await connecter(page);
+    await page.evaluate((k) => { const j = JSON.parse(localStorage.getItem(k)!); j.permissionId = 'P9'; localStorage.setItem(k, JSON.stringify(j)); }, CLE_JETON);
+    await page.reload();
+    expect(await jetonGarde(page)).toBeNull();
+    await expect(page.locator('[data-statut]')).not.toHaveText('Connecté');
+  });
+
+  test('changer d\'identifiant client efface le jeton gardé', async ({ page }) => {
+    await simulerGoogle(page, { compte: MOI });
+    await connecter(page);
+    expect(await jetonGarde(page)).not.toBeNull();
+    await page.getByLabel('Identifiant client Google').fill('987654321-autreautreautre.apps.googleusercontent.com');
+    await page.getByLabel('Identifiant client Google').blur();
+    expect(await jetonGarde(page)).toBeNull();
+  });
+
+  test('une session expirée (401) efface le jeton gardé', async ({ page }) => {
+    let expire = false;
+    await simulerGoogle(page, { compte: MOI, ecartDrive: (u) => (expire && u.pathname.includes('/files') && (u.searchParams.get('q') ?? '').includes(' in parents') ? 401 : null) });
+    await connecter(page);
+    expire = true;
+    await page.goto('/#/reglages/cours');
+    await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
+    await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+    await expect(page.locator('.bandeau-google')).toBeVisible();
+    expect(await jetonGarde(page)).toBeNull();
+  });
+
   test('un autre compte est refusé, dit clairement, et la lecture du Drive est suspendue', async ({ page }) => {
     const etat = { compte: MOI };
     await simulerGoogle(page, etat);

@@ -46,11 +46,12 @@ export const magasinsSauvegardes = (fichier?: FichierSauvegarde): NomMagasin[] =
 export const magasinsRecreables = (): NomMagasin[] => NOMS_MAGASINS.filter((n) => MAGASINS[n].classe === 'recreable');
 export const magasinsComptes = (): NomMagasin[] => NOMS_MAGASINS.filter((n) => (MAGASINS[n] as DefinitionMagasin).comptage);
 
-// Clés du stockage local du navigateur (localStorage). Le jeton Google et la clé Gemini n'y sont jamais écrits ici.
+// Clés du stockage local du navigateur (localStorage). La clé Gemini n'y est jamais écrite ; le jeton Google l'est, sa seule heure de vie (clé « jamais » ci-dessous).
 export const CLES_LOCALES: Record<string, DefinitionMagasin & { pourquoi: string }> = {
   'pass.google': { classe: 'jamais', pourquoi: 'copie locale rapide des réglages Google ; la partie à sauvegarder (identifiant client, méthode, dossiers suivis) est recopiée dans le magasin « reglages » ; le compte lié est propre à l\'appareil' },
   'pass.google.state': { classe: 'jamais', pourquoi: 'paramètre state de la connexion par redirection' },
   'pass.google.retour': { classe: 'jamais', pourquoi: 'mode de retour de la connexion par redirection' },
   'pass.page': { classe: 'jamais', pourquoi: 'dernière page ouverte, pour rouvrir l\'app là où elle était (réouverture, retour de la connexion Google) ; propre à l\'appareil' },
+  'pass.google.jeton': { classe: 'jamais', pourquoi: 'jeton d\'accès Google (environ 1 h) gardé entre deux ouvertures pour ne pas rouvrir la fenêtre de connexion à chaque fois ; secret, jamais dans une sauvegarde, effacé dès qu\'il expire' },
   'pass.journal': { classe: 'jamais', pourquoi: 'journal d\'erreurs de l\'appareil (diagnostic)' },
 };
