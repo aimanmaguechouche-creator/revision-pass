@@ -1,0 +1,120 @@
+// Indicateur de sauvegarde : petite icône de nuage à droite de la barre de navigation (section 2.3), et le panneau qui
+// s'ouvre au toucher : état, « Sauvegarder maintenant », questions du démarrage, conflit, alertes provisoires (12 bis).
+import { dateCourte } from '../domain/sauvegarde';
+import { sauvegarde } from '../services/donnees';
+import { changerDeCompte } from '../services/google';
+import type { ApercuSauvegarde } from '../services/sauvegarde';
+import { h, vider } from './dom';
+import { icone } from './icones';
+
+const ICONES = { ok: 'CloudCheck', encours: 'CloudUpload', 'hors-ligne': 'CloudOff', bloquee: 'CloudAlert', attente: 'Cloud' } as const;
+const NOMS_MAGASINS: Record<string, string> = { questions: 'questions', flashcards: 'flashcards', 'images-ajoutees': 'images ajoutées', traits: 'traits', lignes: 'lignes du tableau de suivi', jours: 'J', reponses: 'réponses', 'niveaux-cartes': 'niveaux de cartes', reglages: 'réglages', corbeille: 'éléments dans la corbeille', inconnus: 'données d\'une version plus récente' };
+export function texteApercu(a: ApercuSauvegarde): string {
+  const l = Object.entries(a.comptes).map(([k, n]) => `${n} ${NOMS_MAGASINS[k] ?? k}`);
+  return l.length ? l.join(', ') : 'aucune donnée (seulement des réglages)';
+}
+export const dateLongue = (iso: string): string => (iso ? new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso)) : '—');
+
+const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false): HTMLButtonElement => {
+  const b = h('button', { class: accent ? 'bouton accent' : 'bouton', type: 'button' }, texte);
+  b.addEventListener('click', () => { void f(); });
+  return b;
+};
+
+export function creerIndicateur(): { bouton: HTMLElement; panneau: HTMLElement } {
+  const pastille = h('span', { class: 'nuage-nombre', hidden: true });
+  const nuage = h('button', { class: 'nav-lien nav-nuage', type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'data-nuage': '' });
+  const panneau = h('div', { class: 'panneau-sauvegarde', role: 'dialog', 'aria-label': 'Sauvegarde', hidden: true, 'data-panneau-sauvegarde': '' });
+  let ouvert = false;
+  let retour = '';
+
+  const dessinerPanneau = (): void => {
+    vider(panneau);
+    const ind = sauvegarde.indicateur();
+    panneau.append(h('p', { class: `etat-sauvegarde etat-${ind.etat}`, role: 'status', 'data-etat-sauvegarde': ind.etat }, ind.libelle));
+    if (sauvegarde.message) panneau.append(h('p', { class: 'message' }, sauvegarde.message));
+    if (retour) panneau.append(h('p', { class: 'message', role: 'status' }, retour));
+
+    const p = sauvegarde.phase;
+    const compte = sauvegarde.compteLie;
+    if (p === 'question-premiere') {
+      panneau.append(
+        h('p', {}, `Aucune sauvegarde trouvée sur ${compte ?? 'ce compte Google'} : c'est bien ta première utilisation ?`),
+        h('div', { class: 'actions' },
+          bouton('Oui, c\'est ma première utilisation', () => sauvegarde.confirmerPremiereUtilisation(), true),
+          bouton('Non, ce n\'est pas le bon compte', () => { changerDeCompte(); }),
+          bouton('Chercher à nouveau', () => sauvegarde.ouverture())),
+        h('p', { class: 'message' }, 'Tant que tu n\'as pas répondu, rien n\'est envoyé sur ton Drive.'));
+    } else if (p === 'proposition' && sauvegarde.proposition) {
+      const a = sauvegarde.proposition.apercu;
+      panneau.append(
+        h('p', {}, `Une sauvegarde a été trouvée sur ton Drive${a.corbeille ? ' (dans la corbeille de Google Drive)' : ''} : ${dateLongue(a.date)}, révision ${a.rev}.`),
+        h('p', { class: 'message' }, `Elle contient : ${texteApercu(a)}.`),
+        h('p', { class: 'message' }, 'Ce navigateur est vide : rien ne sera envoyé tant que tu n\'as pas restauré.'),
+        h('div', { class: 'actions' }, bouton('Restaurer ma sauvegarde', () => sauvegarde.restaurerProposition(), true)));
+    } else if (p === 'conflit' && sauvegarde.conflit) {
+      const c = sauvegarde.conflit;
+      panneau.append(
+        h('p', {}, 'Deux versions de tes données existent : ce navigateur et le Drive ont chacun avancé. Une copie de sécurité des deux est faite sur ton Drive. Laquelle garder ?'),
+        h('div', { class: 'deux-versions' },
+          h('div', {}, h('strong', {}, 'Cet appareil'), h('p', { class: 'message' }, texteApercu(c.local))),
+          h('div', {}, h('strong', {}, `Le Drive (${dateLongue(c.drive.date)})`), h('p', { class: 'message' }, texteApercu(c.drive)))),
+        h('div', { class: 'actions' },
+          bouton('Garder cet appareil', () => sauvegarde.resoudreConflit('local'), true),
+          bouton('Garder le Drive', () => sauvegarde.resoudreConflit('drive'))));
+    } else if (p === 'lecture-seule' && !sauvegarde.blocage) {
+      panneau.append(h('p', {}, sauvegarde.messageLectureSeule || 'Ce site est en lecture seule.'));
+    }
+
+    const b = sauvegarde.blocage;
+    if (b) {
+      const actions: HTMLElement[] = [];
+      if (b.action === 'envoyer-quand-meme') actions.push(bouton('Envoyer quand même', () => sauvegarde.envoyerQuandMeme(), true));
+      if (b.action === 'sortir-corbeille') actions.push(bouton('Sortir de la corbeille', () => sauvegarde.sortirDeLaCorbeille(), true));
+      if (b.action === 'reessayer') actions.push(bouton('Réessayer', () => sauvegarde.reessayer(), true));
+      if (b.code === 'mauvais-compte') actions.push(bouton('Changer de compte', () => { changerDeCompte(); }));
+      panneau.append(h('p', { class: 'message alerte', role: 'alert' }, b.message));
+      if (actions.length) panneau.append(h('div', { class: 'actions' }, ...actions));
+    }
+
+    if (p === 'pret') {
+      panneau.append(h('div', { class: 'actions' }, bouton('Sauvegarder maintenant', async () => {
+        retour = 'Sauvegarde en cours…';
+        dessinerPanneau();
+        await sauvegarde.envoyerMaintenant();
+        const i = sauvegarde.indicateur();
+        retour = i.etat === 'ok' ? 'C\'est fait : ta sauvegarde est à jour sur le Drive.' : '';
+        dessinerPanneau();
+      }, true)));
+    }
+
+    const alertes = sauvegarde.alertes();
+    if (alertes.length) panneau.append(h('div', { class: 'alertes' }, h('strong', {}, 'Alertes'), h('ul', {}, ...alertes.map((a) => h('li', { 'data-alerte': a.id }, a.texte)))));
+    panneau.append(h('div', { class: 'actions' }, bouton('Fermer', () => basculer(false))));
+  };
+
+  const rafraichir = (): void => {
+    const ind = sauvegarde.indicateur();
+    vider(nuage);
+    nuage.setAttribute('aria-label', ind.libelle);
+    nuage.setAttribute('title', ind.libelle);
+    nuage.dataset.etat = ind.etat;
+    const n = sauvegarde.alertesNonVues();
+    pastille.hidden = n === 0 || ouvert;
+    pastille.textContent = String(n);
+    nuage.append(icone(ICONES[ind.etat], 20), pastille);
+    if (ouvert) dessinerPanneau();
+  };
+  const basculer = (v: boolean): void => {
+    ouvert = v;
+    panneau.hidden = !v;
+    nuage.setAttribute('aria-expanded', String(v));
+    if (v) { retour = ''; void sauvegarde.marquerAlertesVues(); }
+    rafraichir();
+  };
+  nuage.addEventListener('click', () => basculer(!ouvert));
+  sauvegarde.surChangement(rafraichir);
+  rafraichir();
+  return { bouton: nuage, panneau };
+}
+export { dateCourte };

@@ -5,6 +5,10 @@ import { lireJournal, surChangementJournal, texteDuJournal } from '../services/j
 import { BUILD, MODE, texteVersion } from '../services/version';
 import { h, vider } from './dom';
 import { blocConnexion, blocDossiers } from './google';
+import { blocSauvegardes, ligneReglage as ligneBloc } from './sauvegardes';
+import { effacerDonneesLocalesDeCetteVersion } from '../services/donnees';
+import { sauvegarde } from '../services/donnees';
+import { EST_TEST } from '../services/version';
 import { icone } from './icones';
 
 let requete = ''; // la recherche reste affichée quand on change de rubrique
@@ -73,8 +77,22 @@ function blocDiagnostic(): HTMLElement[] {
         h('li', {}, h('span', { class: 'journal-date' }, e.date.replace('T', ' ').slice(0, 19)), ' ', h('span', { class: 'journal-source' }, e.source), ' ', e.message)))
     : h('p', { class: 'vide' }, 'Aucune erreur enregistrée pour l\'instant.');
 
+  const outilsTest: HTMLElement[] = [];
+  if (EST_TEST) {
+    const etat = h('p', { class: 'message', role: 'status' });
+    const copier = h('button', { class: 'bouton', type: 'button' }, 'Copier mes vraies données');
+    copier.addEventListener('click', async () => { etat.textContent = 'Copie en cours…'; await sauvegarde.copierDonneesStables(); etat.textContent = sauvegarde.message || 'Copie terminée : la version de test contient maintenant tes vraies données.'; });
+    const effacer = h('button', { class: 'bouton', type: 'button', 'data-effacer-local': '' }, 'Effacer les données locales de cette version');
+    effacer.addEventListener('click', () => {
+      effacer.replaceWith(h('span', { class: 'confirmation' },
+        h('span', {}, 'Cela efface la base et les clés de la version de test sur cet appareil (jamais celles de la version stable). Tes sauvegardes sur le Drive ne sont pas touchées. Continuer ?'),
+        (() => { const b = h('button', { class: 'bouton accent', type: 'button' }, 'Effacer'); b.addEventListener('click', () => { void effacerDonneesLocalesDeCetteVersion(); }); return b; })()));
+    });
+    outilsTest.push(ligneBloc('copie-stable', copier), ligneBloc('effacer-local', effacer), etat);
+  }
   return [
     ligneReglage(par('version'), texteVersion()),
+    ...outilsTest,
     ligneReglage(par('journal'), compteur),
     h('div', { class: 'journal-bloc' }, liste),
     ligneReglage(par('signaler'), bouton),
@@ -89,6 +107,10 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
   if (id === 'diagnostic') {
     preparerTexte();
     corps.push(...blocDiagnostic());
+  } else if (id === 'sauvegardes') {
+    const { element, nettoyer } = blocSauvegardes();
+    nettoyagesBlocs.push(nettoyer);
+    corps.push(element);
   } else if (id === 'compte' || id === 'cours') {
     const { element, nettoyer } = id === 'compte' ? blocConnexion() : blocDossiers();
     nettoyagesBlocs.push(nettoyer);
@@ -135,7 +157,7 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
 }
 
 function contenuRecherche(): HTMLElement {
-  const trouves = chercherReglages(requete);
+  const trouves = chercherReglages(requete, REGLAGES, EST_TEST);
   const liste = trouves.length
     ? h('ul', { class: 'resultats' }, ...trouves.map((t) => {
         const rub = RUBRIQUES.find((r) => r.id === t.rubrique)!;

@@ -63,7 +63,8 @@ button, input, textarea { font: inherit; color: inherit; }
 .nav-onglets { display: flex; gap: 6px; justify-content: center; }
 .nav-lien { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 10px; color: var(--secondaire); white-space: nowrap; }
 .nav-lien[aria-current='page'] { color: var(--accent); background: var(--accent-discret); font-weight: 500; }
-.nav-reglages { position: absolute; right: calc(12px + env(safe-area-inset-right)); padding: 9px 11px; }
+.nav-droite { position: absolute; right: calc(12px + env(safe-area-inset-right)); display: flex; align-items: center; gap: 2px; }
+.nav-reglages { padding: 9px 11px; }
 @media (max-width: 1000px) { .nav-nom { display: none; } .nav-lien { padding: 9px 14px; } }
 
 /* Réglages : deux colonnes, comme l'app Réglages de l'iPad (section 13). */
@@ -106,8 +107,8 @@ button, input, textarea { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: no-preference) { .nav-lien, .bouton { transition: background-color .12s, color .12s, border-color .12s; } }
 
 /* Google : connexion, dossiers suivis, liste des fichiers (étape 2) */
-.bandeau-google { display: block; width: 100%; border: 0; border-bottom: 1px solid var(--erreur, var(--accent)); background: var(--accent-discret); color: var(--accent); font-weight: 500; padding: 8px 12px; cursor: pointer; flex: none; }
-.bandeau-google[hidden] { display: none; }
+.bandeau-google, .bandeau-info { display: block; width: 100%; border: 0; border-bottom: 1px solid var(--erreur, var(--accent)); background: var(--accent-discret); color: var(--accent); font-weight: 500; padding: 8px 12px; cursor: pointer; flex: none; }
+.bandeau-google[hidden], .bandeau-info[hidden] { display: none; }
 .champ { font: inherit; color: inherit; background: var(--fond-carte, transparent); border: 1px solid var(--bordure, #8884); border-radius: 8px; padding: 8px 10px; min-width: 260px; max-width: 100%; }
 .bloc-google .message.alerte { color: var(--erreur, #b3261e); }
 .compte-lie { font-weight: 500; word-break: break-all; }
@@ -123,3 +124,26 @@ button, input, textarea { font: inherit; color: inherit; }
 .fichier { display: grid; gap: 2px; padding: 6px 0; border-bottom: 1px solid var(--bordure, #8882); }
 .fichier-nom { word-break: break-word; }
 .fichier-chemin { font-size: 13px; color: var(--secondaire); word-break: break-word; }
+
+/* Sauvegarde (étape 3) : nuage de la barre du bas, panneau, rubrique « Sauvegardes et données » */
+button.nav-lien { border: 0; background: transparent; font: inherit; cursor: pointer; }
+.nav-nuage { position: relative; padding: 9px 11px; }
+.nav-nuage[data-etat='ok'] { color: var(--juste); }
+.nav-nuage[data-etat='encours'], .nav-nuage[data-etat='attente'], .nav-nuage[data-etat='hors-ligne'] { color: var(--accent); }
+.nav-nuage[data-etat='bloquee'] { color: var(--faux); }
+.nuage-nombre { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--sur-accent); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; }
+.nuage-nombre[hidden] { display: none; }
+.panneau-sauvegarde { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(66px + env(safe-area-inset-bottom)); width: min(440px, calc(100vw - 24px)); max-height: 70vh; overflow: auto; z-index: 20; background: var(--bloc); border: 1px solid var(--bordure); border-radius: 14px; padding: 14px 16px; box-shadow: 0 8px 30px #0008; }
+.panneau-sauvegarde[hidden] { display: none; }
+.panneau-sauvegarde p { margin: 8px 0; }
+.etat-sauvegarde { font-weight: 500; }
+.etat-ok { color: var(--juste); }
+.etat-encours, .etat-attente, .etat-hors-ligne { color: var(--accent); }
+.etat-bloquee { color: var(--faux); }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0; }
+.alertes ul { margin: 6px 0; padding-left: 18px; font-size: 14px; }
+.deux-versions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.copies { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 10px; }
+.copies li { border: 1px solid var(--bordure); border-radius: 10px; padding: 10px 12px; }
+.copie-titre { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+a.bouton { display: inline-block; text-decoration: none; }

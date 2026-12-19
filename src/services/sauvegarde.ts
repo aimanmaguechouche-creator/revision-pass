@@ -1,0 +1,1045 @@
+// Moteur de sauvegarde (sections 2.3 et 2.3 bis) : verrou au démarrage, recherche des sauvegardes sans identifiant local,
+// numéros de révision et conflits, garde-fou, envoi en série (images, contenu, traits, progression) vérifié par empreinte,
+// copies datées, restauration définitive et reprise après coupure. Toutes ses dépendances sont injectées : les tests le
+// font tourner sur une fausse base et un faux Drive.
+import { messageMauvaisCompte, type CompteGoogle, type EtatGoogle } from '../domain/google';
+import { compresser, decompresser, md5Hex, sha256Hex } from '../domain/empreintes';
+import type { Espace } from '../domain/espace';
+import type { FichierSauvegarde } from '../domain/classement';
+import {
+  FICHIERS, FORMAT_ACTUEL, choisirCourants, coherenceVersions, compter, compterParMagasin, controleIntegrite, copieDuJourDue, copieHebdomadaireDue, copiesAElaguer,
+  dateCourte, dateParis, decider, effacerIdentifiantsEcriture, estVide, etatSerie, gardeFou, heureParis, migrerEnveloppe, nomDossierCopie, referencesOrphelines, repartirTables,
+  revisionApresRestauration, tablesPourFichier, validerEnveloppe, type Courants, type Decision, type Enveloppe, type FichierTrouve, type GenreCopie, type InfoCopie, type Proprietes, type Tables,
+} from '../domain/sauvegarde';
+import { BaseLocale, ErreurBase, formatPlusRecent, type Meta } from './base';
+
+export class ErreurSauvegarde extends Error {
+  constructor(public code: 'abime' | 'plus-recent' | 'introuvable' | 'verification' | 'hors-ligne' | 'copie' | 'modifie', message: string) {
+    super(message);
+  }
+}
+import { ClientDrive, echapper, ErreurEdition, MIME_DOSSIER, type MetaDrive } from './driveSauvegarde';
+import { ErreurGoogle } from './drive';
+
+export type Phase = 'demarrage' | 'attente-connexion' | 'recherche' | 'recherche-echec' | 'question-premiere' | 'proposition' | 'conflit' | 'attente-serie' | 'pret' | 'lecture-seule';
+export type CodeBlocage = 'integrite' | 'refus' | 'plein' | 'mauvais-compte' | 'garde-fou' | 'format-recent' | 'base-recente' | 'verification' | 'place' | 'dossier-corbeille' | 'incoherence' | 'inattendu' | 'edition';
+export interface Blocage { code: CodeBlocage; message: string; action?: 'envoyer-quand-meme' | 'sortir-corbeille' | 'reessayer' }
+export interface ApercuSauvegarde { rev: number; date: string; comptes: Record<string, number>; total: number; corbeille?: boolean; complete: boolean }
+export interface Alerte { id: string; texte: string }
+export type Indicateur = { etat: 'ok' | 'encours' | 'hors-ligne' | 'bloquee' | 'attente'; libelle: string };
+
+export interface DepsSauvegarde {
+  base: BaseLocale;
+  drive: ClientDrive;
+  espace: Espace;
+  horloge: () => number;
+  enLigne: () => boolean;
+  jetonUtilisable: () => boolean;
+  etatGoogle: () => EtatGoogle;
+  compte: () => CompteGoogle | null;
+  sessionExpiree: () => void;
+  mettreEnFile: (cle: string, f: () => Promise<void>) => void;
+  build: string;
+  dateBuild: string;
+  journal: (source: string, e: unknown) => void;
+  regroupementMs?: number;
+  intervalleTraitsMs?: number;
+  relancerMs?: number;
+  apresRestauration?: () => void; // la page recharge ses données (l'interface relit tout)
+}
+
+interface DonneesLues {
+  contenu: Enveloppe;
+  traits: Enveloppe;
+  progression: Enveloppe;
+}
+interface Trouve {
+  courants: Courants;
+  serie: ReturnType<typeof etatSerie>;
+  dossierId: string | null;
+  corbeille: boolean; // toutes les sauvegardes trouvées sont dans la corbeille de Drive
+}
+
+export class Sauvegarde {
+  phase: Phase = 'demarrage';
+  blocage: Blocage | null = null;
+  meta: Meta | null = null;
+  enEnvoi = false;
+  erreurReseau = false;
+  message = '';
+  proposition: { apercu: ApercuSauvegarde; donnees: DonneesLues; trouve: Trouve; revLocale: number } | null = null;
+  private revDecision = 0; // révision locale vue au moment de la décision en cours
+  conflit: { local: ApercuSauvegarde; drive: ApercuSauvegarde; donnees: DonneesLues; trouve: Trouve; revLocale: number } | null = null;
+  doublons: FichierTrouve[] = [];
+  private ponctuelles = new Map<string, string>();
+  private ecouteurs = new Set<() => void>();
+  private minuteur: ReturnType<typeof setTimeout> | null = null;
+  private relance: ReturnType<typeof setTimeout> | null = null;
+  private enCours: Promise<unknown> | null = null;
+  private encore = false;
+  private forcerGarde = false;
+  private enOuverture = false;
+  constructor(private d: DepsSauvegarde) {}
+
+  // ---- état publié à l'interface -------------------------------------------------------------------------------
+  surChangement(f: () => void): () => void {
+    this.ecouteurs.add(f);
+    return () => this.ecouteurs.delete(f);
+  }
+  private notifier(): void {
+    this.ecouteurs.forEach((f) => f());
+  }
+  get compteLie(): string | null {
+    return this.d.compte()?.email ?? null;
+  }
+  get messageLectureSeule(): string {
+    return this.d.base.lectureSeule ?? '';
+  }
+  get enAttente(): number {
+    return this.meta ? Math.max(0, this.meta.revisionLocale - this.meta.revisionEnvoyee) : 0;
+  }
+  indicateur(): Indicateur {
+    const heure = (ms: number): string => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).format(ms);
+    if (this.blocage) return { etat: 'bloquee', libelle: 'Sauvegarde bloquée — toucher pour voir' };
+    if (this.phase === 'lecture-seule') return { etat: 'bloquee', libelle: 'Lecture seule — toucher pour voir' };
+    if (this.phase === 'conflit') return { etat: 'bloquee', libelle: 'Sauvegarde bloquée — toucher pour voir' };
+    if (this.phase === 'question-premiere' || this.phase === 'proposition') return { etat: 'attente', libelle: 'Sauvegarde en attente de ta réponse — toucher pour voir' };
+    if (this.phase === 'attente-connexion') return { etat: 'attente', libelle: 'Sauvegarde en attente : connecte-toi à Google — toucher pour voir' };
+    if (this.phase === 'recherche-echec' || this.phase === 'attente-serie') return { etat: 'attente', libelle: 'Sauvegarde en attente — toucher pour voir' };
+    if (this.phase === 'recherche' || this.phase === 'demarrage') return { etat: 'encours', libelle: 'Recherche de ta sauvegarde…' };
+    if (this.enEnvoi) return { etat: 'encours', libelle: 'Sauvegarde en cours…' };
+    if ((!this.d.enLigne() || this.erreurReseau) && this.enAttente > 0) return { etat: 'hors-ligne', libelle: `Hors ligne : ${this.enAttente} modification${this.enAttente > 1 ? 's' : ''} en attente` };
+    if (this.enAttente > 0) return { etat: 'encours', libelle: 'Sauvegarde en cours…' };
+    const t = this.meta?.derniereSauvegarde;
+    return { etat: 'ok', libelle: t ? `Tout est sauvegardé (${heure(t)})` : 'Tout est sauvegardé' };
+  }
+  alertes(): Alerte[] {
+    const l: Alerte[] = [...this.ponctuelles].map(([id, texte]) => ({ id, texte }));
+    const t = this.meta?.derniereSauvegarde;
+    if (t && this.d.jetonUtilisable() && this.d.horloge() - t > 24 * 3_600_000) {
+      const j = Math.floor((this.d.horloge() - t) / 86_400_000);
+      l.push({ id: 'retard', texte: j >= 2 ? `Dernière sauvegarde il y a ${j} jours` : 'Dernière sauvegarde il y a plus de 24 heures' });
+    }
+    if (this.blocage) l.push({ id: `blocage-${this.blocage.code}`, texte: this.blocage.message });
+    if (this.doublons.length) l.push({ id: 'doublons', texte: `Plusieurs fichiers de sauvegarde portent le même nom (${this.doublons.length} en plus). Le site utilise le plus récent et n'efface rien.` });
+    if (this.meta?.misDeCote.length) l.push({ id: 'mis-de-cote', texte: `${this.meta.misDeCote.length} élément(s) de ta progression pointent vers un contenu absent : ils sont mis de côté, rien n'est effacé. Tu peux restaurer la dernière copie cohérente (Réglages > Sauvegardes et données).` });
+    return l;
+  }
+  alertesNonVues(): number {
+    const vues = new Set(this.meta?.alertesVues ?? []);
+    return this.alertes().filter((a) => !vues.has(a.id)).length;
+  }
+  async marquerAlertesVues(): Promise<void> {
+    if (!this.meta) return;
+    const ids = this.alertes().map((a) => a.id);
+    this.meta.alertesVues = [...new Set([...this.meta.alertesVues.filter((i) => ids.includes(i)), ...ids])];
+    this.notifier();
+    try { await this.d.base.ecrireMeta({ alertesVues: this.meta.alertesVues }); } catch (e) { this.d.journal('alertes', e); }
+  }
+
+  // ---- démarrage et verrou ------------------------------------------------------------------------------------
+  async demarrer(): Promise<void> {
+    try {
+      await this.d.base.ouvrir();
+      this.meta = await this.d.base.lireMeta();
+    } catch (e) {
+      if (e instanceof ErreurBase && e.code === 'base-trop-recente') this.fixerBlocage({ code: 'base-recente', message: e.message });
+      else { this.d.journal('base du navigateur', e); this.fixerBlocage({ code: 'inattendu', message: e instanceof Error ? e.message : 'La base du navigateur ne s\'ouvre pas.' }); }
+      this.phase = 'lecture-seule';
+      return this.notifier();
+    }
+    if (formatPlusRecent(this.meta)) {
+      this.d.base.lectureSeule = 'Les données de ce navigateur sont dans un format plus récent que cette version du site. Mets à jour le site.';
+      this.phase = 'lecture-seule';
+      this.fixerBlocage({ code: 'format-recent', message: this.d.base.lectureSeule });
+      return;
+    }
+    this.phase = 'attente-connexion';
+    this.notifier();
+    await this.ouverture();
+  }
+  private fixerBlocage(b: Blocage | null): void {
+    this.blocage = b;
+    this.notifier();
+  }
+  async rafraichirMeta(): Promise<Meta> {
+    this.meta = await this.d.base.lireMeta();
+    return this.meta;
+  }
+
+  // Appelé au retour au premier plan, au retour du réseau, à la reconnexion : reprend là où le site s'était arrêté.
+  async reprendre(): Promise<void> {
+    if (this.phase === 'lecture-seule' || this.phase === 'demarrage') return;
+    if (this.phase === 'pret') return void (await this.envoyer({ relireSeulement: true }));
+    if (this.phase === 'attente-connexion' || this.phase === 'recherche-echec' || this.phase === 'attente-serie') await this.ouverture();
+  }
+
+  // Verrou au démarrage : AUCUN envoi tant que les sauvegardes existantes n'ont pas été retrouvées et lues.
+  async ouverture(): Promise<void> {
+    if (this.enOuverture || !this.meta) return;
+    this.enOuverture = true;
+    try {
+      if (this.d.etatGoogle() === 'mauvais-compte') {
+        const c = this.d.compte();
+        this.phase = 'attente-connexion';
+        return this.fixerBlocage({ code: 'mauvais-compte', message: c ? messageMauvaisCompte(c) : 'Mauvais compte Google.' });
+      }
+      if (this.blocage?.code === 'mauvais-compte') this.fixerBlocage(null);
+      if (!this.d.jetonUtilisable() || !this.d.enLigne()) {
+        // Ce navigateur a déjà lu ou écrit la sauvegarde Drive : il peut travailler hors ligne, l'envoi (précédé d'une relecture
+        // de Drive) partira au retour de la connexion. Sans cela (premier lancement), on attend la connexion : rien n'est envoyé.
+        const m = this.meta!;
+        if (m.revisionEnvoyee > 0 || m.comptesDernierDrive !== null) {
+          await this.apresVerrou();
+          this.phase = 'pret';
+          this.erreurReseau = !this.d.enLigne();
+          if (this.d.enLigne() && !this.d.jetonUtilisable()) this.d.mettreEnFile('sauvegarde', () => this.reprendre());
+          return this.notifier();
+        }
+        this.phase = 'attente-connexion';
+        return this.notifier();
+      }
+      this.phase = 'recherche';
+      this.message = '';
+      this.notifier();
+      let trouve: Trouve;
+      try {
+        trouve = await this.chercher(true);
+      } catch (e) {
+        // Une recherche en échec ne permet JAMAIS de conclure qu'il n'y a pas de sauvegarde : on n'écrit rien et on attend.
+        this.phase = this.gererErreur(e, 'recherche') ? 'recherche-echec' : 'attente-connexion';
+        this.planifierRelance();
+        return this.notifier();
+      }
+      await this.rafraichirMeta();
+      const snap = await this.d.base.instantane();
+      this.revDecision = snap.meta.revisionLocale;
+      const decision = this.decision(trouve, snap.tables, snap.meta);
+      await this.appliquerDecision(decision, trouve);
+    } catch (e) {
+      this.gererErreur(e, 'ouverture');
+      this.phase = 'recherche-echec';
+      this.planifierRelance();
+    } finally {
+      this.enOuverture = false;
+      this.notifier();
+    }
+  }
+
+  private attentesSerie = 0; // lectures de suite qui ont trouvé la même série incomplète d'un autre contexte
+  private decision(t: Trouve, tables: Tables, m: Meta): Decision {
+    // Un envoi coupé d'un contexte disparu (Safari a tout effacé) ne bloque pas pour toujours : après quelques essais, la série
+    // coupée est lue telle quelle (contenu ou traits plus récents que la progression : sans danger, section 2.3), sauf si une
+    // restauration a été coupée (marque `rst`), où seules les fichiers de la même restauration sont cohérents.
+    const abandonnee = this.attentesSerie >= 3 && FICHIERS.every((f) => !t.courants.choisis[f]?.props?.rst);
+    const dec = this.decisionBrute(t, tables, m, abandonnee);
+    this.attentesSerie = dec === 'attendre-serie' ? this.attentesSerie + 1 : 0;
+    return dec;
+  }
+  private decisionBrute(t: Trouve, tables: Tables, m: Meta, abandonnee: boolean): Decision {
+    return decider({
+      vide: estVide(tables),
+      jamaisSynchronise: m.revisionEnvoyee === 0 && m.comptesDernierDrive === null,
+      enAttente: m.revisionLocale > m.revisionEnvoyee,
+      revDrive: t.serie.presents ? t.serie.revMax : null,
+      revEnvoyee: m.revisionEnvoyee,
+      driveEstNotre: t.serie.contexteDeLaRevMax === m.ctx,
+      serieIncomplete: t.serie.presents > 0 && !t.serie.complete && !abandonnee,
+      premiereConfirmee: m.premiereConfirmee,
+    });
+  }
+
+  private async appliquerDecision(decision: Decision, trouve: Trouve): Promise<void> {
+    switch (decision) {
+      case 'question-premiere':
+        this.phase = 'question-premiere';
+        return;
+      case 'creer':
+        await this.apresVerrou();
+        this.phase = 'pret';
+        this.notifier();
+        await this.envoyer({ forcer: true });
+        return;
+      case 'proposer-restauration': {
+        const donnees = await this.lireSauvegardeDrive(trouve);
+        this.proposition = { apercu: this.apercu(donnees, trouve), donnees, trouve, revLocale: this.revDecision };
+        this.phase = 'proposition';
+        return;
+      }
+      case 'conflit':
+        return this.signalerConflit(trouve);
+      case 'attendre-serie':
+        this.message = 'Une autre copie du site est en train de mettre la sauvegarde à jour. Réessai automatique dans un instant.';
+        this.phase = 'attente-serie';
+        this.planifierRelance();
+        return;
+      case 'mettre-a-jour': {
+        await this.apresVerrou();
+        const donnees = await this.lireSauvegardeDrive(trouve);
+        if (!(await this.appliquerDepuisDrive(donnees, trouve, this.revDecision))) return;
+        this.phase = 'pret';
+        this.notifier();
+        await this.envoyer({});
+        return;
+      }
+      case 'rien':
+        await this.apresVerrou();
+        this.phase = 'pret';
+        this.notifier();
+        await this.envoyer({});
+    }
+  }
+
+  // Ce qui se fait strictement APRÈS le verrou (sauvegarde Drive lue : jamais une base vide copiée) et AVANT toute migration.
+  private async apresVerrou(): Promise<void> {
+    const m = await this.rafraichirMeta();
+    if (m.derniereVersionVue !== this.d.build) {
+      if (m.derniereVersionVue !== null) await this.copieAvantVersion();
+      await this.migrerDonnees();
+      await this.d.base.ecrireMeta({ derniereVersionVue: this.d.build });
+    }
+    await this.d.base.purgerCorbeille(this.d.horloge());
+    await this.rafraichirMeta();
+  }
+  private async migrerDonnees(): Promise<void> {
+    // Format 1 : rien à migrer. Quand une étape change la forme des données, la migration (ancien format → nouveau) vient ici
+    // et dans MIGRATIONS (domain/sauvegarde.ts), avec son test sur un exemple de l'ancien format.
+    const m = await this.rafraichirMeta();
+    if (m.formatDonnees < FORMAT_ACTUEL) await this.d.base.ecrireMeta({ formatDonnees: FORMAT_ACTUEL });
+  }
+  private async copieAvantVersion(): Promise<void> {
+    const libelle = `Avant la version du ${dateCourte(this.d.dateBuild)}`;
+    try {
+      const snap = await this.d.base.instantane();
+      const trouve = await this.chercher(false);
+      const pasDeNouveau = snap.meta.revisionLocale <= snap.meta.revisionEnvoyee;
+      if (pasDeNouveau && trouve.serie.complete && !trouve.corbeille) await this.copieCoteDrive('version', trouve, libelle);
+      else if (!estVide(snap.tables)) await this.copieDepuisLocal('version', snap, libelle);
+    } catch (e) {
+      // Drive injoignable : ces données d'avant la migration sont gardées DANS LE NAVIGATEUR, puis envoyées avant tout autre envoi.
+      this.d.journal('copie avant la version', e);
+      const snap = await this.d.base.instantane();
+      await this.d.base.ecrire([{ store: 'avant-migration', put: { id: 'copie', libelle, date: this.d.horloge(), tables: snap.tables, meta: { rev: snap.meta.revisionLocale, vc: snap.meta.versionContenu, vt: snap.meta.versionTraits } } }]).catch((x) => this.d.journal('copie avant la version', x));
+      await this.d.base.ecrireMeta({ copieVersionEnAttente: { libelle } });
+    }
+  }
+
+  // ---- recherche des sauvegardes (sans identifiant local) --------------------------------------------------------
+  private requete(...clauses: string[]): string {
+    return [`appProperties has { key='app' and value='pass' }`, `appProperties has { key='ed' and value='${this.d.espace.edition}' }`, ...clauses].join(' and ');
+  }
+  // complet : par propriétés, puis par nom, corbeille comprise. Rapide : seulement les fichiers courants (relecture des révisions).
+  private async chercher(complet: boolean): Promise<Trouve> {
+    const { drive, espace } = this.d;
+    let trouves = (await drive.chercher(this.requete(`appProperties has { key='ty' and value='courant' }`))).filter((f) => f.props?.type === 'courant' && f.props.fichier && f.props.ed === espace.edition);
+    let dossier: MetaDrive | undefined;
+    let modeNom = false;
+    if (complet) {
+      dossier = (await drive.chercher(this.requete(`appProperties has { key='ty' and value='dossier' }`))).find((f) => f.props?.type === 'dossier');
+      if (!trouves.length) {
+        // Rien par les propriétés (projet Google changé ?) : on cherche par le nom, dans tout le Drive lisible.
+        modeNom = true;
+        for (const f of FICHIERS) {
+          for (const x of await drive.chercher(`name = '${echapper(espace.nomFichier(f))}'`)) {
+            trouves.push(await this.completerProprietes(x, f));
+          }
+        }
+        dossier ??= (await drive.chercher(`name = '${echapper(espace.dossier)}' and mimeType = '${MIME_DOSSIER}'`))[0];
+      }
+    }
+    if (!complet && !trouves.length && this.meta?.idsDrive.progression) return this.chercher(true); // identifiants périmés : recherche complète
+    const courants = choisirCourants(trouves.map((t) => ({ f: t.props!.fichier!, t })));
+    if (modeNom && trouves.length) {
+      // Trouvés par leur nom : leurs propriétés ne sont pas lisibles, la révision vient de leur contenu. Les fichiers inchangés
+      // d'une série gardent l'ancienne révision dans leur contenu : la série est jugée complète si les trois sont là.
+      const lus = Object.values(courants.choisis);
+      const rev = Math.max(...lus.map((c) => c.props?.rev ?? 0));
+      for (const c of lus) c.props = { ...c.props!, rev };
+    }
+    this.doublons = courants.doublons;
+    const choisis = Object.values(courants.choisis);
+    if (complet && !dossier && !trouves.length && this.meta && Object.keys(this.meta.idsDrive).length) {
+      // Le dossier et tous les fichiers ont disparu du Drive (supprimés pour de bon) : les anciens identifiants ne servent plus à rien.
+      // Tout est recréé depuis les données de cet appareil ; les images (dont les octets sont gardés ici) repartent aussi.
+      await this.d.base.ecrireMeta({ idsDrive: {}, imagesEnvoyees: [] });
+      await this.rafraichirMeta();
+    }
+    const dossierId = dossier?.id ?? (complet ? null : this.meta?.idsDrive.dossier) ?? choisis[0]?.parents?.[0] ?? null;
+    const t: Trouve = { courants, serie: etatSerie(courants.choisis), dossierId, corbeille: choisis.length > 0 && choisis.every((c) => c.corbeille) };
+    return t;
+  }
+  // Un fichier trouvé par son nom n'a plus ses propriétés (autre projet Google) : on lit son en-tête pour connaître sa révision.
+  private async completerProprietes(x: MetaDrive, f: FichierSauvegarde): Promise<MetaDrive> {
+    if (x.props?.type === 'courant') return x;
+    let rev = 0;
+    let ctx = '';
+    try {
+      const v = validerEnveloppe(JSON.parse(new TextDecoder().decode(await decompresser(await this.d.drive.telecharger(x.id)))), f);
+      if (v.ok) { rev = v.enveloppe.rev; ctx = v.enveloppe.ctx; }
+    } catch (e) {
+      this.d.journal('recherche par nom', e);
+    }
+    return { ...x, props: { ed: this.d.espace.edition, type: 'courant', fichier: f, rev, ctx } };
+  }
+
+  private async lireSauvegardeDrive(t: Trouve): Promise<DonneesLues> {
+    const r: Partial<DonneesLues> = {};
+    for (const f of FICHIERS) {
+      const fichier = t.courants.choisis[f];
+      if (!fichier) throw new ErreurSauvegarde('introuvable', `Le fichier « ${f} » de la sauvegarde est introuvable sur le Drive.`);
+      r[f] = await this.lireEtVerifier(fichier.id, f);
+    }
+    const d = r as DonneesLues;
+    const incoherent = coherenceVersions(d.contenu, d.traits, d.progression);
+    if (incoherent) throw new ErreurSauvegarde('abime', incoherent);
+    return d;
+  }
+  // Téléchargé, décompressé, vérifié, migré AVANT de remplacer quoi que ce soit : un fichier coupé ou abîmé ne touche à rien.
+  async lireEtVerifier(id: string, f: FichierSauvegarde): Promise<Enveloppe> {
+    const octets = await this.d.drive.telecharger(id);
+    let brut: unknown;
+    try {
+      brut = JSON.parse(new TextDecoder().decode(await decompresser(octets)));
+    } catch {
+      throw new ErreurSauvegarde('abime', `Le fichier « ${f} » de la sauvegarde est abîmé ou incomplet : rien n'a été changé sur cet appareil.`);
+    }
+    const v = validerEnveloppe(brut, f);
+    if (!v.ok) throw new ErreurSauvegarde(v.plusRecent ? 'plus-recent' : 'abime', `${v.raison} Rien n'a été changé sur cet appareil.`);
+    return migrerEnveloppe(v.enveloppe);
+  }
+  private apercu(d: DonneesLues, t: Trouve): ApercuSauvegarde {
+    const tables: Tables = { ...d.contenu.tables, ...d.traits.tables, ...d.progression.tables };
+    const dates = [d.contenu.date, d.traits.date, d.progression.date].sort();
+    return { rev: Math.max(d.contenu.rev, d.traits.rev, d.progression.rev), date: dates[dates.length - 1] ?? '', comptes: compterParMagasin(tables), total: compter(tables), corbeille: t.corbeille, complete: t.serie.complete };
+  }
+  async apercuLocal(): Promise<ApercuSauvegarde> {
+    const { tables, meta } = await this.d.base.instantane();
+    return { rev: meta.revisionLocale, date: meta.derniereSauvegarde ? new Date(meta.derniereSauvegarde).toISOString() : '', comptes: compterParMagasin(tables), total: compter(tables), complete: true };
+  }
+
+  // ---- mise à jour depuis Drive, restauration, conflits ------------------------------------------------------
+  // Remplace les données locales par celles de Drive (rien n'est en attente, ou l'utilisateur a choisi Drive).
+  // Renvoie false (rien n'est remplacé) si une modification locale est arrivée depuis la décision : on la reprend alors depuis le début.
+  private async appliquerDepuisDrive(d: DonneesLues, t: Trouve, revAttendue: number, patch: Partial<Meta> = {}): Promise<boolean> {
+    const repartition = FICHIERS.map((f) => repartirTables(d[f]));
+    const tables: Tables = Object.assign({}, ...repartition.map((r) => r.connues));
+    const inconnues = repartition.flatMap((r) => r.inconnues);
+    const rev = Math.max(d.contenu.rev, d.traits.rev, d.progression.rev);
+    const orphelines = referencesOrphelines(tables).map((o) => String(o.id)); // jamais nettoyées : mises de côté
+    const ids = { ...(this.meta?.idsDrive ?? {}), ...(t.dossierId ? { dossier: t.dossierId } : {}), ...Object.fromEntries(FICHIERS.flatMap((f) => (t.courants.choisis[f] ? [[f, t.courants.choisis[f]!.id]] : []))) };
+    try {
+      await this.d.base.remplacerSauvegarde(tables, inconnues, {
+        revisionLocale: rev, revisionEnvoyee: rev, versionContenu: d.contenu.version, versionTraits: d.traits.version, contenuEnvoye: d.contenu.version, traitsEnvoyes: d.traits.version,
+        comptesDernierDrive: compter(tables), idsDrive: ids, premiereConfirmee: true, derniereSauvegarde: this.d.horloge(), misDeCote: orphelines, ...patch,
+      }, revAttendue);
+    } catch (e) {
+      if (!(e instanceof ErreurBase) || e.code !== 'modifie') throw e;
+      this.proposition = null;
+      this.phase = 'attente-connexion';
+      this.notifier();
+      void this.ouverture(); // la modification faite entre-temps est maintenant vue : elle donnera un choix (conflit), jamais un effacement
+      return false;
+    }
+    await this.recupererImages(tables['images-ajoutees'] ?? []);
+    await this.rafraichirMeta();
+    this.d.apresRestauration?.();
+    return true;
+  }
+
+  // Restauration proposée au démarrage (base locale vide, sauvegarde trouvée) : sort de la corbeille si besoin, puis restaure.
+  async restaurerProposition(): Promise<void> {
+    const p = this.proposition;
+    if (!p) return;
+    await this.proteger('restauration', async () => {
+      if (p.trouve.corbeille) await this.sortirDeLaCorbeille(p.trouve);
+      if (!(await this.appliquerDepuisDrive(p.donnees, p.trouve, p.revLocale))) return;
+      this.proposition = null;
+      await this.apresVerrou();
+      this.phase = 'pret';
+      this.notifier();
+      await this.envoyer({});
+    });
+  }
+  async confirmerPremiereUtilisation(): Promise<void> {
+    if (this.phase !== 'question-premiere') return;
+    await this.d.base.ecrireMeta({ premiereConfirmee: true });
+    await this.rafraichirMeta();
+    await this.apresVerrou();
+    this.phase = 'pret';
+    this.notifier();
+    await this.envoyer({ forcer: true });
+  }
+  async sortirDeLaCorbeille(t?: Trouve): Promise<void> {
+    await this.proteger('corbeille', async () => {
+      const trouve = t ?? (await this.chercher(true));
+      const dossier = trouve.dossierId;
+      if (dossier) await this.d.drive.mettreALaCorbeille(dossier, false);
+      for (const f of Object.values(trouve.courants.choisis)) if (f.corbeille) await this.d.drive.mettreALaCorbeille(f.id, false); // un échec n'est pas ignoré : le blocage reste
+      if (this.blocage?.code === 'dossier-corbeille') this.fixerBlocage(null);
+    });
+    if (!t) await this.envoyer({ forcer: true });
+  }
+
+  private async signalerConflit(t: Trouve): Promise<void> {
+    // Jamais de fusion silencieuse : d'abord une copie de sécurité des DEUX versions sur Drive, puis le choix.
+    const donnees = await this.lireSauvegardeDrive(t);
+    const snap = await this.d.base.instantane();
+    if (t.serie.complete) await this.copieCoteDrive('securite', t, 'Version Drive avant résolution du conflit');
+    await this.copieDepuisLocal('securite', snap, 'Version de cet appareil avant résolution du conflit');
+    this.conflit = { local: await this.apercuLocal(), drive: this.apercu(donnees, t), donnees, trouve: t, revLocale: snap.meta.revisionLocale };
+    this.phase = 'conflit';
+  }
+  async resoudreConflit(choix: 'drive' | 'local'): Promise<void> {
+    const c = this.conflit;
+    if (!c) return;
+    await this.proteger('conflit', async () => {
+      if (choix === 'drive') {
+        if (!(await this.appliquerDepuisDrive(c.donnees, c.trouve, c.revLocale))) { this.conflit = null; return; }
+      } else {
+        const rev = revisionApresRestauration(c.drive.rev, this.meta?.revisionLocale);
+        // Contenu et traits repartent en entier : la série du Drive doit être celle de cet appareil, jamais un mélange avec l'autre contexte.
+        await this.d.base.ecrireMeta({ contenuEnvoye: -1, traitsEnvoyes: -1, revisionEnvoyee: c.drive.rev, revisionLocale: rev, idsDrive: { ...(this.meta?.idsDrive ?? {}), ...Object.fromEntries(FICHIERS.flatMap((f) => (c.trouve.courants.choisis[f] ? [[f, c.trouve.courants.choisis[f]!.id]] : []))), ...(c.trouve.dossierId ? { dossier: c.trouve.dossierId } : {}) } });
+        await this.rafraichirMeta();
+        this.forcerGarde = true;
+      }
+      this.conflit = null;
+      await this.apresVerrou();
+      this.phase = 'pret';
+      this.notifier();
+      await this.envoyer({ forcer: true });
+    });
+  }
+
+  // Restaurer une ancienne copie ou importer un fichier : DÉFINITIF (section 2.3). Copie de sécurité d'abord ; la version
+  // restaurée reçoit une révision au-dessus de TOUS les numéros existants ; envoi immédiat, avec un marqueur de restauration.
+  async restaurerDonnees(d: DonneesLues, images?: Map<string, Uint8Array>, edImages?: 'stable' | 'test'): Promise<void> {
+    await this.proteger('restauration', async () => {
+      if (!this.d.jetonUtilisable() || !this.d.enLigne()) throw new ErreurSauvegarde('hors-ligne', 'Il faut être connecté à Google et en ligne pour restaurer : la copie de sécurité de l\'état actuel passe par le Drive. Rien n\'a été changé.');
+      await this.enCours?.catch(() => undefined);
+      const snap = await this.d.base.instantane();
+      const trouve = await this.chercher(true);
+      if (!estVide(snap.tables)) {
+        const sansNouveaute = snap.meta.revisionLocale <= snap.meta.revisionEnvoyee;
+        if (sansNouveaute && trouve.serie.complete && !trouve.corbeille) await this.copieCoteDrive('securite', trouve, 'Avant restauration');
+        else await this.copieDepuisLocal('securite', snap, 'Avant restauration');
+      } else if (trouve.serie.complete && !trouve.corbeille) {
+        // Navigateur vide mais Drive plein : la restauration écrasera les fichiers du Drive, donc l'état du Drive est copié d'abord.
+        await this.copieCoteDrive('securite', trouve, 'Avant restauration');
+      }
+      const rev = revisionApresRestauration(trouve.serie.revMax, snap.meta.revisionLocale, snap.meta.revisionEnvoyee);
+      const vc = Math.max(snap.meta.versionContenu, d.contenu.version) + 1;
+      const vt = Math.max(snap.meta.versionTraits, d.traits.version) + 1;
+      const repartition = FICHIERS.map((f) => repartirTables(d[f]));
+      const tables: Tables = Object.assign({}, ...repartition.map((r) => r.connues));
+      await this.d.base.remplacerSauvegarde(tables, repartition.flatMap((r) => r.inconnues), {
+        revisionLocale: rev, versionContenu: vc, versionTraits: vt, premiereConfirmee: true, misDeCote: referencesOrphelines(tables).map((o) => String(o.id)),
+        restaurationEnCours: { id: crypto.randomUUID().slice(0, 8), rev, restants: [...FICHIERS] }, imagesEnvoyees: [],
+      }, snap.meta.revisionLocale).catch((e) => {
+        if (e instanceof ErreurBase && e.code === 'modifie') throw new ErreurSauvegarde('modifie', 'Des modifications ont été faites pendant la préparation de la restauration : rien n\'a été remplacé. Réessaie.');
+        throw e;
+      });
+      await this.recupererImages(tables['images-ajoutees'] ?? [], images, edImages);
+      await this.rafraichirMeta();
+      this.forcerGarde = true; // « j'ai déjà confirmé » : le garde-fou des 20 % ne s'applique pas à cet envoi
+      if (this.phase !== 'pret') { this.phase = 'pret'; this.notifier(); }
+      this.d.apresRestauration?.();
+      await this.envoyer({ forcer: true });
+    });
+  }
+  async restaurerCopie(idCopie: string): Promise<void> {
+    await this.proteger('restauration', async () => {
+      const fichiers = await this.d.drive.chercher(`'${echapper(idCopie)}' in parents and trashed = false`);
+      const donnees = await this.lireCopie(fichiers);
+      await this.restaurerDonnees(donnees);
+    });
+  }
+  private async lireCopie(fichiers: MetaDrive[]): Promise<DonneesLues> {
+    const r: Partial<DonneesLues> = {};
+    for (const f of FICHIERS) {
+      const x = fichiers.find((y) => y.props?.fichier === f);
+      if (!x) throw new ErreurSauvegarde('abime', `Cette copie est incomplète : le fichier « ${f} » manque. Rien n'a été changé.`);
+      r[f] = await this.lireEtVerifier(x.id, f);
+    }
+    const d = r as DonneesLues;
+    const incoherent = coherenceVersions(d.contenu, d.traits, d.progression);
+    if (incoherent) throw new ErreurSauvegarde('abime', incoherent);
+    return d;
+  }
+  async apercuCopie(idCopie: string): Promise<ApercuSauvegarde | null> {
+    let r: ApercuSauvegarde | null = null;
+    await this.proteger('aperçu', async () => {
+      const donnees = await this.lireCopie(await this.d.drive.chercher(`'${echapper(idCopie)}' in parents and trashed = false`));
+      r = this.apercu(donnees, { courants: { choisis: {}, doublons: [] }, serie: { presents: 3, revMax: 0, complete: true, contexteDeLaRevMax: null }, dossierId: null, corbeille: false });
+    });
+    return r;
+  }
+
+  // ---- envoi ---------------------------------------------------------------------------------------------------
+  // Modification enregistrée : l'envoi part quelques secondes après la dernière action (regroupement), un trait d'annotation
+  // au plus une fois par minute.
+  apresModification(opts: { seulementTraits?: boolean } = {}): void {
+    if (this.phase !== 'pret') return void this.notifier();
+    if (this.enCours) this.encore = true; // modification pendant un envoi : un nouvel envoi part juste après
+    this.rafraichirMeta().then(() => this.notifier(), () => undefined);
+    const attente = opts.seulementTraits ? Math.max(this.d.regroupementMs ?? 3000, (this.meta?.dernierEnvoiTraits ?? 0) + (this.d.intervalleTraitsMs ?? 60_000) - this.d.horloge()) : (this.d.regroupementMs ?? 3000);
+    if (this.minuteur) clearTimeout(this.minuteur);
+    if (!this.enCours) this.minuteur = setTimeout(() => void this.envoyer({}), attente);
+  }
+  private planifierRelance(): void {
+    if (this.relance) clearTimeout(this.relance);
+    this.relance = setTimeout(() => { this.relance = null; void this.reprendre(); }, this.d.relancerMs ?? 60_000);
+  }
+  // « Sauvegarder maintenant », passage en arrière-plan, fin d'un trait : envoi immédiat.
+  // Passage en arrière-plan : tout ce qui est en attente part sans attendre ; sans modification, rien n'est renvoyé.
+  async envoyerSiEnAttente(): Promise<void> {
+    if (this.minuteur) clearTimeout(this.minuteur);
+    await this.envoyer({});
+  }
+  async envoyerMaintenant(): Promise<void> {
+    if (this.minuteur) clearTimeout(this.minuteur);
+    await this.envoyer({ forcer: true });
+  }
+
+  // Un seul envoi à la fois : une demande qui arrive pendant un envoi en provoque un nouveau juste après.
+  async envoyer(o: { forcer?: boolean; relireSeulement?: boolean }): Promise<void> {
+    if (this.phase !== 'pret' || this.d.base.lectureSeule) return;
+    if (this.enCours) {
+      this.encore = true;
+      await this.enCours.catch(() => undefined);
+      return;
+    }
+    if (this.minuteur) { clearTimeout(this.minuteur); this.minuteur = null; }
+    this.enCours = (async () => {
+      let forcer = o.forcer ?? false;
+      do {
+        this.encore = false;
+        const ok = await this.serie(forcer, !!o.relireSeulement);
+        forcer = false;
+        if (!ok) break;
+      } while (this.encore);
+    })();
+    try {
+      await this.enCours;
+    } finally {
+      this.enCours = null;
+      this.enEnvoi = false;
+      this.notifier();
+    }
+  }
+
+  private async serie(forcer: boolean, relireSeulement: boolean): Promise<boolean> {
+    if (this.d.etatGoogle() === 'mauvais-compte') {
+      const c = this.d.compte();
+      this.fixerBlocage({ code: 'mauvais-compte', message: c ? messageMauvaisCompte(c) : 'Mauvais compte Google.' });
+      return false;
+    }
+    if (this.blocage && this.blocage.code !== 'garde-fou' && this.blocage.code !== 'mauvais-compte' && this.blocage.code !== 'dossier-corbeille') return false;
+    let m = await this.rafraichirMeta();
+    const enAttente = m.revisionLocale > m.revisionEnvoyee;
+    if (!enAttente && !forcer && !m.restaurationEnCours && !m.copieVersionEnAttente && !relireSeulement) return false;
+    if (!this.d.enLigne() || !this.d.jetonUtilisable()) {
+      this.erreurReseau = !this.d.enLigne();
+      if (!this.d.jetonUtilisable() && this.d.enLigne()) this.d.mettreEnFile('sauvegarde', () => this.reprendre());
+      this.notifier();
+      return false;
+    }
+    this.enEnvoi = enAttente || forcer || !!m.restaurationEnCours || !!m.copieVersionEnAttente;
+    this.notifier();
+    let reussi = false;
+    await this.proteger('envoi', async () => {
+      // 1. avant tout autre envoi : la copie « Avant la version » gardée dans le navigateur, puis la restauration coupée
+      if (m.copieVersionEnAttente) await this.envoyerCopieEnAttente();
+      if (m.restaurationEnCours) { await this.finirRestauration(); m = await this.rafraichirMeta(); reussi = true; } // puis seulement le reste
+      // 2. relire Drive : numéro de révision de chaque fichier (un envoi coupé après « contenu » se voit aussi)
+      const trouve = await this.chercher(false);
+      m = await this.rafraichirMeta();
+      const snap0 = await this.d.base.instantane();
+      const dec = this.decision(trouve, snap0.tables, m);
+      if (dec === 'conflit') { await this.signalerConflit(trouve); return; }
+      if (dec === 'mettre-a-jour') { await this.appliquerDepuisDrive(await this.lireSauvegardeDrive(trouve), trouve, snap0.meta.revisionLocale); reussi = false; return; }
+      if (dec === 'attendre-serie') { this.message = 'Une autre copie du site est en train de mettre la sauvegarde à jour.'; this.erreurReseau = true; this.planifierRelance(); return; }
+      if (dec === 'question-premiere' || dec === 'proposer-restauration') {
+        // La sauvegarde Drive a disparu ou n'est plus lisible alors que ce navigateur est vide : jamais d'envoi, on repasse par le verrou.
+        this.phase = 'attente-connexion'; this.notifier(); void this.ouverture(); return;
+      }
+      if (trouve.corbeille) { this.fixerBlocage({ code: 'dossier-corbeille', message: 'Le dossier de sauvegardes est dans la corbeille de Google Drive (Google l\'y garde 30 jours).', action: 'sortir-corbeille' }); return; }
+      if (m.revisionLocale <= m.revisionEnvoyee && !forcer) return; // rien en attente : on a seulement relu Drive
+      // 3. instantané, contrôles, envoi
+      const { tables, meta } = snap0;
+      const problemes = controleIntegrite(tables, { locale: meta.revisionLocale, envoyee: meta.revisionEnvoyee }, new Set(meta.misDeCote));
+      if (problemes.length) {
+        for (const p of problemes) this.d.journal('contrôle d\'intégrité', new Error(p.message));
+        this.fixerBlocage({ code: 'integrite', message: `Sauvegarde non envoyée : ${problemes[0]!.message}${problemes.length > 1 ? ` (et ${problemes.length - 1} autre${problemes.length > 2 ? 's' : ''})` : ''} Tes données restent en sécurité sur cet appareil.`, action: 'reessayer' });
+        return;
+      }
+      const garde = gardeFou(compter(tables), meta.comptesDernierDrive);
+      if (garde.bloque && !this.forcerGarde) {
+        this.fixerBlocage({ code: 'garde-fou', message: `${garde.raison} Envoi bloqué par prudence.`, action: 'envoyer-quand-meme' });
+        return;
+      }
+      if (this.blocage?.code === 'garde-fou') this.fixerBlocage(null);
+      this.forcerGarde = false;
+      await this.envoyerSerie(tables, meta, trouve, { rev: meta.revisionLocale });
+      this.erreurReseau = false;
+      this.message = '';
+      reussi = true;
+      await this.copiesApresEnvoi(meta.revisionLocale);
+    });
+    return reussi;
+  }
+  async envoyerQuandMeme(): Promise<void> {
+    if (this.blocage?.code !== 'garde-fou') return;
+    this.forcerGarde = true;
+    this.fixerBlocage(null);
+    await this.envoyer({ forcer: true });
+  }
+  async reessayer(): Promise<void> {
+    this.fixerBlocage(null);
+    await this.envoyer({ forcer: true });
+  }
+
+  private proprietes(f: FichierSauvegarde, rev: number, extra: Partial<Proprietes> = {}): Proprietes {
+    return { ed: this.d.espace.edition, type: 'courant', fichier: f, rev, fmt: FORMAT_ACTUEL, ctx: this.meta!.ctx, ...extra };
+  }
+  private async enveloppe(f: FichierSauvegarde, tables: Tables, meta: Meta, rev: number, rst?: string): Promise<Enveloppe> {
+    return {
+      app: 'revision-pass', fichier: f, format: FORMAT_ACTUEL, ed: this.d.espace.edition, rev, ctx: meta.ctx, date: new Date(this.d.horloge()).toISOString(),
+      version: f === 'contenu' ? meta.versionContenu : f === 'traits' ? meta.versionTraits : meta.revisionLocale,
+      ...(f === 'progression' ? { cv: meta.versionContenu, tv: meta.versionTraits } : {}), ...(rst ? { rst } : {}), tables: tablesPourFichier(tables, f),
+    };
+  }
+  private async octets(e: Enveloppe): Promise<Uint8Array> {
+    return compresser(new TextEncoder().encode(JSON.stringify(e)));
+  }
+
+  // Après chaque envoi : le fichier reçu par Drive doit être celui qui est parti (empreinte comparée à celle calculée avant).
+  private async verifier(octets: Uint8Array, recu: MetaDrive): Promise<boolean> {
+    if (recu.sha256) return recu.sha256.toLowerCase() === (await sha256Hex(octets));
+    if (recu.md5) return recu.md5.toLowerCase() === md5Hex(octets);
+    return recu.taille === octets.length;
+  }
+  private async envoyerUnFichier(f: FichierSauvegarde, octets: Uint8Array, props: Proprietes, parent: string, ids: Meta['idsDrive']): Promise<MetaDrive> {
+    for (let essai = 0; essai < 3; essai++) {
+      let id: string | null = ids[f] ?? null;
+      let recu: MetaDrive;
+      try {
+        recu = await this.d.drive.envoyer({ id, nom: this.d.espace.nomFichier(f), parent, octets, props });
+      } catch (e) {
+        // Fichier créé par un ancien projet Google (modification refusée) ou disparu : on en crée un nouveau à côté, sans effacer l'ancien.
+        if (id && e instanceof ErreurGoogle && e.classe === 'definitive' && (e.statut === 403 || e.statut === 404)) {
+          this.ponctuelles.set(`ecriture-${f}`, `Le fichier de sauvegarde « ${f} » n'a pas pu être modifié (créé par une ancienne connexion ?) : un nouveau fichier a été créé à côté, l'ancien reste intact.`);
+          id = null;
+          recu = await this.d.drive.envoyer({ id: null, nom: this.d.espace.nomFichier(f), parent, octets, props });
+        } else throw e;
+      }
+      ids[f] = recu.id;
+      if (await this.verifier(octets, recu)) return recu;
+      this.d.journal('vérification après envoi', new Error(`Le fichier « ${f} » reçu par Drive n'est pas celui qui a été envoyé (essai ${essai + 1}).`));
+    }
+    throw new ErreurSauvegarde('verification', `Drive n'a pas gardé le fichier « ${f} » tel qu'il a été envoyé (vérification en échec trois fois). Tes données restent en sécurité sur cet appareil.`);
+  }
+
+  private async assurerDossier(t: Trouve, ids: Meta['idsDrive']): Promise<string> {
+    if (t.dossierId) { ids.dossier = t.dossierId; return t.dossierId; }
+    const d = await this.d.drive.creerDossier(this.d.espace.dossier, null, { ed: this.d.espace.edition, type: 'dossier' });
+    ids.dossier = d.id;
+    return d.id;
+  }
+
+  private async envoyerSerie(tables: Tables, meta: Meta, t: Trouve, o: { rev: number; rst?: string; seulement?: FichierSauvegarde[] }): Promise<void> {
+    const ids: Meta['idsDrive'] = { ...meta.idsDrive };
+    const parent = await this.assurerDossier(t, ids);
+    const imagesEnvoyees = new Set(meta.imagesEnvoyees);
+    await this.envoyerImages(tables['images-ajoutees'] ?? [], imagesEnvoyees, ids, parent);
+    const choisis = t.courants.choisis;
+    for (const f of o.seulement ?? FICHIERS) {
+      const version = f === 'contenu' ? meta.versionContenu : f === 'traits' ? meta.versionTraits : 0;
+      const envoyee = f === 'contenu' ? meta.contenuEnvoye : f === 'traits' ? meta.traitsEnvoyes : 0;
+      const manque = !ids[f] && !choisis[f];
+      if (!ids[f] && choisis[f]) ids[f] = choisis[f]!.id;
+      const props = this.proprietes(f, o.rev, { ...(o.rst ? { rst: o.rst } : {}), ...(f === 'progression' ? { cv: meta.versionContenu, tv: meta.versionTraits } : {}) });
+      const complet = async (): Promise<void> => void (await this.envoyerUnFichier(f, await this.octets(await this.enveloppe(f, tables, meta, o.rev, o.rst)), props, parent, ids));
+      if (f === 'progression' || version > envoyee || manque || o.rst || (choisis[f]?.props?.fmt ?? FORMAT_ACTUEL) < FORMAT_ACTUEL) {
+        await complet();
+      } else {
+        try {
+          await this.d.drive.majProprietes(ids[f]!, props); // contenu ou traits inchangé : seul son numéro de révision avance
+        } catch (e) {
+          if (!(e instanceof ErreurGoogle && e.classe === 'definitive' && (e.statut === 403 || e.statut === 404))) throw e;
+          delete ids[f]; // fichier d'un ancien projet Google (modification refusée) ou disparu : on en crée un nouveau à côté
+          this.ponctuelles.set(`ecriture-${f}`, `Le fichier de sauvegarde « ${f} » n'a pas pu être modifié (créé par une ancienne connexion ?) : un nouveau fichier a été créé à côté, l'ancien reste intact.`);
+          await complet();
+        }
+      }
+      if (f === 'traits') await this.d.base.ecrireMeta({ dernierEnvoiTraits: this.d.horloge() });
+    }
+    const traites = o.seulement ?? FICHIERS;
+    await this.d.base.ecrireMeta({
+      ...(traites.length === 3 ? { revisionEnvoyee: o.rev } : {}), ...(traites.includes('contenu') ? { contenuEnvoye: meta.versionContenu } : {}), ...(traites.includes('traits') ? { traitsEnvoyes: meta.versionTraits } : {}),
+      comptesDernierDrive: compter(tables), derniereSauvegarde: this.d.horloge(), idsDrive: ids, imagesEnvoyees: [...imagesEnvoyees],
+    });
+    await this.rafraichirMeta();
+  }
+
+  // ---- images ajoutées : un fichier chacune, nommé d'après son empreinte, envoyé une seule fois ---------------------
+  private async dossierSousDossier(cle: 'images' | 'copies', nom: string, type: 'dossier-copies' | 'dossier', ids: Meta['idsDrive'], parent: string): Promise<string> {
+    if (ids[cle]) return ids[cle]!;
+    const existants = await this.d.drive.chercher(this.requete(`appProperties has { key='ty' and value='${type}' }`, `'${echapper(parent)}' in parents`, `name = '${echapper(nom)}'`));
+    const id = existants[0]?.id ?? (await this.d.drive.creerDossier(nom, parent, { ed: this.d.espace.edition, type })).id;
+    ids[cle] = id;
+    return id;
+  }
+  private async envoyerImages(lignes: Record<string, unknown>[], envoyees: Set<string>, ids: Meta['idsDrive'], parent: string): Promise<void> {
+    for (const l of lignes) {
+      const sha = String(l.id);
+      if (envoyees.has(sha) || !l.octets) continue;
+      const octets = l.octets instanceof Blob ? new Uint8Array(await l.octets.arrayBuffer()) : new Uint8Array(l.octets as ArrayBuffer);
+      const dossier = await this.dossierSousDossier('images', 'Images', 'dossier', ids, parent);
+      const recu = await this.d.drive.envoyer({ id: null, nom: `Révision PASS — image ${sha}.jpg`, parent: dossier, octets, mime: 'image/jpeg', props: { ed: this.d.espace.edition, type: 'image', empreinte: sha } });
+      if (!(await this.verifier(octets, recu))) throw new ErreurSauvegarde('verification', 'Une image ajoutée n\'a pas été gardée telle quelle par Drive.');
+      envoyees.add(sha);
+    }
+  }
+  private async recupererImages(lignes: Record<string, unknown>[], fournies?: Map<string, Uint8Array>, ed: 'stable' | 'test' = this.d.espace.edition): Promise<void> {
+    const manquantes = lignes.filter((l) => !l.octets);
+    const trouvees: string[] = [];
+    for (const l of manquantes) {
+      try {
+        const sha = String(l.id);
+        let octets = fournies?.get(sha);
+        if (!octets) {
+          const q = [`appProperties has { key='app' and value='pass' }`, `appProperties has { key='ed' and value='${ed}' }`, `appProperties has { key='ty' and value='image' }`, `appProperties has { key='h' and value='${echapper(sha)}' }`].join(' and ');
+          const f = (await this.d.drive.chercher(q)).find((x) => !x.corbeille) ?? null;
+          if (!f) throw new Error('image introuvable');
+          octets = await this.d.drive.telecharger(f.id);
+        }
+        if ((await sha256Hex(octets)) !== sha) throw new Error('image abîmée');
+        await this.d.base.ecrire([{ store: 'images-ajoutees', put: { ...l, octets: octets.buffer.slice(octets.byteOffset, octets.byteOffset + octets.byteLength) } }], crypto.randomUUID());
+        trouvees.push(sha);
+      } catch (e) {
+        this.d.journal('image ajoutée', e);
+        this.ponctuelles.set(`image-${String(l.id).slice(0, 8)}`, 'Une image que tu avais ajoutée est introuvable sur le Drive : elle est signalée, le reste est restauré.');
+      }
+    }
+    const m = await this.rafraichirMeta();
+    await this.d.base.ecrireMeta({ imagesEnvoyees: [...new Set([...m.imagesEnvoyees, ...lignes.filter((l) => l.octets).map((l) => String(l.id)), ...trouvees])] });
+  }
+
+  // ---- restauration coupée : les fichiers manquants repartent AVANT tout autre envoi, dans l'ordre habituel ----------
+  private async finirRestauration(): Promise<void> {
+    let m = await this.rafraichirMeta();
+    const r = m.restaurationEnCours;
+    if (!r) return;
+    const t = await this.chercher(true);
+    const { tables } = await this.d.base.instantane();
+    for (const f of [...r.restants]) {
+      m = await this.rafraichirMeta();
+      await this.envoyerSerie(tables, { ...m, revisionLocale: r.rev }, t, { rev: r.rev, rst: r.id, seulement: [f] });
+      await this.d.base.ecrireMeta({ restaurationEnCours: { ...r, restants: (await this.rafraichirMeta()).restaurationEnCours?.restants.filter((x) => x !== f) ?? [] } });
+      await this.rafraichirMeta();
+    }
+    // Tous les fichiers sont partis : la restauration est terminée.
+    await this.d.base.ecrireMeta({ restaurationEnCours: null, revisionEnvoyee: r.rev, contenuEnvoye: (await this.rafraichirMeta()).versionContenu, traitsEnvoyes: this.meta!.versionTraits });
+    await this.rafraichirMeta();
+  }
+
+  // ---- copies datées, copie nommée, copie de sécurité ---------------------------------------------------------
+  private async dossierCopies(t: Trouve, ids: Meta['idsDrive']): Promise<string> {
+    const parent = await this.assurerDossier(t, ids);
+    return this.dossierSousDossier('copies', 'Copies', 'dossier-copies', ids, parent);
+  }
+  private heureCourte(ms: number): string {
+    return `${String(heureParis(ms)).padStart(2, '0')}h${new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', minute: '2-digit' }).format(ms)}`;
+  }
+  // Copie faite côté Drive : les fichiers de sauvegarde déjà envoyés sont dupliqués (rien à renvoyer depuis l'iPad).
+  private async copieCoteDrive(genre: GenreCopie, t: Trouve, libelle?: string): Promise<string> {
+    const { drive, espace } = this.d;
+    const ids = { ...(this.meta?.idsDrive ?? {}) };
+    const parent = await this.dossierCopies(t, ids);
+    const rev = t.serie.revMax ?? 0;
+    const ms = this.d.horloge();
+    const date = dateParis(ms);
+    const dossier = await drive.creerDossier(nomDossierCopie(genre, date, this.heureCourte(ms), libelle), parent, { ed: espace.edition, type: 'copie', genre, date }); // sans révision tant que la copie est incomplète
+    for (const f of FICHIERS) {
+      const source = t.courants.choisis[f];
+      if (!source) throw new ErreurSauvegarde('copie', `La copie n'a pas pu être faite : le fichier « ${f} » manque sur le Drive.`);
+      await drive.copier(source.id, espace.nomCopie(f), dossier.id, { ed: espace.edition, type: 'copie-fichier', fichier: f, rev, fmt: FORMAT_ACTUEL });
+    }
+    await drive.majProprietes(dossier.id, { ed: espace.edition, type: 'copie', genre, date, rev });
+    await this.d.base.ecrireMeta({ idsDrive: ids });
+    await this.rafraichirMeta();
+    return dossier.id;
+  }
+  // Copie de ce qu'il y a dans le navigateur (quand des modifications n'ont pas encore été envoyées, ou sans sauvegarde Drive).
+  private async copieDepuisLocal(genre: GenreCopie, snap: { tables: Tables; meta: Meta }, libelle?: string): Promise<string> {
+    const { drive, espace } = this.d;
+    const t = await this.chercher(false);
+    const ids = { ...snap.meta.idsDrive, ...(await this.rafraichirMeta()).idsDrive };
+    const parentCopies = await this.dossierCopies(t, ids);
+    await this.envoyerImages(snap.tables['images-ajoutees'] ?? [], new Set(snap.meta.imagesEnvoyees), ids, await this.assurerDossier(t, ids));
+    const ms = this.d.horloge();
+    const date = dateParis(ms);
+    const rev = snap.meta.revisionLocale;
+    const dossier = await drive.creerDossier(nomDossierCopie(genre, date, this.heureCourte(ms), libelle), parentCopies, { ed: espace.edition, type: 'copie', genre, date });
+    for (const f of FICHIERS) {
+      const octets = await this.octets(await this.enveloppe(f, snap.tables, snap.meta, rev));
+      const recu = await drive.envoyer({ id: null, nom: espace.nomCopie(f), parent: dossier.id, octets, props: { ed: espace.edition, type: 'copie-fichier', fichier: f, rev, fmt: FORMAT_ACTUEL, ctx: snap.meta.ctx } });
+      if (!(await this.verifier(octets, recu))) throw new ErreurSauvegarde('verification', 'La copie de sécurité n\'a pas été gardée telle quelle par Drive.');
+    }
+    await drive.majProprietes(dossier.id, { ed: espace.edition, type: 'copie', genre, date, rev });
+    await this.d.base.ecrireMeta({ idsDrive: ids });
+    await this.rafraichirMeta();
+    return dossier.id;
+  }
+  private async envoyerCopieEnAttente(): Promise<void> {
+    const l = await this.d.base.lire('avant-migration', 'copie');
+    const m = await this.rafraichirMeta();
+    if (!l || !m.copieVersionEnAttente) return void (await this.d.base.ecrireMeta({ copieVersionEnAttente: null }));
+    const r = l.meta as { rev: number; vc: number; vt: number };
+    await this.copieDepuisLocal('version', { tables: l.tables as Tables, meta: { ...m, revisionLocale: r.rev, versionContenu: r.vc, versionTraits: r.vt } }, String(l.libelle));
+    await this.d.base.ecrire([{ store: 'avant-migration', supprimer: 'copie' }]);
+    await this.d.base.ecrireMeta({ copieVersionEnAttente: null });
+    await this.rafraichirMeta();
+  }
+  async listerCopies(): Promise<InfoCopie[]> {
+    const l = await this.d.drive.chercher(this.requete(`appProperties has { key='ty' and value='copie' }`));
+    return l.filter((f) => f.props?.type === 'copie' && f.props.rev !== undefined && f.props.genre && f.props.date && !f.corbeille)
+      .map((f) => ({ id: f.id, nom: f.nom, genre: f.props!.genre!, date: f.props!.date!, rev: f.props!.rev!, corbeille: f.corbeille }))
+      .sort((a, b) => (a.nom < b.nom ? 1 : -1));
+  }
+  private async copiesApresEnvoi(rev: number): Promise<void> {
+    if ((await this.rafraichirMeta()).revisionLocale !== rev) return; // des modifications attendent : la copie se fera après le prochain envoi réussi
+    try {
+      const copies = await this.listerCopies();
+      let t = await this.chercher(false);
+      if (!t.serie.complete) return;
+      const ms = this.d.horloge();
+      if (copieDuJourDue(copies, ms, rev)) await this.copieCoteDrive('jour', t);
+      if (copieHebdomadaireDue(copies, ms)) { t = await this.chercher(false); await this.copieCoteDrive('semaine', t); }
+      for (const c of copiesAElaguer(await this.listerCopies(), ms)) await this.d.drive.mettreALaCorbeille(c.id, true);
+    } catch (e) {
+      this.d.journal('copies datées', e); // sans gravité : la copie sera retentée au prochain envoi
+    }
+  }
+  async creerCopieNommee(nom: string): Promise<void> {
+    const libelle = nom.trim();
+    if (!libelle) { this.message = 'Donne un nom à la copie (par exemple « Avant import du semestre »).'; return this.notifier(); }
+    await this.proteger('copie nommée', async () => {
+      if (this.phase !== 'pret') throw new ErreurSauvegarde('hors-ligne', 'La sauvegarde n\'est pas prête : connecte-toi à Google et attends la fin de la recherche de ta sauvegarde.');
+      await this.envoyer({ forcer: true });
+      const t = await this.chercher(false);
+      if (!t.serie.complete) throw new ErreurSauvegarde('copie', 'La sauvegarde Drive n\'est pas à jour : la copie n\'a pas été faite. Réessaie quand l\'indicateur dit « Tout est sauvegardé ».');
+      await this.copieCoteDrive('nommee', t, libelle);
+      this.message = `Copie « ${libelle} » créée sur ton Drive.`;
+    });
+  }
+
+  // ---- export et import (section 2.4, « Fiabilité ») -----------------------------------------------------------
+  async exporterDonnees(): Promise<string> {
+    const { tables, meta } = await this.d.base.instantane();
+    const fichiers: Record<string, Enveloppe> = {};
+    for (const f of FICHIERS) fichiers[f] = await this.enveloppe(f, tables, meta, meta.revisionLocale);
+    const images: Record<string, string> = {};
+    for (const l of tables['images-ajoutees'] ?? []) {
+      if (!l.octets) continue;
+      const o = l.octets instanceof Blob ? new Uint8Array(await l.octets.arrayBuffer()) : new Uint8Array(l.octets as ArrayBuffer);
+      let bin = '';
+      for (let i = 0; i < o.length; i += 0x8000) bin += String.fromCharCode(...o.subarray(i, i + 0x8000));
+      images[String(l.id)] = btoa(bin);
+    }
+    return JSON.stringify({ app: 'revision-pass', export: true, format: FORMAT_ACTUEL, date: new Date(this.d.horloge()).toISOString(), fichiers, images });
+  }
+  // Un import suit exactement les règles d'une restauration : vérifié d'abord, copie de sécurité, révision au-dessus de tout.
+  async importerDonnees(texte: string): Promise<boolean> {
+    let ok = false;
+    await this.proteger('import', async () => {
+      let brut: { app?: unknown; export?: unknown; fichiers?: Record<string, unknown>; images?: Record<string, string> };
+      try { brut = JSON.parse(texte); } catch { throw new ErreurSauvegarde('abime', 'Ce fichier n\'est pas un export de Révision PASS (il est illisible). Rien n\'a été changé.'); }
+      if (brut.app !== 'revision-pass' || brut.export !== true || !brut.fichiers) throw new ErreurSauvegarde('abime', 'Ce fichier n\'est pas un export de Révision PASS. Rien n\'a été changé.');
+      const d: Partial<DonneesLues> = {};
+      for (const f of FICHIERS) {
+        const v = validerEnveloppe(brut.fichiers[f], f);
+        if (!v.ok) throw new ErreurSauvegarde(v.plusRecent ? 'plus-recent' : 'abime', `${v.raison} Rien n'a été changé.`);
+        d[f] = migrerEnveloppe(v.enveloppe);
+      }
+      let images: Map<string, Uint8Array>;
+      try { images = new Map(Object.entries(brut.images ?? {}).map(([k, b64]) => [k, Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))])); } catch { throw new ErreurSauvegarde('abime', 'Les images de ce fichier sont abîmées. Rien n\'a été changé.'); }
+      await this.restaurerDonnees(d as DonneesLues, images);
+      ok = this.blocage === null;
+    });
+    return ok;
+  }
+
+  // Version de test : copie de mes vraies données (lecture seule de la sauvegarde stable, jamais d'écriture dedans).
+  async copierDonneesStables(): Promise<void> {
+    if (this.d.espace.edition !== 'test') return;
+    await this.proteger('copie des données stables', async () => {
+      const q = [`appProperties has { key='app' and value='pass' }`, `appProperties has { key='ed' and value='stable' }`, `appProperties has { key='ty' and value='courant' }`].join(' and ');
+      const trouves = (await this.d.drive.chercher(q)).filter((f) => f.props?.type === 'courant' && f.props.fichier && !f.corbeille);
+      const courants = choisirCourants(trouves.map((t) => ({ f: t.props!.fichier!, t })));
+      const d: Partial<DonneesLues> = {};
+      for (const f of FICHIERS) {
+        const x = courants.choisis[f];
+        if (!x) throw new ErreurSauvegarde('introuvable', 'Aucune sauvegarde de la version stable n\'a été trouvée sur ce compte : rien n\'a été copié.');
+        const e = await this.lireEtVerifier(x.id, f);
+        d[f] = { ...e, tables: effacerIdentifiantsEcriture(e.tables) }; // plus aucun identifiant de ce que la version de test pourrait écrire ou supprimer
+      }
+      await this.restaurerDonnees(d as DonneesLues, undefined, 'stable');
+    });
+  }
+
+  // ---- erreurs -----------------------------------------------------------------------------------------------
+  private async proteger(source: string, f: () => Promise<void>): Promise<void> {
+    try {
+      await f();
+    } catch (e) {
+      this.gererErreur(e, source);
+    }
+  }
+  // true : panne passagère (réessai automatique) ; false : rien à réessayer tout de suite.
+  private gererErreur(e: unknown, source: string): boolean {
+    this.d.journal(`sauvegarde (${source})`, e);
+    if (e instanceof ErreurGoogle) {
+      if (e.classe === 'session') {
+        this.d.sessionExpiree();
+        this.d.mettreEnFile('sauvegarde', () => this.reprendre());
+        this.notifier();
+        return false;
+      }
+      if ((e as { plein?: boolean }).plein) {
+        this.fixerBlocage({ code: 'plein', message: 'Ton Google Drive est plein : libère de la place (drive.google.com, « Stockage »). Tes données restent en sécurité sur cet appareil et l\'envoi sera retenté.', action: 'reessayer' });
+        this.planifierRelance();
+        return true;
+      }
+      if (e.classe === 'passagere') {
+        this.erreurReseau = true;
+        this.planifierRelance();
+        this.notifier();
+        return true;
+      }
+      this.fixerBlocage({ code: 'refus', message: `Google a refusé la sauvegarde (code ${e.statut}). Reconnecte-toi dans Réglages > Compte et Gemini, puis réessaie. Tes données restent en sécurité sur cet appareil.`, action: 'reessayer' });
+      return false;
+    }
+    if (e instanceof ErreurSauvegarde) {
+      this.message = e.message;
+      if (e.code === 'plus-recent') this.fixerBlocage({ code: 'format-recent', message: e.message });
+      else if (e.code === 'verification') this.fixerBlocage({ code: 'verification', message: e.message, action: 'reessayer' });
+      this.notifier();
+      return e.code === 'abime' || e.code === 'introuvable';
+    }
+    if (e instanceof ErreurEdition) {
+      this.d.journal('sauvegarde : fichier d\'une autre version', e);
+      this.fixerBlocage({ code: 'edition', message: e.message, action: 'reessayer' });
+      return false;
+    }
+    if (e instanceof ErreurBase) {
+      this.message = e.message;
+      if (e.code === 'place') this.fixerBlocage({ code: 'place', message: e.message, action: 'reessayer' });
+      this.notifier();
+      return false;
+    }
+    this.message = 'Une erreur inattendue a interrompu la sauvegarde. Tes données restent sur cet appareil. Le détail est dans le journal d\'erreurs (Réglages > Diagnostic et aide).';
+    this.fixerBlocage({ code: 'inattendu', message: this.message, action: 'reessayer' });
+    return false;
+  }
+}

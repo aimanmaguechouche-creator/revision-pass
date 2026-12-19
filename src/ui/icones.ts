@@ -1,5 +1,5 @@
 // Icônes fines d'un seul jeu (Lucide, open source, intégré au projet).
-import { AlignLeft, Calendar, ChartNoAxesColumn, House, Layers, Pencil, Search, Settings, Square, SquareCheck } from 'lucide';
+import { AlignLeft, Calendar, ChartNoAxesColumn, Cloud, CloudAlert, CloudCheck, CloudOff, CloudUpload, House, Layers, Pencil, Search, Settings, Square, SquareCheck } from 'lucide';
 
 type Noeud = [string, Record<string, string>][];
 const JEU: Record<string, Noeud> = {
@@ -13,6 +13,11 @@ const JEU: Record<string, Noeud> = {
   ChartNoAxesColumn: ChartNoAxesColumn as Noeud,
   Settings: Settings as Noeud,
   Search: Search as Noeud,
+  Cloud: Cloud as Noeud,
+  CloudAlert: CloudAlert as Noeud,
+  CloudCheck: CloudCheck as Noeud,
+  CloudOff: CloudOff as Noeud,
+  CloudUpload: CloudUpload as Noeud,
 };
 
 const NS = 'http://www.w3.org/2000/svg';

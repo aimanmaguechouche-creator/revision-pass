@@ -26,6 +26,7 @@ export interface Reglage {
   explication: string;
   gemini?: boolean;
   mots?: string[]; // mots que la recherche doit aussi reconnaître
+  testSeulement?: boolean; // n'existe que dans la version de test
 }
 
 export const REGLAGES: Reglage[] = [
@@ -65,6 +66,57 @@ export const REGLAGES: Reglage[] = [
     mots: ['fichiers', 'drive', 'pdf'],
   },
   {
+    id: 'sauvegarde-etat',
+    rubrique: 'sauvegardes',
+    nom: 'Sauvegarde sur le Drive',
+    explication: 'État de la sauvegarde automatique et envoi immédiat. Ce que tu fais est enregistré tout de suite sur cet appareil, puis envoyé sur ton Drive.',
+    mots: ['drive', 'sauvegarder', 'nuage', 'envoi'],
+  },
+  {
+    id: 'copie-nommee',
+    rubrique: 'sauvegardes',
+    nom: 'Copie nommée',
+    explication: 'Crée à tout moment une copie complète de tes données sur le Drive (« Avant import du semestre »). Elle n\'est jamais supprimée automatiquement.',
+    mots: ['copie', 'nommer', 'sauvegarde'],
+  },
+  {
+    id: 'restaurer',
+    rubrique: 'sauvegardes',
+    nom: 'Restaurer une sauvegarde',
+    explication: 'Liste les copies par date, avec ce qu\'elles contiennent avant de restaurer. Une copie de l\'état actuel est faite juste avant.',
+    mots: ['copie', 'ancienne', 'revenir', 'restauration'],
+  },
+  {
+    id: 'exporter',
+    rubrique: 'sauvegardes',
+    nom: 'Exporter mes données',
+    explication: 'Télécharge un fichier avec toutes tes données, images ajoutées comprises.',
+    mots: ['export', 'télécharger', 'fichier', 'json'],
+  },
+  {
+    id: 'importer',
+    rubrique: 'sauvegardes',
+    nom: 'Importer mes données',
+    explication: 'Remplace tes données par celles d\'un fichier exporté, avec les mêmes règles qu\'une restauration (copie de sécurité d\'abord).',
+    mots: ['import', 'fichier', 'restaurer'],
+  },
+  {
+    id: 'copie-stable',
+    rubrique: 'diagnostic',
+    nom: 'Copier mes vraies données',
+    explication: 'Version de test : copie ta sauvegarde de la version stable (lecture seule, rien n\'est écrit dans la version stable) pour tester avec ton vrai contenu.',
+    mots: ['test', 'copier', 'données', 'stable'],
+    testSeulement: true,
+  },
+  {
+    id: 'effacer-local',
+    rubrique: 'diagnostic',
+    nom: 'Effacer les données locales de cette version',
+    explication: 'Version de test : efface la base et les clés de la version de test seulement, pour vérifier que tout revient depuis le Drive. La version stable n\'est pas touchée.',
+    mots: ['effacer', 'test', 'vider', 'locales'],
+    testSeulement: true,
+  },
+  {
     id: 'version',
     rubrique: 'diagnostic',
     nom: 'Version installée',
@@ -95,13 +147,14 @@ export interface ResultatRecherche {
 }
 
 // Recherche (« podcast », « pénalité ») dans le nom et l'explication des réglages, et dans le titre des rubriques.
-export function chercherReglages(requete: string, reglages: readonly Reglage[] = REGLAGES): ResultatRecherche[] {
+export function chercherReglages(requete: string, reglages: readonly Reglage[] = REGLAGES, test = false): ResultatRecherche[] {
   const mots = sansAccents(requete).split(/\s+/).filter(Boolean);
   if (!mots.length) return [];
   const correspond = (texte: string) => mots.every((m) => sansAccents(texte).includes(m));
   const trouves: ResultatRecherche[] = [];
   for (const r of RUBRIQUES) if (correspond(`${r.titre} ${r.intro}`)) trouves.push({ rubrique: r.id, reglage: null });
   for (const g of reglages) {
+    if (g.testSeulement && !test) continue;
     if (correspond(`${g.nom} ${g.explication} ${(g.mots ?? []).join(' ')}`)) trouves.push({ rubrique: g.rubrique, reglage: g });
   }
   return trouves;

@@ -7,6 +7,7 @@ import {
 import { dormirVraiment, ErreurGoogle, lireCompte, type DepsDrive } from './drive';
 import { consigner } from './journal';
 import { ecrireReglagesGoogle, lireReglagesGoogle, type ReglagesGoogle } from './stockageGoogle';
+import { cleLocale } from './espace';
 
 interface ReponseJeton { access_token?: string; expires_in?: number | string; error?: string }
 interface ClientJeton {
@@ -39,6 +40,13 @@ export const surChangementGoogle = (f: () => void): (() => void) => {
 };
 export const lireEtatGoogle = () => ({ etat, message, compte: reglages.compte, clientId: reglages.clientId, methode: reglages.methode, enCours, enFile: file.size });
 export const getReglagesGoogle = (): ReglagesGoogle => reglages;
+// Après une restauration : relire les réglages enregistrés (le compte lié et le jeton en mémoire restent ceux de l'appareil).
+export function rechargerReglagesGoogle(): void {
+  const lu = lireReglagesGoogle();
+  reglages = { ...lu, compte: reglages.compte ?? lu.compte };
+  if (reglages.clientId !== clientPour) preparerClient();
+  notifier();
+}
 export function modifierReglagesGoogle(f: (r: ReglagesGoogle) => void): void {
   f(reglages);
   ecrireReglagesGoogle(reglages);
@@ -242,11 +250,12 @@ export function installerRenouvellement(): void {
 }
 
 // ---- connexion par redirection (secours, section 2.4) ------------------------------------------------------
-const CLE_STATE = 'pass.google.state';
+const CLE_STATE = cleLocale('pass.google.state');
+const CLE_RETOUR = cleLocale('pass.google.retour');
 function redirigerVersGoogle(choisir: boolean): void {
   const state = crypto.getRandomValues(new Uint32Array(4)).join('-');
   localStorage.setItem(CLE_STATE, state);
-  localStorage.setItem('pass.google.retour', choisir ? 'choix' : 'normal');
+  localStorage.setItem(CLE_RETOUR, choisir ? 'choix' : 'normal');
   const p = new URLSearchParams({
     client_id: reglages.clientId,
     redirect_uri: location.origin + location.pathname,
@@ -267,8 +276,8 @@ export function traiterRetourRedirection(): void {
   if (r.type === 'aucun') return;
   history.replaceState(null, '', location.pathname + location.search);
   localStorage.removeItem(CLE_STATE);
-  const mode = localStorage.getItem('pass.google.retour');
-  localStorage.removeItem('pass.google.retour');
+  const mode = localStorage.getItem(CLE_RETOUR);
+  localStorage.removeItem(CLE_RETOUR);
   if (r.type === 'refus') {
     consigner('connexion Google', new Error(`retour refusé : ${r.raison}`));
     fixer(reglages.compte ? 'expiree' : 'deconnecte', 'La connexion Google n\'a pas abouti. Réessaie.');

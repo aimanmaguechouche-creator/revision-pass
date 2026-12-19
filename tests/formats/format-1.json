@@ -1,0 +1,9 @@
+{
+  "commentaire": "Exemple fictif d'une sauvegarde au format 1 (premier format publié). Ne jamais le modifier : il prouve que ce format se lira toujours.",
+  "contenu": { "app": "revision-pass", "fichier": "contenu", "format": 1, "ed": "stable", "rev": 7, "ctx": "abcd1234", "date": "2026-12-19T10:00:00.000Z", "version": 3,
+    "tables": { "questions": [{ "id": "q1", "t": "Question fictive" }], "flashcards": [{ "id": "f1", "r": "Recto", "v": "Verso" }, { "id": "f2", "r": "Recto 2", "v": "Verso 2" }], "images-ajoutees": [{ "id": "aa", "mime": "image/jpeg" }] } },
+  "traits": { "app": "revision-pass", "fichier": "traits", "format": 1, "ed": "stable", "rev": 7, "ctx": "abcd1234", "date": "2026-12-19T10:00:00.000Z", "version": 2,
+    "tables": { "traits": [{ "id": "t1", "ann": "a1", "traits": [[[0.1, 0.2], [0.2, 0.3]]] }] } },
+  "progression": { "app": "revision-pass", "fichier": "progression", "format": 1, "ed": "stable", "rev": 7, "ctx": "abcd1234", "date": "2026-12-19T10:00:00.000Z", "version": 7, "cv": 3, "tv": 2,
+    "tables": { "lignes": [{ "id": "l1" }], "jours": [{ "id": "j1", "ligne": "l1" }], "reponses": [{ "id": "r1", "question": "q1" }], "niveaux-cartes": [{ "id": "n1", "carte": "f1" }], "reglages": [{ "id": "google", "valeur": { "clientId": "", "methode": "fenetre", "dossiers": [] } }] } }
+}

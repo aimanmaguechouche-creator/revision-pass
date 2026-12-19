@@ -163,7 +163,9 @@ test.describe('dossiers suivis et liste des fichiers (simulés)', () => {
 
   test('session expirée pendant la lecture : la lecture attend, rien n\'est affiché comme « vide », puis reprend après reconnexion', async ({ page }) => {
     let expire = true;
-    await simulerGoogle(page, { compte: MOI, ecartDrive: (u) => (expire && u.pathname.includes('/files') ? 401 : null) });
+    await simulerGoogle(page, { compte: MOI,
+      // seule la lecture du dossier suivi expire ici : la sauvegarde (étape 3) fait ses propres lectures, avec ses propres règles
+      ecartDrive: (u) => (expire && u.pathname.includes('/files') && (u.searchParams.get('q') ?? '').includes(' in parents') ? 401 : null) });
     await connecter(page);
     await page.goto('/#/reglages/cours');
     await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
