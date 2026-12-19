@@ -84,7 +84,7 @@ function blocDiagnostic(): HTMLElement[] {
     copier.addEventListener('click', async () => { etat.textContent = 'Copie en cours…'; await sauvegarde.copierDonneesStables(); etat.textContent = sauvegarde.message || 'Copie terminée : la version de test contient maintenant tes vraies données.'; });
     const effacer = h('button', { class: 'bouton', type: 'button', 'data-effacer-local': '' }, 'Effacer les données locales de cette version');
     // La confirmation est une ligne à part (sous le réglage), pas dans la colonne de droite : la phrase passe à la ligne et ne cache aucun bouton.
-    const confirmer = h('button', { class: 'bouton accent', type: 'button' }, 'Effacer');
+    const confirmer = h('button', { class: 'bouton effacer-danger', type: 'button' }, 'Effacer');
     const annuler = h('button', { class: 'bouton', type: 'button' }, 'Annuler');
     const confirmation = h('div', { class: 'confirmation', role: 'alertdialog', hidden: true, 'data-confirmation-effacer': '' },
       h('p', {}, 'Cela efface la base et les clés de la version de test sur cet appareil (jamais celles de la version stable). Tes sauvegardes sur le Drive ne sont pas touchées. Continuer ?'),

@@ -51,7 +51,9 @@ button, input, textarea { font: inherit; color: inherit; }
 .bouton { border: 1px solid var(--bordure); background: var(--element); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
 .bouton.accent { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); font-weight: 600; }
 /* Exception voulue à la section 4.1 (choix de l'utilisateur) : le bouton de confirmation de l'import est vert, pour ce bouton seulement. */
-.bouton.confirmer-import { background: var(--juste); border-color: var(--juste); color: #08130d; }
+.bouton.confirmer-import { background: #43a06e; border-color: #43a06e; color: #08130d; }
+/* Exception voulue par l'utilisateur (19/12/2026) à la section 4.1, pour ce seul bouton : rouge foncé un peu transparent. */
+.bouton.effacer-danger { background: rgba(170, 44, 40, .8); border-color: rgba(170, 44, 40, .8); color: var(--titre); font-weight: 600; }
 @media (hover: hover) {
   .bouton-icone:hover, .nav-lien:hover, .rubrique-lien:hover { background: var(--element); color: var(--titre); }
   .bouton:hover { border-color: var(--secondaire); }
