@@ -235,7 +235,10 @@ export function installerRenouvellement(): void {
     if (renouvellerAuAppui(contexte)) demanderJeton(); // synchrone : aucun await avant
   }, true);
   window.addEventListener('online', chargerGis);
-  chargerGis();
+  // Chargé en arrière-plan, une fois la page entièrement ouverte : le script de Google ne retarde jamais le démarrage du site.
+  const lancer = (): void => void setTimeout(chargerGis, 0);
+  if (document.readyState === 'complete') lancer();
+  else window.addEventListener('load', lancer, { once: true });
 }
 
 // ---- connexion par redirection (secours, section 2.4) ------------------------------------------------------
