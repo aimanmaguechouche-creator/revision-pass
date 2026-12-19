@@ -405,6 +405,7 @@ export class Sauvegarde {
     }
     const v = validerEnveloppe(brut, f);
     if (!v.ok) throw new ErreurSauvegarde(v.plusRecent ? 'plus-recent' : 'abime', `${v.raison} Rien n'a été changé sur cet appareil.`);
+    this.refuserDonneesDeTest(v.enveloppe, 'sur cet appareil');
     return migrerEnveloppe(v.enveloppe);
   }
   private apercu(d: DonneesLues, t: Trouve): ApercuSauvegarde {
@@ -949,6 +950,11 @@ export class Sauvegarde {
     }
     return JSON.stringify({ app: 'revision-pass', export: true, format: FORMAT_ACTUEL, date: new Date(this.d.horloge()).toISOString(), fichiers, images });
   }
+  // Section 2.3 bis, point 9 : la version stable refuse toute donnée venue de la version de test ; la version de test peut
+  // accepter celles de la stable (avec la confirmation et la copie de sécurité de toute restauration).
+  private refuserDonneesDeTest(e: Enveloppe, lieu: string): void {
+    if (this.d.espace.edition === 'stable' && e.ed === 'test') throw new ErreurSauvegarde('abime', `Ces données viennent de la version de test : la version stable les refuse. Rien n'a été changé${lieu ? ' ' + lieu : ''}.`);
+  }
   // Un import suit exactement les règles d'une restauration : vérifié d'abord, copie de sécurité, révision au-dessus de tout.
   async importerDonnees(texte: string): Promise<boolean> {
     let ok = false;
@@ -960,6 +966,7 @@ export class Sauvegarde {
       for (const f of FICHIERS) {
         const v = validerEnveloppe(brut.fichiers[f], f);
         if (!v.ok) throw new ErreurSauvegarde(v.plusRecent ? 'plus-recent' : 'abime', `${v.raison} Rien n'a été changé.`);
+        this.refuserDonneesDeTest(v.enveloppe, '');
         d[f] = migrerEnveloppe(v.enveloppe);
       }
       let images: Map<string, Uint8Array>;

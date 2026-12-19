@@ -1250,3 +1250,37 @@ describe('corrections issues de la relecture de fin d\'étape', () => {
     expect(idsDrive(m)).toContain('z');
   });
 });
+
+describe('import entre versions (section 2.3 bis, point 9)', () => {
+  it('la version stable refuse un export venant de la version de test, rien n\'est changé ni envoyé', async () => {
+    const m = new Monde();
+    const t = m.contexte('test', { edition: 'test' });
+    await agir(t, jeu(2, 'T'));
+    await t.sauv.demarrer();
+    await t.sauv.confirmerPremiereUtilisation();
+    const exportTest = await t.sauv.exporterDonnees();
+    const s = m.contexte('stable');
+    await agir(s, jeu(3));
+    await s.sauv.demarrer();
+    const avant = await ids(s, 'reponses');
+    const nb = m.drive.journal.length;
+    expect(await s.sauv.importerDonnees(exportTest)).toBe(false);
+    expect(s.sauv.message).toMatch(/version de test.*refuse.*rien n'a été changé/i);
+    expect(await ids(s, 'reponses')).toEqual(avant);
+    expect(nonGet(m.drive, nb)).toEqual([]);
+  });
+  it('la version de test accepte un export de la version stable, avec copie de sécurité d\'abord', async () => {
+    const m = new Monde();
+    const s = m.contexte('stable');
+    await agir(s, jeu(3));
+    await s.sauv.demarrer();
+    const exportStable = await s.sauv.exporterDonnees();
+    const t = m.contexte('test', { edition: 'test' });
+    await agir(t, jeu(2, 'T'));
+    await t.sauv.demarrer();
+    await t.sauv.confirmerPremiereUtilisation();
+    expect(await t.sauv.importerDonnees(exportStable)).toBe(true);
+    expect(await ids(t, 'reponses')).toEqual(await ids(s, 'reponses'));
+    expect((await t.sauv.listerCopies()).filter((c) => c.genre === 'securite')).toHaveLength(1);
+  });
+});
