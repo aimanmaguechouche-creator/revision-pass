@@ -66,8 +66,11 @@ test('première utilisation, sauvegarde, effacement des données locales de la v
   // Diagnostic : effacer les données locales de cette version (jamais l'effacement des données du site dans Safari).
   await page.goto('/#/reglages/diagnostic');
   await page.locator('[data-effacer-local]').click();
+  await page.evaluate(() => { (window as unknown as { __avantEffacement: boolean }).__avantEffacement = true; });
   await page.getByRole('button', { name: 'Effacer', exact: true }).click();
-  await page.waitForLoadState('load');
+  // Le site recharge la page une fois les données effacées : on attend ce rechargement (le repère posé ci-dessus disparaît),
+  // sinon la navigation suivante se croise avec lui (constaté sous WebKit).
+  await page.waitForFunction(() => !(window as unknown as { __avantEffacement?: boolean }).__avantEffacement, undefined, { timeout: 15_000 });
   await expect(page.locator('h1')).toBeVisible();
 
   // Tout est parti d'ici : on se reconnecte, le Drive propose sa sauvegarde, la base vide n'a rien écrasé.
