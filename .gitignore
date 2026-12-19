@@ -1,0 +1,10 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+# Fichiers de test privés et documents de cours : jamais dans ce dépôt public (section 2.2 bis)
+.tmp-tests/
+*.pdf
+.env
+.env.*
+dist-preview/

@@ -1,0 +1,252 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const ONGLETS = ['Accueil', 'Planning', 'Agenda', 'Cours', 'Flashcards', 'QCM', 'Carnet', 'Moyennes'];
+const RUBRIQUES = [
+  'Fonctions par onglet', 'Planning et horaires', 'Matières', 'Mes cours et le Drive', 'Flashcards', 'QCM et examens',
+  'Apparence et animations', 'Audio et voix', 'Tutorat', 'Compte et Gemini', 'Sauvegardes et données', 'Diagnostic et aide',
+];
+const FAUSSE_CLE = 'AIza' + 'z'.repeat(35);
+
+// Remplace le presse-papiers pour lire ce que le site copie (Safari exige un geste : le site l'appelle directement dans le clic).
+async function espionnerPressePapiers(page: Page, refuser = false) {
+  await page.addInitScript((refus) => {
+    (window as unknown as { __copie: string | null }).__copie = null;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: (t: string) => {
+          if (refus) return Promise.reject(new Error('refusé'));
+          (window as unknown as { __copie: string }).__copie = t;
+          return Promise.resolve();
+        },
+      },
+    });
+  }, refuser);
+}
+
+async function provoquerErreur(page: Page, message: string) {
+  await page.evaluate((m) => {
+    setTimeout(() => {
+      throw new Error(m);
+    }, 0);
+  }, message);
+  await page.waitForFunction(() => (localStorage.getItem('pass.journal') ?? '').includes('essai'));
+}
+
+test.describe('navigation', () => {
+  test('ouvre sur l\'accueil, avec 8 boutons visibles qui ouvrent chacun leur onglet', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('h1')).toHaveText('Accueil');
+    const liens = page.locator('.nav-onglets a');
+    await expect(liens).toHaveText(ONGLETS);
+    for (const nom of ONGLETS) {
+      await page.getByRole('link', { name: nom, exact: true }).first().click();
+      await expect(page.locator('h1')).toHaveText(nom);
+      await expect(page.locator('.nav-onglets a[aria-current="page"]')).toHaveText(nom);
+      await expect(page.locator('.vide')).toContainText('vide pour l\'instant');
+    }
+  });
+
+  test('une ancre inconnue ouvre l\'accueil, et le rechargement garde l\'onglet', async ({ page }) => {
+    await page.goto('/#/nimportequoi');
+    await expect(page.locator('h1')).toHaveText('Accueil');
+    await page.goto('/#/qcm');
+    await page.reload();
+    await expect(page.locator('h1')).toHaveText('QCM');
+  });
+
+  for (const [largeur, hauteur] of [[1210, 834], [1920, 1080], [2560, 1440], [800, 834]] as const) {
+    test(`${largeur} × ${hauteur} : aucun débordement, barre visible, zones sans chevauchement`, async ({ page }) => {
+      await page.setViewportSize({ width: largeur, height: hauteur });
+      for (const ancre of ['#/accueil', '#/cours', '#/reglages/diagnostic']) {
+        await page.goto('/' + ancre);
+        await page.waitForSelector('.nav');
+        const mesures = await page.evaluate(() => {
+          const r = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+          const nav = r('.nav');
+          const centre = r('.centre');
+          const boutons = [...document.querySelectorAll('.nav-lien')].map((e) => e.getBoundingClientRect());
+          return {
+            debordeX: document.documentElement.scrollWidth > innerWidth,
+            debordeY: document.documentElement.scrollHeight > innerHeight,
+            navBas: Math.round(nav.bottom), navHaut: Math.round(nav.top), centreBas: Math.round(centre.bottom), hauteurFenetre: innerHeight,
+            boutonsVisibles: boutons.every((b) => b.left >= 0 && b.right <= innerWidth && b.top >= nav.top - 1 && b.bottom <= nav.bottom + 1 && b.width > 0),
+            chevauchement: boutons.some((a, i) => boutons.some((b, j) => i < j && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom && b.top < a.bottom)),
+          };
+        });
+        expect(mesures.debordeX, ancre).toBe(false);
+        expect(mesures.debordeY, ancre).toBe(false);
+        expect(mesures.navBas).toBe(mesures.hauteurFenetre);
+        expect(mesures.centreBas).toBeLessThanOrEqual(mesures.navHaut);
+        expect(mesures.boutonsVisibles, ancre).toBe(true);
+        expect(mesures.chevauchement, ancre).toBe(false);
+      }
+    });
+  }
+
+  test('les noms des boutons disparaissent sous environ 1000 points de large (icônes seules)', async ({ page }) => {
+    await page.setViewportSize({ width: 1210, height: 834 });
+    await page.goto('/');
+    await expect(page.locator('.nav-nom').first()).toBeVisible();
+    await page.setViewportSize({ width: 900, height: 834 });
+    await expect(page.locator('.nav-nom').first()).toBeHidden();
+    await expect(page.getByRole('link', { name: 'Planning', exact: true })).toBeVisible(); // reste accessible par son nom
+  });
+});
+
+test.describe('réglages', () => {
+  test('l\'engrenage ouvre les réglages : 12 rubriques dans l\'ordre, la première ouverte', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Réglages', exact: true }).first().click();
+    await expect(page.locator('.reglages-liste h1')).toHaveText('Réglages');
+    await expect(page.locator('.rubrique-lien')).toHaveText(RUBRIQUES);
+    await expect(page.locator('.rubrique h2')).toHaveText('Fonctions par onglet');
+    await expect(page.locator('.rubrique-lien[aria-current="page"]')).toHaveText('Fonctions par onglet');
+    for (const nom of RUBRIQUES) {
+      await page.locator('.rubriques').getByRole('link', { name: nom, exact: true }).click();
+      await expect(page.locator('.rubrique h2')).toHaveText(nom);
+    }
+  });
+
+  test('l\'icône de réglages de chaque onglet ouvre le groupe de cet onglet', async ({ page }) => {
+    await page.goto('/#/qcm');
+    await page.getByRole('link', { name: 'Réglages de l\'onglet QCM' }).click();
+    await expect(page.locator('.rubrique h2')).toHaveText('Fonctions par onglet');
+    await expect(page.locator('.groupe')).toHaveText('QCM');
+  });
+
+  test('la recherche trouve un réglage quelle que soit sa rubrique, et dit quand il n\'y a rien', async ({ page }) => {
+    await page.goto('/#/reglages/matieres');
+    await page.getByLabel('Chercher un réglage').fill('probleme');
+    await expect(page.locator('.resultats li')).toContainText(['Signaler un problème']);
+    await page.locator('.resultats a').first().click();
+    await expect(page.locator('.rubrique h2')).toHaveText('Diagnostic et aide');
+    await page.goto('/#/reglages');
+    await page.getByLabel('Chercher un réglage').fill('zzzqqq');
+    await expect(page.locator('.vide')).toContainText('Aucun réglage ne correspond à « zzzqqq »');
+  });
+
+  test('« Valeurs par défaut » demande confirmation et ne touche pas aux données', async ({ page }) => {
+    await page.goto('/#/reglages/flashcards');
+    await page.evaluate(() => localStorage.setItem('donnee-test', 'intacte'));
+    await page.getByRole('button', { name: 'Valeurs par défaut' }).click();
+    await expect(page.getByText('Remettre les réglages de cette rubrique')).toBeVisible();
+    await page.getByRole('button', { name: 'Annuler' }).click();
+    await expect(page.getByRole('button', { name: 'Valeurs par défaut' })).toBeVisible();
+    await page.getByRole('button', { name: 'Valeurs par défaut' }).click();
+    await page.getByRole('button', { name: 'Confirmer' }).click();
+    await expect(page.locator('.message').last()).toContainText('rien à remettre');
+    expect(await page.evaluate(() => localStorage.getItem('donnee-test'))).toBe('intacte');
+  });
+
+  test('affiche le numéro et la date de la version', async ({ page }) => {
+    await page.goto('/#/reglages/diagnostic');
+    await expect(page.locator('[data-reglage="version"]')).toContainText(/Version 0\.1\.0 du \d\d\/\d\d\/\d{4}/);
+    await expect(page.locator('.reglages-version')).toContainText('Version 0.1.0');
+  });
+});
+
+test.describe('journal d\'erreurs et « Signaler un problème »', () => {
+  test('journal vide : message clair, et la copie donne un texte avec la version', async ({ page }) => {
+    await espionnerPressePapiers(page);
+    await page.goto('/#/reglages/diagnostic');
+    await expect(page.locator('.journal-bloc .vide')).toHaveText('Aucune erreur enregistrée pour l\'instant.');
+    await expect(page.locator('[data-reglage="journal"]')).toContainText('Aucune erreur');
+    await page.getByRole('button', { name: 'Signaler un problème' }).click();
+    await expect(page.locator('.message').first()).toContainText('Journal copié');
+    const copie = await page.evaluate(() => (window as unknown as { __copie: string }).__copie);
+    expect(copie).toContain('Version 0.1.0');
+    expect(copie).toContain('Aucune erreur enregistrée.');
+  });
+
+  test('une erreur est enregistrée, affichée, copiée, et sans aucun secret', async ({ page }) => {
+    await espionnerPressePapiers(page);
+    await page.goto('/#/cours');
+    await provoquerErreur(page, `essai : échec avec ${FAUSSE_CLE} pour a.b@exemple.fr`);
+    await page.goto('/#/reglages/diagnostic');
+    await expect(page.locator('[data-reglage="journal"]')).toContainText('1 erreur');
+    await expect(page.locator('.journal li')).toContainText('essai : échec');
+    await page.getByRole('button', { name: 'Signaler un problème' }).click();
+    const copie = (await page.evaluate(() => (window as unknown as { __copie: string }).__copie))!;
+    expect(copie).toContain('essai : échec');
+    expect(copie).not.toContain(FAUSSE_CLE);
+    expect(copie).not.toContain('exemple.fr');
+    expect(await page.evaluate(() => localStorage.getItem('pass.journal'))).not.toContain(FAUSSE_CLE);
+  });
+
+  test('une erreur dans une promesse est aussi enregistrée', async ({ page }) => {
+    await page.goto('/');
+    await page.evaluate(() => {
+      void Promise.reject(new Error('essai promesse'));
+    });
+    await page.waitForFunction(() => (localStorage.getItem('pass.journal') ?? '').includes('essai promesse'));
+  });
+
+  test('si la copie est refusée, le journal s\'affiche pour être copié à la main', async ({ page }) => {
+    await espionnerPressePapiers(page, true);
+    await page.goto('/#/reglages/diagnostic');
+    await page.getByRole('button', { name: 'Signaler un problème' }).click();
+    await expect(page.locator('.message').first()).toContainText('copie automatique n\'a pas marché');
+    await expect(page.getByLabel('Journal à copier à la main')).toBeVisible();
+    await expect(page.getByLabel('Journal à copier à la main')).toHaveValue(/Version 0\.1\.0/);
+  });
+
+  test('un texte venu de l\'extérieur s\'affiche comme du texte, jamais comme du HTML', async ({ page }) => {
+    await page.goto('/');
+    await provoquerErreur(page, 'essai <img src=x onerror="window.__pirate=1"><b>gras</b>');
+    await page.goto('/#/reglages/diagnostic');
+    await expect(page.locator('.journal li')).toContainText('<img src=x');
+    expect(await page.locator('.journal img, .journal b').count()).toBe(0);
+    expect(await page.evaluate(() => (window as unknown as { __pirate?: number }).__pirate)).toBeUndefined();
+  });
+});
+
+test.describe('app installable et mises à jour', () => {
+  test('la version stable lie son manifeste et n\'affiche pas de bandeau de test', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('.bandeau-test')).toHaveCount(0);
+    const m = await (await page.request.get('/manifest.webmanifest')).json();
+    expect(m).toMatchObject({ name: 'Révision PASS', start_url: './', scope: './' });
+    await expect(page.locator('link[rel=manifest]')).toHaveAttribute('href', './manifest.webmanifest');
+  });
+
+  test('le service worker s\'installe et le site s\'ouvre hors ligne', async ({ page, context }) => {
+    await page.goto('/#/planning');
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload();
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.locator('h1')).toHaveText('Planning');
+    await page.getByRole('link', { name: 'Agenda', exact: true }).click();
+    await expect(page.locator('h1')).toHaveText('Agenda');
+    await context.setOffline(false);
+  });
+
+  test('le bandeau de mise à jour apparaît quand une autre version est publiée, sans recharger tout seul', async ({ page }) => {
+    await page.goto('/#/cours');
+    await expect(page.locator('.bandeau-maj')).toBeHidden();
+    let rechargements = 0;
+    page.on('framenavigated', () => rechargements++);
+    await page.route('**/version.json*', (route) => route.fulfill({ json: { build: 'autre-version', version: '9.9.9', date: '2027-01-01T00:00:00Z', mode: 'stable' } }));
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(page.locator('.bandeau-maj')).toBeVisible();
+    await expect(page.locator('.bandeau-maj')).toHaveText('Nouvelle version disponible — toucher pour mettre à jour');
+    await page.waitForTimeout(1500);
+    expect(rechargements).toBe(0);
+    await expect(page.locator('h1')).toHaveText('Cours');
+  });
+
+  test('la version de test affiche son bandeau, son nom et sa propre icône', async ({ page }) => {
+    await page.goto('http://localhost:4174/');
+    await expect(page.locator('.bandeau-test')).toHaveText('VERSION DE TEST');
+    await expect(page).toHaveTitle('Révision PASS (TEST)');
+    const m = await (await page.request.get('http://localhost:4174/manifest.webmanifest')).json();
+    expect(m).toMatchObject({ name: 'Révision PASS (TEST)', id: expect.stringMatching(/\/preview\/$/) });
+    await page.goto('http://localhost:4174/#/reglages/diagnostic');
+    await expect(page.locator('[data-reglage="version"]')).toContainText('(test)');
+  });
+});

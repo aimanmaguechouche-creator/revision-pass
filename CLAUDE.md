@@ -1,0 +1,43 @@
+# Site de révision PASS : consignes permanentes
+
+Référence : `docs/cahier-des-charges.md`. Ne jamais le lire en entier.
+- Une étape (sa ligne, son critère de validation, ses sections avec leur portée) : `node scripts/cahier.mjs etape <n>`
+- Une section ou une partie : `node scripts/cahier.mjs section "8.9 bis"`, ou `"2.4:iPad"`
+- Chercher un mot : `node scripts/cahier.mjs cherche <mot>`
+
+## Commandes (sorties courtes par défaut ; `test:prives` et `pdf` arrivent avec les étapes qui les créent)
+- Types : `npm run types`
+- Un fichier de test : `npx vitest run <fichier> --reporter=dot`
+- Tous les tests, en fin d'étape puis après chaque correction : `npm test`
+- Navigateur au format iPad (WebKit ; dans la session cloud sans WebKit : `E2E_BROWSER=chromium npm run e2e`) : `npm run e2e -- <fichier>`
+- Construction : `npm run build`
+
+## Règles permanentes (détail : section 0 du cahier)
+- Priorités : 1) fiabilité (mes données ne se perdent jamais, ce qui marche ne casse pas), 2) site utilisable vite, 3) économie de quota. Une économie ne passe jamais avant la fiabilité.
+- Je suis débutant : je ne code pas et ne débogue pas. Me guider pas à pas, une action par ligne, avec le texte exact des boutons.
+- Début d'étape : vérifier que l'étape précédente (ordre de réalisation, section 14) est fusionnée dans `main` ; sinon, s'arrêter et me le dire.
+- Autonomie : finir l'étape seul, tout vérifier soi-même, regrouper les questions et les alertes de complexité ou de quota dans le compte rendu (jamais de simplification en silence), ne jamais coder à l'aveugle.
+- Même erreur deux fois : changer d'approche ou noter le blocage, jamais de troisième essai identique.
+- Confidentialité : aucun contenu de cours ni PDF dans ce dépôt public ; la clé Gemini n'est jamais dans le code ; aucun autre site GitHub Pages sur ce compte (même origine) (2.2 bis).
+- Sécurité : tout texte venu d'un PDF, de Gemini ou du Drive s'affiche comme du texte, jamais comme du HTML ; pdf.js réglé avec `isEvalSupported: false` (2.4, partie « Code »).
+- Coût : tout gratuit, aucune dépense sans mon accord (2.4). Jamais Fable ni `/fast`.
+- Gemini : quota gratuit serré (environ 20 requêtes par jour pour le modèle principal) ; un quota par modèle, le meilleur modèle d'abord puis par ordre décroissant (2.2), répartition entre modèles, budget du jour, priorités et regroupement des appels : 2.4.
+- Session sur Haiku : petites retouches seulement (section 14). Si la demande touche aux données, à Google, à Gemini ou aux calculs, s'arrêter et me dire de relancer en Sonnet.
+- Données : sécurité absolue (2.3 bis), copie de sécurité avant toute migration, rien n'est effacé.
+- Version de test isolée sous `/preview/` ; publication sur `main` seulement après mon « validé ». La racine se construit toujours depuis `main` ; toute modification de `.github/workflows/` est signalée en tête du compte rendu (2.1 ; données et agenda de la version de test : 2.3 bis, point 9).
+- Fonctions facultatives derrière leur interrupteur, dans le groupe de leur onglet (13.1).
+- Économie : petits morceaux, lectures ciblées, scripts plutôt que lectures, sorties courtes, pas de sur-ingénierie.
+- Bug trouvé : d'abord un test qui le reproduit, puis la correction, et le lister. Ne jamais supprimer, désactiver ou assouplir un test pour qu'il passe. Contradiction du cahier : la signaler avec une proposition.
+- Fin d'étape : tous les tests, relecteur (annexe C du cahier), corrections, puis tous les tests à nouveau.
+- Version stable cassée : la réparer en priorité. Retour arrière par une demande de fusion qui annule, jamais en réécrivant l'historique, et jamais si le format des données a changé (corriger en avant).
+- Du 19 avril au 5 mai 2027 : sur `main`, seulement des corrections de bugs, aucune nouvelle fonction ni changement de format.
+
+## Compte rendu de fin d'étape
+Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; commandes de vérification lancées et leur résultat (une ligne chacune) ; vérifications à faire sur l'iPad (seulement ce que les tests n'ont pas pu prouver) ; questions ; ce que je dois faire.
+
+## État d'avancement
+- Étapes validées : aucune.
+- Étape en cours : étape 1 (projet, publication, PWA, thème, navigation, réglages, journal) terminée, **en attente de validation** (demande de fusion à créer depuis la branche de travail).
+- Pour une session de corrections (étape 1) : `vite.config.ts` (manifeste, service worker, version.json), `src/sw.template.js`, `.github/workflows/publier.yml` et `scripts/ci/`, `src/services/{journal,miseAJour,version}.ts`, `src/domain/{masquage,routes,reglages}.ts`, `src/ui/`, `e2e/app.spec.ts`, `tests/`.
+- Pièges déjà rencontrés : Vite 8 verrouille `vite preview` (option `--bypass-lock` pour deux serveurs) ; `@playwright/test` est figé à 1.63.0 pour correspondre au Chromium préinstallé de la session cloud ; le WebKit de Playwright ne se télécharge pas dans la session (hôtes `cdn.playwright.dev` et `playwright.download.prss.microsoft.com` refusés) ; une fausse clé dans un test se construit à l'exécution (`'AIza' + 'x'.repeat(35)`), sinon le garde-fou de commit bloque.
+

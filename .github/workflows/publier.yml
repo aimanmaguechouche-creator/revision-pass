@@ -1,0 +1,84 @@
+# Vérifie puis publie le site sur GitHub Pages (section 2.1).
+#   - la version STABLE (racine) est toujours construite à partir de `main` ;
+#   - la version de TEST (/preview/) vient de la dernière branche de travail `claude/…` qui contient `main`, ou de `main`.
+# Attention : pour un envoi de branche, GitHub lit CE fichier tel qu'il est dans la branche. Ne le modifier que si une étape le demande.
+name: Vérifier et publier
+
+on:
+  push:
+    branches: ['main', 'claude/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verifier:
+    name: Vérifications
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Types
+        run: npm run types
+      - name: Tests automatiques
+        run: npm test
+      - name: Navigateur WebKit (moteur de Safari)
+        run: npx playwright install --with-deps webkit
+      - name: Tests dans WebKit au format iPad
+        run: npm run e2e
+      - name: Construction
+        run: npm run build
+
+  publier:
+    name: Publication sur GitHub Pages
+    # Si une vérification échoue, rien n'est publié : la version en ligne reste celle d'avant.
+    needs: verifier
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    # Un seul déploiement à la fois ; un envoi en cours n'est jamais interrompu.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Code de l'envoi (pour les scripts de publication)
+        uses: actions/checkout@v4
+        with:
+          path: source
+          fetch-depth: 0
+      - name: Choisir la branche de la version de test
+        id: choix
+        working-directory: source
+        run: echo "ref=$(bash scripts/ci/choisir-preview.sh)" >> "$GITHUB_OUTPUT"
+      - name: Code de main (version stable)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: stable
+      - name: Code de la version de test
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.choix.outputs.ref }}
+          path: preview
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Construire et assembler
+        run: bash source/scripts/ci/assembler.sh stable preview _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Déployer
+        id: deploiement
+        uses: actions/deploy-pages@v4
