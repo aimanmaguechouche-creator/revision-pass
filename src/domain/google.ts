@@ -29,6 +29,25 @@ export function jetonUtilisable(etat: EtatGoogle, expirationMs: number | null, m
   return etat === 'connecte' && expirationMs !== null && expirationMs > maintenantMs;
 }
 
+// ---- jeton gardé entre deux ouvertures de l'app (au plus une fenêtre de connexion par heure) ---------------------
+// Décision de l'utilisateur (CLAUDE.md) : le jeton ne dure qu'environ une heure ; gardé aussi sur l'appareil pendant sa seule heure
+// de vie (jamais dans une sauvegarde), il évite une nouvelle fenêtre à chaque réouverture. Il n'est repris que pour le même compte
+// et le même identifiant client, et pas près de son expiration ; il est effacé dès qu'il expire.
+export interface JetonStocke { jeton: string; expiration: number; permissionId: string; clientId: string }
+export function lireJetonStocke(brut: string | null): JetonStocke | null {
+  if (!brut) return null;
+  try {
+    const o = JSON.parse(brut) as Partial<JetonStocke>;
+    if (typeof o.jeton !== 'string' || !o.jeton || typeof o.expiration !== 'number' || typeof o.permissionId !== 'string' || typeof o.clientId !== 'string') return null;
+    return { jeton: o.jeton, expiration: o.expiration, permissionId: o.permissionId, clientId: o.clientId };
+  } catch {
+    return null;
+  }
+}
+const MARGE_REPRISE_MS = 60_000;
+export const jetonStockeValable = (j: JetonStocke | null, compte: CompteGoogle | null, clientId: string, maintenantMs: number): boolean =>
+  !!j && !!compte && j.permissionId === compte.permissionId && j.clientId === clientId && j.expiration - maintenantMs > MARGE_REPRISE_MS;
+
 export const memeCompte = (lie: CompteGoogle, courant: CompteGoogle): boolean => lie.permissionId === courant.permissionId;
 
 export const messageMauvaisCompte = (lie: CompteGoogle): string =>

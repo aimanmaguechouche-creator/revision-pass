@@ -84,6 +84,27 @@ test.describe('navigation', () => {
     });
   }
 
+  // Section 4.3 : barre fixée en bas, visible en permanence, quelle que soit la position dans la page, sur toutes les pages.
+  // On force le pire cas (la page elle-même devient plus haute que l'écran et défile) : la barre doit rester collée au bas de l'écran.
+  for (const ancre of ['accueil', 'planning', 'agenda', 'cours', 'flashcards', 'qcm', 'carnet', 'moyennes', 'reglages/compte', 'reglages/diagnostic']) {
+    test(`barre de navigation collée au bas de l'écran, même quand la page défile : #/${ancre}`, async ({ page }) => {
+      await page.goto('/#/' + ancre);
+      await page.waitForSelector('.nav');
+      await page.addStyleTag({ content: '.coque { height: 3500px !important; } html, body { overflow: auto !important; height: auto !important; }' });
+      const mesure = () => page.evaluate(() => {
+        const n = document.querySelector('.nav')!.getBoundingClientRect();
+        return { bas: Math.round(n.bottom), haut: Math.round(n.top), fenetre: innerHeight, position: getComputedStyle(document.querySelector('.nav')!).position, defile: scrollY };
+      });
+      for (const y of [0, 700, 1800, 99999]) {
+        await page.evaluate((v) => window.scrollTo(0, v), y);
+        const m = await mesure();
+        expect(m.position, `position à ${y}`).toBe('fixed');
+        expect(m.bas, `bas de la barre quand la page est défilée de ${m.defile}`).toBe(m.fenetre);
+        expect(m.haut).toBeLessThan(m.fenetre);
+      }
+    });
+  }
+
   test('les noms des boutons disparaissent sous environ 1000 points de large (icônes seules)', async ({ page }) => {
     await page.setViewportSize({ width: 1210, height: 834 });
     await page.goto('/');

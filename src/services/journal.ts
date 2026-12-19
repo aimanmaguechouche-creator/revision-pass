@@ -1,6 +1,7 @@
 // Journal d'erreurs simple (section 12 bis) : consultable dans Réglages > Diagnostic et aide,
 // copié par « Signaler un problème ». Les secrets sont masqués à l'écriture et encore à la copie.
 import { masquer } from '../domain/masquage';
+import { cleLocale } from './espace';
 
 export interface EntreeJournal {
   date: string;
@@ -9,7 +10,7 @@ export interface EntreeJournal {
   detail?: string;
 }
 
-const CLE = 'pass.journal';
+const CLE = cleLocale('pass.journal');
 export const MAX_ENTREES = 100;
 const MAX_MESSAGE = 500;
 const MAX_DETAIL = 1500;

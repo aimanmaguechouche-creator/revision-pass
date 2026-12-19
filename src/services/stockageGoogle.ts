@@ -1,6 +1,7 @@
 // Réglages Google gardés dans le navigateur : identifiant client (public), compte lié, dossiers suivis.
 // Le jeton d'accès n'est JAMAIS enregistré : il reste en mémoire (section 2.4).
 import type { CompteGoogle } from '../domain/google';
+import { cleLocale } from './espace';
 import { consigner } from './journal';
 
 export interface DossierSuivi {
@@ -13,7 +14,7 @@ export interface ReglagesGoogle {
   compte: CompteGoogle | null;
   dossiers: DossierSuivi[];
 }
-const CLE = 'pass.google';
+const CLE = cleLocale('pass.google'); // la version de test a ses propres clés (préfixe « preview. »)
 const VIDE: ReglagesGoogle = { clientId: '', methode: 'fenetre', compte: null, dossiers: [] };
 
 export function lireReglagesGoogle(): ReglagesGoogle {

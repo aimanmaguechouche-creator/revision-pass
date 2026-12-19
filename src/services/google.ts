@@ -1,12 +1,14 @@
 // Connexion Google (section 2.4) : jeton en mémoire, compte lié, renouvellement au geste, garde-fou multi-comptes,
 // file d'attente des lectures refusées par une session expirée.
 import {
-  jetonUtilisable, lireRetourRedirection, memeCompte, messageMauvaisCompte, renouvellerAuAppui, SCOPE,
+  jetonStockeValable, jetonUtilisable, lireRetourRedirection, memeCompte, messageMauvaisCompte, renouvellerAuAppui, SCOPE,
   type CompteGoogle, type EtatGoogle,
 } from '../domain/google';
 import { dormirVraiment, ErreurGoogle, lireCompte, type DepsDrive } from './drive';
 import { consigner } from './journal';
 import { ecrireReglagesGoogle, lireReglagesGoogle, type ReglagesGoogle } from './stockageGoogle';
+import { cleLocale } from './espace';
+import { effacerJeton, enregistrerJeton, lireJeton } from './stockageJeton';
 
 interface ReponseJeton { access_token?: string; expires_in?: number | string; error?: string }
 interface ClientJeton {
@@ -32,6 +34,23 @@ const ecouteurs = new Set<() => void>();
 const file = new Map<string, () => Promise<void>>();
 export const maintenant = (): number => Date.now();
 
+// Réouverture de l'app : un jeton encore valable, du même compte et du même identifiant client, est repris (pas de nouvelle fenêtre).
+// Un jeton expiré, d'un autre compte ou d'un autre identifiant client est effacé aussitôt.
+let minuteurEffacement: ReturnType<typeof setTimeout> | null = null;
+function programmerEffacement(expirationMs: number): void {
+  if (minuteurEffacement) clearTimeout(minuteurEffacement);
+  minuteurEffacement = setTimeout(effacerJeton, Math.max(0, Math.min(expirationMs - Date.now(), 2 ** 31 - 1)));
+}
+{
+  const stocke = lireJeton();
+  if (stocke && jetonStockeValable(stocke, reglages.compte, reglages.clientId, Date.now())) {
+    jeton = stocke.jeton;
+    expiration = stocke.expiration;
+    etat = 'connecte';
+    programmerEffacement(stocke.expiration);
+  } else if (stocke) effacerJeton();
+}
+
 const notifier = (): void => ecouteurs.forEach((f) => f());
 export const surChangementGoogle = (f: () => void): (() => void) => {
   ecouteurs.add(f);
@@ -39,8 +58,17 @@ export const surChangementGoogle = (f: () => void): (() => void) => {
 };
 export const lireEtatGoogle = () => ({ etat, message, compte: reglages.compte, clientId: reglages.clientId, methode: reglages.methode, enCours, enFile: file.size });
 export const getReglagesGoogle = (): ReglagesGoogle => reglages;
+// Après une restauration : relire les réglages enregistrés (le compte lié et le jeton en mémoire restent ceux de l'appareil).
+export function rechargerReglagesGoogle(): void {
+  const lu = lireReglagesGoogle();
+  reglages = { ...lu, compte: reglages.compte ?? lu.compte };
+  if (reglages.clientId !== clientPour) preparerClient();
+  notifier();
+}
 export function modifierReglagesGoogle(f: (r: ReglagesGoogle) => void): void {
+  const avant = reglages.clientId;
   f(reglages);
+  if (reglages.clientId !== avant) effacerJeton(); // un jeton n'est valable que pour l'identifiant client qui l'a obtenu
   ecrireReglagesGoogle(reglages);
   if (reglages.clientId !== clientPour) preparerClient();
   notifier();
@@ -168,8 +196,11 @@ export async function adopterJeton(nouveau: string, dureeS: number): Promise<voi
   }
   const lie = reglages.compte;
   const accepter = (): void => {
+    const fin = maintenant() + dureeS * 1000;
     jeton = nouveau;
-    expiration = maintenant() + dureeS * 1000;
+    expiration = fin;
+    enregistrerJeton({ jeton: nouveau, expiration: fin, permissionId: courant.permissionId, clientId: reglages.clientId });
+    programmerEffacement(fin);
   };
   if (!lie || (volontaire && !test)) {
     accepter();
@@ -183,6 +214,7 @@ export async function adopterJeton(nouveau: string, dureeS: number): Promise<voi
   if (!memeCompte(lie, courant)) {
     // aucune lecture ni écriture : jamais de sauvegarde vide ni de J dans le mauvais compte
     expiration = null;
+    effacerJeton();
     echecRecent = true;
     fixer('mauvais-compte', messageMauvaisCompte(lie));
     return;
@@ -205,6 +237,7 @@ export function mettreEnFile(cle: string, tache: () => Promise<void>): void {
 export function signalerSessionExpiree(): void {
   jeton = null;
   expiration = null;
+  effacerJeton();
   if (etat !== 'mauvais-compte') fixer(reglages.compte ? 'expiree' : 'deconnecte');
 }
 async function reprendreFile(): Promise<void> {
@@ -242,11 +275,12 @@ export function installerRenouvellement(): void {
 }
 
 // ---- connexion par redirection (secours, section 2.4) ------------------------------------------------------
-const CLE_STATE = 'pass.google.state';
+const CLE_STATE = cleLocale('pass.google.state');
+const CLE_RETOUR = cleLocale('pass.google.retour');
 function redirigerVersGoogle(choisir: boolean): void {
   const state = crypto.getRandomValues(new Uint32Array(4)).join('-');
   localStorage.setItem(CLE_STATE, state);
-  localStorage.setItem('pass.google.retour', choisir ? 'choix' : 'normal');
+  localStorage.setItem(CLE_RETOUR, choisir ? 'choix' : 'normal');
   const p = new URLSearchParams({
     client_id: reglages.clientId,
     redirect_uri: location.origin + location.pathname,
@@ -267,8 +301,8 @@ export function traiterRetourRedirection(): void {
   if (r.type === 'aucun') return;
   history.replaceState(null, '', location.pathname + location.search);
   localStorage.removeItem(CLE_STATE);
-  const mode = localStorage.getItem('pass.google.retour');
-  localStorage.removeItem('pass.google.retour');
+  const mode = localStorage.getItem(CLE_RETOUR);
+  localStorage.removeItem(CLE_RETOUR);
   if (r.type === 'refus') {
     consigner('connexion Google', new Error(`retour refusé : ${r.raison}`));
     fixer(reglages.compte ? 'expiree' : 'deconnecte', 'La connexion Google n\'a pas abouti. Réessaie.');

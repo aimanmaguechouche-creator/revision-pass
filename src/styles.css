@@ -1,5 +1,6 @@
 /* Thème sombre sobre (section 4.1). Couleurs de la maquette. */
 :root {
+  --hauteur-nav: calc(57px + env(safe-area-inset-bottom));
   --fond: #121417;
   --bloc: #1b1e23;
   --element: #23272d;
@@ -29,6 +30,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .coque {
   display: flex; flex-direction: column; height: 100dvh;
   padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);
+  padding-bottom: var(--hauteur-nav); /* la place de la barre fixée en bas : le contenu défile au-dessus d'elle, jamais dessous */
 }
 .bandeau-test { background: var(--accent); color: var(--sur-accent); font-weight: 600; text-align: center; padding: 3px 8px; font-size: 13px; letter-spacing: .08em; }
 .bandeau-maj-zone { display: contents; }
@@ -39,7 +41,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .bandeau-retour:empty { display: none; }
 
 .centre { flex: 1 1 0; overflow: auto; min-height: 0; outline: none; }
-.bandeau-test, .bandeau-maj, .nav { flex: none; }
+.bandeau-test, .bandeau-maj { flex: none; }
 .ecran { max-width: 1210px; margin: 0 auto; padding: 20px 28px 24px; }
 .entete { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--bordure); }
 .entete h1 { font-size: 26px; }
@@ -48,6 +50,8 @@ button, input, textarea { font: inherit; color: inherit; }
 .bouton-icone { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; color: var(--secondaire); }
 .bouton { border: 1px solid var(--bordure); background: var(--element); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
 .bouton.accent { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); font-weight: 600; }
+/* Exception voulue à la section 4.1 (choix de l'utilisateur) : le bouton de confirmation de l'import est vert, pour ce bouton seulement. */
+.bouton.confirmer-import { background: var(--juste); border-color: var(--juste); color: #08130d; }
 @media (hover: hover) {
   .bouton-icone:hover, .nav-lien:hover, .rubrique-lien:hover { background: var(--element); color: var(--titre); }
   .bouton:hover { border-color: var(--secondaire); }
@@ -57,13 +61,16 @@ button, input, textarea { font: inherit; color: inherit; }
 
 /* Barre fixée en bas : 8 boutons et l'engrenage des réglages (section 4.3). */
 .nav {
-  display: flex; align-items: center; justify-content: center; position: relative; gap: 8px;
-  padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: var(--fond); border-top: 1px solid var(--bordure);
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; height: var(--hauteur-nav); /* fixée au bas de l'écran, visible en permanence (4.3) */
+  padding: 8px calc(12px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+  background: var(--fond); border-top: 1px solid var(--bordure);
 }
 .nav-onglets { display: flex; gap: 6px; justify-content: center; }
 .nav-lien { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 10px; color: var(--secondaire); white-space: nowrap; }
 .nav-lien[aria-current='page'] { color: var(--accent); background: var(--accent-discret); font-weight: 500; }
-.nav-reglages { position: absolute; right: calc(12px + env(safe-area-inset-right)); padding: 9px 11px; }
+.nav-droite { position: absolute; right: calc(12px + env(safe-area-inset-right)); display: flex; align-items: center; gap: 2px; }
+.nav-reglages { padding: 9px 11px; }
 @media (max-width: 1000px) { .nav-nom { display: none; } .nav-lien { padding: 9px 14px; } }
 
 /* Réglages : deux colonnes, comme l'app Réglages de l'iPad (section 13). */
@@ -106,14 +113,15 @@ button, input, textarea { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: no-preference) { .nav-lien, .bouton { transition: background-color .12s, color .12s, border-color .12s; } }
 
 /* Google : connexion, dossiers suivis, liste des fichiers (étape 2) */
-.bandeau-google { display: block; width: 100%; border: 0; border-bottom: 1px solid var(--erreur, var(--accent)); background: var(--accent-discret); color: var(--accent); font-weight: 500; padding: 8px 12px; cursor: pointer; flex: none; }
-.bandeau-google[hidden] { display: none; }
+.bandeau-google, .bandeau-info { display: block; width: 100%; border: 0; border-bottom: 1px solid var(--erreur, var(--accent)); background: var(--accent-discret); color: var(--accent); font-weight: 500; padding: 8px 12px; cursor: pointer; flex: none; }
+.bandeau-google[hidden], .bandeau-info[hidden] { display: none; }
 .champ { font: inherit; color: inherit; background: var(--fond-carte, transparent); border: 1px solid var(--bordure, #8884); border-radius: 8px; padding: 8px 10px; min-width: 260px; max-width: 100%; }
 .bloc-google .message.alerte { color: var(--erreur, #b3261e); }
 .compte-lie { font-weight: 500; word-break: break-all; }
 .compte-statut { color: var(--secondaire); font-size: 14px; }
 .confirmation { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
-.confirmation p { margin: 0; flex: 1 1 320px; }
+.confirmation p { margin: 0; flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+.confirmation[hidden] { display: none; }
 .autorisations { margin: 14px 0; font-size: 14px; color: var(--secondaire); }
 .autorisations summary { cursor: pointer; min-height: 32px; }
 .dossiers { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 8px; }
@@ -123,3 +131,26 @@ button, input, textarea { font: inherit; color: inherit; }
 .fichier { display: grid; gap: 2px; padding: 6px 0; border-bottom: 1px solid var(--bordure, #8882); }
 .fichier-nom { word-break: break-word; }
 .fichier-chemin { font-size: 13px; color: var(--secondaire); word-break: break-word; }
+
+/* Sauvegarde (étape 3) : nuage de la barre du bas, panneau, rubrique « Sauvegardes et données » */
+button.nav-lien { border: 0; background: transparent; font: inherit; cursor: pointer; }
+.nav-nuage { position: relative; padding: 9px 11px; }
+.nav-nuage[data-etat='ok'] { color: var(--juste); }
+.nav-nuage[data-etat='encours'], .nav-nuage[data-etat='attente'], .nav-nuage[data-etat='hors-ligne'] { color: var(--accent); }
+.nav-nuage[data-etat='bloquee'] { color: var(--faux); }
+.nuage-nombre { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--sur-accent); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; }
+.nuage-nombre[hidden] { display: none; }
+.panneau-sauvegarde { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(66px + env(safe-area-inset-bottom)); width: min(440px, calc(100vw - 24px)); max-height: 70vh; overflow: auto; z-index: 20; background: var(--bloc); border: 1px solid var(--bordure); border-radius: 14px; padding: 14px 16px; box-shadow: 0 8px 30px #0008; }
+.panneau-sauvegarde[hidden] { display: none; }
+.panneau-sauvegarde p { margin: 8px 0; }
+.etat-sauvegarde { font-weight: 500; }
+.etat-ok { color: var(--juste); }
+.etat-encours, .etat-attente, .etat-hors-ligne { color: var(--accent); }
+.etat-bloquee { color: var(--faux); }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0; }
+.alertes ul { margin: 6px 0; padding-left: 18px; font-size: 14px; }
+.deux-versions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.copies { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 10px; }
+.copies li { border: 1px solid var(--bordure); border-radius: 10px; padding: 10px 12px; }
+.copie-titre { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+a.bouton { display: inline-block; text-decoration: none; }

@@ -4,6 +4,8 @@ import { appliquerMiseAJour, miseAJourBloquee, miseAJourDisponible, surChangemen
 import { MESSAGE_SESSION_EXPIREE } from '../domain/google';
 import { lireEtatGoogle, reconnecter, surChangementGoogle } from '../services/google';
 import { EST_TEST } from '../services/version';
+import { etatBase, surChangementBase } from '../services/donnees';
+import { creerIndicateur } from './indicateur';
 import { h } from './dom';
 import { icone } from './icones';
 
@@ -19,7 +21,8 @@ export function creerCoque(): Coque {
   const liens = ONGLETS.map((o) =>
     h('a', { class: 'nav-lien', href: `#/${o.id}`, 'data-nav': o.id, 'aria-label': o.titre }, icone(o.icone, 20), h('span', { class: 'nav-nom' }, o.titre)));
   const reglages = h('a', { class: 'nav-lien nav-reglages', href: '#/reglages', 'data-nav': 'reglages', 'aria-label': 'Réglages', title: 'Réglages' }, icone('Settings', 20));
-  const nav = h('nav', { class: 'nav', 'aria-label': 'Navigation principale' }, h('div', { class: 'nav-onglets' }, ...liens), reglages);
+  const indicateur = creerIndicateur();
+  const nav = h('nav', { class: 'nav', 'aria-label': 'Navigation principale' }, h('div', { class: 'nav-onglets' }, ...liens), h('div', { class: 'nav-droite' }, indicateur.bouton, reglages));
 
   // Version de test : bandeau toujours visible, pour ne jamais la confondre avec la version stable.
   const test = EST_TEST ? h('div', { class: 'bandeau-test', role: 'note' }, 'VERSION DE TEST') : null;
@@ -56,7 +59,20 @@ export function creerCoque(): Coque {
   surChangementGoogle(rafraichirGoogle);
   rafraichirGoogle();
 
-  const racine = h('div', { class: 'coque' }, test, bandeauMaj, google, centre, nav);
+  // Base du navigateur : version plus récente qui demande à l'ouvrir, version plus ancienne qui attend, second onglet.
+  const base = h('button', { class: 'bandeau-info', type: 'button', hidden: true, 'data-bandeau-base': '' });
+  base.addEventListener('click', () => { if (etatBase.nouvelleVersion) location.reload(); });
+  const rafraichirBase = (): void => {
+    const texte = etatBase.nouvelleVersion ? 'Nouvelle version : toucher pour recharger'
+      : etatBase.bloquee ? 'Une autre fenêtre du site, plus ancienne, est encore ouverte : ferme-la. En attendant, cette version n\'écrit rien.'
+      : etatBase.lectureSeule;
+    base.hidden = !texte;
+    base.textContent = texte;
+  };
+  surChangementBase(rafraichirBase);
+  rafraichirBase();
+
+  const racine = h('div', { class: 'coque' }, test, bandeauMaj, google, base, centre, indicateur.panneau, nav);
 
   const marquerActif = (page: string): void => {
     for (const a of racine.querySelectorAll<HTMLElement>('[data-nav]')) {

@@ -1,0 +1,167 @@
+// Écriture sur le Drive pour la sauvegarde (section 2.3) : recherche par propriétés et par nom (corbeille comprise),
+// envoi d'un coup ou par morceaux (« resumable » au-delà de 4 Mo), téléchargement, copies côté Drive, corbeille.
+// Chaque appel a un délai maximal : iPadOS peut couper un envoi quand l'app passe en arrière-plan.
+import { attenteAvantEssai, classerErreur } from '../domain/google';
+import { lireProprietes, versProprietes, type FichierTrouve, type Proprietes } from '../domain/sauvegarde';
+import type { Edition } from '../domain/espace';
+import { ErreurGoogle, type DepsDrive } from './drive';
+
+const API = 'https://www.googleapis.com/drive/v3';
+const TELEVERSEMENT = 'https://www.googleapis.com/upload/drive/v3';
+export const SEUIL_MORCEAUX = 4 * 1024 * 1024; // en dessous : un seul envoi ; au-dessus : envoi par morceaux
+export const TAILLE_MORCEAU = 8 * 1024 * 1024; // multiple de 256 Kio, exigé par Drive
+const DELAI_PETIT_MS = 15_000;
+const DELAI_MORCEAU_MS = 60_000;
+const ESSAIS = 3;
+const CHAMPS = 'id,name,mimeType,trashed,modifiedTime,size,parents,appProperties,sha256Checksum,md5Checksum';
+
+export interface MetaDrive extends FichierTrouve {
+  taille: number;
+  sha256?: string;
+  md5?: string;
+}
+interface BrutDrive {
+  id: string; name: string; mimeType?: string; trashed?: boolean; modifiedTime?: string; size?: string; parents?: string[];
+  appProperties?: Record<string, string>; sha256Checksum?: string; md5Checksum?: string;
+}
+const convertir = (b: BrutDrive): MetaDrive => ({
+  id: b.id, nom: b.name, corbeille: !!b.trashed, modifie: b.modifiedTime ?? '', props: lireProprietes(b.appProperties), parents: b.parents,
+  taille: Number(b.size ?? 0), sha256: b.sha256Checksum, md5: b.md5Checksum,
+});
+export const echapper = (t: string): string => t.replaceAll('\\', '\\\\').replaceAll('\'', '\\\'');
+export const MIME_DOSSIER = 'application/vnd.google-apps.folder';
+
+// La version de test ne modifie, ne remplace et ne supprime QUE des fichiers portant l'étiquette « test » (et la stable jamais ceux qui la portent) :
+// l'isolation ne repose pas seulement sur les noms et les recherches (section 2.3 bis, points 5 et 9).
+export class ErreurEdition extends Error {
+  constructor(public id: string) {
+    super('Un fichier du Drive n\'appartient pas à cette version du site : il n\'a pas été touché.');
+  }
+}
+
+export class ClientDrive {
+  private sures = new Set<string>();
+  constructor(private d: DepsDrive, private edition: Edition) {}
+  private async verifier(id: string): Promise<void> {
+    if (this.sures.has(id)) return;
+    const ed = (await this.lireMeta(id)).props?.ed;
+    if (this.edition === 'test' ? ed !== 'test' : ed === 'test') throw new ErreurEdition(id);
+    this.sures.add(id);
+  }
+
+  // Un appel : réessais après une panne passagère, jamais après un refus. Le jeton va dans l'en-tête, jamais dans l'adresse.
+  private async appel(url: string, init: RequestInit & { delai?: number; essais?: number } = {}): Promise<Response> {
+    const { delai = DELAI_PETIT_MS, essais = ESSAIS, ...reste } = init;
+    for (let essai = 0; ; essai++) {
+      const jeton = this.d.jeton();
+      if (!jeton) throw new ErreurGoogle('session', 401, 'Pas de session Google utilisable.');
+      const ctl = new AbortController();
+      const minuteur = setTimeout(() => ctl.abort(), delai);
+      let statut = 0;
+      let raison = '';
+      try {
+        const r = await this.d.fetch(url, { ...reste, signal: ctl.signal, headers: { ...(reste.headers as Record<string, string> | undefined), Authorization: `Bearer ${jeton}` } });
+        if (r.ok || r.status === 308) return r;
+        statut = r.status;
+        raison = await r.text().catch(() => '');
+      } catch {
+        statut = 0; // réseau coupé ou délai dépassé
+      } finally {
+        clearTimeout(minuteur);
+      }
+      if (statut === 403 && /storageQuotaExceeded/i.test(raison)) throw Object.assign(new ErreurGoogle('definitive', 403, 'Ton Drive est plein : libère de la place dans Google Drive.'), { plein: true });
+      const classe = classerErreur(statut, raison);
+      if (classe === 'session') throw new ErreurGoogle('session', statut, 'Session Google expirée.');
+      if (classe === 'definitive') throw Object.assign(new ErreurGoogle('definitive', statut, `Google a refusé la demande (code ${statut}).`), { introuvable: statut === 404 });
+      if (essai + 1 >= essais) throw new ErreurGoogle('passagere', statut, 'Google ne répond pas pour l\'instant.');
+      await this.d.dormir(attenteAvantEssai(essai));
+    }
+  }
+  private async json<T>(url: string, init?: RequestInit & { delai?: number }): Promise<T> {
+    return (await (await this.appel(url, init)).json()) as T;
+  }
+
+  async chercher(q: string): Promise<MetaDrive[]> {
+    const tous: MetaDrive[] = [];
+    let page: string | undefined;
+    do {
+      const p = new URLSearchParams({ q, fields: `nextPageToken,files(${CHAMPS})`, pageSize: '1000', spaces: 'drive', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true' });
+      if (page) p.set('pageToken', page);
+      const o = await this.json<{ files?: BrutDrive[]; nextPageToken?: string }>(`${API}/files?${p}`);
+      tous.push(...(o.files ?? []).map(convertir));
+      page = o.nextPageToken;
+    } while (page);
+    return tous;
+  }
+  async lireMeta(id: string): Promise<MetaDrive> {
+    return convertir(await this.json<BrutDrive>(`${API}/files/${encodeURIComponent(id)}?${new URLSearchParams({ fields: CHAMPS, supportsAllDrives: 'true' })}`));
+  }
+  async creerDossier(nom: string, parent: string | null, props: Proprietes): Promise<MetaDrive> {
+    const corps = { name: nom, mimeType: MIME_DOSSIER, appProperties: versProprietes(props), ...(parent ? { parents: [parent] } : {}) };
+    return convertir(await this.json<BrutDrive>(`${API}/files?${new URLSearchParams({ fields: CHAMPS, supportsAllDrives: 'true' })}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }));
+  }
+  async majProprietes(id: string, props: Proprietes, nom?: string): Promise<MetaDrive> {
+    await this.verifier(id);
+    const corps = { appProperties: versProprietes(props), ...(nom ? { name: nom } : {}) };
+    return convertir(await this.json<BrutDrive>(`${API}/files/${encodeURIComponent(id)}?${new URLSearchParams({ fields: CHAMPS, supportsAllDrives: 'true' })}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }));
+  }
+  async mettreALaCorbeille(id: string, corbeille: boolean): Promise<void> {
+    await this.verifier(id);
+    await this.appel(`${API}/files/${encodeURIComponent(id)}?${new URLSearchParams({ fields: 'id', supportsAllDrives: 'true' })}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: corbeille }) });
+  }
+  async copier(id: string, nom: string, parent: string, props: Proprietes): Promise<MetaDrive> {
+    const corps = { name: nom, parents: [parent], appProperties: versProprietes(props) };
+    return convertir(await this.json<BrutDrive>(`${API}/files/${encodeURIComponent(id)}/copy?${new URLSearchParams({ fields: CHAMPS, supportsAllDrives: 'true' })}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }));
+  }
+  async telecharger(id: string, delai = 30_000): Promise<Uint8Array> {
+    const r = await this.appel(`${API}/files/${encodeURIComponent(id)}?${new URLSearchParams({ alt: 'media', supportsAllDrives: 'true' })}`, { delai });
+    return new Uint8Array(await r.arrayBuffer());
+  }
+
+  // Envoi : crée le fichier (id absent) ou REMPLACE le même fichier par son identifiant (jamais de doublon).
+  async envoyer(o: { id?: string | null; nom: string; parent: string | null; octets: Uint8Array; props: Proprietes; mime?: string }): Promise<MetaDrive> {
+    const mime = o.mime ?? 'application/gzip';
+    if (o.id) await this.verifier(o.id);
+    const meta = { name: o.nom, appProperties: versProprietes(o.props), ...(!o.id && o.parent ? { parents: [o.parent] } : {}) };
+    const champs = new URLSearchParams({ fields: CHAMPS, supportsAllDrives: 'true' });
+    const methode = o.id ? 'PATCH' : 'POST';
+    const chemin = o.id ? `${TELEVERSEMENT}/files/${encodeURIComponent(o.id)}` : `${TELEVERSEMENT}/files`;
+    if (o.octets.length <= SEUIL_MORCEAUX) {
+      const limite = `pass${crypto.randomUUID().replaceAll('-', '')}`;
+      const debut = new TextEncoder().encode(`--${limite}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${limite}\r\nContent-Type: ${mime}\r\n\r\n`);
+      const fin = new TextEncoder().encode(`\r\n--${limite}--`);
+      const corps = new Uint8Array(debut.length + o.octets.length + fin.length);
+      corps.set(debut); corps.set(o.octets, debut.length); corps.set(fin, debut.length + o.octets.length);
+      return convertir(await this.json<BrutDrive>(`${chemin}?${new URLSearchParams({ uploadType: 'multipart' })}&${champs}`, { method: methode, headers: { 'Content-Type': `multipart/related; boundary=${limite}` }, body: corps as BodyInit }));
+    }
+    return this.envoyerParMorceaux(chemin, methode, champs, meta, o.octets, mime);
+  }
+
+  // Envoi par morceaux : reprend où il s'était arrêté après une coupure (Drive dit combien d'octets il a reçus).
+  private async envoyerParMorceaux(chemin: string, methode: string, champs: URLSearchParams, meta: object, octets: Uint8Array, mime: string): Promise<MetaDrive> {
+    const debut = await this.appel(`${chemin}?${new URLSearchParams({ uploadType: 'resumable' })}&${champs}`, {
+      method: methode, headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(octets.length) }, body: JSON.stringify(meta),
+    });
+    const session = debut.headers.get('Location');
+    if (!session) throw new ErreurGoogle('definitive', 200, 'Google n\'a pas ouvert l\'envoi par morceaux.');
+    let envoye = 0;
+    let pannes = 0;
+    while (envoye < octets.length) {
+      const fin = Math.min(envoye + TAILLE_MORCEAU, octets.length);
+      try {
+        const r = await this.appel(session, { method: 'PUT', delai: DELAI_MORCEAU_MS, essais: 1, // jamais deux fois le même morceau à l'aveugle : après une coupure on demande à Drive où il en est
+           headers: { 'Content-Range': `bytes ${envoye}-${fin - 1}/${octets.length}`, 'Content-Type': mime }, body: octets.slice(envoye, fin) as BodyInit });
+        if (r.status === 308) { envoye = fin; continue; }
+        return convertir((await r.json()) as BrutDrive);
+      } catch (e) {
+        if (!(e instanceof ErreurGoogle) || e.classe !== 'passagere' || ++pannes > 3) throw e;
+        // coupure : on demande à Drive où il en est, puis on reprend à cet endroit
+        const etat = await this.appel(session, { method: 'PUT', delai: DELAI_PETIT_MS, headers: { 'Content-Range': `bytes */${octets.length}` } });
+        if (etat.status !== 308) return convertir((await etat.json()) as BrutDrive); // l'envoi était en fait terminé
+        const plage = /bytes=0-(\d+)/.exec(etat.headers.get('Range') ?? '');
+        envoye = plage ? Number(plage[1]) + 1 : 0;
+      }
+    }
+    throw new ErreurGoogle('definitive', 200, 'L\'envoi par morceaux s\'est terminé sans réponse de Google.');
+  }
+}
