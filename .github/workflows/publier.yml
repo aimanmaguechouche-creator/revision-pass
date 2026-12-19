@@ -1,6 +1,6 @@
 # Vérifie puis publie le site sur GitHub Pages (section 2.1).
 #   - la version STABLE (racine) est toujours construite à partir de `main` ;
-#   - la version de TEST (/preview/) vient de la dernière branche de travail `claude/…` qui contient `main`, ou de `main`.
+#   - la version de TEST (/preview/) vient de la branche envoyée si c'est une branche `claude/…` qui contient `main` (elle vient d'être vérifiée), sinon de `main`.
 # Attention : pour un envoi de branche, GitHub lit CE fichier tel qu'il est dans la branche. Ne le modifier que si une étape le demande.
 name: Vérifier et publier
 
@@ -59,7 +59,9 @@ jobs:
       - name: Choisir la branche de la version de test
         id: choix
         working-directory: source
-        run: echo "ref=$(bash scripts/ci/choisir-preview.sh)" >> "$GITHUB_OUTPUT"
+        run: echo "ref=$(bash scripts/ci/choisir-preview.sh "$BRANCHE")" >> "$GITHUB_OUTPUT"
+        env:
+          BRANCHE: ${{ github.ref_name }}
       - name: Code de main (version stable)
         uses: actions/checkout@v4
         with:

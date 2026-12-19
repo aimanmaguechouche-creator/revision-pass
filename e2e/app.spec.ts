@@ -210,7 +210,26 @@ test.describe('app installable et mises à jour', () => {
     await expect(page.locator('link[rel=manifest]')).toHaveAttribute('href', './manifest.webmanifest');
   });
 
-  test('le service worker s\'installe et le site s\'ouvre hors ligne', async ({ page, context }) => {
+  test('le service worker met en cache le minimum pour ouvrir le site', async ({ page }) => {
+    await page.goto('/#/planning');
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    const fichiers = await page.evaluate(async () => {
+      for (let i = 0; i < 40 && !(await caches.keys()).length; i++) await new Promise((r) => setTimeout(r, 250));
+      const noms = await caches.keys();
+      const cache = await caches.open(noms[0]!);
+      return { noms, urls: (await cache.keys()).map((r) => new URL(r.url).pathname) };
+    });
+    expect(fichiers.noms).toEqual(['pass-stable-e2e-stable']);
+    expect(fichiers.urls.some((u) => u.endsWith('.js'))).toBe(true);
+    expect(fichiers.urls.some((u) => u.endsWith('.css'))).toBe(true);
+    expect(fichiers.urls.some((u) => u.endsWith('.woff2'))).toBe(true);
+    expect(fichiers.urls.some((u) => u.endsWith('/manifest.webmanifest'))).toBe(true);
+  });
+
+  // Playwright ne sait pas simuler le hors ligne sous WebKit (le rechargement échoue avant que le service worker réponde) :
+  // ce contrôle tourne sur Chromium, et sur l'iPad (liste de vérifications) pour Safari.
+  test('le site s\'ouvre hors ligne', async ({ page, context, browserName }) => {
+    test.skip(browserName === 'webkit', 'limite de Playwright sous WebKit : à vérifier sur l\'iPad');
     await page.goto('/#/planning');
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload();
@@ -237,6 +256,25 @@ test.describe('app installable et mises à jour', () => {
     await expect(page.locator('.bandeau-maj')).toHaveText('Nouvelle version disponible — toucher pour mettre à jour');
     await page.waitForTimeout(1500);
     expect(rechargements).toBe(0);
+    await expect(page.locator('h1')).toHaveText('Cours');
+  });
+
+  test('toucher le bandeau sans nouvelle version prête n\'efface rien et explique quoi faire', async ({ page }) => {
+    test.setTimeout(30_000);
+    await page.goto('/#/cours');
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    // La réponse est simulée dans la page : l'interception réseau de Playwright ne voit pas les pages contrôlées par un service worker sous WebKit.
+    await page.evaluate(() => {
+      const vrai = window.fetch.bind(window);
+      window.fetch = (entree, options) =>
+        String(entree).includes('version.json')
+          ? Promise.resolve(new Response(JSON.stringify({ build: 'autre-version' }), { status: 200 }))
+          : vrai(entree, options);
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.locator('.bandeau-maj').click();
+    await expect(page.locator('.bandeau-retour')).toContainText('pas encore prête', { timeout: 20_000 });
     await expect(page.locator('h1')).toHaveText('Cours');
   });
 

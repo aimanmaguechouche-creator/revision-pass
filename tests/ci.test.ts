@@ -17,7 +17,7 @@ const commit = (msg: string) => {
   git('add -A');
   git(`commit -q -m ${msg}`);
 };
-const choisir = () => execFileSync('bash', [script], { cwd: depot, encoding: 'utf8' }).trim();
+const choisir = (envoyee: string) => execFileSync('bash', [script, envoyee], { cwd: depot, encoding: 'utf8' }).trim();
 
 describe('branche de la version de test', () => {
   afterAll(() => rmSync(racine, { recursive: true, force: true }));
@@ -27,28 +27,32 @@ describe('branche de la version de test', () => {
     // Les « branches distantes » sont simulées par des références origin/…
     const publier = (nom: string) => git(`update-ref refs/remotes/origin/${nom} HEAD`);
     publier('main');
-    expect(choisir()).toBe('main'); // aucune branche de travail
+    expect(choisir('main')).toBe('main');
 
     git('checkout -q -b claude/a');
     commit('a1');
     publier('claude/a');
-    expect(choisir()).toBe('claude/a');
+    expect(choisir('claude/a')).toBe('claude/a');
+    expect(choisir('main')).toBe('main'); // un envoi sur main ne publie jamais une branche non vérifiée dans ce déroulé
 
     git('checkout -q main');
     git('checkout -q -b claude/b');
     commit('b1');
     publier('claude/b');
-    expect(choisir()).toBe('claude/b'); // la plus récente
+    expect(choisir('claude/b')).toBe('claude/b');
 
-    // « Squash and merge » de b dans main : main avance, sans rattacher b ni a.
+    // « Squash and merge » de b dans main : main avance, sans rattacher a ni b.
     git('checkout -q main');
     commit('squash-b');
     publier('main');
-    expect(choisir()).toBe('main'); // a et b ne contiennent plus main : on ne revient jamais en arrière
+    expect(choisir('claude/b')).toBe('main'); // une branche qui ne contient plus main : on ne revient jamais en arrière
+    expect(choisir('claude/a')).toBe('main');
+    expect(choisir('feature/x')).toBe('main'); // branche hors du schéma claude/
 
     git('checkout -q -b claude/c');
     commit('c1');
     publier('claude/c');
-    expect(choisir()).toBe('claude/c');
+    expect(choisir('claude/c')).toBe('claude/c');
+    expect(choisir('claude/inexistante')).toBe('main');
   });
 });

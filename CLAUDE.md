@@ -9,7 +9,7 @@ Référence : `docs/cahier-des-charges.md`. Ne jamais le lire en entier.
 - Types : `npm run types`
 - Un fichier de test : `npx vitest run <fichier> --reporter=dot`
 - Tous les tests, en fin d'étape puis après chaque correction : `npm test`
-- Navigateur au format iPad (WebKit ; dans la session cloud sans WebKit : `E2E_BROWSER=chromium npm run e2e`) : `npm run e2e -- <fichier>`
+- Navigateur WebKit au format iPad : `npm run e2e -- <fichier>` (repli Chromium : `E2E_BROWSER=chromium`)
 - Construction : `npm run build`
 
 ## Règles permanentes (détail : section 0 du cahier)
@@ -39,5 +39,5 @@ Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; 
 - Étapes validées : aucune.
 - Étape en cours : étape 1 (projet, publication, PWA, thème, navigation, réglages, journal) terminée, **en attente de validation** (demande de fusion à créer depuis la branche de travail).
 - Pour une session de corrections (étape 1) : `vite.config.ts` (manifeste, service worker, version.json), `src/sw.template.js`, `.github/workflows/publier.yml` et `scripts/ci/`, `src/services/{journal,miseAJour,version}.ts`, `src/domain/{masquage,routes,reglages}.ts`, `src/ui/`, `e2e/app.spec.ts`, `tests/`.
-- Pièges déjà rencontrés : Vite 8 verrouille `vite preview` (option `--bypass-lock` pour deux serveurs) ; `@playwright/test` est figé à 1.63.0 pour correspondre au Chromium préinstallé de la session cloud ; le WebKit de Playwright ne se télécharge pas dans la session (hôtes `cdn.playwright.dev` et `playwright.download.prss.microsoft.com` refusés) ; une fausse clé dans un test se construit à l'exécution (`'AIza' + 'x'.repeat(35)`), sinon le garde-fou de commit bloque.
+- Pièges déjà rencontrés : Vite 8 verrouille `vite preview` (option `--bypass-lock` pour deux serveurs) ; `@playwright/test` est figé à 1.63.0 pour correspondre au Chromium préinstallé de la session cloud ; WebKit dans une session cloud : autoriser `cdn.playwright.dev` et `playwright.download.prss.microsoft.com` (environnement « Révision PASS (WebKit pour les tests) »), puis `npx playwright install webkit` et `npx playwright install-deps webkit` ; sous WebKit, Playwright ne simule pas le hors ligne ni l'interception réseau d'une page contrôlée par un service worker ; une fausse clé dans un test se construit à l'exécution (`'AIza' + 'x'.repeat(35)`), sinon le garde-fou de commit bloque.
 
