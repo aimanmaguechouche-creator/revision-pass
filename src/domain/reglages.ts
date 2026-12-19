@@ -30,6 +30,41 @@ export interface Reglage {
 
 export const REGLAGES: Reglage[] = [
   {
+    id: 'google-client',
+    rubrique: 'compte',
+    nom: 'Identifiant client Google',
+    explication: 'L\'identifiant public créé dans Google Cloud (il se termine par « .apps.googleusercontent.com »). Ce n\'est pas un secret.',
+    mots: ['oauth', 'google cloud', 'client'],
+  },
+  {
+    id: 'google-compte',
+    rubrique: 'compte',
+    nom: 'Connexion Google (Drive, Agenda)',
+    explication: 'Le compte lié, la connexion et le changement de compte. Le site refuse tout autre compte que le compte lié.',
+    mots: ['drive', 'agenda', 'compte', 'connecter', 'connexion', 'se connecter'],
+  },
+  {
+    id: 'google-methode',
+    rubrique: 'compte',
+    nom: 'Méthode de connexion',
+    explication: 'Fenêtre de connexion (par défaut) ou, en secours si elle échoue dans l\'app installée, page Google puis retour sur le site.',
+    mots: ['redirection', 'fenêtre', 'popup'],
+  },
+  {
+    id: 'dossiers-suivis',
+    rubrique: 'cours',
+    nom: 'Dossiers suivis du Drive',
+    explication: 'Colle le lien d\'un dossier du Drive à suivre. Tout le reste du Drive est ignoré, et le site ne modifie jamais tes fichiers.',
+    mots: ['drive', 'dossier', 'lien', 'suivre'],
+  },
+  {
+    id: 'liste-fichiers',
+    rubrique: 'cours',
+    nom: 'Fichiers des dossiers suivis',
+    explication: 'Les fichiers trouvés dans tes dossiers suivis, sous-dossiers compris (le semestre 1 est ignoré).',
+    mots: ['fichiers', 'drive', 'pdf'],
+  },
+  {
     id: 'version',
     rubrique: 'diagnostic',
     nom: 'Version installée',

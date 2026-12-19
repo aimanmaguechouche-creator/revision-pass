@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+import { ErreurGoogle, listerFichiers, lireCompte, type DepsDrive } from '../src/services/drive';
+
+type Rep = { status?: number; body?: unknown; texte?: string; reseau?: boolean };
+function faux(routes: (url: URL, n: number) => Rep): { deps: DepsDrive; appels: URL[]; attentes: number[] } {
+  const appels: URL[] = [];
+  const attentes: number[] = [];
+  const deps: DepsDrive = {
+    jeton: () => 'jeton-test',
+    dormir: async (ms) => void attentes.push(ms),
+    fetch: (async (u: string, init?: RequestInit) => {
+      expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer jeton-test');
+      expect(u).not.toContain('jeton-test'); // jamais dans l'adresse
+      const url = new URL(u);
+      appels.push(url);
+      const r = routes(url, appels.length);
+      if (r.reseau) throw new TypeError('réseau coupé');
+      const status = r.status ?? 200;
+      return { ok: status < 300, status, json: async () => r.body, text: async () => r.texte ?? '' } as Response;
+    }) as typeof fetch,
+  };
+  return { deps, appels, attentes };
+}
+const DOSSIER = 'application/vnd.google-apps.folder';
+const parent = (u: URL): string => /'([^']+)' in parents/.exec(u.searchParams.get('q') ?? '')![1]!;
+
+describe('lecture du Drive suivi', () => {
+  it('suit toutes les pages, les sous-dossiers, ignore le S1 et ne boucle pas sur un raccourci vers un parent', () => {
+    const { deps, appels } = faux((u) => {
+      if (u.pathname.endsWith('/files/RACINE')) return { body: { name: 'Biocell', mimeType: DOSSIER } };
+      const p = parent(u);
+      if (p === 'RACINE' && !u.searchParams.get('pageToken')) return { body: { nextPageToken: 'p2', files: [
+        { id: 'a', name: 'a.pdf', mimeType: 'application/pdf' },
+        { id: 'S', name: 'S2', mimeType: DOSSIER },
+        { id: 'S1', name: 'S1', mimeType: DOSSIER },
+      ] } };
+      if (p === 'RACINE') return { body: { files: [{ id: 'b', name: 'b.pdf', mimeType: 'application/pdf', size: '12' }] } };
+      if (p === 'S') return { body: { files: [
+        { id: 'c', name: 'c.pdf', mimeType: 'application/pdf' },
+        { id: 'r', name: 'Retour', mimeType: 'application/vnd.google-apps.shortcut', shortcutDetails: { targetId: 'RACINE', targetMimeType: DOSSIER } },
+      ] } };
+      throw new Error('dossier inattendu ' + p);
+    });
+    return listerFichiers([{ id: 'RACINE' }], deps).then((r) => {
+      expect(r.fichiers.map((f) => f.nom).sort()).toEqual(['a.pdf', 'b.pdf', 'c.pdf']);
+      expect(r.fichiers.find((f) => f.nom === 'c.pdf')!.chemin).toBe('S2');
+      expect(r.fichiers.find((f) => f.nom === 'b.pdf')!.taille).toBe(12);
+      expect(r.noms.RACINE).toBe('Biocell');
+      expect(appels.some((u) => u.searchParams.get('supportsAllDrives') === 'true')).toBe(true);
+      expect(appels.filter((u) => u.searchParams.get('q')?.includes("'RACINE' in parents")).length).toBe(2); // 2 pages, pas de boucle
+    });
+  });
+
+  it('refuse un lien qui n\'est pas un dossier', async () => {
+    const { deps } = faux(() => ({ body: { name: 'x.pdf', mimeType: 'application/pdf' } }));
+    await expect(listerFichiers([{ id: 'F' }], deps)).rejects.toMatchObject({ classe: 'definitive' });
+  });
+
+  it('une erreur passagère est retentée avec attente croissante, puis réussit', async () => {
+    let n = 0;
+    const { deps, attentes } = faux((u) => {
+      if (u.pathname.endsWith('/files/R')) return { body: { name: 'R', mimeType: DOSSIER } };
+      return ++n < 3 ? { status: n === 1 ? 429 : 503 } : { body: { files: [{ id: 'a', name: 'a.pdf', mimeType: 'application/pdf' }] } };
+    });
+    const r = await listerFichiers([{ id: 'R' }], deps);
+    expect(r.fichiers).toHaveLength(1);
+    expect(attentes).toEqual([1000, 2000]);
+  });
+
+  it('réseau coupé ou 5xx persistant : erreur, jamais une liste vide', async () => {
+    const { deps } = faux(() => ({ reseau: true }));
+    await expect(listerFichiers([{ id: 'R' }], deps)).rejects.toMatchObject({ classe: 'passagere' });
+    const b = faux((u) => (u.pathname.endsWith('/files/R') ? { body: { name: 'R', mimeType: DOSSIER } } : { status: 500 }));
+    await expect(listerFichiers([{ id: 'R' }], b.deps)).rejects.toBeInstanceOf(ErreurGoogle);
+  });
+
+  it('401 : erreur de session tout de suite, sans nouvel essai', async () => {
+    const { deps, appels } = faux(() => ({ status: 401 }));
+    await expect(listerFichiers([{ id: 'R' }], deps)).rejects.toMatchObject({ classe: 'session' });
+    expect(appels).toHaveLength(1);
+  });
+
+  it('sans jeton utilisable, aucun appel n\'est fait', async () => {
+    const { deps, appels } = faux(() => ({ body: {} }));
+    await expect(listerFichiers([{ id: 'R' }], { ...deps, jeton: () => null })).rejects.toMatchObject({ classe: 'session' });
+    expect(appels).toHaveLength(0);
+  });
+
+  it('lit l\'adresse e-mail et l\'identifiant du compte', async () => {
+    const { deps, appels } = faux(() => ({ body: { user: { emailAddress: 'a@gmail.com', permissionId: '42' } } }));
+    expect(await lireCompte(deps)).toEqual({ email: 'a@gmail.com', permissionId: '42' });
+    expect(appels[0]!.pathname).toBe('/drive/v3/about');
+  });
+
+  it('un raccourci vers un fichier est enregistré avec l\'identifiant du fichier visé, une seule fois', async () => {
+    const { deps } = faux((u) => {
+      if (u.pathname.endsWith('/files/R')) return { body: { name: 'R', mimeType: DOSSIER } };
+      return { body: { files: [
+        { id: 'raccourci', name: 'Lien vers cours.pdf', mimeType: 'application/vnd.google-apps.shortcut', shortcutDetails: { targetId: 'vrai', targetMimeType: 'application/pdf' } },
+        { id: 'vrai', name: 'cours.pdf', mimeType: 'application/pdf' },
+      ] } };
+    });
+    const r = await listerFichiers([{ id: 'R' }], deps);
+    expect(r.fichiers.map((f) => f.id)).toEqual(['vrai']);
+  });
+});
