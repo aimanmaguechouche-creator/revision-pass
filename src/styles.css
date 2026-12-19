@@ -50,6 +50,8 @@ button, input, textarea { font: inherit; color: inherit; }
 .bouton-icone { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; color: var(--secondaire); }
 .bouton { border: 1px solid var(--bordure); background: var(--element); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
 .bouton.accent { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); font-weight: 600; }
+/* Exception voulue à la section 4.1 (choix de l'utilisateur) : le bouton de confirmation de l'import est vert, pour ce bouton seulement. */
+.bouton.confirmer-import { background: var(--juste); border-color: var(--juste); color: #08130d; }
 @media (hover: hover) {
   .bouton-icone:hover, .nav-lien:hover, .rubrique-lien:hover { background: var(--element); color: var(--titre); }
   .bouton:hover { border-color: var(--secondaire); }
@@ -118,7 +120,8 @@ button, input, textarea { font: inherit; color: inherit; }
 .compte-lie { font-weight: 500; word-break: break-all; }
 .compte-statut { color: var(--secondaire); font-size: 14px; }
 .confirmation { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
-.confirmation p { margin: 0; flex: 1 1 320px; }
+.confirmation p { margin: 0; flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+.confirmation[hidden] { display: none; }
 .autorisations { margin: 14px 0; font-size: 14px; color: var(--secondaire); }
 .autorisations summary { cursor: pointer; min-height: 32px; }
 .dossiers { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 8px; }

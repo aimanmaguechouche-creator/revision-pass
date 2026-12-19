@@ -4,7 +4,7 @@ import { md5Hex, sha256Hex, compresser, decompresser } from '../src/domain/empre
 import {
   FICHIERS, FORMAT_ACTUEL, MAX_PROPRIETE, choisirCourants, coherenceVersions, compter, controleIntegrite, copieDuJourDue, copieHebdomadaireDue, copiesAElaguer, dateParis,
   decider, dernierDimancheSoir, effacerIdentifiantsEcriture, estVide, etatSerie, gardeFou, lireProprietes, migrerEnveloppe, repartirTables, revisionApresRestauration,
-  tablesPourFichier, validerEnveloppe, versProprietes, type Enveloppe, type EntreeDecision, type FichierTrouve, type InfoCopie, type Migrations,
+  nomCopieAffiche, texteComptes, tablesPourFichier, validerEnveloppe, versProprietes, type Enveloppe, type EntreeDecision, type FichierTrouve, type InfoCopie, type Migrations,
 } from '../src/domain/sauvegarde';
 
 const env = (o: Partial<Enveloppe> = {}): Enveloppe => ({ app: 'revision-pass', fichier: 'progression', format: 1, ed: 'stable', rev: 1, ctx: 'c', date: '2026-12-19T00:00:00Z', version: 1, tables: {}, ...o });
@@ -232,5 +232,20 @@ describe('version de test : identifiants d\'écriture effacés à la copie des v
   it('ne touche à rien tant qu\'aucun identifiant n\'est déclaré, et ne perd aucune ligne', () => {
     const t = { jours: [{ id: 'j', ligne: 'l', x: 1 }], flashcards: [{ id: 'f' }] };
     expect(effacerIdentifiantsEcriture(t)).toEqual(t);
+  });
+});
+
+describe('textes affichés (accords, heures)', () => {
+  it('« 1 réglage » au singulier, « 2 réglages » au pluriel, et 0 au singulier', () => {
+    expect(texteComptes({ reglages: 1 })).toBe('1 réglage');
+    expect(texteComptes({ reglages: 2, flashcards: 1, reponses: 0 })).toBe('2 réglages, 1 flashcard, 0 réponse');
+    expect(texteComptes({ 'images-ajoutees': 1, lignes: 3, 'niveaux-cartes': 1, jours: 1 })).toBe('1 image ajoutée, 3 lignes du tableau de suivi, 1 niveau de carte, 1 J');
+    expect(texteComptes({})).toBe('aucune donnée (seulement des réglages)');
+  });
+  it('« 22h0 » s\'écrit « 22h00 » dans la liste des copies, sans toucher aux autres heures', () => {
+    expect(nomCopieAffiche('2026-12-19 22h0 — Copie quotidienne')).toBe('2026-12-19 22h00 — Copie quotidienne');
+    expect(nomCopieAffiche('2026-12-19 08h5 — Copie')).toBe('2026-12-19 08h05 — Copie');
+    expect(nomCopieAffiche('2026-12-19 22h30 — Copie')).toBe('2026-12-19 22h30 — Copie');
+    expect(nomCopieAffiche('2026-12-19 22h00 — Copie')).toBe('2026-12-19 22h00 — Copie');
   });
 });

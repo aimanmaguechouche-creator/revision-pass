@@ -83,12 +83,16 @@ function blocDiagnostic(): HTMLElement[] {
     const copier = h('button', { class: 'bouton', type: 'button' }, 'Copier mes vraies données');
     copier.addEventListener('click', async () => { etat.textContent = 'Copie en cours…'; await sauvegarde.copierDonneesStables(); etat.textContent = sauvegarde.message || 'Copie terminée : la version de test contient maintenant tes vraies données.'; });
     const effacer = h('button', { class: 'bouton', type: 'button', 'data-effacer-local': '' }, 'Effacer les données locales de cette version');
-    effacer.addEventListener('click', () => {
-      effacer.replaceWith(h('span', { class: 'confirmation' },
-        h('span', {}, 'Cela efface la base et les clés de la version de test sur cet appareil (jamais celles de la version stable). Tes sauvegardes sur le Drive ne sont pas touchées. Continuer ?'),
-        (() => { const b = h('button', { class: 'bouton accent', type: 'button' }, 'Effacer'); b.addEventListener('click', () => { void effacerDonneesLocalesDeCetteVersion(); }); return b; })()));
-    });
-    outilsTest.push(ligneBloc('copie-stable', copier), ligneBloc('effacer-local', effacer), etat);
+    // La confirmation est une ligne à part (sous le réglage), pas dans la colonne de droite : la phrase passe à la ligne et ne cache aucun bouton.
+    const confirmer = h('button', { class: 'bouton accent', type: 'button' }, 'Effacer');
+    const annuler = h('button', { class: 'bouton', type: 'button' }, 'Annuler');
+    const confirmation = h('div', { class: 'confirmation', role: 'alertdialog', hidden: true, 'data-confirmation-effacer': '' },
+      h('p', {}, 'Cela efface la base et les clés de la version de test sur cet appareil (jamais celles de la version stable). Tes sauvegardes sur le Drive ne sont pas touchées. Continuer ?'),
+      h('div', { class: 'actions' }, confirmer, annuler));
+    effacer.addEventListener('click', () => { confirmation.hidden = false; effacer.hidden = true; });
+    annuler.addEventListener('click', () => { confirmation.hidden = true; effacer.hidden = false; });
+    confirmer.addEventListener('click', () => { void effacerDonneesLocalesDeCetteVersion(); });
+    outilsTest.push(ligneBloc('copie-stable', copier), ligneBloc('effacer-local', effacer), confirmation, etat);
   }
   return [
     ligneReglage(par('version'), texteVersion()),

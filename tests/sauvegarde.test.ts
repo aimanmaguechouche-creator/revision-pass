@@ -1012,6 +1012,7 @@ describe('export et import (section 2.4, « Fiabilité »)', () => {
     expect((await b.sauv.listerCopies()).filter((c) => c.genre === 'securite')).toHaveLength(1); // copie de sécurité d'abord
     const securite = (await b.sauv.listerCopies()).find((c) => c.genre === 'securite')!;
     expect((await b.sauv.apercuCopie(securite.id))?.comptes.reponses).toBe(10);
+    expect(securite.nom).toMatch(/— Avant import$/); // et non « Avant restauration »
     expect(b.sauv.meta!.revisionLocale).toBeGreaterThan(a.sauv.meta!.revisionLocale);
     expect(idsDrive(m)).not.toContain('locale-b'); // devenu la référence sur Drive
   });
@@ -1282,5 +1283,56 @@ describe('import entre versions (section 2.3 bis, point 9)', () => {
     expect(await t.sauv.importerDonnees(exportStable)).toBe(true);
     expect(await ids(t, 'reponses')).toEqual(await ids(s, 'reponses'));
     expect((await t.sauv.listerCopies()).filter((c) => c.genre === 'securite')).toHaveLength(1);
+  });
+});
+
+describe('noms des copies', () => {
+  it('l\'heure a toujours deux chiffres pour les minutes (« 11h00 », pas « 11h0 »)', async () => {
+    const m = new Monde(); // 10:00 UTC = 11:00 à Paris
+    const a = m.contexte('A');
+    await agir(a, jeu(2));
+    await a.sauv.demarrer();
+    const noms = (await a.sauv.listerCopies()).map((c) => c.nom);
+    expect(noms.length).toBeGreaterThan(0);
+    for (const n of noms) expect(n).toMatch(/ \d{2}h\d{2} — /);
+    expect(noms.some((n) => n.includes(' 11h00 — '))).toBe(true);
+  });
+  it('la copie faite avant une restauration s\'appelle « Avant restauration »', async () => {
+    const m = new Monde();
+    const a = m.contexte('A');
+    await agir(a, jeu(2));
+    await a.sauv.demarrer();
+    await a.sauv.creerCopieNommee('Ancienne');
+    const copie = (await a.sauv.listerCopies()).find((c) => c.nom.includes('Ancienne'))!;
+    await a.sauv.restaurerCopie(copie.id);
+    expect((await a.sauv.listerCopies()).filter((c) => c.genre === 'securite').every((c) => /— Avant restauration$/.test(c.nom))).toBe(true);
+  });
+});
+
+describe('indicateur : fin de série et attente de connexion', () => {
+  it('les copies datées qui suivent un envoi ne comptent pas comme « Sauvegarde en cours… » : l\'indicateur passe à « Tout est sauvegardé » dès que les données sont envoyées', async () => {
+    const m = new Monde();
+    const a = m.contexte('A');
+    await agir(a, jeu(2));
+    await a.sauv.demarrer();
+    m.avancer(1); // le lendemain : une copie quotidienne est due après l'envoi
+    await agir(a, [{ store: 'reponses', put: { id: 'z', question: 'q0' } }]);
+    let pendantCopies = '';
+    a.fetchHook = async (url, i, suite) => {
+      if (!pendantCopies && (/\/copy/.test(url) || (i?.method === 'POST' && /\/files\?/.test(url)))) pendantCopies = a.sauv.indicateur().libelle;
+      return suite();
+    };
+    await a.sauv.envoyerMaintenant();
+    expect(pendantCopies).toMatch(/^Tout est sauvegardé/); // la copie est en train de se faire, et l'indicateur dit déjà que c'est fini
+    expect(a.sauv.seriesReussies).toBeGreaterThan(0);
+  });
+  it('des modifications en attente alors que Google n\'est plus connecté : « en attente : reconnecte-toi à Google », pas « en cours »', async () => {
+    const m = new Monde();
+    const a = m.contexte('A');
+    await agir(a, jeu(2));
+    await a.sauv.demarrer();
+    a.etat.jeton = false;
+    await agir(a, [{ store: 'reponses', put: { id: 'z', question: 'q0' } }]);
+    expect(a.sauv.indicateur()).toEqual({ etat: 'attente', libelle: 'Sauvegarde en attente : reconnecte-toi à Google — toucher pour voir' });
   });
 });

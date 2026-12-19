@@ -51,5 +51,6 @@ export const CLES_LOCALES: Record<string, DefinitionMagasin & { pourquoi: string
   'pass.google': { classe: 'jamais', pourquoi: 'copie locale rapide des réglages Google ; la partie à sauvegarder (identifiant client, méthode, dossiers suivis) est recopiée dans le magasin « reglages » ; le compte lié est propre à l\'appareil' },
   'pass.google.state': { classe: 'jamais', pourquoi: 'paramètre state de la connexion par redirection' },
   'pass.google.retour': { classe: 'jamais', pourquoi: 'mode de retour de la connexion par redirection' },
+  'pass.page': { classe: 'jamais', pourquoi: 'dernière page ouverte, pour rouvrir l\'app là où elle était (réouverture, retour de la connexion Google) ; propre à l\'appareil' },
   'pass.journal': { classe: 'jamais', pourquoi: 'journal d\'erreurs de l\'appareil (diagnostic)' },
 };

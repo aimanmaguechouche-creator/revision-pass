@@ -291,6 +291,7 @@ export function dateParis(ms: number): string {
   return `${p.year}-${p.month}-${p.day}`;
 }
 export const heureParis = (ms: number): number => Number(parties(ms).hour);
+export const minuteParis = (ms: number): number => Number(new Intl.DateTimeFormat('en-GB', { timeZone: FUSEAU, minute: '2-digit' }).format(ms));
 // Le dernier dimanche soir (18 h, heure de Paris) écoulé : une copie hebdomadaire est due si aucune n'est datée de ce jour ou après.
 export function dernierDimancheSoir(ms: number): string {
   for (let k = 0; k <= 7; k++) {
@@ -323,6 +324,20 @@ const LIBELLES: Record<GenreCopie, string> = { jour: 'quotidienne', semaine: 'he
 export const libelleGenre = (g: GenreCopie): string => LIBELLES[g];
 export const nomDossierCopie = (genre: GenreCopie, date: string, heure: string, libelle?: string): string =>
   `${date} ${heure} — ${libelle?.trim() || LIBELLES[genre]}`;
+
+// « 22h0 » (anciennes copies) s'affiche « 22h00 » ; les nouvelles copies sont déjà nommées ainsi.
+export const nomCopieAffiche = (nom: string): string => nom.replace(/\b(\d{2})h(\d)(?!\d)/, '$1h0$2');
+
+// Ce que contient une sauvegarde, en français correct : « 1 réglage », « 2 réglages » (0 et 1 : singulier).
+const NOMS_COMPTES: Record<string, [string, string]> = {
+  questions: ['question', 'questions'], flashcards: ['flashcard', 'flashcards'], 'images-ajoutees': ['image ajoutée', 'images ajoutées'], traits: ['trait', 'traits'],
+  lignes: ['ligne du tableau de suivi', 'lignes du tableau de suivi'], jours: ['J', 'J'], reponses: ['réponse', 'réponses'], 'niveaux-cartes': ['niveau de carte', 'niveaux de cartes'],
+  reglages: ['réglage', 'réglages'], corbeille: ['élément dans la corbeille', 'éléments dans la corbeille'], inconnus: ['donnée d\'une version plus récente', 'données d\'une version plus récente'],
+};
+export function texteComptes(comptes: Record<string, number>): string {
+  const l = Object.entries(comptes).map(([k, n]) => { const noms = NOMS_COMPTES[k]; return `${n} ${noms ? (n >= 2 ? noms[1] : noms[0]) : k}`; });
+  return l.length ? l.join(', ') : 'aucune donnée (seulement des réglages)';
+}
 
 export const dateCourte = (iso: string): string => {
   const [a, m, j] = iso.slice(0, 10).split('-');

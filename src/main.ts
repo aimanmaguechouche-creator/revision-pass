@@ -10,6 +10,7 @@ import { demarrerDonnees } from './services/donnees';
 import { consigner } from './services/journal';
 import { installerRenouvellement, traiterRetourRedirection } from './services/google';
 import { demarrerMiseAJour } from './services/miseAJour';
+import { cleLocale } from './services/espace';
 import { creerCoque } from './ui/coque';
 import { vider } from './ui/dom';
 import { ecranOnglet } from './ui/ecrans';
@@ -18,6 +19,16 @@ import { ecranReglages } from './ui/reglages';
 installerCapture();
 // Retour de la connexion par redirection : lire le jeton et nettoyer l'adresse AVANT de démarrer la navigation.
 traiterRetourRedirection();
+
+// Réouverture de l'app, ou retour de la connexion Google par redirection : l'adresse arrive sans page (rien après le « # »).
+// Le site reprend alors la dernière page ouverte au lieu de revenir à l'Accueil.
+const CLE_PAGE = cleLocale('pass.page');
+const PAGE_VALIDE = /^#\/[a-z0-9/-]+$/i;
+if (!location.hash || location.hash === '#' || location.hash === '#/') {
+  let derniere: string | null = null;
+  try { derniere = localStorage.getItem(CLE_PAGE); } catch { /* stockage indisponible : Accueil */ }
+  if (derniere && PAGE_VALIDE.test(derniere)) history.replaceState(null, '', location.pathname + location.search + derniere);
+}
 
 const coque = creerCoque();
 document.getElementById('app')!.append(coque.racine);
@@ -36,6 +47,7 @@ function afficher(): void {
     coque.centre.append(ecranOnglet(route.page));
   }
   coque.marquerActif(route.page);
+  if (PAGE_VALIDE.test(location.hash)) { try { localStorage.setItem(CLE_PAGE, location.hash); } catch { /* sans importance */ } }
 }
 
 demarrerListe();

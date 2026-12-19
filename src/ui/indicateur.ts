@@ -1,6 +1,6 @@
 // Indicateur de sauvegarde : petite icône de nuage à droite de la barre de navigation (section 2.3), et le panneau qui
 // s'ouvre au toucher : état, « Sauvegarder maintenant », questions du démarrage, conflit, alertes provisoires (12 bis).
-import { dateCourte } from '../domain/sauvegarde';
+import { dateCourte, texteComptes } from '../domain/sauvegarde';
 import { sauvegarde } from '../services/donnees';
 import { changerDeCompte } from '../services/google';
 import type { ApercuSauvegarde } from '../services/sauvegarde';
@@ -8,11 +8,7 @@ import { h, vider } from './dom';
 import { icone } from './icones';
 
 const ICONES = { ok: 'CloudCheck', encours: 'CloudUpload', 'hors-ligne': 'CloudOff', bloquee: 'CloudAlert', attente: 'Cloud' } as const;
-const NOMS_MAGASINS: Record<string, string> = { questions: 'questions', flashcards: 'flashcards', 'images-ajoutees': 'images ajoutées', traits: 'traits', lignes: 'lignes du tableau de suivi', jours: 'J', reponses: 'réponses', 'niveaux-cartes': 'niveaux de cartes', reglages: 'réglages', corbeille: 'éléments dans la corbeille', inconnus: 'données d\'une version plus récente' };
-export function texteApercu(a: ApercuSauvegarde): string {
-  const l = Object.entries(a.comptes).map(([k, n]) => `${n} ${NOMS_MAGASINS[k] ?? k}`);
-  return l.length ? l.join(', ') : 'aucune donnée (seulement des réglages)';
-}
+export const texteApercu = (a: ApercuSauvegarde): string => texteComptes(a.comptes);
 export const dateLongue = (iso: string): string => (iso ? new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso)) : '—');
 
 const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false): HTMLButtonElement => {
@@ -27,9 +23,11 @@ export function creerIndicateur(): { bouton: HTMLElement; panneau: HTMLElement }
   const panneau = h('div', { class: 'panneau-sauvegarde', role: 'dialog', 'aria-label': 'Sauvegarde', hidden: true, 'data-panneau-sauvegarde': '' });
   let ouvert = false;
   let retour = '';
+  let demande: number | null = null; // « Sauvegarder maintenant » demandé : nombre de séries réussies à ce moment-là
 
   const dessinerPanneau = (): void => {
     vider(panneau);
+    if (demande !== null && sauvegarde.seriesReussies > demande) { demande = null; retour = 'C\'est fait : ta sauvegarde est à jour sur le Drive.'; }
     const ind = sauvegarde.indicateur();
     panneau.append(h('p', { class: `etat-sauvegarde etat-${ind.etat}`, role: 'status', 'data-etat-sauvegarde': ind.etat }, ind.libelle));
     if (sauvegarde.message) panneau.append(h('p', { class: 'message' }, sauvegarde.message));
@@ -78,14 +76,23 @@ export function creerIndicateur(): { bouton: HTMLElement; panneau: HTMLElement }
     }
 
     if (p === 'pret') {
-      panneau.append(h('div', { class: 'actions' }, bouton('Sauvegarder maintenant', async () => {
-        retour = 'Sauvegarde en cours…';
+      // Pendant une sauvegarde, le bouton est grisé : un second appui ne ferait rien de plus.
+      const occupe = ind.etat === 'encours' || demande !== null;
+      const b = bouton('Sauvegarder maintenant', () => {
+        if (demande !== null || sauvegarde.indicateur().etat === 'encours') return;
+        demande = sauvegarde.seriesReussies;
+        retour = '';
         dessinerPanneau();
-        await sauvegarde.envoyerMaintenant();
-        const i = sauvegarde.indicateur();
-        retour = i.etat === 'ok' ? 'C\'est fait : ta sauvegarde est à jour sur le Drive.' : '';
-        dessinerPanneau();
-      }, true)));
+        void sauvegarde.envoyerMaintenant().then(() => {
+          if (demande !== null) { // aucune nouvelle série n'a été nécessaire ou n'a abouti : l'état affiché au-dessus dit où l'on en est
+            demande = null;
+            if (sauvegarde.indicateur().etat === 'ok') retour = 'C\'est fait : ta sauvegarde est à jour sur le Drive.';
+            if (ouvert) dessinerPanneau();
+          }
+        });
+      }, true);
+      b.disabled = occupe;
+      panneau.append(h('div', { class: 'actions' }, b));
     }
 
     const alertes = sauvegarde.alertes();

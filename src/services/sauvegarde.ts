@@ -8,7 +8,7 @@ import type { Espace } from '../domain/espace';
 import type { FichierSauvegarde } from '../domain/classement';
 import {
   FICHIERS, FORMAT_ACTUEL, choisirCourants, coherenceVersions, compter, compterParMagasin, controleIntegrite, copieDuJourDue, copieHebdomadaireDue, copiesAElaguer,
-  dateCourte, dateParis, decider, effacerIdentifiantsEcriture, estVide, etatSerie, gardeFou, heureParis, migrerEnveloppe, nomDossierCopie, referencesOrphelines, repartirTables,
+  dateCourte, dateParis, decider, effacerIdentifiantsEcriture, estVide, etatSerie, gardeFou, heureParis, minuteParis, migrerEnveloppe, nomDossierCopie, referencesOrphelines, repartirTables,
   revisionApresRestauration, tablesPourFichier, validerEnveloppe, type Courants, type Decision, type Enveloppe, type FichierTrouve, type GenreCopie, type InfoCopie, type Proprietes, type Tables,
 } from '../domain/sauvegarde';
 import { BaseLocale, ErreurBase, formatPlusRecent, type Meta } from './base';
@@ -65,6 +65,7 @@ export class Sauvegarde {
   blocage: Blocage | null = null;
   meta: Meta | null = null;
   enEnvoi = false;
+  seriesReussies = 0; // nombre de séries envoyées avec succès depuis l'ouverture (l'interface s'en sert pour « C'est fait »)
   erreurReseau = false;
   message = '';
   proposition: { apercu: ApercuSauvegarde; donnees: DonneesLues; trouve: Trouve; revLocale: number } | null = null;
@@ -109,6 +110,7 @@ export class Sauvegarde {
     if (this.phase === 'recherche' || this.phase === 'demarrage') return { etat: 'encours', libelle: 'Recherche de ta sauvegarde…' };
     if (this.enEnvoi) return { etat: 'encours', libelle: 'Sauvegarde en cours…' };
     if ((!this.d.enLigne() || this.erreurReseau) && this.enAttente > 0) return { etat: 'hors-ligne', libelle: `Hors ligne : ${this.enAttente} modification${this.enAttente > 1 ? 's' : ''} en attente` };
+    if (this.enAttente > 0 && this.d.enLigne() && !this.d.jetonUtilisable()) return { etat: 'attente', libelle: 'Sauvegarde en attente : reconnecte-toi à Google — toucher pour voir' };
     if (this.enAttente > 0) return { etat: 'encours', libelle: 'Sauvegarde en cours…' };
     const t = this.meta?.derniereSauvegarde;
     return { etat: 'ok', libelle: t ? `Tout est sauvegardé (${heure(t)})` : 'Tout est sauvegardé' };
@@ -513,7 +515,7 @@ export class Sauvegarde {
 
   // Restaurer une ancienne copie ou importer un fichier : DÉFINITIF (section 2.3). Copie de sécurité d'abord ; la version
   // restaurée reçoit une révision au-dessus de TOUS les numéros existants ; envoi immédiat, avec un marqueur de restauration.
-  async restaurerDonnees(d: DonneesLues, images?: Map<string, Uint8Array>, edImages?: 'stable' | 'test'): Promise<void> {
+  async restaurerDonnees(d: DonneesLues, images?: Map<string, Uint8Array>, edImages?: 'stable' | 'test', libelleSecurite = 'Avant restauration'): Promise<void> {
     await this.proteger('restauration', async () => {
       if (!this.d.jetonUtilisable() || !this.d.enLigne()) throw new ErreurSauvegarde('hors-ligne', 'Il faut être connecté à Google et en ligne pour restaurer : la copie de sécurité de l\'état actuel passe par le Drive. Rien n\'a été changé.');
       await this.enCours?.catch(() => undefined);
@@ -521,11 +523,11 @@ export class Sauvegarde {
       const trouve = await this.chercher(true);
       if (!estVide(snap.tables)) {
         const sansNouveaute = snap.meta.revisionLocale <= snap.meta.revisionEnvoyee;
-        if (sansNouveaute && trouve.serie.complete && !trouve.corbeille) await this.copieCoteDrive('securite', trouve, 'Avant restauration');
-        else await this.copieDepuisLocal('securite', snap, 'Avant restauration');
+        if (sansNouveaute && trouve.serie.complete && !trouve.corbeille) await this.copieCoteDrive('securite', trouve, libelleSecurite);
+        else await this.copieDepuisLocal('securite', snap, libelleSecurite);
       } else if (trouve.serie.complete && !trouve.corbeille) {
         // Navigateur vide mais Drive plein : la restauration écrasera les fichiers du Drive, donc l'état du Drive est copié d'abord.
-        await this.copieCoteDrive('securite', trouve, 'Avant restauration');
+        await this.copieCoteDrive('securite', trouve, libelleSecurite);
       }
       const rev = revisionApresRestauration(trouve.serie.revMax, snap.meta.revisionLocale, snap.meta.revisionEnvoyee);
       const vc = Math.max(snap.meta.versionContenu, d.contenu.version) + 1;
@@ -684,6 +686,12 @@ export class Sauvegarde {
       this.erreurReseau = false;
       this.message = '';
       reussi = true;
+      // Les données sont sur le Drive : l'indicateur repasse à « Tout est sauvegardé » tout de suite. Les copies datées qui suivent
+      // (plusieurs appels Drive) se font en arrière-plan de l'affichage et ne comptent pas comme une sauvegarde en cours.
+      this.enEnvoi = false;
+      this.seriesReussies++;
+      await this.rafraichirMeta();
+      this.notifier();
       await this.copiesApresEnvoi(meta.revisionLocale);
     });
     return reussi;
@@ -850,7 +858,7 @@ export class Sauvegarde {
     return this.dossierSousDossier('copies', 'Copies', 'dossier-copies', ids, parent);
   }
   private heureCourte(ms: number): string {
-    return `${String(heureParis(ms)).padStart(2, '0')}h${new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', minute: '2-digit' }).format(ms)}`;
+    return `${String(heureParis(ms)).padStart(2, '0')}h${String(minuteParis(ms)).padStart(2, '0')}`;
   }
   // Copie faite côté Drive : les fichiers de sauvegarde déjà envoyés sont dupliqués (rien à renvoyer depuis l'iPad).
   private async copieCoteDrive(genre: GenreCopie, t: Trouve, libelle?: string): Promise<string> {
@@ -971,7 +979,7 @@ export class Sauvegarde {
       }
       let images: Map<string, Uint8Array>;
       try { images = new Map(Object.entries(brut.images ?? {}).map(([k, b64]) => [k, Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))])); } catch { throw new ErreurSauvegarde('abime', 'Les images de ce fichier sont abîmées. Rien n\'a été changé.'); }
-      await this.restaurerDonnees(d as DonneesLues, images);
+      await this.restaurerDonnees(d as DonneesLues, images, undefined, 'Avant import');
       ok = this.blocage === null;
     });
     return ok;

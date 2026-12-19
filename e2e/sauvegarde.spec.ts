@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { FauxDrive } from '../tests/aides/fauxDrive';
 
@@ -116,4 +117,106 @@ test('hors ligne : l\'indicateur est orange avec le nombre de modifications en a
   await expect(etat(page)).toContainText('Hors ligne');
   await context.setOffline(false);
   await expect(etat(page)).toContainText('Tout est sauvegardé', { timeout: 20_000 });
+});
+
+async function demarrerPret(page: Page, drive: FauxDrive): Promise<void> {
+  await simuler(page, drive);
+  await connecter(page);
+  await ouvrirPanneau(page);
+  await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
+  await expect(etat(page)).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+}
+
+test('panneau du nuage : « Sauvegarder maintenant » est grisé pendant la sauvegarde, puis le panneau dit que tout est à jour', async ({ page }) => {
+  const drive = new FauxDrive();
+  await demarrerPret(page, drive);
+  await page.waitForTimeout(1500); // les copies du premier envoi se terminent
+  // Drive est tenu fermé : la sauvegarde qui suit une modification reste en cours tant que je ne l'ouvre pas
+  let ouvrir!: () => void;
+  const porte = new Promise<void>((ok) => { ouvrir = ok; });
+  const ancien = drive.fetch;
+  drive.fetch = async (...a) => { await porte; return ancien(...a); };
+  await page.goto('/#/reglages/cours');
+  await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
+  await page.getByRole('button', { name: 'Suivre ce dossier' }).click(); // une modification à sauvegarder
+  await expect(page.locator('.fichier-nom')).toHaveCount(1);
+  await ouvrirPanneau(page);
+  const bouton = page.getByRole('button', { name: 'Sauvegarder maintenant' });
+  await expect(etat(page)).toContainText('Sauvegarde en cours', { timeout: 15_000 });
+  await expect(bouton).toBeDisabled(); // pendant une sauvegarde, le bouton est grisé
+  ouvrir();
+  await expect(etat(page)).toContainText('Tout est sauvegardé', { timeout: 30_000 }); // et le panneau suit la fin de la sauvegarde
+  await expect(page.getByText('Sauvegarde en cours')).toHaveCount(0);
+  await expect(bouton).toBeEnabled();
+  await bouton.click();
+  await expect(page.getByText('C\'est fait : ta sauvegarde est à jour sur le Drive.')).toBeVisible({ timeout: 15_000 });
+});
+
+test('Diagnostic : la confirmation d\'effacement passe à la ligne et laisse voir le bouton « Effacer »', async ({ page }) => {
+  await page.goto('/#/reglages/diagnostic');
+  await page.locator('[data-effacer-local]').click();
+  const confirmation = page.locator('[data-confirmation-effacer]');
+  await expect(confirmation).toBeVisible();
+  const bouton = confirmation.getByRole('button', { name: 'Effacer', exact: true });
+  await expect(bouton).toBeVisible();
+  const l = page.viewportSize()!.width;
+  for (const el of [confirmation, confirmation.locator('p'), bouton, confirmation.getByRole('button', { name: 'Annuler' })]) {
+    const r = (await el.boundingBox())!;
+    expect(r.x).toBeGreaterThanOrEqual(0);
+    expect(r.x + r.width).toBeLessThanOrEqual(l);
+  }
+  expect(await page.evaluate(() => document.querySelector('.reglages-contenu')!.scrollWidth <= document.querySelector('.reglages-contenu')!.clientWidth)).toBe(true);
+  await confirmation.getByRole('button', { name: 'Annuler' }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(page.locator('[data-effacer-local]')).toBeVisible();
+});
+
+test('import : le bouton de confirmation s\'appelle « Confirmer l\'import » et est vert ; la copie de sécurité s\'appelle « Avant import »', async ({ page }) => {
+  const drive = new FauxDrive();
+  await demarrerPret(page, drive);
+  await page.getByRole('button', { name: 'Fermer' }).click(); // le panneau du nuage se ferme
+  await page.goto('/#/reglages/sauvegardes');
+  const lien = page.locator('a[download]');
+  await expect(lien).toBeVisible({ timeout: 10_000 });
+  const [telechargement] = await Promise.all([page.waitForEvent('download'), lien.click()]);
+  const exportTexte = readFileSync((await telechargement.path())!, 'utf8');
+  await page.getByLabel('Fichier à importer').setInputFiles({ name: 'export.json', mimeType: 'application/json', buffer: Buffer.from(exportTexte) });
+  const confirmer = page.getByRole('button', { name: 'Confirmer l\'import' });
+  await expect(confirmer).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Importer', exact: true })).toHaveCount(0);
+  const [fond, bord] = await confirmer.evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).borderColor]);
+  expect(fond).toBe('rgb(76, 175, 122)'); // --juste
+  expect(bord).toBe('rgb(76, 175, 122)');
+  await confirmer.click();
+  await expect(page.getByText('Import terminé')).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Afficher mes copies' }).click();
+  await expect(page.locator('[data-copie]').filter({ hasText: 'Avant import' })).toHaveCount(1);
+  const titres = await page.locator('.copie-titre strong').allInnerTexts();
+  for (const t of titres) expect(t).toMatch(/ \d{2}h\d{2} — /);
+});
+
+test('l\'app rouverte sans adresse de page revient à la dernière page ouverte, pas à l\'Accueil', async ({ page }) => {
+  await page.goto('/#/cours');
+  await expect(page.locator('h1')).toHaveText('Cours');
+  await page.goto('about:blank');
+  await page.goto('/'); // ouverture depuis l'écran d'accueil de l'iPad : aucune page dans l'adresse
+  await expect(page.locator('h1')).toHaveText('Cours');
+  expect(new URL(page.url()).hash).toBe('#/cours');
+  await page.goto('/#/planning'); // une page demandée explicitement reste prioritaire
+  await expect(page.locator('h1')).toHaveText('Planning');
+});
+
+test('retour de la connexion Google par redirection : l\'app revient sur la page où j\'étais, pas sur l\'Accueil', async ({ page }) => {
+  const drive = new FauxDrive();
+  await simuler(page, drive);
+  await page.goto('/#/flashcards');
+  await expect(page.locator('h1')).toHaveText('Flashcards');
+  await page.evaluate(() => {
+    localStorage.setItem('preview.pass.google.state', 'etat-test');
+    localStorage.setItem('preview.pass.google', JSON.stringify({ clientId: 'x', methode: 'redirection', compte: null, dossiers: [] }));
+  });
+  await page.goto('about:blank'); // la vraie connexion quitte le site pour accounts.google.com
+  await page.goto('/#access_token=tokredir&expires_in=3599&state=etat-test&token_type=Bearer'); // Google renvoie sur le site avec le jeton
+  await expect(page.locator('h1')).toHaveText('Flashcards');
+  expect(new URL(page.url()).hash).toBe('#/flashcards');
 });

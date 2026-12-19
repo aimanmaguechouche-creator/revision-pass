@@ -1,5 +1,5 @@
 // Rubrique « Sauvegardes et données » : état, copie nommée, « Restaurer une sauvegarde », export et import.
-import { libelleGenre, type InfoCopie } from '../domain/sauvegarde';
+import { libelleGenre, nomCopieAffiche, type InfoCopie } from '../domain/sauvegarde';
 import { REGLAGES } from '../domain/reglages';
 import { sauvegarde } from '../services/donnees';
 import { h, vider } from './dom';
@@ -12,8 +12,8 @@ export function ligneReglage(id: string, valeur: Node | string, ...actions: (Nod
     h('div', { class: 'reglage-texte' }, h('div', { class: 'reglage-nom' }, g.nom), h('div', { class: 'reglage-explication' }, g.explication)),
     h('div', { class: 'reglage-valeur' }, valeur, ...actions));
 }
-const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false): HTMLButtonElement => {
-  const b = h('button', { class: accent ? 'bouton accent' : 'bouton', type: 'button' }, texte);
+const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false, extra = ''): HTMLButtonElement => {
+  const b = h('button', { class: `${accent ? 'bouton accent' : 'bouton'}${extra ? ' ' + extra : ''}`, type: 'button' }, texte);
   b.addEventListener('click', () => { void f(); });
   return b;
 };
@@ -78,7 +78,7 @@ export function blocSauvegardes(): { element: HTMLElement; nettoyer: () => void 
         zone.append(h('ul', { class: 'copies' }, ...copies.map((c) => {
           const ap = apercus.get(c.id);
           return h('li', { 'data-copie': c.id },
-            h('div', { class: 'copie-titre' }, h('strong', {}, c.nom), h('span', { class: 'mention' }, libelleGenre(c.genre)), c.corbeille ? h('span', { class: 'mention' }, 'corbeille') : null),
+            h('div', { class: 'copie-titre' }, h('strong', {}, nomCopieAffiche(c.nom)), h('span', { class: 'mention' }, libelleGenre(c.genre)), c.corbeille ? h('span', { class: 'mention' }, 'corbeille') : null),
             ap ? h('div', { class: 'message' }, ap) : null,
             aRestaurer === c.id
               ? h('div', { class: 'confirmation', role: 'alertdialog' },
@@ -108,7 +108,7 @@ export function blocSauvegardes(): { element: HTMLElement; nettoyer: () => void 
       const imp = importEnAttente;
       zone.append(h('div', { class: 'confirmation', role: 'alertdialog' },
         h('p', {}, `Importer « ${imp.nom} » remplace tes données actuelles, comme une restauration : une copie de sécurité de l'état actuel est faite d'abord. Continuer ?`),
-        bouton('Importer', async () => { importEnAttente = null; message = 'Import en cours…'; dessiner(); const ok = await sauvegarde.importerDonnees(imp.texte); message = ok ? 'Import terminé : tes données ont été remplacées.' : sauvegarde.message || ''; dessiner(); }, true),
+        bouton('Confirmer l\'import', async () => { importEnAttente = null; message = 'Import en cours…'; dessiner(); const ok = await sauvegarde.importerDonnees(imp.texte); message = ok ? 'Import terminé : tes données ont été remplacées.' : sauvegarde.message || ''; dessiner(); }, true, 'confirmer-import'),
         bouton('Annuler', () => { importEnAttente = null; dessiner(); })));
     }
     if (message || sauvegarde.message) zone.append(h('p', { class: 'message', role: 'status', 'data-message-sauvegardes': '' }, message || sauvegarde.message));
