@@ -36,8 +36,8 @@ Référence : `docs/cahier-des-charges.md`. Ne jamais le lire en entier.
 Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; commandes de vérification lancées et leur résultat (une ligne chacune) ; vérifications à faire sur l'iPad (seulement ce que les tests n'ont pas pu prouver) ; questions ; ce que je dois faire.
 
 ## État d'avancement
-- Étapes validées : 1.
-- Étape en cours : étape 2 (connexion Google, compte lié, dossiers suivis, liste des fichiers) terminée, **en attente de validation** (demande de fusion à créer depuis la branche de travail).
+- Étapes validées : 1, 2 (validée le 19/12/2026 ; à fusionner dans `main` avant l'étape 3).
+- À reprendre plus tard : le refus « Mauvais compte Google » n'a pas pu être vu sur l'iPad (Google bloque l'autre compte avant le site) ; il n'est prouvé que par les tests automatiques.
 - Pour une session de corrections (étape 2) : `src/domain/google.ts`, `src/services/{google,drive,fichiers,stockageGoogle}.ts`, `src/ui/google.ts`, `e2e/google.spec.ts`, `tests/{google,drive,googleService}.test.ts`. Pour l'étape 1 : `vite.config.ts` (manifeste, service worker, version.json), `src/sw.template.js`, `.github/workflows/publier.yml` et `scripts/ci/`, `src/services/{journal,miseAJour,version}.ts`, `src/domain/{masquage,routes,reglages}.ts`, `src/ui/`, `e2e/app.spec.ts`, `tests/`.
 - Pièges déjà rencontrés : Vite 8 verrouille `vite preview` (option `--bypass-lock` pour deux serveurs) ; `@playwright/test` est figé à 1.63.0 pour correspondre au Chromium préinstallé de la session cloud ; WebKit dans une session cloud : autoriser `cdn.playwright.dev` et `playwright.download.prss.microsoft.com` (environnement « Révision PASS (WebKit pour les tests) »), puis `npx playwright install webkit` et `npx playwright install-deps webkit` ; sous WebKit, Playwright ne simule pas le hors ligne ni l'interception réseau d'une page contrôlée par un service worker ; une fausse clé dans un test se construit à l'exécution (`'AIza' + 'x'.repeat(35)`), sinon le garde-fou de commit bloque.
 
