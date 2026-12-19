@@ -1,0 +1,179 @@
+// Page Réglages (section 13) : deux colonnes, rubriques à gauche, contenu à droite, recherche en haut à gauche.
+import { chercherReglages, IDS_RUBRIQUES, REGLAGES, RUBRIQUES, type Reglage } from '../domain/reglages';
+import { ONGLETS, type IdOnglet } from '../domain/routes';
+import { lireJournal, surChangementJournal, texteDuJournal } from '../services/journal';
+import { BUILD, MODE, texteVersion } from '../services/version';
+import { h, vider } from './dom';
+import { icone } from './icones';
+
+let requete = ''; // la recherche reste affichée quand on change de rubrique
+let textePret = '';
+
+function contexteDuJournal(): Record<string, string> {
+  return {
+    Version: texteVersion(),
+    Édition: `${MODE} (${BUILD})`,
+    'Mode app': matchMedia('(display-mode: standalone)').matches ? 'écran d\'accueil' : 'onglet Safari',
+    Fenêtre: `${innerWidth} × ${innerHeight}`,
+    Réseau: navigator.onLine ? 'en ligne' : 'hors ligne',
+    Navigateur: navigator.userAgent,
+    Copié: new Date().toISOString(),
+  };
+}
+
+// Le texte à copier est préparé à l'avance : Safari n'autorise la copie que directement dans le geste (section 2.4).
+function preparerTexte(): void {
+  textePret = texteDuJournal(contexteDuJournal());
+}
+
+function ligneReglage(g: Reglage, valeur: Node | string, action?: Node): HTMLElement {
+  return h(
+    'div',
+    { class: 'reglage', 'data-reglage': g.id },
+    h('div', { class: 'reglage-texte' },
+      h('div', { class: 'reglage-nom' }, g.nom, g.gemini ? h('span', { class: 'mention' }, 'Gemini') : null),
+      h('div', { class: 'reglage-explication' }, g.explication),
+    ),
+    h('div', { class: 'reglage-valeur' }, valeur, action),
+  );
+}
+
+function blocDiagnostic(): HTMLElement[] {
+  const par = (id: string) => REGLAGES.find((r) => r.id === id)!;
+  const nb = lireJournal().length;
+  const compteur = h('span', {}, nb === 0 ? 'Aucune erreur' : nb === 1 ? '1 erreur' : `${nb} erreurs`);
+  const message = h('p', { class: 'message', role: 'status' });
+  const secours = h('textarea', { class: 'secours', readonly: true, rows: '8', 'aria-label': 'Journal à copier à la main', hidden: true });
+
+  const bouton = h('button', { class: 'bouton accent', type: 'button' }, 'Signaler un problème');
+  bouton.addEventListener('click', () => {
+    // Aucune attente avant l'appel : la copie doit partir directement dans le geste.
+    const texte = textePret;
+    const montrerSecours = (): void => {
+      secours.value = texte;
+      secours.hidden = false;
+      secours.select();
+      message.textContent = 'La copie automatique n\'a pas marché. Le journal est affiché ci-dessous : sélectionne-le, copie-le, puis donne-le à Claude Code.';
+    };
+    if (!navigator.clipboard?.writeText) return montrerSecours();
+    navigator.clipboard.writeText(texte).then(
+      () => {
+        secours.hidden = true;
+        message.textContent = 'Journal copié. Colle-le dans ta conversation avec Claude Code.';
+      },
+      montrerSecours,
+    );
+  });
+
+  const entrees = lireJournal();
+  const liste = entrees.length
+    ? h('ul', { class: 'journal' }, ...[...entrees].reverse().slice(0, 30).map((e) =>
+        h('li', {}, h('span', { class: 'journal-date' }, e.date.replace('T', ' ').slice(0, 19)), ' ', h('span', { class: 'journal-source' }, e.source), ' ', e.message)))
+    : h('p', { class: 'vide' }, 'Aucune erreur enregistrée pour l\'instant.');
+
+  return [
+    ligneReglage(par('version'), texteVersion()),
+    ligneReglage(par('journal'), compteur),
+    h('div', { class: 'journal-bloc' }, liste),
+    ligneReglage(par('signaler'), bouton),
+    message,
+    secours,
+  ];
+}
+
+function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
+  const rubrique = RUBRIQUES.find((r) => r.id === id)!;
+  const corps: HTMLElement[] = [];
+  if (id === 'diagnostic') {
+    preparerTexte();
+    corps.push(...blocDiagnostic());
+  } else {
+    if (id === 'fonctions' && onglet) {
+      const titre = ONGLETS.find((o) => o.id === onglet)!.titre;
+      corps.push(h('h3', { class: 'groupe' }, titre));
+    }
+    corps.push(h('p', { class: 'vide' }, 'Aucun réglage dans cette rubrique pour l\'instant : ils arrivent avec les fonctions correspondantes.'));
+  }
+
+  // « Valeurs par défaut », avec confirmation : ne touche jamais aux données.
+  const etat = h('p', { class: 'message', role: 'status' });
+  const zone = h('div', { class: 'defaut' });
+  const afficherBouton = (): void => {
+    vider(zone);
+    const b = h('button', { class: 'bouton', type: 'button' }, 'Valeurs par défaut');
+    b.addEventListener('click', demander);
+    zone.append(b);
+  };
+  const demander = (): void => {
+    vider(zone);
+    const oui = h('button', { class: 'bouton accent', type: 'button' }, 'Confirmer');
+    const non = h('button', { class: 'bouton', type: 'button' }, 'Annuler');
+    oui.addEventListener('click', () => {
+      afficherBouton();
+      etat.textContent = 'Aucun réglage modifié dans cette rubrique : rien à remettre. Tes données n\'ont pas été touchées.';
+    });
+    non.addEventListener('click', () => {
+      afficherBouton();
+      etat.textContent = '';
+    });
+    zone.append(h('span', { class: 'defaut-question' }, 'Remettre les réglages de cette rubrique à leur valeur par défaut ? Tes données ne sont pas touchées.'), oui, non);
+  };
+  afficherBouton();
+
+  return h('div', { class: 'rubrique', 'data-rubrique': id },
+    h('h2', {}, rubrique.titre),
+    h('p', { class: 'intro' }, rubrique.intro),
+    h('div', { class: 'rubrique-corps' }, ...corps),
+    h('footer', { class: 'rubrique-pied' }, zone, etat),
+  );
+}
+
+function contenuRecherche(): HTMLElement {
+  const trouves = chercherReglages(requete);
+  const liste = trouves.length
+    ? h('ul', { class: 'resultats' }, ...trouves.map((t) => {
+        const rub = RUBRIQUES.find((r) => r.id === t.rubrique)!;
+        return h('li', {},
+          h('a', { href: `#/reglages/${rub.id}` },
+            h('span', { class: 'reglage-nom' }, t.reglage ? t.reglage.nom : rub.titre),
+            h('span', { class: 'reglage-explication' }, t.reglage ? `${rub.titre} · ${t.reglage.explication}` : rub.intro)));
+      }))
+    : h('p', { class: 'vide' }, `Aucun réglage ne correspond à « ${requete.trim()} ». Essaie un autre mot.`);
+  const bloc = h('div', { class: 'rubrique', 'data-recherche': '' }, h('h2', {}, 'Résultats de la recherche'), liste);
+  // Choisir un résultat ferme la recherche : la rubrique choisie s'affiche.
+  bloc.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => { requete = ''; }));
+  return bloc;
+}
+
+export function ecranReglages(rubriqueDemandee: string | null, onglet: IdOnglet | null): { element: HTMLElement; nettoyer: () => void } {
+  const rubrique = rubriqueDemandee && IDS_RUBRIQUES.includes(rubriqueDemandee) ? rubriqueDemandee : 'fonctions';
+  const droite = h('div', { class: 'reglages-contenu' });
+  const dessiner = (): void => {
+    vider(droite);
+    droite.append(requete.trim() ? contenuRecherche() : contenuRubrique(rubrique, onglet));
+  };
+
+  const champ = h('input', { class: 'recherche-champ', type: 'search', placeholder: 'Chercher un réglage…', 'aria-label': 'Chercher un réglage', autocomplete: 'off', value: requete });
+  champ.addEventListener('input', () => {
+    requete = champ.value;
+    dessiner();
+  });
+
+  const liens = RUBRIQUES.map((r) =>
+    h('a', { class: 'rubrique-lien', href: `#/reglages/${r.id}`, 'aria-current': !requete.trim() && r.id === rubrique ? 'page' : undefined }, r.titre));
+  liens.forEach((a) => a.addEventListener('click', () => { requete = ''; }));
+
+  const gauche = h('aside', { class: 'reglages-liste' },
+    h('h1', {}, 'Réglages'),
+    h('div', { class: 'recherche' }, icone('Search', 16), champ),
+    h('nav', { class: 'rubriques', 'aria-label': 'Rubriques des réglages' }, ...liens),
+    h('div', { class: 'reglages-version' }, texteVersion()),
+  );
+
+  dessiner();
+  // Le journal peut changer pendant que la page est ouverte : on remet à jour le texte prêt à copier et l'affichage.
+  const arret = surChangementJournal(() => {
+    if (!requete.trim() && rubrique === 'diagnostic' && droite.isConnected) dessiner();
+  });
+  return { element: h('section', { class: 'ecran reglages', 'data-ecran': 'reglages' }, gauche, droite), nettoyer: arret };
+}
