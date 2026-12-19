@@ -5,6 +5,8 @@ import './styles.css';
 import { analyserAncre } from './domain/routes';
 import { IDS_RUBRIQUES } from './domain/reglages';
 import { installerCapture } from './services/journal';
+import { demarrerListe } from './services/fichiers';
+import { installerRenouvellement, traiterRetourRedirection } from './services/google';
 import { demarrerMiseAJour } from './services/miseAJour';
 import { creerCoque } from './ui/coque';
 import { vider } from './ui/dom';
@@ -12,6 +14,8 @@ import { ecranOnglet } from './ui/ecrans';
 import { ecranReglages } from './ui/reglages';
 
 installerCapture();
+// Retour de la connexion par redirection : lire le jeton et nettoyer l'adresse AVANT de démarrer la navigation.
+traiterRetourRedirection();
 
 const coque = creerCoque();
 document.getElementById('app')!.append(coque.racine);
@@ -32,6 +36,8 @@ function afficher(): void {
   coque.marquerActif(route.page);
 }
 
+demarrerListe();
+installerRenouvellement();
 window.addEventListener('hashchange', afficher);
 afficher();
 void demarrerMiseAJour();

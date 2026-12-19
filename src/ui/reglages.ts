@@ -4,10 +4,12 @@ import { ONGLETS, type IdOnglet } from '../domain/routes';
 import { lireJournal, surChangementJournal, texteDuJournal } from '../services/journal';
 import { BUILD, MODE, texteVersion } from '../services/version';
 import { h, vider } from './dom';
+import { blocConnexion, blocDossiers } from './google';
 import { icone } from './icones';
 
 let requete = ''; // la recherche reste affichée quand on change de rubrique
 let textePret = '';
+let nettoyagesBlocs: (() => void)[] = [];
 
 function contexteDuJournal(): Record<string, string> {
   return {
@@ -87,6 +89,10 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
   if (id === 'diagnostic') {
     preparerTexte();
     corps.push(...blocDiagnostic());
+  } else if (id === 'compte' || id === 'cours') {
+    const { element, nettoyer } = id === 'compte' ? blocConnexion() : blocDossiers();
+    nettoyagesBlocs.push(nettoyer);
+    corps.push(element);
   } else {
     if (id === 'fonctions' && onglet) {
       const titre = ONGLETS.find((o) => o.id === onglet)!.titre;
@@ -149,6 +155,8 @@ export function ecranReglages(rubriqueDemandee: string | null, onglet: IdOnglet 
   const rubrique = rubriqueDemandee && IDS_RUBRIQUES.includes(rubriqueDemandee) ? rubriqueDemandee : 'fonctions';
   const droite = h('div', { class: 'reglages-contenu' });
   const dessiner = (): void => {
+    nettoyagesBlocs.forEach((f) => f());
+    nettoyagesBlocs = [];
     vider(droite);
     droite.append(requete.trim() ? contenuRecherche() : contenuRubrique(rubrique, onglet));
   };
@@ -175,5 +183,5 @@ export function ecranReglages(rubriqueDemandee: string | null, onglet: IdOnglet 
   const arret = surChangementJournal(() => {
     if (!requete.trim() && rubrique === 'diagnostic' && droite.isConnected) dessiner();
   });
-  return { element: h('section', { class: 'ecran reglages', 'data-ecran': 'reglages' }, gauche, droite), nettoyer: arret };
+  return { element: h('section', { class: 'ecran reglages', 'data-ecran': 'reglages' }, gauche, droite), nettoyer: () => { arret(); nettoyagesBlocs.forEach((f) => f()); nettoyagesBlocs = []; } };
 }

@@ -1,0 +1,124 @@
+// Lecture du Drive suivi (sections 2.4 « Google » et 6.1) : toutes les pages de résultats, sous-dossiers compris,
+// dossiers déjà visités retenus. Un échec de lecture ne veut JAMAIS dire « vide » : on lève une erreur, jamais une liste partielle.
+import { attenteAvantEssai, classerErreur, estDossierS1, MIME_DOSSIER, MIME_RACCOURCI, type ClasseErreur, type CompteGoogle, type FichierDrive } from '../domain/google';
+
+export class ErreurGoogle extends Error {
+  constructor(public classe: ClasseErreur, public statut: number, message: string) {
+    super(message);
+  }
+}
+
+export interface DepsDrive {
+  jeton: () => string | null; // null : pas de jeton utilisable (jamais d'appel dans ce cas)
+  fetch: typeof fetch;
+  dormir: (ms: number) => Promise<void>;
+}
+export const dormirVraiment = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const ESSAIS = 4;
+const BASE = 'https://www.googleapis.com/drive/v3';
+
+async function lireJson<T>(url: string, d: DepsDrive): Promise<T> {
+  for (let essai = 0; ; essai++) {
+    const jeton = d.jeton();
+    if (!jeton) throw new ErreurGoogle('session', 401, 'Pas de session Google utilisable.');
+    let statut = 0;
+    let raison = '';
+    try {
+      // La clé et les jetons vont dans l'en-tête, jamais dans l'adresse.
+      const r = await d.fetch(url, { headers: { Authorization: `Bearer ${jeton}` } });
+      if (r.ok) return (await r.json()) as T;
+      statut = r.status;
+      raison = await r.text().catch(() => '');
+    } catch {
+      statut = 0; // réseau coupé
+    }
+    const classe = classerErreur(statut, raison);
+    if (classe === 'session') throw new ErreurGoogle('session', statut, 'Session Google expirée.');
+    if (classe === 'definitive') throw new ErreurGoogle('definitive', statut, `Google a refusé la demande (code ${statut}).`);
+    if (essai + 1 >= ESSAIS) throw new ErreurGoogle('passagere', statut, 'Google ne répond pas pour l\'instant.');
+    await d.dormir(attenteAvantEssai(essai));
+  }
+}
+
+export async function lireCompte(d: DepsDrive): Promise<CompteGoogle> {
+  const o = await lireJson<{ user?: { emailAddress?: string; permissionId?: string } }>(`${BASE}/about?fields=${encodeURIComponent('user(emailAddress,permissionId)')}`, d);
+  const u = o.user;
+  if (!u?.permissionId || !u.emailAddress) throw new ErreurGoogle('definitive', 200, 'Google n\'a pas donné l\'identité du compte.');
+  return { email: u.emailAddress, permissionId: u.permissionId };
+}
+
+interface BrutFichier {
+  id: string;
+  name: string;
+  mimeType: string;
+  modifiedTime?: string;
+  size?: string;
+  shortcutDetails?: { targetId?: string; targetMimeType?: string };
+}
+
+async function enfants(idDossier: string, d: DepsDrive): Promise<BrutFichier[]> {
+  const tous: BrutFichier[] = [];
+  let page: string | undefined;
+  do {
+    const p = new URLSearchParams({
+      q: `'${idDossier}' in parents and trashed = false`,
+      fields: 'nextPageToken,files(id,name,mimeType,modifiedTime,size,shortcutDetails(targetId,targetMimeType))',
+      pageSize: '1000',
+      supportsAllDrives: 'true',
+      includeItemsFromAllDrives: 'true',
+    });
+    if (page) p.set('pageToken', page);
+    const o = await lireJson<{ files?: BrutFichier[]; nextPageToken?: string }>(`${BASE}/files?${p}`, d);
+    tous.push(...(o.files ?? []));
+    page = o.nextPageToken;
+  } while (page);
+  return tous;
+}
+
+export async function nomDuDossier(id: string, d: DepsDrive): Promise<string> {
+  const p = new URLSearchParams({ fields: 'name,mimeType,trashed', supportsAllDrives: 'true' });
+  const o = await lireJson<{ name?: string; mimeType?: string; trashed?: boolean }>(`${BASE}/files/${encodeURIComponent(id)}?${p}`, d);
+  if (o.mimeType !== MIME_DOSSIER) throw new ErreurGoogle('definitive', 200, 'Ce lien n\'est pas celui d\'un dossier.');
+  return o.name ?? id;
+}
+
+export interface ResultatLecture {
+  fichiers: FichierDrive[];
+  noms: Record<string, string>; // identifiant du dossier suivi → son nom
+  dossiersLus: number;
+}
+
+export async function listerFichiers(racines: { id: string }[], d: DepsDrive, surProgres?: (dossiersLus: number) => void): Promise<ResultatLecture> {
+  const fichiers: FichierDrive[] = [];
+  const noms: Record<string, string> = {};
+  const vus = new Set<string>(); // un raccourci vers un dossier parent ne fait jamais tourner la lecture en boucle
+  const dejaListes = new Set<string>();
+  let lus = 0;
+  for (const racine of racines) {
+    noms[racine.id] = await nomDuDossier(racine.id, d);
+    const file: { id: string; chemin: string }[] = [{ id: racine.id, chemin: '' }];
+    vus.add(racine.id);
+    while (file.length) {
+      const { id, chemin } = file.shift()!;
+      for (const f of await enfants(id, d)) {
+        let cibleId = f.id;
+        let mime = f.mimeType;
+        if (mime === MIME_RACCOURCI && f.shortcutDetails?.targetId) {
+          cibleId = f.shortcutDetails.targetId;
+          mime = f.shortcutDetails.targetMimeType ?? mime;
+        }
+        if (mime === MIME_DOSSIER) {
+          if (estDossierS1(f.name) || vus.has(cibleId)) continue;
+          vus.add(cibleId);
+          file.push({ id: cibleId, chemin: chemin ? `${chemin} / ${f.name}` : f.name });
+        } else if (mime !== MIME_RACCOURCI && !dejaListes.has(cibleId)) {
+          dejaListes.add(cibleId); // un même fichier atteint par deux dossiers n'apparaît qu'une fois
+          // pour un raccourci : l'identifiant du fichier visé, seul lisible plus tard
+          fichiers.push({ id: cibleId, nom: f.name, chemin: chemin, mime, modifie: f.modifiedTime ?? '', taille: f.size ? Number(f.size) : null, racine: racine.id });
+        }
+      }
+      surProgres?.(++lus);
+    }
+  }
+  return { fichiers, noms, dossiersLus: lus };
+}

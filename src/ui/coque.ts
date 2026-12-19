@@ -1,6 +1,8 @@
 // Coque de l'app : bandeau de version de test, bandeau de mise à jour, zone centrale, barre de navigation en bas.
 import { ONGLETS } from '../domain/routes';
 import { appliquerMiseAJour, miseAJourBloquee, miseAJourDisponible, surChangementMiseAJour } from '../services/miseAJour';
+import { MESSAGE_SESSION_EXPIREE } from '../domain/google';
+import { lireEtatGoogle, reconnecter, surChangementGoogle } from '../services/google';
 import { EST_TEST } from '../services/version';
 import { h } from './dom';
 import { icone } from './icones';
@@ -41,7 +43,20 @@ export function creerCoque(): Coque {
   };
   surChangementMiseAJour(rafraichir);
 
-  const racine = h('div', { class: 'coque' }, test, bandeauMaj, centre, nav);
+  // Bandeau Google : session expirée (toucher pour reconnecter) ou mauvais compte. Le bouton est lui-même le geste.
+  const texteGoogle = h('span', {});
+  const google = h('button', { class: 'bandeau-google', type: 'button', hidden: true, 'data-geste': '' }, texteGoogle);
+  google.addEventListener('click', () => { reconnecter(); });
+  const rafraichirGoogle = (): void => {
+    const s = lireEtatGoogle();
+    const visible = (s.etat === 'expiree' || s.etat === 'mauvais-compte') && !!s.compte;
+    google.hidden = !visible;
+    texteGoogle.textContent = s.etat === 'mauvais-compte' ? `${s.message} Toucher pour reconnecter.` : MESSAGE_SESSION_EXPIREE;
+  };
+  surChangementGoogle(rafraichirGoogle);
+  rafraichirGoogle();
+
+  const racine = h('div', { class: 'coque' }, test, bandeauMaj, google, centre, nav);
 
   const marquerActif = (page: string): void => {
     for (const a of racine.querySelectorAll<HTMLElement>('[data-nav]')) {

@@ -104,3 +104,22 @@ button, input, textarea { font: inherit; color: inherit; }
 
 @media (max-width: 900px) { .ecran { padding: 16px; } .ecran.reglages { grid-template-columns: 230px minmax(0, 1fr); } .reglages-contenu { padding: 16px; } }
 @media (prefers-reduced-motion: no-preference) { .nav-lien, .bouton { transition: background-color .12s, color .12s, border-color .12s; } }
+
+/* Google : connexion, dossiers suivis, liste des fichiers (étape 2) */
+.bandeau-google { display: block; width: 100%; border: 0; border-bottom: 1px solid var(--erreur, var(--accent)); background: var(--accent-discret); color: var(--accent); font-weight: 500; padding: 8px 12px; cursor: pointer; flex: none; }
+.bandeau-google[hidden] { display: none; }
+.champ { font: inherit; color: inherit; background: var(--fond-carte, transparent); border: 1px solid var(--bordure, #8884); border-radius: 8px; padding: 8px 10px; min-width: 260px; max-width: 100%; }
+.bloc-google .message.alerte { color: var(--erreur, #b3261e); }
+.compte-lie { font-weight: 500; word-break: break-all; }
+.compte-statut { color: var(--secondaire); font-size: 14px; }
+.confirmation { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+.confirmation p { margin: 0; flex: 1 1 320px; }
+.autorisations { margin: 14px 0; font-size: 14px; color: var(--secondaire); }
+.autorisations summary { cursor: pointer; min-height: 32px; }
+.dossiers { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 8px; }
+.dossiers li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.etat-liste { font-size: 14px; color: var(--secondaire); }
+.fichiers ul { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
+.fichier { display: grid; gap: 2px; padding: 6px 0; border-bottom: 1px solid var(--bordure, #8882); }
+.fichier-nom { word-break: break-word; }
+.fichier-chemin { font-size: 13px; color: var(--secondaire); word-break: break-word; }

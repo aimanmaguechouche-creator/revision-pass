@@ -2,6 +2,7 @@
 // dans index.html : toute nouvelle adresse ajoutée à un service doit s'ajouter ici (section 2.4).
 export const ADRESSES_SERVICES: { service: string; directive: 'connect-src' | 'script-src' | 'frame-src'; adresse: string }[] = [
   { service: 'Google Drive', directive: 'connect-src', adresse: 'https://www.googleapis.com/drive/v3/files' },
+  { service: 'Google Drive (identité du compte)', directive: 'connect-src', adresse: 'https://www.googleapis.com/drive/v3/about' },
   { service: 'Google Agenda', directive: 'connect-src', adresse: 'https://www.googleapis.com/calendar/v3/calendars' },
   { service: 'Gemini', directive: 'connect-src', adresse: 'https://generativelanguage.googleapis.com/v1beta/models' },
   { service: 'Gemini, connexion en direct (Explique-le)', directive: 'connect-src', adresse: 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent' },
