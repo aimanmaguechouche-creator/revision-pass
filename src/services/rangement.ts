@@ -2,7 +2,7 @@
 // rien n'est téléchargé si rien n'a changé, une disparition ne supprime jamais rien, chaque fichier traité est écrit en un
 // bloc : un import coupé (app mise en pause par iPadOS) reprend où il s'était arrêté à la vérification suivante.
 import type { FichierSuivi, VersionAncienne } from '../domain/chapitres';
-import { couvertureDepuisGemini, identifier, indicesDuNom, lireCouverture, type Couverture } from '../domain/fiches';
+import { identifier, indicesDuNom, lireCouverture, type Couverture } from '../domain/fiches';
 import type { FichierDrive } from '../domain/google';
 import { analyserPages, compterMots, lecture, type PageBrute } from '../domain/pages';
 import { classer, type ReglagesMatieres } from '../domain/rangement';
@@ -96,7 +96,7 @@ export class Rangement {
     // À lire : nouveaux fichiers, nouvelles versions, et ceux restés en attente ou à revoir (réglages changés depuis).
     const nomRacine = (id: string): string => lu.noms[id] ?? '';
     const vus = new Map(lu.fichiers.map((f) => [f.id, f]));
-    const aRevoir = stockes.filter((s) => s.disparu === null && vus.has(s.drive) && (s.statut === 'attente-gemini' || s.statut === 'a-lire' || (s.statut === 'autre' && (s.genre === 'fiche' || s.genre === 'fond'))));
+    const aRevoir = stockes.filter((s) => s.disparu === null && vus.has(s.drive) && (s.statut === 'attente-gemini' || s.statut === 'a-lire' || (s.statut === 'autre' && !s.confirme && (s.genre === 'fiche' || s.genre === 'fond'))));
     const candidats: { f: FichierDrive; ancien: FichierSuivi | null }[] = [
       ...ecart.nouveaux.map((l) => ({ f: vus.get(l.id)!, ancien: null })),
       ...ecart.modifies.map((l) => ({ f: vus.get(l.id)!, ancien: stockes.find((s) => s.drive === l.id)! })),

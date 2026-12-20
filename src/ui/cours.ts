@@ -1,0 +1,177 @@
+// Rubrique « Mes cours et le Drive » (suite de l'étape 2) : bouton « Actualiser », dossiers de matières, import de l'année
+// précédente, fiches rangées, fichiers en attente (à confirmer, signalés, Gemini), fichiers disparus, place de l'archive.
+// Tout texte venu du Drive ou de Gemini s'affiche comme du texte (textContent), jamais comme du HTML.
+import { construireChapitres, sommaire, type FichierSuivi } from '../domain/chapitres';
+import { matiere, MATIERES, situer, type IdMatiere } from '../domain/matieres';
+import { importDe, matiereDuDossier } from '../domain/rangement';
+import { lireListe, surChangementFichiers } from '../services/fichiers';
+import { etatCours, modifierFichier, modifierReglagesMatieres, placeArchive, surChangementCours, verifierMaintenant } from '../services/cours';
+import { getReglagesGoogle, jetonActuel } from '../services/google';
+import { consigner } from '../services/journal';
+import { h, vider } from './dom';
+import { ligneReglage } from './sauvegardes';
+
+const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false): HTMLButtonElement => {
+  const b = h('button', { class: accent ? 'bouton accent' : 'bouton', type: 'button' }, texte);
+  b.addEventListener('click', () => { void f(); });
+  return b;
+};
+const date = (ms: number): string => new Date(ms).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const LECTURE: Record<string, string> = { texte: 'lu par le texte', gemini: 'lu par Gemini', mixte: 'lu par le texte et Gemini' };
+const nomMatiere = (id: IdMatiere | null): string => (id ? matiere(id)?.court ?? id : 'matière ?');
+
+function selectMatiere(valeur: IdMatiere | null | undefined, surChoix: (v: IdMatiere | null) => void, label: string): HTMLSelectElement {
+  const s = h('select', { class: 'champ', 'aria-label': label },
+    ...(valeur === undefined ? [h('option', { value: '', selected: true }, 'À choisir…')] : []),
+    ...MATIERES.map((m) => h('option', { value: m.id, selected: valeur === m.id }, m.court)),
+    h('option', { value: 'ignorer', selected: valeur === null }, 'Ignorer'));
+  s.addEventListener('change', () => { if (s.value) surChoix(s.value === 'ignorer' ? null : (s.value as IdMatiere)); });
+  return s;
+}
+
+export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
+  const zone = h('div', { class: 'bloc-cours', 'data-bloc': 'cours' });
+  let message = '';
+  let place = '';
+  const ecrireFichier = async (f: FichierSuivi, patch: Partial<FichierSuivi>, texte: string): Promise<void> => {
+    try {
+      await modifierFichier({ ...f, ...patch });
+      message = texte;
+    } catch (e) {
+      consigner('fichiers du Drive', e);
+      message = e instanceof Error ? e.message : 'Enregistrement impossible.';
+    }
+    dessiner();
+  };
+
+  const dessiner = (): void => {
+    vider(zone);
+    const c = etatCours();
+    const suivis = getReglagesGoogle().dossiers;
+    if (!suivis.length) return; // sans dossier suivi, rien à afficher ici (le bloc « Dossiers suivis » le dit)
+
+    // 1. Actualiser
+    const p = c.progres;
+    const etat = p.phase === 'liste' ? 'Lecture de la liste du Drive…'
+      : p.phase === 'fichiers' ? `Lecture des fiches : ${p.faits + 1} sur ${p.total}${p.nom ? ` (${p.nom})` : ''}`
+      : c.derniereVerification ? `Dernière vérification : ${date(c.derniereVerification)}` : 'Pas encore vérifié.';
+    const actu = bouton('Actualiser', async () => {
+      message = jetonActuel() ? '' : 'Connecte-toi à Google (Réglages > Compte et Gemini) : la vérification partira toute seule ensuite.';
+      dessiner();
+      const r = await verifierMaintenant();
+      if (r === 'passagere' && jetonActuel()) message = 'La vérification n\'a pas pu aller au bout (réseau ou Google) : rien n\'a été modifié, elle sera refaite.';
+      else if (r === 'fait') message = 'Vérification terminée.';
+      dessiner();
+    }, true);
+    actu.disabled = p.phase !== 'repos';
+    zone.append(ligneReglage('actualiser', h('span', { role: 'status', 'data-etat-verif': p.phase }, etat), actu));
+    if (message) zone.append(h('p', { class: 'message', role: 'status' }, message));
+
+    // 2. Dossiers de matières (Supmed et Cappec séparément)
+    const r = c.reglagesMatieres;
+    const noms = new Map(suivis.map((d) => [d.id, d.nom ?? '']));
+    const dossiers = new Map<string, { nom: string; source: string }>();
+    for (const f of lireListe().fichiers) {
+      const pl = situer([noms.get(f.racine) ?? '', ...(f.chemin ? f.chemin.split(' / ') : [])]);
+      if (pl.cle && pl.dossierMatiere && !pl.ignore) dossiers.set(pl.cle, { nom: pl.dossierMatiere, source: pl.source === 'cappec' ? 'CAPEC' : 'SupMédical' });
+    }
+    const listeDossiers = [...dossiers].sort((a, b) => a[1].source.localeCompare(b[1].source) || a[1].nom.localeCompare(b[1].nom));
+    zone.append(ligneReglage('association-matieres', listeDossiers.length ? h('ul', { class: 'liste-simple' }, ...listeDossiers.map(([cle, d]) =>
+      h('li', { 'data-dossier-matiere': cle }, h('span', {}, `${d.source} · ${d.nom}`), selectMatiere(matiereDuDossier(r, cle, d.nom), (v) => {
+        void modifierReglagesMatieres((x) => { x.associations[cle] = v; }).then(() => { message = 'Association enregistrée : elle sert dès la prochaine vérification.'; dessiner(); });
+      }, `Matière du dossier ${d.nom}`)))) : h('span', { class: 'vide' }, 'Les dossiers de matières apparaissent après la lecture du Drive.')));
+
+    // 3. Import de l'année précédente
+    zone.append(ligneReglage('import-precedente', h('table', { class: 'tableau' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Matière'), h('th', {}, 'Cours'), h('th', {}, 'QCM sup'), h('th', {}, 'Annales'))),
+      h('tbody', {}, ...MATIERES.map((m) => {
+        const val = importDe(r, m.id);
+        const caseA = (cle: 'cours' | 'qcm' | 'annales') => {
+          const x = h('input', { type: 'checkbox', checked: val[cle], disabled: m.anatomie && cle !== 'annales', 'aria-label': `${m.court} : ${cle}` });
+          x.addEventListener('change', () => void modifierReglagesMatieres((y) => { y.imports[m.id] = { ...importDe(y, m.id), [cle]: x.checked }; }));
+          return h('td', {}, x);
+        };
+        return h('tr', {}, h('td', {}, m.court), caseA('cours'), caseA('qcm'), caseA('annales'));
+      })))));
+
+    // 4. Fiches rangées : un chapitre = un document, avec ses parties
+    const chapitres = construireChapitres(c.fichiersSuivis);
+    const parId = new Map(c.fichiersSuivis.map((f) => [f.id, f]));
+    zone.append(ligneReglage('fiches-rangees', chapitres.length ? h('ul', { class: 'liste-simple' }, ...chapitres.map((ch) => {
+      const doc = parId.get(ch.document.fichier);
+      return h('li', { 'data-chapitre': ch.cle },
+        h('strong', {}, `${nomMatiere(ch.matiere)} · Fiche ${ch.numero} — ${ch.titre}`),
+        h('span', { class: 'detail' }, ` ${ch.document.edition} · ${ch.document.pages} pages${doc?.lecture ? ` · ${LECTURE[doc.lecture]}` : ''}${ch.incomplete ? ' · incomplète' : ''}`),
+        ch.parties.length ? h('div', { class: 'detail', 'data-sommaire': '' }, sommaire(ch)) : null,
+        ...ch.aVerifier.map((a) => h('div', { class: 'detail alerte-texte' }, `À vérifier : ${a}`)));
+    })) : h('span', { class: 'vide' }, 'Aucune fiche rangée pour l\'instant.')));
+
+    // 5. Fichiers en attente : à confirmer, signalés, en attente de Gemini
+    const attente = c.fichiersSuivis.filter((f) => f.disparu === null && (f.statut === 'a-confirmer' || f.statut === 'signale' || f.statut === 'attente-gemini'));
+    zone.append(ligneReglage('fichiers-a-confirmer', attente.length ? h('ul', { class: 'liste-simple' }, ...attente.map((f) => {
+      const id = f.identification;
+      const actions: HTMLElement[] = [];
+      if (f.statut === 'a-confirmer' && (id || f.genre === 'fond')) actions.push(bouton('Confirmer', () => ecrireFichier(f, { statut: 'range', confirme: true, raison: null }, `« ${f.nom} » est rangé.`)));
+      if (f.statut === 'a-confirmer' && f.genre === 'fiche') actions.push(formulaireCorrection(f, (patch) => ecrireFichier(f, patch, `« ${f.nom} » est corrigé et rangé.`)));
+      if (f.statut !== 'attente-gemini') actions.push(bouton('Ignorer ce fichier', () => ecrireFichier(f, { statut: 'autre', confirme: true, raison: 'ignoré par moi' }, `« ${f.nom} » est ignoré (rien n'est supprimé).`)));
+      return h('li', { 'data-attente': f.statut },
+        h('strong', {}, f.nom),
+        h('span', { class: 'detail' }, ` ${f.statut === 'signale' ? 'Signalé' : f.statut === 'attente-gemini' ? 'En attente de Gemini' : 'À confirmer'} : ${f.raison ?? ''}`),
+        id ? h('div', { class: 'detail' }, `Proposition : ${nomMatiere(f.matiere)} · fiche ${id.numero}${id.partie.n ? ` · partie ${id.partie.n}${id.partie.total ? ` sur ${id.partie.total}` : ''}` : ''}${id.partie.fin ? ' · FIN' : ''} · ${id.edition} — ${id.titre}`) : null,
+        h('div', { class: 'actions' }, ...actions));
+    })) : h('span', { class: 'vide' }, 'Aucun fichier en attente.')));
+
+    // 6. Fichiers disparus du Drive suivi
+    const disparus = c.fichiersSuivis.filter((f) => f.disparu !== null && f.statut !== 'autre');
+    zone.append(ligneReglage('fichiers-disparus', disparus.length ? h('ul', { class: 'liste-simple' }, ...disparus.map((f) =>
+      h('li', {}, h('strong', {}, f.nom), h('span', { class: 'detail' }, ` disparu le ${date(f.disparu!)} · ${f.archive ? 'copie d\'archive disponible' : 'pas de copie d\'archive'}`)))) : h('span', { class: 'vide' }, 'Aucun.')));
+
+    // 7. Place de l'archive des cours
+    zone.append(ligneReglage('place-archive', h('span', { role: 'status' }, place || '—'), bouton('Calculer la place', async () => {
+      place = 'Calcul…';
+      dessiner();
+      try {
+        const x = jetonActuel() ? await placeArchive() : null;
+        place = x ? `${x.fichiers} fichier${x.fichiers > 1 ? 's' : ''} · ${(x.octets / 1_048_576).toFixed(1)} Mo` : 'Connecte-toi à Google pour calculer.';
+      } catch (e) {
+        consigner('archive des cours', e);
+        place = 'Calcul impossible pour l\'instant (réseau ou Google).';
+      }
+      dessiner();
+    })));
+  };
+
+  dessiner();
+  const redessiner = (): void => {
+    if (!zone.isConnected) return;
+    const actif = document.activeElement;
+    if (actif && zone.contains(actif) && (actif.tagName === 'INPUT' || actif.tagName === 'SELECT')) return; // ne pas effacer une saisie en cours
+    dessiner();
+  };
+  const a1 = surChangementCours(redessiner);
+  const a2 = surChangementFichiers(redessiner);
+  return { element: zone, nettoyer: () => { a1(); a2(); } };
+}
+
+// Corriger le rangement proposé : numéro, partie, nombre de parties, dernière partie, édition.
+function formulaireCorrection(f: FichierSuivi, valider: (patch: Partial<FichierSuivi>) => void): HTMLElement {
+  const id = f.identification;
+  const champ = (label: string, v: string, type = 'number') => h('input', { class: 'champ court', type, value: v, 'aria-label': label, placeholder: label });
+  const numero = champ('n° de fiche', String(id?.numero ?? ''));
+  const partie = champ('partie', String(id?.partie.n ?? ''));
+  const total = champ('sur', String(id?.partie.total ?? ''));
+  const edition = champ('édition (2026-2027)', id?.edition ?? '', 'text');
+  const fin = h('input', { type: 'checkbox', checked: !!id?.partie.fin, 'aria-label': 'dernière partie (FIN)' });
+  const erreur = h('span', { class: 'detail alerte-texte', role: 'alert' });
+  const details = h('details', {}, h('summary', {}, 'Corriger'),
+    h('div', { class: 'actions' }, numero, partie, total, edition, h('label', {}, fin, ' FIN'),
+      bouton('Enregistrer la correction', () => {
+        const n = Number(numero.value);
+        const ed = /^(20\d\d)-(20\d\d)$/.exec(edition.value.trim());
+        if (!Number.isInteger(n) || n < 1 || !ed || Number(ed[2]) !== Number(ed[1]) + 1) { erreur.textContent = 'Indique un numéro de fiche et une édition du type 2026-2027.'; return; }
+        const pn = partie.value ? Number(partie.value) : null;
+        const pt = total.value ? Number(total.value) : null;
+        valider({ statut: 'range', confirme: true, raison: null, identification: { numero: n, titre: id?.titre ?? `Fiche ${n}`, edition: edition.value.trim(), partie: { n: pn, total: pt, fin: fin.checked }, plages: id?.plages ?? [] } });
+      }, true), erreur));
+  return details;
+}

@@ -10,7 +10,8 @@
     "e2e": "playwright test --reporter=dot --trace off",
     "build": "tsc --noEmit && vitest run tests/classement.test.ts --reporter=dot && vite build",
     "preview": "vite preview --port 4173",
-    "jeu-de-donnees": "node --experimental-strip-types scripts/jeu-de-donnees.ts"
+    "jeu-de-donnees": "node --experimental-strip-types scripts/jeu-de-donnees.ts",
+    "test:prives": "vitest run --config vitest.prives.config.ts --reporter=dot"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

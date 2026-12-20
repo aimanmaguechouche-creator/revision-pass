@@ -156,3 +156,18 @@ button.nav-lien { border: 0; background: transparent; font: inherit; cursor: poi
 .copies li { border: 1px solid var(--bordure); border-radius: 10px; padding: 10px 12px; }
 .copie-titre { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 a.bouton { display: inline-block; text-decoration: none; }
+
+/* Étape 4 : rangement des fiches, Gemini, diagnostic */
+.tableau { border-collapse: collapse; width: 100%; font-size: 14px; margin: 8px 0; }
+.tableau th, .tableau td { border-bottom: 1px solid var(--bordure); padding: 6px 8px; text-align: left; vertical-align: top; }
+.tableau th { color: var(--secondaire); font-weight: 500; }
+.liste-simple, .liste-modeles { margin: 6px 0; padding-left: 20px; }
+.liste-simple li, .liste-modeles li { margin: 4px 0; }
+.liste-modeles li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.liste-modeles li > span { flex: 1 1 12ch; }
+.detail { color: var(--secondaire); font-size: 14px; margin: 4px 0; }
+.alerte-texte { color: var(--faux); }
+.champ.court { width: 9ch; }
+.modeles h4 { margin: 14px 0 4px; color: var(--titre); font-weight: 500; font-size: 15px; }
+.modeles label, .bloc-gemini label { display: block; margin: 6px 0; }
+.diagnostic-resultat { overflow-x: auto; margin: 8px 0 18px; }

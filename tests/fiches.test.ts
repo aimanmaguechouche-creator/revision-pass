@@ -5,6 +5,11 @@ import { analyserPages, comparerFichiers, gabaritsDeBord, normaliser, numerosImp
 import { couverture, fichier, image, phrase, tapee } from './aides/fiches';
 
 describe('indices tirés du nom du fichier', () => {
+  it('nom aux accents décomposés (Unicode NFD, fichier venu d\'un appareil Apple) : même titre qu\'écrit normalement', () => {
+    const nfd = 'FC3 - Électricité cardiaque.pdf'.normalize('NFD');
+    expect(indicesDuNom(nfd)).toEqual(indicesDuNom('FC3 - Électricité cardiaque.pdf'));
+    expect(indicesDuNom(nfd).titre).toBe('Électricité cardiaque');
+  });
   it('formats habituels et variantes', () => {
     expect(indicesDuNom('FC actu 2 - Radioactivité 2sur4.pdf')).toMatchObject({ genre: 'fiche', numero: 2, partie: { n: 2, total: 4, fin: false }, titre: 'Radioactivité' });
     expect(indicesDuNom('FC2-Parois-du-thorax-Partie3.pdf')).toMatchObject({ genre: 'fiche', numero: 2, partie: { n: 3, total: null }, titre: 'Parois du thorax' });

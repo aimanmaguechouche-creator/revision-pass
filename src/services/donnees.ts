@@ -11,6 +11,9 @@ import { Sauvegarde } from './sauvegarde';
 import { MESSAGE_DEJA_OUVERT, prendreVerrou } from './verrou';
 
 export const base = new BaseLocale(ESPACE.nomBase);
+// Après une restauration ou des données relues depuis le Drive : chaque partie du site relit la base.
+const ecouteursRestauration = new Set<() => void>();
+export const surRestauration = (f: () => void): (() => void) => { ecouteursRestauration.add(f); return () => ecouteursRestauration.delete(f); };
 export const sauvegarde = new Sauvegarde({
   base,
   drive: new ClientDrive(depsDrive(), EDITION),
@@ -25,7 +28,7 @@ export const sauvegarde = new Sauvegarde({
   build: BUILD,
   dateBuild: __PASS_DATE__,
   journal: consigner,
-  apresRestauration: () => void appliquerReglagesSauvegardes(),
+  apresRestauration: () => { void appliquerReglagesSauvegardes(); ecouteursRestauration.forEach((f) => f()); },
 });
 
 // Etat « base » à montrer à l'interface : mise à jour demandée par une version plus récente, ou en attente.

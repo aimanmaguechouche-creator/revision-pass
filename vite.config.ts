@@ -1,7 +1,7 @@
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { execSync } from 'node:child_process';
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 // Version « stable » (racine) ou « test » (/preview/) : choisie par la variable PASS_MODE au moment de la construction.
@@ -28,6 +28,8 @@ function fichiers(dossier: string): string[] {
   });
 }
 
+const DOSSIERS_PDFJS = ['cmaps', 'standard_fonts', 'iccs', 'wasm'];
+
 // Fabrique ce qui dépend de la version : manifeste de l'app, numéro de version publié et service worker.
 function pwa(): Plugin {
   const nomApp = mode === 'preview' ? 'Révision PASS (TEST)' : 'Révision PASS';
@@ -41,8 +43,17 @@ function pwa(): Plugin {
         'content="Révision PASS" />',
         `content="${nomApp}" />`,
       ),
+    // Données de pdf.js servies par le site lui-même (chemins relatifs) : cmaps, polices standard, profils de couleur, wasm.
+    configureServer(serveur) {
+      serveur.middlewares.use('/pdfjs', (req, res, suite) => {
+        const chemin = join('node_modules/pdfjs-dist', decodeURIComponent((req.url ?? '').split('?')[0]!));
+        if (!chemin.startsWith(join('node_modules/pdfjs-dist')) || !existsSync(chemin) || statSync(chemin).isDirectory()) return suite();
+        res.end(readFileSync(chemin));
+      });
+    },
     closeBundle() {
       const dist = sortie;
+      for (const d of DOSSIERS_PDFJS) cpSync(join('node_modules/pdfjs-dist', d), join(dist, 'pdfjs', d), { recursive: true });
       const manifeste = {
         // id, start_url et scope explicites : les deux icônes de l'écran d'accueil ne se confondent jamais.
         id: mode === 'preview' ? `/${depot}/preview/` : `/${depot}/`,
@@ -68,7 +79,7 @@ function pwa(): Plugin {
         .map((f) => './' + relative(dist, f).split('\\').join('/'))
         .filter((f) => !['./sw.js', './version.json'].includes(f));
       // D'abord le minimum pour ouvrir le site, puis le reste petit à petit (section 2.4).
-      const essentiel = tous.filter((f) => /\.(js|css|woff2)$/.test(f) || f === './index.html' || f === './manifest.webmanifest');
+      const essentiel = tous.filter((f) => /\.(m?js|css|woff2)$/.test(f) && !f.startsWith('./pdfjs/') || f === './index.html' || f === './manifest.webmanifest');
       const reste = tous.filter((f) => !essentiel.includes(f));
       const sw = readFileSync('src/sw.template.js', 'utf8')
         .replace('__CACHE__', `pass-${mode}-${build}`)

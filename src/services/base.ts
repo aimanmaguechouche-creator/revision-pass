@@ -3,6 +3,7 @@
 // d'une transaction : tout est préparé AVANT de l'ouvrir (Safari la refermerait).
 import { definition, magasinsRecreables, magasinsSauvegardes, NOMS_MAGASINS } from '../domain/classement';
 import { FORMAT_ACTUEL, type Tables } from '../domain/sauvegarde';
+import { suiviParDefaut, type SuiviSoirs } from '../domain/soir';
 
 export const VERSION_BASE = 2; // numéro de la base IndexedDB (schéma des magasins : on n'y ajoute que des magasins)
 export type CodeBase = 'lecture-seule' | 'base-trop-recente' | 'format-trop-recent' | 'place' | 'ouverture' | 'modifie';
@@ -24,6 +25,7 @@ export interface IdsDrive {
   contenu?: string;
   traits?: string;
   progression?: string;
+  archive?: string; // dossier « Archive des cours » (version stable)
 }
 export interface Meta {
   revisionLocale: number; // augmente à chaque modification locale
@@ -46,12 +48,15 @@ export interface Meta {
   misDeCote: string[];
   dernierOp: string | null;
   copieVersionEnAttente: { libelle: string } | null;
+  soirs: SuiviSoirs; // tâches du soir (section 6.4) : propre à l'appareil
+  derniereVerification: number | null; // dernière vérification complète du Drive suivi
 }
 const nouveauCtx = (): string => crypto.randomUUID().slice(0, 8);
 export const metaParDefaut = (): Meta => ({
   revisionLocale: 0, revisionEnvoyee: 0, versionContenu: 0, versionTraits: 0, contenuEnvoye: 0, traitsEnvoyes: 0, formatDonnees: FORMAT_ACTUEL,
   ctx: nouveauCtx(), derniereVersionVue: null, premiereConfirmee: false, restaurationEnCours: null, comptesDernierDrive: null, idsDrive: {},
   derniereSauvegarde: null, dernierEnvoiTraits: 0, alertesVues: [], imagesEnvoyees: [], misDeCote: [], dernierOp: null, copieVersionEnAttente: null,
+  soirs: suiviParDefaut(), derniereVerification: null,
 });
 
 export type Op =

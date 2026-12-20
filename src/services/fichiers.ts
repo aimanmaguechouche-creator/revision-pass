@@ -33,6 +33,31 @@ export function retirerDossier(id: string): void {
   notifier();
 }
 
+// Lecture complète du Drive suivi pour la vérification (section 6.4) : met aussi à jour la liste affichée. Lève une erreur si la
+// lecture est incomplète (jamais une liste partielle).
+export async function lireLeDrive(): Promise<{ fichiers: FichierDrive[]; noms: Record<string, string> }> {
+  const racines = getReglagesGoogle().dossiers;
+  etat = 'lecture';
+  dossiersLus = 0;
+  notifier();
+  try {
+    const r = await listerFichiers(racines, depsDrive(), (n) => { dossiersLus = n; notifier(); });
+    const suivis = new Set(getReglagesGoogle().dossiers.map((d) => d.id));
+    fichiers = r.fichiers.filter((f) => suivis.has(f.racine));
+    modifierReglagesGoogle((s) => { for (const d of s.dossiers) d.nom = r.noms[d.id] ?? d.nom; });
+    etat = 'a-jour';
+    derniere = new Date();
+    erreur = '';
+    return { fichiers, noms: r.noms };
+  } catch (e) {
+    etat = e instanceof ErreurGoogle && e.classe === 'session' ? 'attente-session' : 'echec';
+    erreur = e instanceof ErreurGoogle ? e.message : 'La lecture a échoué.';
+    throw e;
+  } finally {
+    notifier();
+  }
+}
+
 let enLecture = false;
 let relire = false; // un dossier a été ajouté pendant une lecture : on relit juste après
 export async function actualiserListe(): Promise<void> {

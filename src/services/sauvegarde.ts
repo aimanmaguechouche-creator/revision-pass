@@ -83,6 +83,11 @@ export class Sauvegarde {
   constructor(private d: DepsSauvegarde) {}
 
   // ---- état publié à l'interface -------------------------------------------------------------------------------
+  // Alerte venue d'une autre partie du site (fichiers disparus du Drive suivi…), dans la liste provisoire (section 12 bis).
+  alerterDepuisAilleurs(id: string, texte: string): void {
+    this.ponctuelles.set(id, texte);
+    this.notifier();
+  }
   surChangement(f: () => void): () => void {
     this.ecouteurs.add(f);
     return () => this.ecouteurs.delete(f);

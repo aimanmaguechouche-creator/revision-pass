@@ -17,7 +17,7 @@ const nettoyerTitre = (t: string): string | null => {
 
 // Indices tirés du nom (« FC actu 2 - Radioactivité 2sur4 », « FC2-Parois-du-thorax-Partie3 », « … Pages 1 a 6 », « … FIN »).
 export function indicesDuNom(nom: string): IndicesNom {
-  const brut = sansExt(nom).replace(/[_]+/g, ' ');
+  const brut = sansExt(nom.normalize('NFC')).replace(/[_]+/g, ' ');
   const n = sansAccents(brut);
   let genre: Genre = 'autre';
   if (/fond/.test(n) && /schema|fond de|fonds/.test(n)) genre = 'fond';

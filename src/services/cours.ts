@@ -1,0 +1,293 @@
+// Branchement de l'étape 4 sur le reste du site : réglages des matières et de Gemini (dans la base), clés Gemini (magasin
+// « secrets », jamais sauvegardé), client Gemini, vérification du Drive et rangement, archive des cours, tâches du soir.
+import type { FichierSuivi } from '../domain/chapitres';
+import { CONSIGNE_COUVERTURE, SCHEMA_COUVERTURE } from '../domain/consignes';
+import { couvertureDepuisGemini, identifier, indicesDuNom, lireCouverture, type Couverture, type Identification } from '../domain/fiches';
+import { analyserPages, lecture, type InfoPage } from '../domain/pages';
+import { seuilReserve, type UsageGemini } from '../domain/gemini';
+import { lireReglagesGemini, preselectionner, reglagesGeminiParDefaut, type ModeleDispo, type ReglagesGemini } from '../domain/modeles';
+import { reglagesMatieresParDefaut, type ReglagesMatieres } from '../domain/rangement';
+import { apresTache, delaiAvantSoir, tachesAFaire } from '../domain/soir';
+import type { Proprietes } from '../domain/sauvegarde';
+import type { Op } from './base';
+import { base, enregistrer, sauvegarde, surRestauration } from './donnees';
+import { dormirVraiment, ErreurGoogle } from './drive';
+import { ClientDrive } from './driveSauvegarde';
+import { EDITION } from './espace';
+import { lireLeDrive } from './fichiers';
+import { ClientGemini, enBase64, ErreurGemini } from './gemini';
+import { depsDrive, getReglagesGoogle, jetonActuel, lireEtatGoogle, mettreEnFile, signalerSessionExpiree, surChangementGoogle } from './google';
+import { consigner } from './journal';
+import { lirePages, pageEnJpeg } from './pdf';
+import { ouvrirPdf } from './pdfjs';
+import { Rangement, type Resultat } from './rangement';
+
+// ---- état en mémoire (chargé depuis la base au démarrage) ----------------------------------------------------------
+let reglagesGemini: ReglagesGemini = reglagesGeminiParDefaut();
+let reglagesMatieres: ReglagesMatieres = reglagesMatieresParDefaut();
+let usage: UsageGemini | null = null;
+let cles: { normale: string | null; secours: string | null } = { normale: null, secours: null };
+let modelesDispo: ModeleDispo[] = [];
+let fichiersSuivis: FichierSuivi[] = [];
+let derniereVerification: number | null = null;
+let charge = false;
+const ecouteurs = new Set<() => void>();
+const notifier = (): void => ecouteurs.forEach((f) => f());
+export const surChangementCours = (f: () => void): (() => void) => { ecouteurs.add(f); return () => ecouteurs.delete(f); };
+export const etatCours = () => ({ reglagesGemini, reglagesMatieres, usage, aCle: !!cles.normale, aSecours: !!cles.secours, modelesDispo, fichiersSuivis, derniereVerification, charge, progres: rangement.progres, fileGemini: gemini.enAttente });
+
+const valeur = async (id: string): Promise<unknown> => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur;
+async function recharger(): Promise<void> {
+  reglagesGemini = lireReglagesGemini(await valeur('gemini'));
+  const m = (await valeur('matieres')) as Partial<ReglagesMatieres> | undefined;
+  reglagesMatieres = { associations: m?.associations ?? {}, imports: m?.imports ?? {} };
+  usage = ((await valeur('usage-gemini')) as UsageGemini | undefined) ?? null;
+  const s = (await base.lire('secrets', 'gemini')) as { normale?: string | null; secours?: string | null } | undefined;
+  cles = { normale: s?.normale ?? null, secours: s?.secours ?? null };
+  fichiersSuivis = (await base.lireTout('fichiers-drive')) as unknown as FichierSuivi[];
+  derniereVerification = (await base.lireMeta()).derniereVerification;
+  charge = true;
+  notifier();
+}
+async function ecrire(ops: Op[]): Promise<void> {
+  await enregistrer(ops);
+  for (const o of ops) {
+    if (!('put' in o) || o.store !== 'fichiers-drive') continue;
+    const f = o.put as unknown as FichierSuivi;
+    fichiersSuivis = [...fichiersSuivis.filter((x) => x.id !== f.id), f];
+  }
+  notifier();
+}
+
+// Confirmation, correction ou « ignorer » d'un fichier par moi (écrit en un bloc, sauvegardé).
+export const modifierFichier = (f: FichierSuivi): Promise<void> => ecrire([{ store: 'fichiers-drive', put: f as unknown as Record<string, unknown> }]);
+
+// ---- réglages ------------------------------------------------------------------------------------------------------
+export async function modifierReglagesGemini(f: (r: ReglagesGemini) => void): Promise<void> {
+  const n = structuredClone(reglagesGemini);
+  f(n);
+  reglagesGemini = n;
+  notifier();
+  await enregistrer([{ store: 'reglages', put: { id: 'gemini', valeur: n } }]);
+}
+export async function modifierReglagesMatieres(f: (r: ReglagesMatieres) => void): Promise<void> {
+  const n = structuredClone(reglagesMatieres);
+  f(n);
+  reglagesMatieres = n;
+  notifier();
+  await enregistrer([{ store: 'reglages', put: { id: 'matieres', valeur: n } }]);
+}
+// Clé Gemini (et clé de secours) : dans ce navigateur seulement (magasin « secrets », jamais sauvegardé ni exporté).
+export async function enregistrerCle(genre: 'normale' | 'secours', cle: string | null): Promise<void> {
+  const n = { ...cles, [genre]: cle?.trim() || null };
+  await base.ecrire([{ store: 'secrets', put: { id: 'gemini', ...n } }]);
+  cles = n;
+  notifier();
+}
+// Liste des modèles disponibles avec la clé ; dès la saisie de la clé, les modèles par défaut sont préselectionnés.
+export async function chargerModeles(): Promise<void> {
+  if (!cles.normale) throw new ErreurGemini('sans-cle', 'Saisis d\'abord ta clé Gemini.');
+  modelesDispo = await gemini.listerModeles(cles.normale);
+  notifier();
+  const avant = JSON.stringify(reglagesGemini);
+  const n = preselectionner(reglagesGemini, modelesDispo);
+  if (JSON.stringify(n) !== avant) await modifierReglagesGemini((r) => Object.assign(r, n));
+}
+
+// ---- Gemini ----------------------------------------------------------------------------------------------------------
+// Budget du jour : tant que l'emploi du temps n'est pas importé et que le tableau de suivi est vide, 6 appels réservés.
+export const seuilDuJour = () => seuilReserve({ aujourdhui: null, demainNonPrets: null, podcast: false, marge: reglagesGemini.marge });
+export const gemini = new ClientGemini({
+  fetch: (...a) => fetch(...a),
+  horloge: () => Date.now(),
+  dormir: dormirVraiment,
+  cles: async () => cles,
+  reglages: () => reglagesGemini,
+  lireUsage: async () => usage,
+  ecrireUsage: async (u) => {
+    usage = u;
+    notifier();
+    await enregistrer([{ store: 'reglages', put: { id: 'usage-gemini', valeur: u } }]).catch((e) => consigner('compteur Gemini', e));
+  },
+  seuil: () => seuilDuJour().seuil,
+});
+export async function lireCouvertureParGemini(jpeg: Uint8Array, nbPages: number, priorite: 1 | 4 = 4) {
+  const r = await gemini.generer({
+    tache: 'lecture-page', priorite, consigne: CONSIGNE_COUVERTURE, schema: SCHEMA_COUVERTURE, extraction: true,
+    parties: [{ inlineData: { mimeType: 'image/jpeg', data: enBase64(jpeg) } }],
+    verifier: (j) => couvertureDepuisGemini(j, nbPages),
+  });
+  return { couverture: r.resultat, modele: r.modele };
+}
+
+// ---- PDF ---------------------------------------------------------------------------------------------------------------
+const driveClient = new ClientDrive(depsDrive(), EDITION);
+export async function ouvrirPdfPourLecture(octets: Uint8Array) {
+  const { doc, ops, fermer } = await ouvrirPdf(octets);
+  try {
+    const pages = await lirePages(doc, ops);
+    return { pages, jpeg: async (n: number) => new Uint8Array(await (await pageEnJpeg(doc, n)).arrayBuffer()), fermer };
+  } catch (e) {
+    await fermer().catch(() => undefined);
+    throw e;
+  }
+}
+
+// Page Diagnostic : lire un fichier choisi et montrer ce que le site en comprend (rien n'est écrit dans la base).
+export interface Diagnostic {
+  pages: InfoPage[]; lecture: 'texte' | 'gemini' | 'mixte'; couverture: Couverture | null; parGemini: string | null;
+  identification: Identification | null; doutes: string[]; erreurGemini: string | null;
+}
+export async function diagnostiquer(f: FichierSuivi, avecGemini: boolean): Promise<Diagnostic> {
+  const pdf = await ouvrirPdfPourLecture(await driveClient.telecharger(f.drive, 60_000));
+  try {
+    const pages = analyserPages(pdf.pages);
+    let couv: Couverture | null = lireCouverture(pdf.pages[0]?.lignes ?? []);
+    let parGemini: string | null = null;
+    let erreurGemini: string | null = null;
+    if (couv.reconnue && pages[0]) pages[0] = { ...pages[0], type: 'tapee' };
+    else if (avecGemini) {
+      try {
+        const g = await lireCouvertureParGemini(await pdf.jpeg(1), pages.length, 1);
+        couv = g.couverture;
+        parGemini = g.modele;
+      } catch (e) {
+        erreurGemini = e instanceof Error ? e.message : 'lecture par Gemini impossible';
+      }
+    }
+    const id = identifier(indicesDuNom(f.nom), couv?.reconnue ? couv : null, f.annee);
+    return { pages, lecture: lecture(pages), couverture: couv?.reconnue ? couv : null, parGemini, identification: id.identification, doutes: id.doutes, erreurGemini };
+  } finally {
+    await pdf.fermer().catch(() => undefined);
+  }
+}
+
+// ---- archive des cours (section 6.4) -------------------------------------------------------------------------------------
+const requeteArchive = (parent: string, ed: 'stable' | 'test') => `'${parent}' in parents and trashed = false and appProperties has { key='ty' and value='dossier-archive' } and appProperties has { key='ed' and value='${ed}' }`;
+async function dossierArchive(ed: 'stable' | 'test'): Promise<string | null> {
+  const meta = await base.lireMeta();
+  const parent = meta.idsDrive.dossier;
+  if (!parent) return null; // pas encore de dossier de sauvegardes : l'archive attend la première sauvegarde
+  if (ed === 'stable' && meta.idsDrive.archive) return meta.idsDrive.archive;
+  const trouve = (await driveClient.chercher(requeteArchive(parent, ed)))[0];
+  const id = trouve?.id ?? (await driveClient.creerDossier(ed === 'test' ? 'Archive des cours (TEST)' : 'Archive des cours', parent, { ed, type: 'dossier-archive' })).id;
+  if (ed === 'stable') await base.ecrireMeta({ idsDrive: { ...meta.idsDrive, archive: id } });
+  return id;
+}
+const nomArchive = (f: { nom: string; modifie: string }): string => `${f.nom.replace(/\.pdf$/i, '')} (${f.modifie.slice(0, 10)}).pdf`;
+// Copie faite par Google (rien n'est envoyé depuis l'iPad) ; si le propriétaire interdit la copie : téléchargement puis envoi.
+async function archiver(f: FichierSuivi, octets: Uint8Array, canCopy: boolean | null): Promise<string | null> {
+  const dossier = await dossierArchive('stable');
+  if (!dossier) return null;
+  const props: Proprietes = { ed: 'stable', type: 'archive', source: f.drive, ...(f.md5 ? { md5: f.md5 } : {}) };
+  if (canCopy !== false) {
+    try {
+      return (await driveClient.copier(f.drive, nomArchive(f), dossier, props)).id;
+    } catch (e) {
+      if (!(e instanceof ErreurGoogle && e.classe === 'definitive')) throw e; // copie refusée : repli par envoi
+    }
+  }
+  return (await driveClient.envoyer({ nom: nomArchive(f), parent: dossier, octets, props, mime: 'application/pdf' })).id;
+}
+// Bouton « Tester la copie d'archive » (version de test) : copie, vérification, puis suppression de cette copie.
+export async function testerCopieArchive(idDrive: string, nom: string): Promise<string> {
+  const dossier = await dossierArchive('test');
+  if (!dossier) return 'Pas encore de dossier de sauvegardes pour la version de test : attends la première sauvegarde, puis réessaie.';
+  const source = await driveClient.lireMeta(idDrive);
+  let copie;
+  try {
+    copie = await driveClient.copier(idDrive, `${nom} (essai)`, dossier, { ed: 'test', type: 'archive', source: idDrive });
+  } catch (e) {
+    return `Google a refusé la copie (${e instanceof ErreurGoogle ? `code ${e.statut}` : 'erreur'}). L'archive se fera alors par téléchargement puis envoi, sans autre autorisation.`;
+  }
+  const lue = await driveClient.lireMeta(copie.id);
+  const identique = source.md5 && lue.md5 ? source.md5 === lue.md5 : source.taille === lue.taille;
+  await driveClient.mettreALaCorbeille(copie.id, true);
+  return identique ? 'Copie acceptée par Google avec les autorisations actuelles, identique à l\'original, puis supprimée.' : 'Copie faite, mais elle ne correspond pas à l\'original : à signaler.';
+}
+export async function placeArchive(): Promise<{ fichiers: number; octets: number } | null> {
+  const id = (await base.lireMeta()).idsDrive.archive;
+  if (!id) return { fichiers: 0, octets: 0 };
+  const l = await driveClient.chercher(`'${id}' in parents and trashed = false`);
+  return { fichiers: l.length, octets: l.reduce((s, f) => s + f.taille, 0) };
+}
+
+// ---- vérification du Drive (bouton « Actualiser » et tâches du soir) --------------------------------------------------------
+export const rangement = new Rangement({
+  lister: lireLeDrive,
+  telecharger: (id) => driveClient.telecharger(id, 60_000),
+  ouvrirPdf: ouvrirPdfPourLecture,
+  lireCouvertureGemini: (j, n) => lireCouvertureParGemini(j, n),
+  lireTout: async () => fichiersSuivis.map((f) => structuredClone(f)),
+  ecrire,
+  reglages: () => reglagesMatieres,
+  archiver: EDITION === 'stable' ? archiver : null, // la version de test ne crée ni ne modifie aucune copie d'archive
+  horloge: () => Date.now(),
+  alerter: (id, texte) => sauvegarde.alerterDepuisAilleurs(id, texte),
+  sessionExpiree: signalerSessionExpiree,
+  journal: consigner,
+}, notifier);
+
+export async function verifierMaintenant(): Promise<Resultat> {
+  if (!charge || base.lectureSeule) return 'passagere';
+  // Verrou de démarrage (section 2.3) : rien n'est écrit tant que la sauvegarde Drive n'a pas été retrouvée et lue.
+  if (sauvegarde.phase !== 'pret') { attendPret = true; return 'passagere'; }
+  if (!getReglagesGoogle().dossiers.length) return 'fait'; // aucun dossier suivi : rien à vérifier
+  if (!jetonActuel()) {
+    mettreEnFile('verification', async () => { await verifierMaintenant(); });
+    return 'passagere';
+  }
+  const r = await rangement.verifier();
+  if (r === 'fait') {
+    derniereVerification = Date.now();
+    await base.ecrireMeta({ derniereVerification }).catch((e) => consigner('vérification du Drive', e));
+    notifier();
+  }
+  return r;
+}
+
+// ---- tâches du soir (section 6.4) -----------------------------------------------------------------------------------------
+let soirEnCours = false;
+let attendPret = false; // une vérification attend que la sauvegarde soit prête
+export async function tachesDuSoir(): Promise<void> {
+  if (soirEnCours || !charge || base.lectureSeule) return;
+  soirEnCours = true;
+  try {
+    const meta = await base.lireMeta();
+    const { soir, taches } = tachesAFaire(meta.soirs, Date.now());
+    let suivi = meta.soirs;
+    for (const t of taches) {
+      // pour l'instant, une seule tâche : la vérification du Drive
+      const reussie = t === 'drive' ? (await verifierMaintenant()) === 'fait' : true;
+      suivi = apresTache(suivi, soir, t, reussie);
+      if (!reussie) break; // erreur passagère : retentée à la prochaine occasion, sans refaire ce qui a réussi
+    }
+    await base.ecrireMeta({ soirs: suivi });
+  } catch (e) {
+    consigner('tâches du soir', e);
+  } finally {
+    soirEnCours = false;
+  }
+}
+let minuteurSoir: ReturnType<typeof setTimeout> | null = null;
+function programmerSoir(): void {
+  if (minuteurSoir) clearTimeout(minuteurSoir);
+  minuteurSoir = setTimeout(() => { void tachesDuSoir(); programmerSoir(); }, Math.min(delaiAvantSoir(Date.now()), 2 ** 31 - 1));
+}
+
+export async function demarrerCours(): Promise<void> {
+  try {
+    await recharger();
+  } catch (e) {
+    consigner('démarrage des cours', e);
+    return;
+  }
+  // Après une restauration ou un import de données : tout se relit depuis la base.
+  surRestauration(() => void recharger().catch((e) => consigner('cours', e)));
+  sauvegarde.surChangement(() => { if (attendPret && sauvegarde.phase === 'pret') { attendPret = false; void tachesDuSoir(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { void tachesDuSoir(); programmerSoir(); } });
+  window.addEventListener('online', () => void tachesDuSoir());
+  surChangementGoogle(() => { if (lireEtatGoogle().etat === 'connecte') void tachesDuSoir(); });
+  programmerSoir();
+  void tachesDuSoir();
+}

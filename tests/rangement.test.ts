@@ -212,6 +212,18 @@ describe('vérification du Drive et rangement des fiches', () => {
     expect(m.store.get('x')).toMatchObject({ statut: 'a-confirmer', raison: expect.stringMatching(/numéro de fiche différent/) });
     expect(construireChapitres([...m.store.values()])).toEqual([]);
   });
+  it('fichier que j\'ai choisi d\'ignorer : jamais relu ; une nouvelle version, elle, est relue', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('x', 'FC actu 9 - Chapitre fictif.pdf', fichier(3, 3), { md5: 'A' });
+    await r.verifier();
+    m.store.set('x', { ...m.store.get('x')!, statut: 'autre', confirme: true, raison: 'ignoré par moi' });
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect(m.telecharges).toEqual([]);
+    m.ajouter('x', 'FC actu 9 - Chapitre fictif.pdf', fichier(3, 4), { md5: 'B' });
+    await r.verifier();
+    expect(m.telecharges).toEqual(['x']);
+  });
   it('version de test : aucune copie d\'archive', async () => {
     const { m, d } = mondeDrive();
     d.archiver = null;
