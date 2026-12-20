@@ -1,7 +1,7 @@
 // Onglet Cours (étape 5, sections 7.1 à 7.4) : ce que la liste des fichiers du Drive donne à afficher, sans rien de graphique.
 // Chapitres d'une matière (la reproduction en deux sections), vidéos à classer ou rattachées, fonds de schéma par chapitre,
 // ouverture d'un chapitre, nom lisible, lien vers le Drive.
-import { estEditionCourante, type Chapitre, type FichierSuivi } from './chapitres';
+import { comparer, estEditionCourante, type Chapitre, type FichierSuivi } from './chapitres';
 import { indicesDuNom } from './fiches';
 import { matiere, type IdMatiere } from './matieres';
 import type { RouteCours } from './routes';
@@ -45,7 +45,7 @@ export const ouvrirChapitre = (c: Chapitre): RouteCours => (ouvertureDirecte(c) 
 // Fichiers d'un chapitre (tous les fichiers d'origine, dans l'ordre d'arrivée), téléchargeables un par un.
 export function fichiersDuChapitre(c: Chapitre, fichiers: FichierSuivi[]): FichierSuivi[] {
   const ids = new Set([c.document.fichier, ...c.parties.flatMap((p) => [p.document, p.fichier]), ...c.remplaces]);
-  return fichiers.filter((f) => ids.has(f.id) && f.genre === 'fiche' && f.statut === 'range').sort((a, b) => a.modifie.localeCompare(b.modifie) || a.nom.localeCompare(b.nom));
+  return fichiers.filter((f) => ids.has(f.id) && f.genre === 'fiche' && f.statut === 'range').sort((a, b) => comparer(a, b) || a.nom.localeCompare(b.nom, 'fr', { numeric: true }));
 }
 export const libelleEdition = (c: Chapitre): string | null => (estEditionCourante(c.document.edition) ? null : `édition ${c.document.edition}`);
 
@@ -94,3 +94,15 @@ export function dateCourte(iso: string): string {
 
 // Nom d'un fichier à télécharger : le nom du fichier du Drive, avec .pdf.
 export const nomTelechargement = (f: FichierSuivi): string => (/\.pdf$/i.test(f.nom) ? f.nom : `${f.nom}.pdf`);
+
+// Zoom du lecteur : 1 = largeur de la page ajustée à l'écran. Les boutons « + » et « − » passent d'un cran au suivant ; le pincement
+// à deux doigts donne n'importe quelle valeur entre les deux bornes.
+export const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+export const ZOOM_MIN = ZOOMS[0]!;
+export const ZOOM_MAX = ZOOMS.at(-1)!;
+export const zoomPince = (depart: number, facteur: number): number => (Number.isFinite(facteur) && facteur > 0 ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(depart * facteur * 100) / 100)) : depart);
+export function zoomSuivant(zoom: number, sens: 1 | -1): number {
+  const e = 1e-6;
+  if (sens > 0) return ZOOMS.find((z) => z > zoom + e) ?? ZOOM_MAX;
+  return [...ZOOMS].reverse().find((z) => z < zoom - e) ?? ZOOM_MIN;
+}

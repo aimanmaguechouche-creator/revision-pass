@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { construireChapitres, type Chapitre, type FichierSuivi } from '../src/domain/chapitres';
-import { aDesFonds, dateCourte, fondsDeMatiere, fondsDuChapitre, lienDrive, nomLisible, nomTelechargement, ouvertureDirecte, ouvrirChapitre, pageDePartie, sectionsDeMatiere, videosDeMatiere } from '../src/domain/cours';
+import { aDesFonds, dateCourte, fichiersDuChapitre, fondsDeMatiere, fondsDuChapitre, lienDrive, nomLisible, nomTelechargement, ouvertureDirecte, ouvrirChapitre, pageDePartie, sectionsDeMatiere, videosDeMatiere, zoomPince, zoomSuivant } from '../src/domain/cours';
 import { analyserAncre, ancreCours, ancreDe } from '../src/domain/routes';
 import { IDS_RUBRIQUES } from '../src/domain/reglages';
 import type { IdMatiere } from '../src/domain/matieres';
@@ -129,5 +129,31 @@ describe('ancres de l\'onglet Cours', () => {
       expect(ancreDe(lire(a)), a).toBe(a);
     }
     expect(ancreCours({ vue: 'lecteur', matiere: 'bca', chapitre: null, fichier: 'a/b', page: 1 })).toBe('#/cours/bca/lire/a%2Fb');
+  });
+});
+
+describe('fichiers d\'origine : ordre des parties', () => {
+  const part = (id: string, n: number | null, nbPages: number, fin = false, modifie = '2027-01-10T10:00:00Z') =>
+    suivi({ id, modifie, identification: { partie: { n, total: 4, fin } } as unknown as FichierSuivi['identification'], pages: Array.from({ length: nbPages }, () => ({})) as unknown as FichierSuivi['pages'] });
+  it('parties 1, 2, 3 (étapes a puis b), 4, quel que soit l\'ordre du Drive', () => {
+    const fichiers = [part('p4', 4, 6, true), part('p3b', 3, 12, true), part('p1', 1, 5), part('p3a', 3, 8), part('p2', 2, 7)];
+    const c = chapitre(7, 'X', { document: { fichier: 'p1', edition: '2026-2027', pages: 5 }, parties: fichiers.map((f, i) => ({ n: i + 1, etape: null, edition: '2026-2027', fichier: f.id, document: f.id, debut: 2, fin: 5, nouvelles: 4 })) });
+    expect(fichiersDuChapitre(c, fichiers).map((f) => f.id)).toEqual(['p1', 'p2', 'p3a', 'p3b', 'p4']);
+  });
+});
+
+describe('zoom du lecteur', () => {
+  it('le pincement donne un zoom continu borné entre 0,5 et 3', () => {
+    expect(zoomPince(1, 1.37)).toBe(1.37);
+    expect(zoomPince(2, 5)).toBe(3);
+    expect(zoomPince(1, 0.1)).toBe(0.5);
+    expect(zoomPince(1.3, Number.NaN)).toBe(1.3);
+  });
+  it('les boutons passent au cran suivant ou précédent, même après un pincement', () => {
+    expect(zoomSuivant(1.37, 1)).toBe(1.5);
+    expect(zoomSuivant(1.37, -1)).toBe(1.25);
+    expect(zoomSuivant(1, 1)).toBe(1.25);
+    expect(zoomSuivant(3, 1)).toBe(3);
+    expect(zoomSuivant(0.5, -1)).toBe(0.5);
   });
 });

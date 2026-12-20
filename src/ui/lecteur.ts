@@ -5,6 +5,7 @@
 import 'pdfjs-dist/web/pdf_viewer.css';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { chargerPdfjs, ouvrirPdf } from '../services/pdfjs';
+import { ZOOM_MAX, ZOOM_MIN, zoomPince, zoomSuivant } from '../domain/cours';
 import { h } from './dom';
 import { icone } from './icones';
 import { partager, preparerPdf } from './partage';
@@ -12,7 +13,6 @@ import { partager, preparerPdf } from './partage';
 export const MAX_DESSINEES = 5; // pages dessinées en même temps (visibles + voisines), au plus
 const MAX_PIXELS = 6_000_000; // aire maximale d'un canvas : Safari recharge la page brutalement quand la mémoire des canvas déborde
 const MARGE = 12; // px autour des pages
-const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 export interface OptionsLecteur {
   octets: Uint8Array;
@@ -199,19 +199,75 @@ export function creerLecteur(o: OptionsLecteur): Lecteur {
     const apres = cases[n - 1];
     if (apres) defilement.scrollTop = apres.offsetTop + fraction * apres.offsetHeight - defilement.clientHeight * 0.35;
     zoomTexte.textContent = `${Math.round(zoom * 100)} %`;
-    moins.disabled = zoom <= ZOOMS[0]!;
-    plus.disabled = zoom >= ZOOMS.at(-1)!;
+    moins.disabled = zoom <= ZOOM_MIN;
+    plus.disabled = zoom >= ZOOM_MAX;
     planifier();
   }
-  const changerZoom = (sens: 1 | -1): void => {
-    const i = ZOOMS.findIndex((z) => Math.abs(z - zoom) < 1e-6);
-    const suivant = ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, (i < 0 ? ZOOMS.indexOf(1) : i) + sens))]!;
-    if (suivant === zoom) return;
-    zoom = suivant;
+  const appliquerZoom = (z: number): void => {
+    if (Math.abs(z - zoom) < 1e-6) return;
+    zoom = z;
     remettreEnPage();
   };
+  const changerZoom = (sens: 1 | -1): void => appliquerZoom(zoomSuivant(zoom, sens));
   moins.addEventListener('click', () => changerZoom(-1));
   plus.addEventListener('click', () => changerZoom(1));
+  // Pincement à deux doigts (ou au pavé tactile) : il zoome le PDF seulement, jamais toute la page du site. Pendant le geste, les pages
+  // sont agrandies par une simple transformation (aucun redessin) ; le vrai zoom est appliqué quand les doigts se lèvent.
+  const pages = h('div', { class: 'lecteur-pages' });
+  let pince: { depart: number; facteur: number; x: number; y: number } | null = null;
+  const pincerDebut = (x: number, y: number): void => {
+    const r = defilement.getBoundingClientRect();
+    pince = { depart: zoom, facteur: 1, x: x - r.left + defilement.scrollLeft, y: y - r.top + defilement.scrollTop };
+    pages.style.transformOrigin = `${pince.x}px ${pince.y}px`;
+  };
+  const pincerPendant = (facteur: number): void => {
+    if (!pince) return;
+    const f = zoomPince(pince.depart, facteur) / pince.depart;
+    pince.facteur = f;
+    pages.style.transform = `scale(${f})`;
+  };
+  const pincerFin = (): void => {
+    if (!pince) return;
+    const { depart, facteur } = pince;
+    pince = null;
+    pages.style.transform = '';
+    pages.style.transformOrigin = '';
+    appliquerZoom(zoomPince(depart, facteur));
+  };
+  const ecart = (t: TouchList): number => Math.hypot(t[0]!.clientX - t[1]!.clientX, t[0]!.clientY - t[1]!.clientY);
+  let ecartDepart = 0;
+  defilement.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) { ecartDepart = ecart(e.touches) || 1; pincerDebut((e.touches[0]!.clientX + e.touches[1]!.clientX) / 2, (e.touches[0]!.clientY + e.touches[1]!.clientY) / 2); }
+  }, { passive: true });
+  defilement.addEventListener('touchmove', (e) => {
+    if (e.touches.length !== 2 || !pince) return;
+    e.preventDefault(); // sinon Safari agrandit toute la page
+    pincerPendant(ecart(e.touches) / ecartDepart);
+  }, { passive: false });
+  const finTouche = (e: TouchEvent): void => { if (pince && e.touches.length < 2) pincerFin(); };
+  defilement.addEventListener('touchend', finTouche);
+  defilement.addEventListener('touchcancel', finTouche);
+  // Safari de bureau (pavé tactile) : événements « gesture » ; autres navigateurs : molette avec Ctrl.
+  let gestureDepart = 1;
+  for (const nom of ['gesturestart', 'gesturechange', 'gestureend'] as const) {
+    defilement.addEventListener(nom, (e) => {
+      e.preventDefault();
+      const scale = (e as unknown as { scale?: number }).scale ?? 1;
+      if (nom === 'gesturestart') { const r = defilement.getBoundingClientRect(); pincerDebut(r.left + r.width / 2, r.top + r.height / 2); gestureDepart = scale || 1; }
+      else if (nom === 'gesturechange') pincerPendant(scale / gestureDepart);
+      else pincerFin();
+    });
+  }
+  let finMolette = 0;
+  defilement.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    if (!pince) pincerDebut(e.clientX, e.clientY);
+    pincerPendant((pince?.facteur ?? 1) * Math.exp(-e.deltaY * 0.01));
+    clearTimeout(finMolette);
+    finMolette = window.setTimeout(pincerFin, 160);
+  }, { passive: false });
+
   let largeurVue = 0;
   let minuteurTaille = 0;
   const surTaille = new ResizeObserver(() => {
@@ -266,10 +322,11 @@ export function creerLecteur(o: OptionsLecteur): Lecteur {
     total.textContent = `/ ${doc.numPages}`;
     largeurVue = defilement.clientWidth;
     calculerEchelle();
+    defilement.append(pages);
     for (let i = 0; i < doc.numPages; i++) {
       const c = h('div', { class: 'lecteur-page', 'data-page': String(i + 1), 'data-page-lecteur': String(i + 1) });
       cases.push(c);
-      defilement.append(c);
+      pages.append(c);
       dimensionner(i);
     }
     courante = Math.min(Math.max(1, o.page), doc.numPages);
@@ -277,8 +334,8 @@ export function creerLecteur(o: OptionsLecteur): Lecteur {
     allerA(courante);
     for (const c of cases) observateur.observe(c);
     surTaille.observe(defilement);
-    moins.disabled = zoom <= ZOOMS[0]!;
-    plus.disabled = zoom >= ZOOMS.at(-1)!;
+    moins.disabled = zoom <= ZOOM_MIN;
+    plus.disabled = zoom >= ZOOM_MAX;
     void mesurer().catch(() => undefined);
     o.surPage?.(courante, doc.numPages);
   }
@@ -291,6 +348,7 @@ export function creerLecteur(o: OptionsLecteur): Lecteur {
     surTaille.disconnect();
     cancelAnimationFrame(rafScroll);
     clearTimeout(minuteurTaille);
+    clearTimeout(finMolette);
     for (const n of [...dessinees.keys()]) liberer(n);
     const f = fermerDoc;
     doc = null;

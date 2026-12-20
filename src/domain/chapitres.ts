@@ -68,7 +68,7 @@ const ordre = (f: FichierSuivi): [number, number, number, string] => {
   const p = f.identification!.partie;
   return [p.n ?? 1e6, p.fin ? 1 : 0, f.pages?.length ?? 0, f.modifie]; // sans numéro de partie : après les parties numérotées
 };
-const comparer = (a: FichierSuivi, b: FichierSuivi): number => {
+export const comparer = (a: FichierSuivi, b: FichierSuivi): number => {
   const [x, y] = [ordre(a), ordre(b)];
   return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || x[3].localeCompare(y[3]);
 };

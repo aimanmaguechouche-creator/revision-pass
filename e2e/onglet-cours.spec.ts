@@ -163,8 +163,25 @@ test('onglet Cours : matières, chapitres, lecteur (pages à la demande, texte, 
   await page.locator('[data-zoom-moins]').click();
   await expect(page.locator('[data-zoom]')).toHaveText('100 %');
 
+  // Pincement (molette avec Ctrl = pincement du pavé tactile) : seul le PDF est agrandi, pas la page du site ; les boutons restent utilisables.
+  const echelleSite = await page.evaluate(() => window.visualViewport?.scale ?? 1);
+  const zone = await page.locator('[data-defilement]').boundingBox();
+  await page.mouse.move(zone!.x + zone!.width / 2, zone!.y + zone!.height / 2);
+  await page.evaluate(() => {
+    const d = document.querySelector('[data-defilement]')!;
+    const r = d.getBoundingClientRect();
+    for (let i = 0; i < 3; i++) d.dispatchEvent(new WheelEvent('wheel', { deltaY: -10, ctrlKey: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
+  });
+  await expect.poll(async () => Number((await page.locator('[data-zoom]').textContent())!.replace(/\D/g, ''))).toBeGreaterThan(130); // environ 135 % (e^0,3)
+  expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(echelleSite);
+  await page.locator('[data-zoom-moins]').click(); // cran inférieur à 135 % : 125 %
+  await expect(page.locator('[data-zoom]')).toHaveText('125 %');
+  await page.locator('[data-zoom-moins]').click();
+  await expect(page.locator('[data-zoom]')).toHaveText('100 %');
+
   // 4. Télécharger : la feuille de partage reçoit le fichier PDF (nom du fichier d'origine), sans attente.
   await page.locator('[data-telecharger]').click();
+  await expect.poll(async () => (await partages(page)).length).toBe(1); // le test calcule l'empreinte, c'est asynchrone
   const p1 = await partages(page);
   expect(p1).toHaveLength(1);
   expect(p1[0]).toMatchObject({ nom: 'FC actu 4 - Chapitre fictif.pdf', type: 'application/pdf', cles: ['files'] }); // seulement le fichier : ni titre ni texte

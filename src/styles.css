@@ -222,7 +222,7 @@ a.bouton { display: inline-block; text-decoration: none; }
 .lecteur-page-champ { width: 5ch; text-align: center; padding: 6px 4px; min-width: 0; }
 .lecteur-telecharger { display: inline-flex; align-items: center; gap: 6px; }
 .lecteur-bouton:disabled { opacity: .35; }
-.lecteur-defilement { flex: 1 1 0; min-height: 0; overflow: auto; position: relative; background: #0c0e11; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.lecteur-defilement { flex: 1 1 0; min-height: 0; overflow: auto; position: relative; background: #0c0e11; overscroll-behavior: contain; touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; }
 .lecteur-page { position: relative; margin: 12px auto; background: #fff; box-shadow: 0 2px 10px #0009; color: #222; }
 .lecteur-canvas { display: block; position: absolute; inset: 0; }
 .lecteur-page[data-etat='erreur'] { display: grid; place-items: center; font-size: 14px; }
@@ -231,3 +231,4 @@ a.bouton { display: inline-block; text-decoration: none; }
 .ecran-lecteur .message, .ecran-lecteur .actions { padding: 0 18px; }
 .lecteur-bouton { border: 0; background: var(--element); cursor: pointer; }
 .actions .bouton { display: inline-flex; align-items: center; gap: 8px; }
+
