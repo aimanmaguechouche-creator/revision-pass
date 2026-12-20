@@ -102,11 +102,25 @@ export class Rangement {
       ...ecart.modifies.map((l) => ({ f: vus.get(l.id)!, ancien: stockes.find((s) => s.drive === l.id)! })),
       ...aRevoir.filter((s) => !ecart.modifies.some((l) => l.id === s.drive)).map((s) => ({ f: vus.get(s.drive)!, ancien: s })),
     ];
-    this.etape({ phase: 'fichiers', faits: 0, total: candidats.length });
+    // Copies d'archive qui ont échoué (hors ligne, pas encore de dossier de sauvegardes) : refaites, sans relire la fiche.
+    const sansArchive = this.d.archiver ? stockes.filter((s) => s.disparu === null && vus.has(s.drive) && !s.archive && (s.statut === 'range' || s.statut === 'a-confirmer')
+      && !candidats.some((c) => c.ancien?.id === s.id)) : [];
+    this.etape({ phase: 'fichiers', faits: 0, total: candidats.length + sansArchive.length });
     for (const [i, c] of candidats.entries()) {
       this.etape({ faits: i, nom: c.f.nom });
       const r = await this.traiter(c.f, c.ancien, nomRacine(c.f.racine));
       if (r === 'passagere') return 'passagere';
+    }
+    for (const [i, s] of sansArchive.entries()) {
+      this.etape({ faits: candidats.length + i, nom: s.nom });
+      const f = vus.get(s.drive)!;
+      try {
+        const archive = await this.d.archiver!(s, await this.d.telecharger(f.id), f.canCopy);
+        if (archive) await this.d.ecrire([{ store: 'fichiers-drive', put: { ...s, archive } as unknown as Record<string, unknown> }]);
+      } catch (e) {
+        if (e instanceof ErreurGoogle && e.classe === 'session') { this.d.sessionExpiree(); return 'passagere'; }
+        this.d.journal('archive des cours', e);
+      }
     }
     return 'fait';
   }
@@ -196,6 +210,15 @@ export class Rangement {
         } else {
           r.statut = id.identification && !id.doutes.length ? 'range' : 'a-confirmer';
           r.raison = id.doutes.length ? id.doutes.join(' ; ') : null;
+        }
+        // Nouvelle version d'une fiche que j'avais confirmée ou corrigée : ma décision passe avant la lecture automatique.
+        // Même identification : reste rangée et confirmée ; sinon, ma correction est gardée et proposée, à confirmer.
+        if (ancien?.confirme && ancien.statut === 'range' && ancien.identification) {
+          const a = ancien.identification;
+          const n = r.identification;
+          const pareil = !!n && n.numero === a.numero && n.edition === a.edition && n.partie.n === a.partie.n && r.matiere === ancien.matiere;
+          Object.assign(r, { identification: a, matiere: ancien.matiere, confirme: pareil, statut: pareil ? 'range' : 'a-confirmer',
+            raison: pareil ? null : 'nouvelle version : ta correction précédente est gardée, à confirmer' });
         }
       }
     } finally {

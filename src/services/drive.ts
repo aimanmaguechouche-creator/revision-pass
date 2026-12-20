@@ -121,7 +121,16 @@ export async function listerFichiers(racines: { id: string }[], d: DepsDrive, su
         } else if (mime !== MIME_RACCOURCI && !dejaListes.has(cibleId)) {
           dejaListes.add(cibleId); // un même fichier atteint par deux dossiers n'apparaît qu'une fois
           // pour un raccourci : le fichier visé (identifiant, empreinte, date), seul lisible plus tard
-          const c = cibleId !== f.id ? await lireFichier(cibleId, d) : f;
+          let c: BrutFichier = f;
+          if (cibleId !== f.id) {
+            try {
+              c = await lireFichier(cibleId, d);
+            } catch (e) {
+              // fichier visé supprimé ou plus partagé : ce raccourci seul est ignoré (il disparaît de la liste), le reste est lu
+              if (e instanceof ErreurGoogle && e.classe === 'definitive' && (e.statut === 404 || e.statut === 403)) { dejaListes.delete(cibleId); continue; }
+              throw e;
+            }
+          }
           fichiers.push({ id: cibleId, nom: f.name, chemin: chemin, mime, modifie: c.modifiedTime ?? '', taille: c.size ? Number(c.size) : null, racine: racine.id,
             md5: c.md5Checksum ?? null, canCopy: c.capabilities?.canCopy ?? null });
         }

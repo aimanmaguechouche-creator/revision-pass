@@ -224,6 +224,45 @@ describe('vérification du Drive et rangement des fiches', () => {
     await r.verifier();
     expect(m.telecharges).toEqual(['x']);
   });
+  it('archive en échec (hors ligne, pas encore de dossier) : refaite à la vérification suivante, sans relire ni reclasser la fiche', async () => {
+    const { m, r, d } = mondeDrive();
+    const archiver = d.archiver!;
+    d.archiver = async () => null; // pas encore de dossier de sauvegardes
+    m.ajouter('p1', 'FC actu 3 - Chapitre fictif 1sur2.pdf', fichier(3, 5, '1sur2'));
+    await r.verifier();
+    expect(m.store.get('p1')).toMatchObject({ statut: 'range', archive: null });
+    d.archiver = archiver;
+    const e = m.ecritures;
+    await r.verifier();
+    expect(m.store.get('p1')).toMatchObject({ statut: 'range', archive: 'archive-p1', identification: { numero: 3 } });
+    expect(m.ecritures).toBe(e + 1);
+    await r.verifier(); // déjà archivée : plus rien
+    expect(m.archives).toEqual(['p1']);
+  });
+  it('fiche que j\'ai corrigée : sa nouvelle version garde ma correction (jamais rangée ailleurs en silence)', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('x', 'FC actu 9 - Chapitre fictif.pdf', fichier(3, 3), { md5: 'A' });
+    await r.verifier();
+    const corrige = { numero: 9, titre: 'Chapitre corrigé', edition: '2026-2027', partie: { n: 1, total: 2, fin: false }, plages: [] };
+    m.store.set('x', { ...m.store.get('x')!, statut: 'range', confirme: true, raison: null, identification: corrige });
+    m.ajouter('x', 'FC actu 9 - Chapitre fictif.pdf', fichier(3, 4), { md5: 'B' });
+    await r.verifier();
+    const s = m.store.get('x')!;
+    expect(s.identification).toEqual(corrige);
+    expect(s.pages).toHaveLength(5);
+    expect(s.statut).toBe('a-confirmer');
+    expect(s.raison).toMatch(/correction/);
+    expect(s.anciennes).toHaveLength(1);
+  });
+  it('fiche confirmée sans correction : la nouvelle version identique reste rangée et confirmée', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('p1', 'FC actu 3 - Chapitre fictif 1sur2.pdf', fichier(3, 5, '1sur2'), { md5: 'A' });
+    await r.verifier();
+    m.store.set('p1', { ...m.store.get('p1')!, confirme: true });
+    m.ajouter('p1', 'FC actu 3 - Chapitre fictif 1sur2.pdf', fichier(3, 6, '1sur2'), { md5: 'B' });
+    await r.verifier();
+    expect(m.store.get('p1')).toMatchObject({ statut: 'range', confirme: true, identification: { numero: 3, partie: { n: 1 } } });
+  });
   it('version de test : aucune copie d\'archive', async () => {
     const { m, d } = mondeDrive();
     d.archiver = null;

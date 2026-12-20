@@ -103,4 +103,19 @@ describe('lecture du Drive suivi', () => {
     const r = await listerFichiers([{ id: 'R' }], deps);
     expect(r.fichiers.map((f) => f.id)).toEqual(['vrai']);
   });
+
+  it('raccourci dont le fichier visé a été supprimé ou n\'est plus partagé : ce raccourci seul est ignoré, le reste du Drive est lu', async () => {
+    for (const statut of [404, 403]) {
+      const { deps } = faux((u) => {
+        if (u.pathname.endsWith('/files/R')) return { body: { name: 'R', mimeType: DOSSIER } };
+        if (u.pathname.endsWith('/files/perdu')) return { status: statut, body: { error: { code: statut, errors: [{ reason: statut === 404 ? 'notFound' : 'insufficientFilePermissions' }] } } };
+        return { body: { files: [
+          { id: 'raccourci', name: 'Lien cassé.pdf', mimeType: 'application/vnd.google-apps.shortcut', shortcutDetails: { targetId: 'perdu', targetMimeType: 'application/pdf' } },
+          { id: 'vrai', name: 'cours.pdf', mimeType: 'application/pdf' },
+        ] } };
+      });
+      const r = await listerFichiers([{ id: 'R' }], deps);
+      expect(r.fichiers.map((f) => f.id)).toEqual(['vrai']);
+    }
+  });
 });
