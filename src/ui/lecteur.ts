@@ -60,6 +60,7 @@ export function creerLecteur(o: OptionsLecteur): Lecteur {
   const cases: HTMLElement[] = [];
   const dessinees = new Map<number, Dessinee>();
   const proches = new Set<number>(); // pages dans la zone visible élargie
+  let voulues = new Set<number>(); // pages choisies par le dernier `planifier` (au plus MAX_DESSINEES)
   let courante = o.page;
   let enCours: Promise<void> = Promise.resolve();
   let planifie = false;
@@ -92,7 +93,7 @@ export function creerLecteur(o: OptionsLecteur): Lecteur {
     if (!doc || dessinees.has(n)) return;
     const page = await doc.getPage(n);
     const d: Dessinee = { n, page, canvas: null, couche: null, tache: null, texte: null };
-    if (detruit || gen !== generation || !proches.has(n)) { try { page.cleanup(); } catch { /* */ } return; }
+    if (detruit || gen !== generation || !voulues.has(n)) { try { page.cleanup(); } catch { /* */ } return; }
     dessinees.set(n, d);
     const boite = cases[n - 1]!;
     try {
@@ -104,6 +105,8 @@ export function creerLecteur(o: OptionsLecteur): Lecteur {
       boite.style.setProperty('--scale-round-y', '1px');
       let sortie = Math.min(window.devicePixelRatio || 1, 3);
       while (sortie > 1 && vue.width * vue.height * sortie * sortie > MAX_PIXELS) sortie = Math.max(1, sortie - 0.25);
+      // Même à 1 pixel par pixel CSS (zoom fort), jamais plus de MAX_PIXELS : la page est alors un peu moins nette, jamais un rechargement.
+      sortie = Math.min(sortie, Math.sqrt(MAX_PIXELS / (vue.width * vue.height)));
       const canvas = document.createElement('canvas');
       canvas.className = 'lecteur-canvas';
       canvas.width = Math.round(vue.width * sortie);
@@ -116,6 +119,7 @@ export function creerLecteur(o: OptionsLecteur): Lecteur {
       await tache.promise;
       d.tache = null;
       if (detruit || gen !== generation || dessinees.get(n) !== d) return;
+      if (boite.dataset.etat === 'erreur') boite.replaceChildren();
       boite.append(canvas);
       // Couche de texte : texte sélectionnable, invisible, par-dessus l'image de la page.
       const couche = h('div', { class: 'textLayer', 'data-couche-texte': '' });
@@ -142,10 +146,11 @@ export function creerLecteur(o: OptionsLecteur): Lecteur {
       planifie = false;
       if (detruit || !doc) return;
       const centre = courante;
-      const voulues = [...proches].sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre) || a - b).slice(0, MAX_DESSINEES);
-      for (const n of [...dessinees.keys()]) if (!voulues.includes(n)) liberer(n);
+      const choisies = [...proches].sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre) || a - b).slice(0, MAX_DESSINEES);
+      voulues = new Set(choisies);
+      for (const n of [...dessinees.keys()]) if (!voulues.has(n)) liberer(n);
       const gen = generation;
-      for (const n of voulues) {
+      for (const n of choisies) {
         if (dessinees.has(n)) continue;
         enCours = enCours.then(() => dessiner(n, gen)).catch(() => undefined); // une page à la fois : mémoire et fluidité
       }

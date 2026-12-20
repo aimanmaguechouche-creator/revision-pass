@@ -86,7 +86,8 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
   // ---- vidéos : nom lisible, rattachement ----------------------------------------------------------------------------------
   async function enregistrer(f: FichierSuivi, patch: Partial<FichierSuivi>): Promise<void> {
     try {
-      await modifierFichier({ ...f, ...patch });
+      const courant = etatCours().fichiersSuivis.find((x) => x.id === f.id) ?? f; // l'état le plus récent, jamais une copie ancienne
+      await modifierFichier({ ...courant, ...patch });
     } catch (e) {
       consigner('onglet Cours', e);
       ecran.prepend(h('p', { class: 'message alerte-texte', role: 'alert' }, e instanceof Error ? e.message : 'Enregistrement impossible.'));
@@ -97,6 +98,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     const zone = h('span', { class: `nom-renommable ${classe}` });
     const afficher = (): void => {
       saisie = false;
+      majSiBesoin(); // les mises à jour reçues pendant la saisie
       vider(zone);
       const b = h('button', { class: 'bouton petit', type: 'button', 'data-renommer': '', 'aria-label': `Renommer « ${nomLisible(f)} »` }, 'Renommer');
       b.addEventListener('click', editer);
@@ -282,6 +284,8 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
         l.element.setAttribute('data-etat-lecteur', 'ouvert');
       } catch (e) {
         if (!vivant) return;
+        await lect?.detruire().catch(() => undefined); // libère le document, le worker et les observateurs du lecteur à moitié ouvert
+        lect = null;
         const message = e instanceof ErreurLecture ? e.message : 'Ce fichier PDF n\'a pas pu être ouvert. Touche « Réessayer ».';
         if (!(e instanceof ErreurLecture)) consigner('lecteur PDF', e);
         const reessayer = h('button', { class: 'bouton accent', type: 'button', 'data-reessayer': '' }, 'Réessayer');
