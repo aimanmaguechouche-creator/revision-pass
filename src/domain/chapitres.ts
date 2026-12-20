@@ -123,10 +123,24 @@ function partiesDUneEdition(fichiers: FichierSuivi[], edition: string): { partie
       const pagesAutre = Math.max(...lus.map((x, j) => (groupe(j) === g ? x.sigs.filter(Boolean).length : 0)));
       if (o.filter((x) => x !== null && groupe(x) === g).length * 2 < pagesAutre) o.forEach((x, k) => { if (x !== null && groupe(x) === g) o[k] = origine(l.sigs[k]!, i, (j) => groupe(j) === groupe(i)); });
     }
-    // Une page sans texte suit sa voisine (la précédente, sinon la suivante).
+    // Une page sans texte (scannée, schéma seul) : entre deux pages venues du même fichier, elle vient de lui aussi. Sinon, par
+    // la position : elle vient du fichier précédent tant que celui-ci a encore des pages à « rendre » (un fichier cumulatif
+    // reprend les précédents dans l'ordre), au-delà elle est nouvelle (pages nouvelles scannées en fin de fichier).
     const debut = l.f.couverture ? 1 : 0;
-    for (let k = debut; k < o.length; k++) if (o[k] === null) o[k] = o.slice(debut, k).reverse().find((x) => x !== null) ?? null;
-    for (let k = o.length - 1; k >= debut; k--) if (o[k] === null) o[k] = o.slice(k + 1).find((x) => x !== null) ?? i;
+    const pagesDe = (j: number): number => (j === i ? Infinity : lus[j]!.sigs.length - (lus[j]!.f.couverture ? 1 : 0));
+    const pris = new Map<number, number>();
+    for (const x of o.slice(debut)) if (x !== null) pris.set(x, (pris.get(x) ?? 0) + 1);
+    for (let k = debut; k < o.length; k++) {
+      if (o[k] !== null) continue;
+      const avant = o.slice(debut, k).reverse().find((x) => x !== null) ?? null;
+      const apres = o.slice(k + 1).find((x) => x !== null) ?? null;
+      let choix: number;
+      if (avant === null) choix = apres ?? i;
+      else if (avant === apres || (pris.get(avant) ?? 0) < pagesDe(avant)) choix = avant;
+      else choix = apres ?? i;
+      o[k] = choix;
+      pris.set(choix, (pris.get(choix) ?? 0) + 1);
+    }
     const lisibles = l.sigs.slice(debut).filter(Boolean).length;
     // Seulement s'il y a quelque chose à comparer : une fiche courte en un seul fichier n'a aucune page « déjà vue » à chercher.
     if (lus.length > 1 && o.length - debut > 0 && lisibles < (o.length - debut) / 2) aVerifier.push(`${l.f.nom} : peu de pages avec du texte, impossible de reconnaître les pages déjà vues : plages à vérifier`);

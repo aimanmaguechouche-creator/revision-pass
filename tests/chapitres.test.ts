@@ -99,6 +99,22 @@ describe('chapitre en plusieurs parties', () => {
     const ch = construireChapitres([c, b, a])[0]!;
     expect(sommaire(ch)).toBe('Partie 1a : p. 2-13 · Partie 1b : p. 14-15 · Partie 2 : p. 16-19');
   });
+  it('partie 2 cumulative dont les pages nouvelles sont scannées (sans texte) : elles sont nouvelles, pas « déjà vues »', () => {
+    const avec = (id: string, partie: string, pages: ReturnType<typeof tapee>[]): FichierSuivi => {
+      const f = suivi(id, `FC actu 03 Chap Partie${partie}.pdf`, pages.length, { partie });
+      return { ...f, pages: analyserPages([couverture({ numero: 3, titre: 'Chapitre fictif', partie }), ...pages]) };
+    };
+    const texte = Array.from({ length: 6 }, (_, i) => tapee(i + 1, `t${i}`));
+    const p1 = avec('a', '1sur2', texte);
+    const p2 = avec('b', '2sur2', [...texte, image(7), image(8), image(9), image(10)]);
+    const ch = construireChapitres([p2, p1])[0]!;
+    expect(sommaire(ch)).toBe('Partie 1 : p. 2-7 · Partie 2 : p. 8-11');
+    expect(ch.aVerifier).toEqual([]);
+    // Une page sans texte AU MILIEU des pages déjà vues reste déjà vue (schéma repris de la partie 1).
+    const p1b = avec('a', '1sur2', [...texte.slice(0, 3), image(4), ...texte.slice(3)]);
+    const p2b = avec('b', '2sur2', [...texte.slice(0, 3), image(4), ...texte.slice(3), tapee(8, 'n8'), tapee(9, 'n9')]);
+    expect(sommaire(construireChapitres([p1b, p2b])[0]!)).toBe('Partie 1 : p. 2-8 · Partie 2 : p. 9-10');
+  });
   it('un seul fichier : une partie en deux morceaux (« pages 14 à 20 + 24 à 31 ») ; une page seule s\'écrit « p. 10 »', () => {
     const f = suivi('c', 'FC actu 2 - Chap.pdf', 35);
     const ch = construireChapitres([{ ...f, identification: { ...f.identification!, plages: [{ n: 1, debut: 2, fin: 10 }, { n: 2, debut: 11, fin: 12 }, { n: 2, debut: 15, fin: 20 }, { n: 3, debut: 13, fin: 14 }, { n: 4, debut: 21, fin: 21 }] } }])[0]!;
