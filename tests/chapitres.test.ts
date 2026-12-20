@@ -1,0 +1,126 @@
+// Chapitres en plusieurs parties (section 6.5 bis), vérification du Drive (section 6.4), tâches du soir.
+import { describe, expect, it } from 'vitest';
+import { construireChapitres, sommaire, type FichierSuivi } from '../src/domain/chapitres';
+import { identifier, indicesDuNom, lireCouverture } from '../src/domain/fiches';
+import { analyserPages } from '../src/domain/pages';
+import { comparerListes, tropDeDisparus, type FichierListe } from '../src/domain/verification';
+import { apresTache, delaiAvantSoir, soirDe, suiviParDefaut, tachesAFaire } from '../src/domain/soir';
+import { couverture, fichier } from './aides/fiches';
+
+function suivi(id: string, nom: string, nbPages: number, o: { partie?: string; annee?: 'courante' | 'precedente'; edition?: string; modifie?: string; plages?: [number, number, number][] } = {}): FichierSuivi {
+  const pages = fichier(3, nbPages, o.partie);
+  pages[0] = couverture({ numero: 3, titre: 'Chapitre fictif', partie: o.partie, edition: o.edition, plages: o.plages });
+  const id1 = identifier(indicesDuNom(nom), lireCouverture(pages[0]!.lignes), o.annee ?? 'courante');
+  return { id, drive: id, canCopy: true, nom, chemin: 'Cours', racine: 'R', md5: `md5-${id}`, modifie: o.modifie ?? '2027-01-01T00:00:00Z', taille: 1, genre: 'fiche', matiere: 'bca', annee: o.annee ?? 'courante',
+    statut: 'range', raison: null, identification: id1.identification, confirme: false, lecture: 'texte', modele: null, pages: analyserPages(pages), couverture: true,
+    disparu: null, archive: null, anciennes: [], ajoute: 0 };
+}
+
+describe('chapitre en plusieurs parties', () => {
+  it('deux parties successives donnent UN seul document ; la partie 2 ne compte que ses pages nouvelles', () => {
+    const ch = construireChapitres([suivi('a', 'FC actu 3 - Chap 1sur2.pdf', 5, { partie: '1sur2' }), suivi('b', 'FC actu 3 - Chap 2sur2.pdf', 9, { partie: '2sur2' })]);
+    expect(ch).toHaveLength(1);
+    expect(ch[0]!.document).toEqual({ fichier: 'b', edition: '2026-2027', pages: 10 });
+    expect(ch[0]!.parties.map((p) => [p.n, p.debut, p.fin, p.nouvelles])).toEqual([[1, 2, 6, 5], [2, 7, 10, 4]]);
+    expect(ch[0]!.incomplete).toBe(false);
+    expect(sommaire(ch[0]!)).toBe('Partie 1 : p. 2-6 · Partie 2 : p. 7-10');
+  });
+  it('« incomplète » tant que la dernière partie n\'est pas arrivée ; « FIN » termine', () => {
+    expect(construireChapitres([suivi('a', 'FC actu 3 - Chap 2sur4.pdf', 5, { partie: '2sur4' })])[0]!.incomplete).toBe(true);
+    expect(construireChapitres([suivi('a', 'FC actu 3 - Chap FIN.pdf', 5, { partie: 'FIN' })])[0]!.incomplete).toBe(false);
+    expect(construireChapitres([suivi('a', 'FC actu 3 - Chap.pdf', 5)])[0]!.incomplete).toBeNull();
+  });
+  it('fichiers arrivés dans le désordre : rangés par partie', () => {
+    const ch = construireChapitres([suivi('b', 'FC actu 3 - Chap 2sur2.pdf', 9, { partie: '2sur2' }), suivi('a', 'FC actu 3 - Chap 1sur2.pdf', 5, { partie: '1sur2' })]);
+    expect(ch[0]!.parties.map((p) => p.fichier)).toEqual(['a', 'b']);
+  });
+  it('un seul fichier dont la couverture annonce les plages : chaque partie a sa plage', () => {
+    const ch = construireChapitres([suivi('c', 'FC3-Chap-Partie3.pdf', 35, { plages: [[1, 1, 14], [2, 15, 30], [3, 31, 36]] })]);
+    expect(ch[0]!.parties.map((p) => [p.n, p.debut, p.fin])).toEqual([[1, 1, 14], [2, 15, 30], [3, 31, 36]]);
+  });
+  it('deux éditions : la partie de l\'année remplace celle de l\'année précédente, les autres restent affichées', () => {
+    const ancien1 = suivi('o1', 'FC actu 3 - Chap 1sur2.pdf', 5, { partie: '1sur2', annee: 'precedente', edition: '2025-2026' });
+    const ancien2 = suivi('o2', 'FC actu 3 - Chap 2sur2.pdf', 9, { partie: '2sur2', annee: 'precedente', edition: '2025-2026' });
+    const nouveau1 = suivi('n1', 'FC actu 3 - Chap 1sur2.pdf', 5, { partie: '1sur2' });
+    const ch = construireChapitres([ancien1, ancien2, nouveau1])[0]!;
+    expect(ch.parties.map((p) => [p.n, p.edition, p.fichier])).toEqual([[1, '2026-2027', 'n1'], [2, '2025-2026', 'o2']]);
+    expect(ch.editions).toEqual(['2026-2027', '2025-2026']);
+  });
+  it('nouvelle version de la même partie : la plus récente compte, l\'ancienne est gardée (remplacée), rien n\'est effacé', () => {
+    const v1 = suivi('a', 'FC actu 3 - Chap 1sur2.pdf', 5, { partie: '1sur2', modifie: '2027-01-01T00:00:00Z' });
+    const v2 = suivi('a2', 'FC actu 3 - Chap 1sur2 (corrigée).pdf', 5, { partie: '1sur2', modifie: '2027-01-05T00:00:00Z' });
+    const ch = construireChapitres([v1, v2])[0]!;
+    expect(ch.parties[0]!.fichier).toBe('a2');
+    expect(ch.remplaces).toEqual(['a']);
+  });
+  it('seuls les fichiers rangés comptent (à confirmer, signalés : pas encore)', () => {
+    expect(construireChapitres([{ ...suivi('a', 'FC actu 3 - Chap.pdf', 5), statut: 'a-confirmer' }])).toEqual([]);
+  });
+});
+
+const L = (id: string, md5: string | null, o: Partial<FichierListe> = {}): FichierListe => ({ id, nom: `${id}.pdf`, chemin: 'Cours', racine: 'R', mime: 'application/pdf', modifie: '2027-01-01T00:00:00Z', taille: 1, md5, canCopy: true, ...o });
+const S = (id: string, md5: string | null, o: Partial<FichierSuivi> = {}): FichierSuivi => ({ ...suivi(id, `${id}.pdf`, 2), md5, nom: `${id}.pdf`, ...o });
+
+describe('vérification du Drive (section 6.4)', () => {
+  it('nouveau, modifié (empreinte), déplacé, identique, disparu', () => {
+    const e = comparerListes([S('a', 'm1'), S('b', 'm2'), S('c', 'm3'), S('d', 'm4')], [L('a', 'm1'), L('b', 'm2b'), L('c', 'm3', { chemin: 'Ailleurs' }), L('n', 'm9')]);
+    expect(e.nouveaux.map((x) => x.id)).toEqual(['n']);
+    expect(e.modifies.map((x) => x.id)).toEqual(['b']);
+    expect(e.deplaces.map((x) => x.id)).toEqual(['c']);
+    expect(e.disparus).toEqual(['d']);
+  });
+  it('redéposé avec un nouvel identifiant et la même empreinte : rattaché, ni réimporté ni dupliqué', () => {
+    const e = comparerListes([S('a', 'm1')], [L('z', 'm1')]);
+    expect(e.rattaches).toEqual([{ ancien: 'a', nouveau: L('z', 'm1') }]);
+    expect(e.nouveaux).toEqual([]);
+    expect(e.disparus).toEqual([]);
+  });
+  it('sans empreinte (Google Docs) : comparaison par la date de modification', () => {
+    expect(comparerListes([S('a', null)], [L('a', null, { modifie: '2027-02-01T00:00:00Z' })]).modifies).toHaveLength(1);
+  });
+  it('identifiant stable : un fichier rattaché garde son identifiant dans le site, la comparaison suit son identifiant Drive actuel', () => {
+    const e = comparerListes([S('a', 'm1', { drive: 'z' })], [L('z', 'm1')]);
+    expect(e).toMatchObject({ nouveaux: [], modifies: [], disparus: [], rattaches: [] });
+  });
+  it('un fichier disparu qui réapparaît est reconnu ; un fichier déjà marqué disparu ne l\'est pas deux fois', () => {
+    expect(comparerListes([S('a', 'm1', { disparu: 1 })], [L('a', 'm1')]).reapparus).toEqual(['a']);
+    expect(comparerListes([S('a', 'm1', { disparu: 1 })], []).disparus).toEqual([]);
+  });
+  it('plus de 10 fichiers disparus d\'un coup : alerte, rien n\'est modifié', () => {
+    const stockes = Array.from({ length: 11 }, (_, i) => S(`f${i}`, `m${i}`));
+    expect(tropDeDisparus(comparerListes(stockes, []))).toBe(true);
+    expect(tropDeDisparus(comparerListes(stockes.slice(0, 10), []))).toBe(false);
+  });
+});
+
+describe('tâches du soir (horloge simulée, heure de Paris)', () => {
+  const P = 'Europe/Paris';
+  const t = (iso: string) => Date.parse(iso);
+  it('après 18 h : le soir même ; avant 18 h : le soir de la veille', () => {
+    expect(soirDe(t('2027-01-12T17:30:00Z'), P)).toBe('2027-01-12'); // 18 h 30 à Paris
+    expect(soirDe(t('2027-01-12T16:30:00Z'), P)).toBe('2027-01-11'); // 17 h 30 à Paris
+    expect(soirDe(t('2027-01-12T07:00:00Z'), P)).toBe('2027-01-11');
+  });
+  it('un soir n\'est fait que si toutes ses tâches ont réussi ; une erreur passagère le laisse ouvert', () => {
+    let s = suiviParDefaut();
+    const a = tachesAFaire(s, t('2027-01-12T17:30:00Z'), P);
+    expect(a).toEqual({ soir: '2027-01-12', taches: ['drive'] });
+    s = apresTache(s, a.soir, 'drive', false);
+    expect(tachesAFaire(s, t('2027-01-12T18:00:00Z'), P).taches).toEqual(['drive']);
+    s = apresTache(s, a.soir, 'drive', true);
+    expect(s.dernierFait).toBe('2027-01-12');
+    expect(tachesAFaire(s, t('2027-01-12T22:00:00Z'), P).taches).toEqual([]);
+    expect(tachesAFaire(s, t('2027-01-13T08:00:00Z'), P).taches).toEqual([]); // le matin : c'est encore le soir de la veille, déjà fait
+    expect(tachesAFaire(s, t('2027-01-13T17:00:00Z'), P).taches).toEqual(['drive']); // 18 h à Paris
+  });
+  it('rattrapage le matin : n\'empêche jamais les tâches du soir même', () => {
+    let s = suiviParDefaut();
+    s = apresTache(s, tachesAFaire(s, t('2027-01-13T08:00:00Z'), P).soir, 'drive', true);
+    expect(s.dernierFait).toBe('2027-01-12');
+    expect(tachesAFaire(s, t('2027-01-13T17:05:00Z'), P)).toEqual({ soir: '2027-01-13', taches: ['drive'] });
+  });
+  it('délai jusqu\'au prochain 18 h', () => {
+    expect(delaiAvantSoir(t('2027-01-12T16:00:00Z'), P)).toBe(3_600_000 + 1_000); // 17 h → 18 h
+    expect(delaiAvantSoir(t('2027-01-12T17:30:00Z'), P)).toBe(23.5 * 3_600_000 + 1_000);
+  });
+});

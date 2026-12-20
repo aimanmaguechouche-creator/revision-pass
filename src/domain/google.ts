@@ -128,6 +128,8 @@ export interface FichierDrive {
   modifie: string;
   taille: number | null;
   racine: string; // identifiant du dossier suivi
+  md5: string | null; // empreinte md5Checksum (absente pour un Google Docs)
+  canCopy: boolean | null; // copie autorisée par le propriétaire (archive des cours)
 }
 export const MIME_DOSSIER = 'application/vnd.google-apps.folder';
 export const MIME_RACCOURCI = 'application/vnd.google-apps.shortcut';

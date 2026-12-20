@@ -53,8 +53,11 @@ interface BrutFichier {
   mimeType: string;
   modifiedTime?: string;
   size?: string;
+  md5Checksum?: string;
+  capabilities?: { canCopy?: boolean };
   shortcutDetails?: { targetId?: string; targetMimeType?: string };
 }
+const CHAMPS_FICHIER = 'id,name,mimeType,modifiedTime,size,md5Checksum,capabilities(canCopy),shortcutDetails(targetId,targetMimeType)';
 
 async function enfants(idDossier: string, d: DepsDrive): Promise<BrutFichier[]> {
   const tous: BrutFichier[] = [];
@@ -62,7 +65,7 @@ async function enfants(idDossier: string, d: DepsDrive): Promise<BrutFichier[]> 
   do {
     const p = new URLSearchParams({
       q: `'${idDossier}' in parents and trashed = false`,
-      fields: 'nextPageToken,files(id,name,mimeType,modifiedTime,size,shortcutDetails(targetId,targetMimeType))',
+      fields: `nextPageToken,files(${CHAMPS_FICHIER})`,
       pageSize: '1000',
       supportsAllDrives: 'true',
       includeItemsFromAllDrives: 'true',
@@ -73,6 +76,10 @@ async function enfants(idDossier: string, d: DepsDrive): Promise<BrutFichier[]> 
     page = o.nextPageToken;
   } while (page);
   return tous;
+}
+
+async function lireFichier(id: string, d: DepsDrive): Promise<BrutFichier> {
+  return lireJson<BrutFichier>(`${BASE}/files/${encodeURIComponent(id)}?${new URLSearchParams({ fields: CHAMPS_FICHIER, supportsAllDrives: 'true' })}`, d);
 }
 
 export async function nomDuDossier(id: string, d: DepsDrive): Promise<string> {
@@ -113,8 +120,10 @@ export async function listerFichiers(racines: { id: string }[], d: DepsDrive, su
           file.push({ id: cibleId, chemin: chemin ? `${chemin} / ${f.name}` : f.name });
         } else if (mime !== MIME_RACCOURCI && !dejaListes.has(cibleId)) {
           dejaListes.add(cibleId); // un même fichier atteint par deux dossiers n'apparaît qu'une fois
-          // pour un raccourci : l'identifiant du fichier visé, seul lisible plus tard
-          fichiers.push({ id: cibleId, nom: f.name, chemin: chemin, mime, modifie: f.modifiedTime ?? '', taille: f.size ? Number(f.size) : null, racine: racine.id });
+          // pour un raccourci : le fichier visé (identifiant, empreinte, date), seul lisible plus tard
+          const c = cibleId !== f.id ? await lireFichier(cibleId, d) : f;
+          fichiers.push({ id: cibleId, nom: f.name, chemin: chemin, mime, modifie: c.modifiedTime ?? '', taille: c.size ? Number(c.size) : null, racine: racine.id,
+            md5: c.md5Checksum ?? null, canCopy: c.capabilities?.canCopy ?? null });
         }
       }
       surProgres?.(++lus);

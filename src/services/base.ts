@@ -4,7 +4,7 @@
 import { definition, magasinsRecreables, magasinsSauvegardes, NOMS_MAGASINS } from '../domain/classement';
 import { FORMAT_ACTUEL, type Tables } from '../domain/sauvegarde';
 
-export const VERSION_BASE = 1; // numéro de la base IndexedDB (schéma des magasins : on n'y ajoute que des magasins)
+export const VERSION_BASE = 2; // numéro de la base IndexedDB (schéma des magasins : on n'y ajoute que des magasins)
 export type CodeBase = 'lecture-seule' | 'base-trop-recente' | 'format-trop-recent' | 'place' | 'ouverture' | 'modifie';
 export class ErreurBase extends Error {
   constructor(public code: CodeBase, message: string) {
