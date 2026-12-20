@@ -1,6 +1,6 @@
 // Identification des fiches, pages tapées / scannées / images, fichiers cumulatifs (sections 6.3, 6.3 bis, 6.5 bis).
 import { describe, expect, it } from 'vitest';
-import { couvertureDepuisGemini, identifier, indicesDuNom, lireCouverture } from '../src/domain/fiches';
+import { couvertureDepuisGemini, identifier, indicesDuNom, lireCouverture, titresEquivalents } from '../src/domain/fiches';
 import { analyserPages, comparerFichiers, gabaritsDeBord, normaliser, numerosImprimes, texteUtile, typerPage } from '../src/domain/pages';
 import { couverture, fichier, image, phrase, tapee } from './aides/fiches';
 
@@ -13,7 +13,8 @@ describe('indices tirés du nom du fichier', () => {
   it('formats habituels et variantes', () => {
     expect(indicesDuNom('FC actu 2 - Radioactivité 2sur4.pdf')).toMatchObject({ genre: 'fiche', numero: 2, partie: { n: 2, total: 4, fin: false }, titre: 'Radioactivité' });
     expect(indicesDuNom('FC2-Parois-du-thorax-Partie3.pdf')).toMatchObject({ genre: 'fiche', numero: 2, partie: { n: 3, total: null }, titre: 'Parois du thorax' });
-    expect(indicesDuNom('FC actu 5 Communication partie 2 Pages 1 a 6.pdf')).toMatchObject({ numero: 5, partie: { n: null }, pages: { debut: 1, fin: 6 }, titre: 'Communication partie 2' });
+    // Décision du 20/12/2026 (section 6.5 bis) : « partie 2 » est le numéro de partie, plus un morceau du titre.
+    expect(indicesDuNom('FC actu 5 Communication partie 2 Pages 1 a 6.pdf')).toMatchObject({ numero: 5, partie: { n: 2 }, pages: { debut: 1, fin: 6 }, titre: 'Communication' });
     expect(indicesDuNom('FC actu 5 Communication partie 2 FIN.pdf')).toMatchObject({ numero: 5, partie: { fin: true } });
     expect(indicesDuNom('F1 Membranes complet.pdf')).toMatchObject({ genre: 'fiche', numero: 1, titre: 'Membranes' });
     expect(indicesDuNom('QE_10_sujet_Balance.pdf').genre).toBe('qcm');
@@ -40,7 +41,9 @@ describe('première page', () => {
     expect(ok.identification).toMatchObject({ numero: 2, edition: '2026-2027', partie: { n: 2, total: 4 } });
     const nomTrompeur = identifier(indicesDuNom('FC actu 3 - Radioactivité 2sur4.pdf'), c, 'courante');
     expect(nomTrompeur.identification?.numero).toBe(2); // la première page décide
-    expect(nomTrompeur.doutes.join()).toMatch(/numéro de fiche différent/);
+    // Décision du 20/12/2026 : le numéro du nom n'est qu'un indice (numéro d'actu en biophysique) ; pas de doute pour lui seul.
+    expect(nomTrompeur.doutes).toEqual([]);
+    expect(identifier(indicesDuNom('FC actu 2 - Radioactivité 3sur4.pdf'), c, 'courante').doutes.join()).toMatch(/partie différente/);
     expect(identifier(indicesDuNom('FC actu 2 - Radioactivité 2sur4.pdf'), c, 'precedente').doutes.join()).toMatch(/édition 2026-2027/);
     const sansCouv = identifier(indicesDuNom('FC actu 2 - Radioactivité 2sur4.pdf'), null, 'courante');
     expect(sansCouv.doutes.join()).toMatch(/première page non reconnue/);
@@ -114,5 +117,74 @@ describe('fichiers cumulatifs (section 6.5 bis)', () => {
     const c = comparerFichiers(scan(6), scan(10), true);
     expect(c.nouvelles).toEqual([7, 8, 9, 10]);
     expect(c.aVerifier).toMatch(/illisibles/);
+  });
+});
+
+// Retours de l'iPad du 20/12 (sections 6.3 et 6.5 bis) : noms de fichiers réels, couvertures au format SupMédical.
+const couv = (...lignes: string[]) => lireCouverture(['2025-2026', 'SupMédical Lille - Tél : 03 20 00 00 00', ...lignes]);
+describe('première page : titre, partie et plage lus correctement', () => {
+  it('exposant « ère » / « ème » sur sa propre ligne : jamais pris pour le titre, la partie est lue', () => {
+    const c = couv('Biologie cellulaire approfondie', 'Fiche de cours n°2', 'ère', '1 partie', 'Le cytosquelette');
+    expect(c).toMatchObject({ numero: 2, titre: 'Le cytosquelette', partie: { n: 1 } });
+    const d = couv('Biologie cellulaire approfondie', 'Fiche de cours n°2', 'ème ème', '2 partie sur 4', 'Le cytosquelette');
+    expect(d).toMatchObject({ titre: 'Le cytosquelette', partie: { n: 2 } });
+  });
+  it('« Pages 1 à 6 », « partie 2/6 » sur la ligne de la fiche ou à part : jamais pris pour le titre', () => {
+    expect(couv('Biologie cellulaire approfondie', 'Fiche de cours n°5 – Pages 1 à 6', 'Communication cellulaire')).toMatchObject({ numero: 5, titre: 'Communication cellulaire' });
+    expect(couv('Biophysique', 'Fiche de cours n°3 : partie 2/6', 'Radioactivité')).toMatchObject({ numero: 3, titre: 'Radioactivité', partie: { n: 2, total: 6 } });
+    expect(couv('Biophysique', 'Fiche de cours n°3', 'Partie 2/6', 'Radioactivité')).toMatchObject({ titre: 'Radioactivité', partie: { n: 2, total: 6 } });
+  });
+  it('titre en deux lignes (« Tests Statistiques : » puis la suite) : réunies, sans deux-points final', () => {
+    expect(couv('Biostatistiques', 'Fiche de cours n°6', 'Tests Statistiques :', 'Comparaison de moyennes').titre).toBe('Tests Statistiques : Comparaison de moyennes');
+    expect(couv('Biologie de la reproduction', 'Fiche de cours n°1', 'Gamétogenèse :').titre).toBe('Gamétogenèse');
+  });
+});
+
+describe('titres : comparaison souple', () => {
+  it('ignore casse, accents, mots collés, (F), (1), 2sur4, Pages 1 a 6, FIN, partie N, sigles', () => {
+    expect(titresEquivalents('AnalyseDescriptive', 'Analyse descriptive')).toBe(true);
+    expect(titresEquivalents('EstimationsIC', 'Estimation – Intervalles de confiance')).toBe(true);
+    expect(titresEquivalents('Radioactivite 2sur4 (F)', 'Radioactivité')).toBe(true);
+    expect(titresEquivalents('Radioactivite 1sur4 (F)(1)', 'Radioactivité')).toBe(true);
+    expect(titresEquivalents('Communication partie 2 Pages 1 a 6', 'Communication cellulaire')).toBe(true);
+    expect(titresEquivalents('transports membranaires pages 1 a 7 FIN', 'Transports membranaires')).toBe(true);
+    expect(titresEquivalents('RMN', 'Résonance magnétique nucléaire')).toBe(true);
+    expect(titresEquivalents('Radioactivite', 'Communication cellulaire')).toBe(false);
+  });
+});
+
+describe('le nom du fichier : partie et plage (section 6.5 bis)', () => {
+  it('« FC actu 5 Communication partie 2 Pages 1 a 6 », « … Pages 1 a 15 », « … partie 2 FIN » : partie 2, fiche 5', () => {
+    expect(indicesDuNom('FC actu 5 Communication partie 2 Pages 1 a 6.pdf')).toMatchObject({ numero: 5, partie: { n: 2, fin: false }, pages: { debut: 1, fin: 6 } });
+    expect(indicesDuNom('FC actu 5 Communication partie 2 Pages 1 a 15.pdf')).toMatchObject({ numero: 5, partie: { n: 2 }, pages: { debut: 1, fin: 15 } });
+    expect(indicesDuNom('FC actu 5 Communication partie 2 FIN.pdf')).toMatchObject({ numero: 5, partie: { n: 2, fin: true } });
+    expect(indicesDuNom('FC actu 5 Communication partie 2 FIN.pdf').titre).toBe('Communication');
+  });
+});
+
+describe('la première page fait foi (6.3) : rangé sans me demander, sauf vrai conflit', () => {
+  const sup = (...l: string[]) => couv(...l);
+  it('biophysique, biostatistique : « FC actu N » est le numéro de l\'actu, pas celui de la fiche', () => {
+    const r = identifier(indicesDuNom('FC actu 17 - RMN.pdf'), sup('Biophysique', 'Fiche de cours n°5', 'Résonance magnétique nucléaire'), 'precedente');
+    expect(r).toMatchObject({ doutes: [], identification: { numero: 5, titre: 'Résonance magnétique nucléaire' } });
+  });
+  it('titre du nom écrit autrement : aucun doute', () => {
+    for (const [nom, titre] of [['FC actu 2 - AnalyseDescriptive.pdf', 'Analyse descriptive'], ['FC actu 4 - EstimationsIC.pdf', 'Estimation – Intervalles de confiance'], ['FC actu 2 - Radioactivite 2sur4 (F).pdf', 'Radioactivité']] as const) {
+      const r = identifier(indicesDuNom(nom), sup('Biophysique', 'Fiche de cours n°2', titre, ...(nom.includes('2sur4') ? ['2/4'] : [])), 'precedente');
+      expect(r.doutes, nom).toEqual([]);
+    }
+  });
+  it('vrai conflit gardé : numéro ET titre du nom différents de la première page', () => {
+    const r = identifier(indicesDuNom('FC actu 3 - Génétique.pdf'), sup('Biologie cellulaire approfondie', 'Fiche de cours n°7', 'Communication cellulaire'), 'precedente');
+    expect(r.doutes.join()).toMatch(/numéro et titre/);
+  });
+  it('vrai conflit gardé : le nom dit partie 3, la première page dit partie 2/6', () => {
+    const r = identifier(indicesDuNom('FC actu 15 Radioactivite 3sur6.pdf'), sup('Biophysique', 'Fiche de cours n°3', 'Radioactivité', 'partie 2/6'), 'precedente');
+    expect(r.doutes.join()).toMatch(/partie différente/);
+  });
+  it('vrai conflit gardé : la première page donne une autre matière que le dossier', () => {
+    const r = identifier(indicesDuNom('FC actu 2 - Radioactivite.pdf'), sup('Biostatistiques', 'Fiche de cours n°2', 'Analyse descriptive'), 'precedente', 'biophysique');
+    expect(r.doutes.join()).toMatch(/matière/);
+    expect(identifier(indicesDuNom('FC actu 2 - Radioactivite.pdf'), sup('Biophysique', 'Fiche de cours n°2', 'Radioactivité'), 'precedente', 'biophysique').doutes).toEqual([]);
   });
 });

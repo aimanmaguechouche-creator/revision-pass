@@ -2,7 +2,7 @@
 // rien n'est téléchargé si rien n'a changé, une disparition ne supprime jamais rien, chaque fichier traité est écrit en un
 // bloc : un import coupé (app mise en pause par iPadOS) reprend où il s'était arrêté à la vérification suivante.
 import type { FichierSuivi, VersionAncienne } from '../domain/chapitres';
-import { identifier, indicesDuNom, lireCouverture, type Couverture } from '../domain/fiches';
+import { identifier, indicesDuNom, lireCouverture, type Couverture, type Identification } from '../domain/fiches';
 import type { FichierDrive } from '../domain/google';
 import { analyserPages, compterMots, lecture, type PageBrute } from '../domain/pages';
 import { classer, type ReglagesMatieres } from '../domain/rangement';
@@ -11,7 +11,13 @@ import type { Op } from './base';
 import { ErreurGoogle } from './drive';
 import { ErreurGemini } from './gemini';
 
+// Version des règles de lecture et de rangement. L'augmenter quand elles sont corrigées : chaque fichier rangé avec une version
+// plus ancienne, et que je n'ai pas confirmé ou corrigé moi-même, est relu une fois (sans nouvel appel à Gemini).
+// 2 (20/12/2026) : chemin complet des dossiers suivis, CAPEC, « FC actu », titres, première page qui fait foi, doublons.
+export const REGLES = 2;
 export type Resultat = 'fait' | 'passagere'; // « passagère » : réseau, jeton expiré… la vérification sera refaite
+// Fichiers lus par Gemini avant le 20/12/2026 : sa réponse n'était gardée que sous forme d'identification.
+const couvDepuisIdentification = (i: Identification | null): Couverture | null => i && { reconnue: true, matiere: null, numero: i.numero, titre: i.titre, edition: i.edition, partie: { ...i.partie }, plages: [...i.plages], actualisation: false };
 export interface PdfOuvert { pages: PageBrute[]; jpeg: (n: number) => Promise<Uint8Array>; fermer: () => Promise<void> }
 export interface DepsRangement {
   lister: () => Promise<{ fichiers: FichierDrive[]; noms: Record<string, string> }>;
@@ -96,12 +102,38 @@ export class Rangement {
     // À lire : nouveaux fichiers, nouvelles versions, et ceux restés en attente ou à revoir (réglages changés depuis).
     const nomRacine = (id: string): string => lu.noms[id] ?? '';
     const vus = new Map(lu.fichiers.map((f) => [f.id, f]));
-    const aRevoir = stockes.filter((s) => s.disparu === null && vus.has(s.drive) && (s.statut === 'attente-gemini' || s.statut === 'a-lire' || (s.statut === 'autre' && !s.confirme && (s.genre === 'fiche' || s.genre === 'fond'))));
+    const parDrive = new Map(stockes.map((s) => [s.drive, s]));
+    // Doublons : même contenu (même empreinte md5 et même taille) sous deux noms ou deux identifiants. Un seul est lu et rangé ;
+    // les autres sont enregistrés comme doublons (rien n'est supprimé). Le fichier gardé reste le même d'une vérification à l'autre.
+    const doublons = new Map<string, FichierDrive>();
+    const parContenu = new Map<string, FichierDrive[]>();
+    for (const f of lu.fichiers) if (f.md5) parContenu.set(`${f.md5}:${f.taille ?? ''}`, [...(parContenu.get(`${f.md5}:${f.taille ?? ''}`) ?? []), f]);
+    for (const groupe of parContenu.values()) {
+      if (groupe.length < 2) continue;
+      const rang = (f: FichierDrive): number => {
+        if (!classer(f, nomRacine(f.racine), this.d.reglages()).aLire) return 2; // jamais garder l'exemplaire d'un dossier ignoré
+        const s = parDrive.get(f.id);
+        return s && !s.raison?.startsWith('doublon') && s.statut !== 'autre' ? 0 : 1;
+      };
+      const [principal, ...autres] = [...groupe].sort((a, b) => rang(a) - rang(b) || a.nom.length - b.nom.length || a.nom.localeCompare(b.nom) || a.id.localeCompare(b.id));
+      for (const f of autres) if (!parDrive.get(f.id)?.confirme) doublons.set(f.id, principal!);
+    }
+    const aRevoir = stockes.filter((s) => s.disparu === null && vus.has(s.drive) && (s.statut === 'attente-gemini' || s.statut === 'a-lire' || (s.statut === 'autre' && !s.confirme && (s.genre === 'fiche' || s.genre === 'fond'))
+      || ((s.regles ?? 1) < REGLES && !s.confirme)));
     const candidats: { f: FichierDrive; ancien: FichierSuivi | null }[] = [
       ...ecart.nouveaux.map((l) => ({ f: vus.get(l.id)!, ancien: null })),
       ...ecart.modifies.map((l) => ({ f: vus.get(l.id)!, ancien: stockes.find((s) => s.drive === l.id)! })),
       ...aRevoir.filter((s) => !ecart.modifies.some((l) => l.id === s.drive)).map((s) => ({ f: vus.get(s.drive)!, ancien: s })),
-    ];
+    ].filter((c) => !doublons.has(c.f.id));
+    for (const [id, principal] of doublons) {
+      const f = vus.get(id)!;
+      const ancien = parDrive.get(id) ?? null;
+      const raison = `doublon de « ${principal.nom} » (même contenu) : seul l'autre est lu`;
+      if (ancien && ancien.statut === 'autre' && ancien.raison === raison && ancien.regles === REGLES && ancien.nom === f.nom) continue;
+      const cls = classer(f, nomRacine(f.racine), this.d.reglages());
+      const r: FichierSuivi = { ...this.base(f, ancien), genre: cls.genre, matiere: cls.matiere, annee: cls.annee, statut: 'autre', raison };
+      await this.d.ecrire([{ store: 'fichiers-drive', put: r as unknown as Record<string, unknown> }]);
+    }
     // Copies d'archive qui ont échoué (hors ligne, pas encore de dossier de sauvegardes) : refaites, sans relire la fiche.
     const sansArchive = this.d.archiver ? stockes.filter((s) => s.disparu === null && vus.has(s.drive) && !s.archive && (s.statut === 'range' || s.statut === 'a-confirmer')
       && !candidats.some((c) => c.ancien?.id === s.id)) : [];
@@ -130,6 +162,7 @@ export class Rangement {
       id: ancien?.id ?? f.id, drive: f.id, canCopy: f.canCopy, nom: f.nom, chemin: f.chemin, racine: f.racine, md5: f.md5, modifie: f.modifie, taille: f.taille,
       genre: 'autre', matiere: null, annee: null, statut: 'autre', raison: null, identification: null, confirme: false, lecture: null, modele: null, pages: null,
       couverture: false, disparu: null, archive: ancien?.archive ?? null, anciennes: ancien?.anciennes ?? [], ajoute: ancien?.ajoute ?? this.d.horloge(),
+      regles: REGLES,
     };
   }
 
@@ -148,7 +181,7 @@ export class Rangement {
     if (!cls.aLire) {
       r.raison = cls.raison;
       // Rien de changé pour un fichier non lu : rien n'est réécrit (pas de sauvegarde inutile à chaque vérification).
-      if (ancien && !nouvelleVersion && ancien.statut === 'autre' && ancien.raison === r.raison && ancien.matiere === r.matiere && ancien.nom === r.nom && ancien.chemin === r.chemin) return 'fait';
+      if (ancien && !nouvelleVersion && ancien.regles === REGLES && ancien.statut === 'autre' && ancien.raison === r.raison && ancien.matiere === r.matiere && ancien.nom === r.nom && ancien.chemin === r.chemin) return 'fait';
       await this.d.ecrire([{ store: 'fichiers-drive', put: r as unknown as Record<string, unknown> }]);
       return 'fait';
     }
@@ -184,12 +217,23 @@ export class Rangement {
           info[0] = { ...info[0], type: 'tapee' }; // couverture lue par son texte : tapée, même avec peu de mots
           r.lecture = lecture(info);
         }
-        if (!couv.reconnue && info[0] && info[0].type !== 'tapee') {
+        // Même fichier déjà lu par Gemini (relecture après une correction des règles) : sa réponse est reprise, jamais redemandée.
+        const dejaLue = ancien && !nouvelleVersion && ancien.modele ? ancien.couvGemini ?? couvDepuisIdentification(ancien.identification) : null;
+        if (!couv.reconnue && !dejaLue && ancien && !nouvelleVersion && ancien.modele) {
+          return this.ecrireSignale(r, 'première page déjà lue par Gemini sans résultat utilisable : à vérifier (Gemini n\'est pas rappelé)');
+        }
+        if (!couv.reconnue && dejaLue) {
+          couv = dejaLue;
+          r.modele = ancien!.modele;
+          r.couvGemini = dejaLue;
+          r.lecture = r.lecture === 'texte' ? 'mixte' : r.lecture;
+        } else if (!couv.reconnue && info[0] && info[0].type !== 'tapee') {
           // Première page scannée : lue par Gemini (tâche « lecture de page », niveau 3), résultat gardé pour ne jamais refaire l'appel.
           try {
             const g = await this.d.lireCouvertureGemini(await pdf.jpeg(1), info.length);
             couv = g.couverture;
             r.modele = g.modele;
+            r.couvGemini = g.couverture;
             r.lecture = r.lecture === 'texte' ? 'mixte' : r.lecture;
           } catch (e) {
             if (e instanceof ErreurGemini && (e.code === 'invalide' || e.code === 'tronquee')) return this.ecrireSignale(r, 'première page illisible par Gemini');
@@ -201,7 +245,7 @@ export class Rangement {
           }
         }
         r.couverture = !!couv?.reconnue;
-        const id = identifier(indicesDuNom(f.nom), couv, cls.annee);
+        const id = identifier(indicesDuNom(f.nom), couv, cls.annee, cls.matiere);
         r.identification = id.identification;
         // Anatomie : jamais la fiche de l'année précédente, même si le dossier ne donnait pas l'année.
         if (id.identification && cls.matiere?.startsWith('anat-') && cls.annee === null && id.identification.edition !== '2026-2027') {

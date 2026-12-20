@@ -77,9 +77,12 @@ function pwa(): Plugin {
 
       const tous = fichiers(dist)
         .map((f) => './' + relative(dist, f).split('\\').join('/'))
-        .filter((f) => !['./sw.js', './version.json'].includes(f));
+        .filter((f) => !['./sw.js', './version.json'].includes(f))
+        // pdf.js (code, worker et environ 210 fichiers de polices) : mis en cache à l'ouverture du premier PDF seulement, pour
+        // qu'une mise à jour du site reste rapide (le service worker garde chaque fichier lu, section 2.4).
+        .filter((f) => !f.startsWith('./pdfjs/') && !/^\.\/assets\/pdf[.-]/.test(f));
       // D'abord le minimum pour ouvrir le site, puis le reste petit à petit (section 2.4).
-      const essentiel = tous.filter((f) => /\.(m?js|css|woff2)$/.test(f) && !f.startsWith('./pdfjs/') || f === './index.html' || f === './manifest.webmanifest');
+      const essentiel = tous.filter((f) => /\.(m?js|css|woff2)$/.test(f) || f === './index.html' || f === './manifest.webmanifest');
       const reste = tous.filter((f) => !essentiel.includes(f));
       const sw = readFileSync('src/sw.template.js', 'utf8')
         .replace('__CACHE__', `pass-${mode}-${build}`)

@@ -54,6 +54,8 @@ describe('versions stable et de test', () => {
     expect(essentiel.some((f) => f.endsWith('.woff2'))).toBe(true);
     expect(reste.some((f) => f.includes('icones/'))).toBe(true);
     expect([...essentiel, ...reste].some((f) => f.includes('version.json') || f.endsWith('sw.js'))).toBe(false);
+    // pdf.js (environ 210 fichiers) : téléchargé seulement à l'ouverture du premier PDF, jamais pendant une mise à jour.
+    expect([...essentiel, ...reste].filter((f) => f.startsWith('./pdfjs/') || /\/assets\/pdf[.-]/.test(f))).toEqual([]);
     // Pas d'activation automatique : seule la touche du bandeau (message « ACTIVER ») active la nouvelle version.
     const installation = stable.sw.slice(stable.sw.indexOf("addEventListener('install'"), stable.sw.indexOf("addEventListener('message'"));
     expect(installation).not.toContain('skipWaiting()');

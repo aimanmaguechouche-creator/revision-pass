@@ -118,4 +118,16 @@ describe('lecture du Drive suivi', () => {
       expect(r.fichiers.map((f) => f.id)).toEqual(['vrai']);
     }
   });
+
+  it('dossier suivi nommé « S2 » : son nom complet comprend ses dossiers parents ; un parent illisible arrête la remontée', async () => {
+    const { deps } = faux((u) => {
+      if (u.pathname.endsWith('/files/R')) return { body: { name: 'S2', mimeType: DOSSIER, parents: ['P1'] } };
+      if (u.pathname.endsWith('/files/P1')) return { body: { name: 'Cappec 25-26', mimeType: DOSSIER, parents: ['P2'] } };
+      if (u.pathname.endsWith('/files/P2')) return { body: { name: 'PREPA 2025-2026', mimeType: DOSSIER, parents: ['P3'] } };
+      if (u.pathname.endsWith('/files/P3')) return { status: 404, body: { error: { code: 404, errors: [{ reason: 'notFound' }] } } };
+      return { body: { files: [] } };
+    });
+    const r = await listerFichiers([{ id: 'R' }], deps);
+    expect(r.noms.R).toBe('PREPA 2025-2026 / Cappec 25-26 / S2');
+  });
 });

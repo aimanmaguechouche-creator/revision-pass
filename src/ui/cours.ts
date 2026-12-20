@@ -2,7 +2,7 @@
 // précédente, fiches rangées, fichiers en attente (à confirmer, signalés, Gemini), fichiers disparus, place de l'archive.
 // Tout texte venu du Drive ou de Gemini s'affiche comme du texte (textContent), jamais comme du HTML.
 import { construireChapitres, sommaire, type FichierSuivi } from '../domain/chapitres';
-import { matiere, MATIERES, situer, type IdMatiere } from '../domain/matieres';
+import { dossiersDe, matiere, MATIERES, situer, type IdMatiere } from '../domain/matieres';
 import { importDe, matiereDuDossier } from '../domain/rangement';
 import { lireListe, surChangementFichiers } from '../services/fichiers';
 import { etatCours, modifierFichier, modifierReglagesMatieres, placeArchive, surChangementCours, verifierMaintenant } from '../services/cours';
@@ -72,7 +72,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
     const noms = new Map(suivis.map((d) => [d.id, d.nom ?? '']));
     const dossiers = new Map<string, { nom: string; source: string }>();
     for (const f of lireListe().fichiers) {
-      const pl = situer([noms.get(f.racine) ?? '', ...(f.chemin ? f.chemin.split(' / ') : [])]);
+      const pl = situer(dossiersDe(noms.get(f.racine) ?? '', f.chemin));
       if (pl.cle && pl.dossierMatiere && !pl.ignore) dossiers.set(pl.cle, { nom: pl.dossierMatiere, source: pl.source === 'cappec' ? 'CAPEC' : 'SupMédical' });
     }
     const listeDossiers = [...dossiers].sort((a, b) => a[1].source.localeCompare(b[1].source) || a[1].nom.localeCompare(b[1].nom));

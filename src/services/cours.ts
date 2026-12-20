@@ -136,7 +136,7 @@ export async function ouvrirPdfPourLecture(octets: Uint8Array) {
 // Page Diagnostic : lire un fichier choisi et montrer ce que le site en comprend (rien n'est écrit dans la base).
 export interface Diagnostic {
   pages: InfoPage[]; lecture: 'texte' | 'gemini' | 'mixte'; couverture: Couverture | null; parGemini: string | null;
-  identification: Identification | null; doutes: string[]; erreurGemini: string | null;
+  identification: Identification | null; doutes: string[]; erreurGemini: string | null; premierePage: string[];
 }
 export async function diagnostiquer(f: FichierSuivi, avecGemini: boolean): Promise<Diagnostic> {
   const pdf = await ouvrirPdfPourLecture(await driveClient.telecharger(f.drive, 60_000));
@@ -155,8 +155,8 @@ export async function diagnostiquer(f: FichierSuivi, avecGemini: boolean): Promi
         erreurGemini = e instanceof Error ? e.message : 'lecture par Gemini impossible';
       }
     }
-    const id = identifier(indicesDuNom(f.nom), couv?.reconnue ? couv : null, f.annee);
-    return { pages, lecture: lecture(pages), couverture: couv?.reconnue ? couv : null, parGemini, identification: id.identification, doutes: id.doutes, erreurGemini };
+    const id = identifier(indicesDuNom(f.nom), couv?.reconnue ? couv : null, f.annee, f.matiere);
+    return { pages, lecture: lecture(pages), couverture: couv?.reconnue ? couv : null, parGemini, identification: id.identification, doutes: id.doutes, erreurGemini, premierePage: (pdf.pages[0]?.lignes ?? []).slice(0, 40) };
   } finally {
     await pdf.fermer().catch(() => undefined);
   }

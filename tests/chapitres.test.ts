@@ -53,6 +53,27 @@ describe('chapitre en plusieurs parties', () => {
     expect(ch.parties[0]!.fichier).toBe('a2');
     expect(ch.remplaces).toEqual(['a']);
   });
+  it('section 6.5 bis : « partie 2 Pages 1 a 6 », « … Pages 1 a 15 », « … partie 2 FIN » rejoignent la fiche 5 après sa partie 1', () => {
+    const p1 = suivi('p1', 'FC actu 5 Communication partie 1.pdf', 5, { partie: 'Partie 1', modifie: '2027-02-01T00:00:00Z' });
+    const a = suivi('a', 'FC actu 5 Communication partie 2 Pages 1 a 6.pdf', 9, { partie: 'Partie 2', modifie: '2027-02-16T00:00:00Z' });
+    const b = suivi('b', 'FC actu 5 Communication partie 2 Pages 1 a 15.pdf', 14, { partie: 'Partie 2', modifie: '2027-03-04T00:00:00Z' });
+    const c = suivi('c', 'FC actu 5 Communication partie 2 FIN.pdf', 18, { partie: 'Partie 2', modifie: '2027-03-25T00:00:00Z' });
+    const ch = construireChapitres([c, a, p1, b]);
+    expect(ch).toHaveLength(1);
+    expect(ch[0]!.document.fichier).toBe('c');
+    expect(ch[0]!.parties.map((p) => [p.n, p.etape, p.fichier, p.debut, p.fin])).toEqual([[1, null, 'p1', 2, 6], [2, 1, 'a', 7, 10], [2, 2, 'b', 11, 15], [2, 3, 'c', 16, 19]]);
+    expect(sommaire(ch[0]!)).toBe('Partie 1 : p. 2-6 · Partie 2a : p. 7-10 · Partie 2b : p. 11-15 · Partie 2c : p. 16-19');
+    expect(ch[0]!.aVerifier).toEqual([]);
+    expect(ch[0]!.incomplete).toBe(false);
+  });
+  it('même partie redéposée avec le même contenu : la plus récente remplace l\'autre, sans alerte', () => {
+    const v1 = suivi('a', 'FC actu 3 - Chap 2sur4.pdf', 9, { partie: '2sur4', modifie: '2027-01-01T00:00:00Z' });
+    const v2 = suivi('b', 'FC actu 3 - Chap 2sur4 (1).pdf', 9, { partie: '2sur4', modifie: '2027-01-02T00:00:00Z' });
+    const ch = construireChapitres([suivi('p', 'FC actu 3 - Chap 1sur4.pdf', 5, { partie: '1sur4' }), v1, v2])[0]!;
+    expect(ch.aVerifier).toEqual([]);
+    expect(ch.parties.map((p) => [p.n, p.fichier])).toEqual([[1, 'p'], [2, 'b']]);
+    expect(ch.remplaces).toEqual(['a']);
+  });
   it('seuls les fichiers rangés comptent (à confirmer, signalés : pas encore)', () => {
     expect(construireChapitres([{ ...suivi('a', 'FC actu 3 - Chap.pdf', 5), statut: 'a-confirmer' }])).toEqual([]);
   });

@@ -35,6 +35,10 @@ export interface PlaceDossier {
   reste: string[]; // dossiers sous le dossier de matière (« Cours », « ACC », « FC Anticipées »…)
 }
 
+// Dossiers d'un fichier : le nom complet du dossier suivi (ses parents compris, « … / Cappec 25-26 / S2 ») puis son chemin dessous.
+export const dossiersDe = (nomRacine: string, chemin: string): string[] =>
+  [...nomRacine.split(' / '), ...(chemin ? chemin.split(' / ') : [])].filter(Boolean);
+
 // Situe un fichier d'après le chemin de ses dossiers, depuis le dossier suivi (son nom compris).
 export function situer(dossiers: string[]): PlaceDossier {
   const n = dossiers.map((d) => sansAccents(d).replace(/\s+/g, ' ').trim());

@@ -49,6 +49,33 @@ describe('quels fichiers sont lus', () => {
   });
 });
 
+// Retours de l'iPad du 20/12 : les dossiers suivis s'appellent tous « S2 » ; leur chemin complet vient de leurs dossiers parents.
+describe('dossiers suivis nommés « S2 » : source et année lues dans le chemin du dossier suivi', () => {
+  const r = reglagesMatieresParDefaut();
+  const RACINE_CAPEC = 'Drive PASS 2026/2027 / PREPA AVANT 2026-2027 / PREPA 2025-2026 / Cappec 25-26 / S2';
+  const RACINE_SUP = 'Drive PASS 2026/2027 / PREPA AVANT 2026-2027 / PREPA 2025-2026 / Supmed / S2';
+  const RACINE_COUR = 'Drive PASS 2026/2027 / PREPA 2026-2027 / Supmed / S2';
+  it('CAPEC reconnu, année reconnue', () => {
+    expect(classer(pdf('ACC sujet 1.pdf', 'Biologie moléculaire / ACC'), RACINE_CAPEC, r)).toMatchObject({ cleDossier: 'cappec:biologie moleculaire', annee: 'precedente', matiere: 'biomarqueurs' });
+    expect(classer(pdf('FC actu 1.pdf', 'Biophysique appliquée / Cours'), RACINE_CAPEC, r).cleDossier).toBe('cappec:biophysique appliquee');
+    expect(classer(pdf('FC actu 1.pdf', 'Biostatistiques / Cours'), RACINE_COUR, r)).toMatchObject({ cleDossier: 'supmed:biostatistiques', annee: 'courante' });
+  });
+  it('CAPEC : aucun cours importé (seules ses annales servent) ; une association déjà faite avant la correction est gardée', () => {
+    for (const nom of ['FC 3 Enzymologie 1.pdf', 'FC3 Enzymologie 3.pdf', 'FC 2 Acides nucléiques 1.pdf', 'FC 1 Introduction a la biologie moléculaire.pdf', 'FC 4 Génome 1.pdf']) {
+      expect(classer(pdf(nom, 'Biologie moléculaire / Cours'), RACINE_CAPEC, r), nom).toMatchObject({ aLire: false, raison: expect.stringMatching(/CAPEC/) });
+    }
+    const ancienne = { ...r, associations: { 'supmed:sciences pharmaceutiques': 'biomarqueurs' as const } };
+    expect(classer(pdf('ACC sujet 1.pdf', 'Sciences pharmaceutiques / ACC'), RACINE_CAPEC, ancienne)).toMatchObject({ cleDossier: 'cappec:sciences pharmaceutiques', matiere: 'biomarqueurs' });
+  });
+  it('SupMédical hors anatomie : seules les fiches « FC actu » (6.1) ; l\'anatomie garde ses « FC2-… »', () => {
+    for (const nom of ['FC 3 Enzymologie 1.pdf', 'FC3 Enzymologie 3.pdf', 'FC 4 Génome 1.pdf']) {
+      expect(classer(pdf(nom, 'Biomarqueurs & Génétique / Cours'), RACINE_SUP, r), nom).toMatchObject({ aLire: false, raison: expect.stringMatching(/FC actu/) });
+    }
+    expect(classer(pdf('FC actu 3 - Enzymologie 1sur2.pdf', 'Biomarqueurs & Génétique / Cours'), RACINE_SUP, r).aLire).toBe(true);
+    expect(classer(pdf('FC2-Parois-du-thorax-Partie3.pdf', 'Anatomie par module / Paroi du tronc / Cours'), RACINE_COUR, r).aLire).toBe(true);
+  });
+});
+
 // ---- rangement complet : faux Drive, vrais PDF fictifs lus par pdf.js -------------------------------------------
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { construireChapitres, type FichierSuivi } from '../src/domain/chapitres';
@@ -205,12 +232,18 @@ describe('vérification du Drive et rangement des fiches', () => {
     await r.verifier();
     expect(m.store.get('sc')).toMatchObject({ statut: 'signale', raison: expect.stringMatching(/illisible/) });
   });
-  it('nom et première page en désaccord : à confirmer, jamais rangé de travers', async () => {
+  it('nom et première page en vrai désaccord (partie) : à confirmer, jamais rangé de travers', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('x', 'FC actu 15 Radioactivite 3sur6.pdf', fichier(3, 3, 'partie 2/6'));
+    await r.verifier();
+    expect(m.store.get('x')).toMatchObject({ statut: 'a-confirmer', raison: expect.stringMatching(/partie différente/) });
+    expect(construireChapitres([...m.store.values()])).toEqual([]);
+  });
+  it('décision du 20/12/2026 : seul le numéro du nom diffère (numéro d\'actu) : la première page fait foi, rangé', async () => {
     const { m, r } = mondeDrive();
     m.ajouter('x', 'FC actu 9 - Chapitre fictif.pdf', fichier(3, 3));
     await r.verifier();
-    expect(m.store.get('x')).toMatchObject({ statut: 'a-confirmer', raison: expect.stringMatching(/numéro de fiche différent/) });
-    expect(construireChapitres([...m.store.values()])).toEqual([]);
+    expect(m.store.get('x')).toMatchObject({ statut: 'range', identification: { numero: 3 } });
   });
   it('fichier que j\'ai choisi d\'ignorer : jamais relu ; une nouvelle version, elle, est relue', async () => {
     const { m, r } = mondeDrive();
@@ -262,6 +295,67 @@ describe('vérification du Drive et rangement des fiches', () => {
     m.ajouter('p1', 'FC actu 3 - Chapitre fictif 1sur2.pdf', fichier(3, 6, '1sur2'), { md5: 'B' });
     await r.verifier();
     expect(m.store.get('p1')).toMatchObject({ statut: 'range', confirme: true, identification: { numero: 3, partie: { n: 1 } } });
+  });
+  it('doublons (même contenu sous deux noms ou deux identifiants) : un seul fichier lu et rangé, l\'autre marqué « doublon »', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('t1', 'FC actu 4 transports membranaires pages 1 a 7.pdf', fichier(4, 7), { md5: 'MEME' });
+    m.ajouter('t2', 'FC actu 4 transports membranaires pages 1 a 7.pdf', fichier(4, 7), { md5: 'MEME' });
+    m.ajouter('r1', 'FC actu 2 - Radioactivite 1sur4 (F).pdf', fichier(2, 5, '1sur4'), { md5: 'R' });
+    m.ajouter('r2', 'FC actu 2 - Radioactivite 1sur4 (F)(1).pdf', fichier(2, 5, '1sur4'), { md5: 'R' });
+    await r.verifier();
+    expect(m.telecharges.sort()).toEqual(['r1', 't1']);
+    expect(m.store.get('t2')).toMatchObject({ statut: 'autre', raison: expect.stringMatching(/doublon/) });
+    expect(m.store.get('r2')).toMatchObject({ statut: 'autre', raison: expect.stringMatching(/doublon de « FC actu 2 - Radioactivite 1sur4 \(F\)\.pdf »/) });
+    expect(construireChapitres([...m.store.values()]).map((c) => c.numero).sort()).toEqual([2, 4]);
+    m.telecharges.length = 0;
+    await r.verifier(); // rien de changé : rien n'est relu
+    expect(m.telecharges).toEqual([]);
+  });
+  it('doublon dont un exemplaire est dans un dossier ignoré : c\'est celui de « Cours » qui est lu et rangé', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('ign', 'FC actu 4 a.pdf', fichier(4, 4), { md5: 'D', chemin: `${CHEMIN_BCA} / FC Anticipées` });
+    m.ajouter('cours', 'FC actu 4 - transports membranaires.pdf', fichier(4, 4), { md5: 'D' });
+    await r.verifier();
+    expect(m.store.get('cours')).toMatchObject({ statut: 'range' });
+    expect(m.store.get('ign')!.raison).toMatch(/doublon|FC Anticipées/);
+  });
+  it('fichier lu par Gemini avant la correction, sans réponse exploitable : signalé, Gemini n\'est pas rappelé', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('g', 'FC actu 7 - Chapitre fictif.pdf', fichier(7, 3), { md5: 'G', scan: true });
+    m.geminiRepond = () => ({ reconnue: true, matiere: null, numero: 7, titre: 'Chapitre fictif', edition: '2026-2027', partie: { n: null, total: null, fin: false }, plages: [], actualisation: false });
+    await r.verifier();
+    const s = m.store.get('g')!;
+    delete (s as { regles?: number }).regles;
+    delete (s as { couvGemini?: unknown }).couvGemini;
+    m.store.set('g', { ...s, identification: null, statut: 'a-confirmer' });
+    await r.verifier();
+    expect(m.gemini).toHaveLength(1);
+    expect(m.store.get('g')).toMatchObject({ statut: 'signale' });
+  });
+  it('règles de lecture corrigées : les fichiers déjà lus et non confirmés sont relus une fois, sans nouvel appel à Gemini ; mes confirmations sont gardées', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('a', 'FC actu 9 - Chapitre fictif.pdf', fichier(3, 3), { md5: 'A' });
+    m.ajouter('g', 'FC actu 7 - Chapitre fictif.pdf', fichier(7, 3), { md5: 'G', scan: true });
+    m.ajouter('c', 'FC actu 8 - Chapitre fictif.pdf', fichier(8, 3), { md5: 'C' });
+    m.geminiRepond = (n) => ({ reconnue: true, matiere: null, numero: 7, titre: 'Chapitre fictif', edition: '2026-2027', partie: { n: null, total: null, fin: false }, plages: [], actualisation: false });
+    await r.verifier();
+    expect(m.gemini).toHaveLength(1);
+    // État laissé par l'ancienne version des règles : à confirmer, sans numéro de règles.
+    for (const id of ['a', 'g', 'c']) {
+      const s = m.store.get(id)!;
+      delete (s as { regles?: number }).regles;
+      m.store.set(id, { ...s, statut: 'a-confirmer', raison: 'ancienne règle', confirme: id === 'c', ...(id === 'c' ? { statut: 'range', raison: null } : {}) });
+    }
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect(m.telecharges.sort()).toEqual(['a', 'g']);
+    expect(m.gemini).toHaveLength(1); // la première page lue par Gemini est reprise, pas relue
+    expect(m.store.get('a')).toMatchObject({ statut: 'range', identification: { numero: 3 } });
+    expect(m.store.get('g')).toMatchObject({ statut: 'range', identification: { numero: 7 }, modele: 'rapide' });
+    expect(m.store.get('c')).toMatchObject({ statut: 'range', confirme: true });
+    m.telecharges.length = 0;
+    await r.verifier(); // une seule fois
+    expect(m.telecharges).toEqual([]);
   });
   it('version de test : aucune copie d\'archive', async () => {
     const { m, d } = mondeDrive();

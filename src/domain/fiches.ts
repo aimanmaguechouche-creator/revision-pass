@@ -2,7 +2,7 @@
 import { sansAccents } from './reglages';
 import { normaliser } from './pages';
 import type { Annee } from './matieres';
-import { ANNEE_COURANTE, ANNEE_PRECEDENTE } from './matieres';
+import { ANNEE_COURANTE, ANNEE_PRECEDENTE, devinerMatiere, type IdMatiere } from './matieres';
 
 export type Genre = 'fiche' | 'fond' | 'annale' | 'qcm' | 'ebc' | 'seance' | 'autre';
 export interface Partie { n: number | null; total: number | null; fin: boolean }
@@ -11,7 +11,7 @@ export interface IndicesNom { genre: Genre; numero: number | null; partie: Parti
 
 const sansExt = (nom: string): string => nom.replace(/\.pdf$/i, '');
 const nettoyerTitre = (t: string): string | null => {
-  const x = t.replace(/[_]+/g, ' ').replace(/\s*[-–]\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  const x = t.replace(/[_]+/g, ' ').replace(/\((?:f|\d+)\)/gi, ' ').replace(/\s*[-–]\s*/g, ' ').replace(/\s+/g, ' ').trim();
   return x.length >= 2 ? x : null;
 };
 
@@ -35,9 +35,9 @@ export function indicesDuNom(nom: string): IndicesNom {
   let plage: IndicesNom['pages'] = null;
   if (pages) { plage = { debut: Number(pages[1]), fin: Number(pages[2]) }; reste = reste.replace(/pages?\s*\d+\s*(?:a|à|-)\s*\d+/i, ' '); }
   if (/\bfin\b/i.test(reste)) { partie.fin = true; reste = reste.replace(/\bfin\b/i, ' '); }
-  // « partie N » : un vrai numéro de partie seulement en fin de nom ; sinon (« Communication partie 2 Pages 1 a 6 ») il fait partie du titre
-  const pn = /[\s-]partie\s*(\d+)\s*$/i.exec(reste.trim());
-  if (pn && partie.n === null && !plage) { partie.n = Number(pn[1]); reste = reste.trim().slice(0, -pn[0].length); }
+  // « partie N » où qu'il soit : « FC actu 5 Communication partie 2 Pages 1 a 6 », « … partie 2 FIN » (section 6.5 bis)
+  const pn = /(?:^|[\s_-])partie\s*-?\s*(\d+)/i.exec(reste);
+  if (pn && partie.n === null) { partie.n = Number(pn[1]); reste = reste.replace(pn[0], ' '); }
   if (/\bcomplet\b/i.test(reste)) reste = reste.replace(/\bcomplet\b/i, ' ');
 
   let numero: number | null = null;
@@ -60,6 +60,33 @@ export interface Couverture {
 }
 
 // Lecture de la première page d'une fiche tapée, ligne par ligne.
+// Les exposants (« 1ère », « 2ème ») sortent souvent sur une ligne à part (« ère », « ème ème ») : ils ne sont jamais un titre.
+const EXPOSANTS = /(?<![\p{L}])(?:i?[eè]re|[eè]me|eme|ere|er|nde?)(?![\p{L}])/giu;
+const sansExposants = (x: string): string => x.replace(EXPOSANTS, ' ').replace(/\s+/g, ' ').trim();
+const PLAGE = /partie\s*(\d+)\s*:?\s*pages?\s*(\d+)\s*(?:à|a|-)\s*(\d+)/i;
+// Ce qui n'est jamais un titre : parties, plages de pages, « Actualisation », « FIN », édition, marques de version.
+const BRUIT: RegExp[] = [
+  /\b\d+\s*(?:i?[eè]re|[eè]me|eme|ere|er|e)?\s*partie\b(?:\s*(?:\/|sur)\s*\d+)?/giu,
+  /\bpartie\s*\d+(?:\s*(?:\/|sur)\s*\d+)?/gi,
+  /\b\d+\s*(?:\/|sur)\s*\d+\b/gi,
+  /\bpages?\s*\d+\s*(?:à|a|-)\s*\d+/gi,
+  /\bactualisation\b/gi,
+  /\bfin\b/gi,
+  /(?:20\d\d)\s*[-–/]\s*(?:20\d\d)/g,
+  /\((?:f|\d+)\)/gi,
+];
+const sansBruit = (x: string): string => BRUIT.reduce((t, r) => t.replace(r, ' '), sansExposants(x)).replace(/\s+/g, ' ').trim();
+const PAS_UN_TITRE = /supm[ée]dical|t[ée]l\s*:|fiche\s+de\s+cours|notion\s+tomb|^[µμ]/i;
+// Candidat au titre : sans bruit, avec au moins un mot de 4 lettres. « titre » finit par « : » quand c'est un intitulé à compléter.
+function candidat(x: string): { titre: string; suite: boolean } | null {
+  if (PAS_UN_TITRE.test(x)) return null;
+  const t = sansBruit(x);
+  if (!/\p{L}{4,}/u.test(t)) return null;
+  const suite = /:\s*$/.test(t);
+  const titre = t.replace(/^[\s:–\-,.;]+|[\s:–\-,.;]+$/g, '');
+  return /\p{L}{4,}/u.test(titre) ? { titre, suite } : null;
+}
+
 export function lireCouverture(lignes: string[]): Couverture {
   const l = lignes.map(normaliser).filter(Boolean);
   const c: Couverture = { reconnue: false, matiere: null, numero: null, titre: null, edition: null, partie: { n: null, total: null, fin: false }, plages: [], actualisation: false };
@@ -69,23 +96,48 @@ export function lireCouverture(lignes: string[]): Couverture {
   const iFiche = l.findIndex((x) => /fiche\s+de\s+cours\s*n\s*[°o]?\s*\d+/i.test(x));
   if (iFiche >= 0) {
     c.numero = Number(/n\s*[°o]?\s*(\d+)/i.exec(l[iFiche]!.replace(/^.*fiche\s+de\s+cours/i, ''))![1]);
-    const apres = /fiche\s+de\s+cours\s*n\s*[°o]?\s*\d+\s*[:–-]?\s*(.*)$/i.exec(l[iFiche]!)?.[1]?.trim();
-    const suivante = l.slice(iFiche + 1).find((x) => !/^(actualisation|partie\b|\d+\s*(\/|sur)\s*\d+|fin$|µ|μ)/i.test(x));
-    c.titre = apres || suivante || null;
-    const avant = l.slice(0, iFiche).reverse().find((x) => !/supm[ée]dical|t[ée]l\s*:|^(20\d\d)/i.test(x));
+    const apres = /fiche\s+de\s+cours\s*n\s*[°o]?\s*\d+(.*)$/i.exec(l[iFiche]!)?.[1] ?? '';
+    const suivantes = [apres, ...l.slice(iFiche + 1)].map(candidat).filter((x): x is { titre: string; suite: boolean } => !!x);
+    const premier = suivantes[0];
+    if (premier) c.titre = premier.suite && suivantes[1] ? `${premier.titre} : ${suivantes[1].titre}` : premier.titre;
+    const avant = l.slice(0, iFiche).reverse().find((x) => !/supm[ée]dical|t[ée]l\s*:|^(20\d\d)/i.test(x) && /\p{L}{4,}/u.test(sansExposants(x)));
     c.matiere = avant ?? null;
   }
-  for (const x of l) {
-    const pl = /partie\s*(\d+)\s*:?\s*pages?\s*(\d+)\s*(?:à|a|-)\s*(\d+)/i.exec(x);
-    if (pl) c.plages.push({ n: Number(pl[1]), debut: Number(pl[2]), fin: Number(pl[3]) });
+  for (const brute of l) {
+    const x = sansExposants(brute);
+    const pl = PLAGE.exec(x);
+    if (pl) { c.plages.push({ n: Number(pl[1]), debut: Number(pl[2]), fin: Number(pl[3]) }); continue; }
     if (/^actualisation\b/i.test(x)) c.actualisation = true;
-    if (/^fin$/i.test(x)) c.partie.fin = true;
-    const sur = /^(?:partie\s*)?(\d+)\s*(?:\/|sur)\s*(\d+)$/i.exec(x);
-    if (sur) { c.partie.n = Number(sur[1]); c.partie.total = Number(sur[2]); }
+    if (/^fin$/i.test(x) || /partie\b.*\bfin\b/i.test(x)) c.partie.fin = true;
+    const avantPartie = /(?:^|\s)(\d+)\s*partie\b/i.exec(x) ?? /\bpartie\s*(\d+)/i.exec(x);
+    const sur = /(?:^|\s)(\d+)\s*(?:\/|sur)\s*(\d+)\s*$/i.exec(x);
+    if (avantPartie) {
+      c.partie.n = Number(avantPartie[1]);
+      const total = /(?:\/|sur)\s*(\d+)/i.exec(x.slice(avantPartie.index + avantPartie[0].length));
+      if (total) c.partie.total = Number(total[1]);
+    } else if (sur && /^\s*\d+\s*(?:\/|sur)\s*\d+\s*$/i.test(x)) {
+      c.partie.n = Number(sur[1]);
+      c.partie.total = Number(sur[2]);
+    }
   }
   if (c.plages.length && c.partie.n === null) c.partie.n = Math.max(...c.plages.map((p) => p.n));
   c.reconnue = c.numero !== null || (!!c.edition && !!c.titre && c.plages.length > 0);
   return c;
+}
+
+// Titres comparés souplement : casse, accents, mots collés, marques de version (« (F) », « (1) », « 2sur4 », « Pages 1 a 6 »,
+// « FIN », « partie N ») ignorés ; même début (« EstimationsIC » / « Estimation – Intervalles… ») ou sigle (« RMN »).
+export function titresEquivalents(a: string, b: string): boolean {
+  const mots = (t: string) => sansAccents(sansBruit(t.replace(/[_]+/g, ' ')).replace(/\b\d+\s*sur\s*\d+\b/gi, ' ')).split(/[^a-z0-9]+/).filter(Boolean);
+  const [ma, mb] = [mots(a), mots(b)];
+  const [ca, cb] = [ma.join(''), mb.join('')];
+  if (!ca || !cb) return true;
+  if (ca.includes(cb) || cb.includes(ca)) return true;
+  let k = 0;
+  while (k < ca.length && ca[k] === cb[k]) k++;
+  if (k >= 6) return true;
+  const sigle = (m: string[]) => m.filter((x) => x.length >= 3).map((x) => x[0]).join('');
+  return (ca.length >= 2 && ca === sigle(mb)) || (cb.length >= 2 && cb === sigle(ma));
 }
 
 export interface Identification {
@@ -96,24 +148,24 @@ export interface Identification {
   plages: Plage[];
 }
 export interface ResultatIdentification { identification: Identification | null; doutes: string[] }
-const memeTitre = (a: string, b: string): boolean => {
-  const mots = (t: string) => new Set(sansAccents(t).split(/[^a-z0-9]+/).filter((m) => m.length > 2));
-  const ma = mots(a);
-  const mb = mots(b);
-  return [...ma].some((m) => mb.has(m)) || !ma.size || !mb.size;
-};
-
-// Le nom sert d'indice, la première page décide. Tout désaccord est un doute : le fichier m'est montré, jamais rangé de travers.
-export function identifier(nom: IndicesNom, couv: Couverture | null, annee: Annee | null): ResultatIdentification {
+// La première page fait foi (section 6.3) : quand elle donne la fiche et l'édition, la fiche est rangée sans me demander, même si
+// le nom dit autre chose (en biophysique et en biostatistique, « FC actu 17 » est le numéro de l'actu, pas celui de la fiche ;
+// les titres des noms sont abrégés ou collés). Restent des doutes (fichier à confirmer, jamais rangé de travers) : première page
+// illisible, numéro ET titre différents du nom, partie différente du nom, édition différente de l'année du dossier, autre matière que le dossier, numéro ou année introuvable.
+export function identifier(nom: IndicesNom, couv: Couverture | null, annee: Annee | null, matiereDossier: IdMatiere | null = null): ResultatIdentification {
   const doutes: string[] = [];
   const editionDossier = annee === 'courante' ? ANNEE_COURANTE : annee === 'precedente' ? ANNEE_PRECEDENTE : null;
   if (!couv || !couv.reconnue) doutes.push('première page non reconnue : seul le nom du fichier a servi');
   const numero = couv?.numero ?? nom.numero;
-  if (couv?.numero != null && nom.numero !== null && couv.numero !== nom.numero) doutes.push(`numéro de fiche différent dans le nom (${nom.numero}) et sur la première page (${couv.numero})`);
   const titre = couv?.titre ?? nom.titre;
-  if (couv?.titre && nom.titre && !memeTitre(couv.titre, nom.titre)) doutes.push(`titre différent dans le nom (« ${nom.titre} ») et sur la première page (« ${couv.titre} »)`);
   const edition = couv?.edition ?? editionDossier;
+  // Numéro du nom différent (numéro d'actu) : normal. Numéro ET titre différents : ce n'est sans doute pas le même chapitre.
+  if (couv?.numero != null && nom.numero !== null && couv.numero !== nom.numero && couv.titre && nom.titre && !titresEquivalents(couv.titre, nom.titre)) {
+    doutes.push(`numéro et titre différents dans le nom (${nom.numero}, « ${nom.titre} ») et sur la première page (${couv.numero}, « ${couv.titre} »)`);
+  }
   if (couv?.edition && editionDossier && couv.edition !== editionDossier) doutes.push(`édition ${couv.edition} rangée dans le dossier de l'année ${editionDossier}`);
+  const mCouv = couv?.matiere ? devinerMatiere(couv.matiere) : undefined;
+  if (mCouv && matiereDossier && mCouv !== matiereDossier) doutes.push(`la première page indique une autre matière (« ${couv!.matiere} ») que le dossier`);
   const pc = couv?.partie ?? { n: null, total: null, fin: false };
   const partie: Partie = { n: pc.n ?? nom.partie.n, total: pc.total ?? nom.partie.total, fin: pc.fin || nom.partie.fin };
   if (pc.n !== null && nom.partie.n !== null && pc.n !== nom.partie.n) doutes.push(`partie différente dans le nom (${nom.partie.n}) et sur la première page (${pc.n})`);

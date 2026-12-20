@@ -27,6 +27,7 @@ function afficherResultat(d: Diagnostic): HTMLElement {
     c?.plages.length ? h('p', {}, `Plages annoncées : ${c.plages.map((p) => `partie ${p.n} pages ${p.debut} à ${p.fin}`).join(' ; ')}`) : null,
     i ? h('p', {}, `Identification : fiche n°${i.numero} « ${i.titre} », édition ${i.edition}, partie ${i.partie.n ?? '?'}.`) : h('p', {}, 'Identification : impossible sans confirmation.'),
     d.doutes.length ? h('p', { class: 'alerte-texte' }, `Doutes : ${d.doutes.join(' ; ')}`) : null,
+    d.premierePage.length ? h('details', {}, h('summary', {}, 'Texte lu sur la première page'), h('ol', { class: 'liste-simple', 'data-premiere-page': '' }, ...d.premierePage.map((l) => h('li', {}, l)))) : null,
     h('table', { class: 'tableau' },
       h('thead', {}, h('tr', {}, h('th', {}, 'Page'), h('th', {}, 'Type'), h('th', {}, 'Numéro imprimé'), h('th', {}, 'Mots'))),
       h('tbody', {}, ...d.pages.map((p, n) => h('tr', {}, h('td', {}, String(n + 1)), h('td', {}, NOMS_TYPES[p.type]), h('td', {}, p.numero === null ? '—' : String(p.numero)), h('td', {}, String(p.mots)))))));
