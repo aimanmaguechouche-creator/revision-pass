@@ -5,7 +5,9 @@ export type TypePage = 'tapee' | 'scannee' | 'image' | 'blanche';
 // Ce que le lecteur de PDF donne pour une page : ses lignes de texte (de haut en bas) et le nombre d'images dessinées.
 export interface PageBrute { lignes: string[]; images: number }
 // Ce qui est gardé pour chaque page (jamais le texte lui-même) : de quoi comparer deux fichiers successifs.
-export interface InfoPage { type: TypePage; numero: number | null; empreinte: string | null; mots: number }
+// sig : empreinte du contenu (suites de 4 mots, hachées et échantillonnées, jamais le texte), pour reconnaître une page reprise
+// dans un autre fichier même légèrement modifiée (surlignage, coupure de page déplacée). Absente des pages lues avant le 21/12/2026.
+export interface InfoPage { type: TypePage; numero: number | null; empreinte: string | null; mots: number; sig?: string | null }
 
 // Normalisation avant comparaison : forme NFC, ligatures dépliées, espaces regroupés.
 export function normaliser(t: string): string {
@@ -89,13 +91,32 @@ export function empreinte(t: string): string {
   return `${h.toString(16).padStart(8, '0')}-${t.length}`;
 }
 
+// Signature d'une page : suites de 4 mots (sans accents ni casse) hachées ; une sur 4 est gardée (toujours les mêmes, choisies
+// par leur valeur), de quoi estimer quelle part d'une page se retrouve dans un autre fichier. null : trop peu de texte.
+const SUITE = 4;
+export function signature(t: string): string | null {
+  const mots = t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const garde = new Set<string>();
+  for (let i = 0; i + SUITE <= mots.length; i++) {
+    const h = Number.parseInt(empreinte(mots.slice(i, i + SUITE).join(' ')).slice(0, 8), 16);
+    if (h % 4 === 0) garde.add(h.toString(36));
+  }
+  return garde.size >= 3 ? [...garde].join(' ') : null;
+}
+// Part des suites de mots d'une page qu'on retrouve dans un ensemble (les pages d'un autre fichier).
+export function partRetrouvee(sig: Set<string>, dans: Set<string>): number {
+  let n = 0;
+  for (const x of sig) if (dans.has(x)) n++;
+  return sig.size ? n / sig.size : 0;
+}
+
 export function analyserPages(pages: PageBrute[]): InfoPage[] {
   const bords = gabaritsDeBord(pages);
   const nums = numerosImprimes(pages, bords);
   return pages.map((p, i) => {
     const utile = texteUtile(p, bords);
     const type = typerPage(utile, p.lignes.some((l) => normaliser(l) !== ''), p.images);
-    return { type, numero: nums[i] ?? null, empreinte: type === 'tapee' && utile ? empreinte(utile) : null, mots: compterMots(utile) };
+    return { type, numero: nums[i] ?? null, empreinte: type === 'tapee' && utile ? empreinte(utile) : null, mots: compterMots(utile), sig: signature(utile) };
   });
 }
 export const lecture = (pages: InfoPage[]): 'texte' | 'gemini' | 'mixte' => {

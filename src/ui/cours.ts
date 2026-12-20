@@ -1,7 +1,7 @@
 // Rubrique « Mes cours et le Drive » (suite de l'étape 2) : bouton « Actualiser », dossiers de matières, import de l'année
 // précédente, fiches rangées, fichiers en attente (à confirmer, signalés, Gemini), fichiers disparus, place de l'archive.
 // Tout texte venu du Drive ou de Gemini s'affiche comme du texte (textContent), jamais comme du HTML.
-import { construireChapitres, sommaire, type FichierSuivi } from '../domain/chapitres';
+import { construireChapitres, nombreDeFichiers, sommaire, type FichierSuivi } from '../domain/chapitres';
 import { dossiersDe, matiere, MATIERES, situer, type IdMatiere } from '../domain/matieres';
 import { importDe, matiereDuDossier } from '../domain/rangement';
 import { lireListe, surChangementFichiers } from '../services/fichiers';
@@ -103,7 +103,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
       const doc = parId.get(ch.document.fichier);
       return h('li', { 'data-chapitre': ch.cle },
         h('strong', {}, `${nomMatiere(ch.matiere)} · Fiche ${ch.numero} — ${ch.titre}`),
-        h('span', { class: 'detail' }, ` ${ch.document.edition} · ${ch.document.pages} pages${doc?.lecture ? ` · ${LECTURE[doc.lecture]}` : ''}${ch.incomplete ? ' · incomplète' : ''}`),
+        h('span', { class: 'detail' }, ` ${ch.document.edition} · ${nombreDeFichiers(ch) > 1 ? `${nombreDeFichiers(ch)} fichiers (un par partie, pages comptées dans chacun)` : `${ch.document.pages} pages`}${doc?.lecture ? ` · ${LECTURE[doc.lecture]}` : ''}${ch.incomplete ? ' · incomplète' : ''}`),
         ch.parties.length ? h('div', { class: 'detail', 'data-sommaire': '' }, sommaire(ch)) : null,
         ...ch.aVerifier.map((a) => h('div', { class: 'detail alerte-texte' }, `À vérifier : ${a}`)));
     };

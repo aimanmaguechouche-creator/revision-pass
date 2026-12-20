@@ -63,7 +63,10 @@ export interface Couverture {
 // Les exposants (« 1ère », « 2ème ») sortent souvent sur une ligne à part (« ère », « ème ème ») : ils ne sont jamais un titre.
 const EXPOSANTS = /(?<![\p{L}])(?:i?[eè]re|[eè]me|eme|ere|er|nde?)(?![\p{L}])/giu;
 const sansExposants = (x: string): string => x.replace(EXPOSANTS, ' ').replace(/\s+/g, ' ').trim();
-const PLAGE = /partie\s*(\d+)\s*:?\s*pages?\s*(\d+)\s*(?:à|a|-)\s*(\d+)/i;
+// « Partie 1 pages 1 à 14 », « Partie 2 (pages 14 à 20 + 24 à 31) » : une partie peut tenir en plusieurs morceaux.
+const PLAGE = /partie\s*(\d+)\s*[:(]?\s*pages?\s*(\d+\s*(?:à|a|-)\s*\d+(?:\s*(?:\+|et|,)\s*\d+\s*(?:à|a|-)\s*\d+)*)/i;
+// Marque de partie : « Partie-2 : … », « PARTIE – 1 : … », « Partie 1/4 », « 2ème partie », « … – Partie 2/5 ».
+const MARQUE_PARTIE = /(?:^|[\s–-])(?:partie\s*[-–]?\s*\d+|\d+\s*(?:i?[eè]re|[eè]me|eme|ere|er|e)?\s*partie\b)/iu;
 // Ce qui n'est jamais un titre : parties, plages de pages, « Actualisation », « FIN », édition, marques de version.
 const BRUIT: RegExp[] = [
   /\b\d+\s*(?:i?[eè]re|[eè]me|eme|ere|er|e)?\s*partie\b(?:\s*(?:\/|sur)\s*\d+)?/giu,
@@ -96,20 +99,34 @@ export function lireCouverture(lignes: string[]): Couverture {
   const iFiche = l.findIndex((x) => /fiche\s+de\s+cours\s*n\s*[°o]?\s*\d+/i.test(x));
   if (iFiche >= 0) {
     c.numero = Number(/n\s*[°o]?\s*(\d+)/i.exec(l[iFiche]!.replace(/^.*fiche\s+de\s+cours/i, ''))![1]);
+    // Titre : les lignes qui suivent (un titre tient souvent sur deux ou trois lignes), jusqu'à la marque de partie ou aux
+    // mentions de bas de couverture. Les lignes « Pages 1 à 8 », « Partie 1 (pages …) » et « Actualisation » sont sautées.
     const apres = /fiche\s+de\s+cours\s*n\s*[°o]?\s*\d+(.*)$/i.exec(l[iFiche]!)?.[1] ?? '';
-    const suivantes = [apres, ...l.slice(iFiche + 1)].map(candidat).filter((x): x is { titre: string; suite: boolean } => !!x);
-    const premier = suivantes[0];
-    if (premier) c.titre = premier.suite && suivantes[1] ? `${premier.titre} : ${suivantes[1].titre}` : premier.titre;
+    const morceaux: string[] = [];
+    for (const brute of [apres, ...l.slice(iFiche + 1)]) {
+      const x = sansExposants(brute);
+      if (PLAGE.test(x) || /^pages?\s*\d/i.test(x)) continue;
+      if (PAS_UN_TITRE.test(x)) { if (morceaux.length) break; continue; }
+      const marque = MARQUE_PARTIE.exec(x);
+      const ligne = marque ? x.slice(0, marque.index) : x;
+      const cand = candidat(ligne);
+      if (cand) morceaux.push(cand.suite ? `${cand.titre} :` : cand.titre);
+      if ((marque && morceaux.length) || morceaux.length >= 3) break;
+    }
+    if (morceaux.length) c.titre = morceaux.join(' ').replace(/\s*:\s*$/, '');
     const avant = l.slice(0, iFiche).reverse().find((x) => !/supm[ée]dical|t[ée]l\s*:|^(20\d\d)/i.test(x) && /\p{L}{4,}/u.test(sansExposants(x)));
     c.matiere = avant ?? null;
   }
   for (const brute of l) {
     const x = sansExposants(brute);
     const pl = PLAGE.exec(x);
-    if (pl) { c.plages.push({ n: Number(pl[1]), debut: Number(pl[2]), fin: Number(pl[3]) }); continue; }
+    if (pl) {
+      for (const m of pl[2]!.matchAll(/(\d+)\s*(?:à|a|-)\s*(\d+)/gi)) c.plages.push({ n: Number(pl[1]), debut: Number(m[1]), fin: Number(m[2]) });
+      continue;
+    }
     if (/^actualisation\b/i.test(x)) c.actualisation = true;
     if (/^fin$/i.test(x) || /partie\b.*\bfin\b/i.test(x)) c.partie.fin = true;
-    const avantPartie = /(?:^|\s)(\d+)\s*partie\b/i.exec(x) ?? /\bpartie\s*(\d+)/i.exec(x);
+    const avantPartie = /(?:^|\s)(\d+)\s*partie\b/i.exec(x) ?? /\bpartie\s*[-–]?\s*(\d+)/i.exec(x);
     const sur = /(?:^|\s)(\d+)\s*(?:\/|sur)\s*(\d+)\s*$/i.exec(x);
     if (avantPartie) {
       c.partie.n = Number(avantPartie[1]);

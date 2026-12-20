@@ -196,3 +196,18 @@ describe('la première page fait foi (6.3) : rangé sans me demander, sauf vrai 
     expect(identifier(indicesDuNom('FC actu 2 - Radioactivite.pdf'), sup('Biophysique', 'Fiche de cours n°2', 'Radioactivité'), 'precedente', 'biophysique').doutes).toEqual([]);
   });
 });
+
+describe('première page en plusieurs lignes (vrais fichiers de biologie cellulaire et de biomarqueurs, texte fictif)', () => {
+  it('titre sur deux lignes, puis « Partie-2 : sous-titre » : titre complet et partie 2', () => {
+    const c = lireCouverture(['2025-2026', 'Matière fictive', 'ACTUALISATION', 'Pages 1 à 14', 'Fiche de cours n°2', 'Titre fictif des choses et', 'des machins :', 'Partie-2 : Sous-titre fictif dans', 'la suite', 'Notion tombée 1 fois au concours']);
+    expect(c).toMatchObject({ numero: 2, titre: 'Titre fictif des choses et des machins', partie: { n: 2 } });
+    expect(lireCouverture(['2025-2026', 'Fiche de cours n°2', 'Titre fictif', 'PARTIE – 1 : Sous-titre']).partie.n).toBe(1);
+    expect(lireCouverture(['2025-2026', 'Fiche de cours n°3', 'Titre fictif :', 'Partie- 2 : Sous-titre', 'Pages 1 à 3']).titre).toBe('Titre fictif');
+    expect(lireCouverture(['2025-2026', 'Fiche de cours n°2 partie 2/5', 'Domaine fictif :', 'Sujet Fictif – Partie 2/5', 'Les choses']).titre).toBe('Domaine fictif : Sujet Fictif');
+  });
+  it('« Partie 2 (pages 14 à 20 + 24 à 31) » : une partie en deux morceaux ; le titre vient après les plages', () => {
+    const c = lireCouverture(['2025-2026', 'Matière fictive', 'Fiche de cours n°2', 'Partie 1 (pages 1 à 13)', 'Partie 2 (pages 14 à 20 + 24 à 31)', 'Titre fictif', 'sur deux lignes', 'Notion tombée 1 fois au concours']);
+    expect(c.plages).toEqual([{ n: 1, debut: 1, fin: 13 }, { n: 2, debut: 14, fin: 20 }, { n: 2, debut: 24, fin: 31 }]);
+    expect(c.titre).toBe('Titre fictif sur deux lignes');
+  });
+});

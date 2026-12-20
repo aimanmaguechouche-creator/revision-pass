@@ -85,7 +85,7 @@ import type { Op } from '../src/services/base';
 import { ErreurGoogle } from '../src/services/drive';
 import { ErreurGemini } from '../src/services/gemini';
 import { lirePages } from '../src/services/pdf';
-import { Rangement, type DepsRangement } from '../src/services/rangement';
+import { REGLES, Rangement, type DepsRangement } from '../src/services/rangement';
 import { creerPdf } from './aides/pdf';
 import { couverture, fichier } from './aides/fiches';
 
@@ -332,7 +332,7 @@ describe('vérification du Drive et rangement des fiches', () => {
     expect(m.gemini).toHaveLength(1);
     expect(m.store.get('g')).toMatchObject({ statut: 'signale' });
   });
-  it('règles de lecture corrigées : les fichiers déjà lus et non confirmés sont relus une fois, sans nouvel appel à Gemini ; mes confirmations sont gardées', async () => {
+  it('règles de lecture corrigées : les fichiers déjà lus sont relus une fois, sans nouvel appel à Gemini ; une fiche confirmée l\'est pour ses pages seulement, mon rangement est gardé', async () => {
     const { m, r } = mondeDrive();
     m.ajouter('a', 'FC actu 9 - Chapitre fictif.pdf', fichier(3, 3), { md5: 'A' });
     m.ajouter('g', 'FC actu 7 - Chapitre fictif.pdf', fichier(7, 3), { md5: 'G', scan: true });
@@ -344,11 +344,14 @@ describe('vérification du Drive et rangement des fiches', () => {
     for (const id of ['a', 'g', 'c']) {
       const s = m.store.get(id)!;
       delete (s as { regles?: number }).regles;
-      m.store.set(id, { ...s, statut: 'a-confirmer', raison: 'ancienne règle', confirme: id === 'c', ...(id === 'c' ? { statut: 'range', raison: null } : {}) });
+      m.store.set(id, { ...s, statut: 'a-confirmer', raison: 'ancienne règle', confirme: id === 'c', ...(id === 'c' ? { statut: 'range', raison: null, identification: { ...s.identification!, numero: 18, titre: 'Ma correction' }, pages: s.pages!.map(({ sig: _, ...p }) => p) } : {}) });
     }
     m.telecharges.length = 0;
     await r.verifier();
-    expect(m.telecharges.sort()).toEqual(['a', 'g']);
+    expect(m.telecharges.sort()).toEqual(['a', 'c', 'g']);
+    // Fiche confirmée : ma correction est gardée telle quelle, seules ses pages sont relues (empreinte du contenu).
+    expect(m.store.get('c')).toMatchObject({ statut: 'range', confirme: true, identification: { numero: 18, titre: 'Ma correction' } });
+    expect(m.store.get('c')!.pages!.slice(1).every((p) => p.type !== 'tapee' || !!p.sig)).toBe(true);
     expect(m.gemini).toHaveLength(1); // la première page lue par Gemini est reprise, pas relue
     expect(m.store.get('a')).toMatchObject({ statut: 'range', identification: { numero: 3 } });
     expect(m.store.get('g')).toMatchObject({ statut: 'range', identification: { numero: 7 }, modele: 'rapide' });
@@ -356,6 +359,18 @@ describe('vérification du Drive et rangement des fiches', () => {
     m.telecharges.length = 0;
     await r.verifier(); // une seule fois
     expect(m.telecharges).toEqual([]);
+  });
+  it('fiche confirmée relue pour les nouvelles règles : un PDF devenu illisible ne fait jamais perdre mon rangement', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('c', 'FC actu 8 - Chapitre fictif.pdf', fichier(8, 3), { md5: 'C' });
+    await r.verifier();
+    const s = m.store.get('c')!;
+    delete (s as { regles?: number }).regles;
+    m.store.set('c', { ...s, confirme: true, identification: { ...s.identification!, numero: 18 } });
+    m.fichiers.get('c')!.octets = new TextEncoder().encode('pas un pdf');
+    (r as unknown as { d: DepsRangement }).d.journal = () => undefined;
+    await r.verifier();
+    expect(m.store.get('c')).toMatchObject({ statut: 'range', confirme: true, identification: { numero: 18 }, regles: REGLES });
   });
   it('version de test : aucune copie d\'archive', async () => {
     const { m, d } = mondeDrive();

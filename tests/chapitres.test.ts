@@ -1,11 +1,11 @@
 // Chapitres en plusieurs parties (section 6.5 bis), vérification du Drive (section 6.4), tâches du soir.
 import { describe, expect, it } from 'vitest';
-import { construireChapitres, sommaire, type FichierSuivi } from '../src/domain/chapitres';
+import { construireChapitres, nombreDeFichiers, sommaire, type FichierSuivi } from '../src/domain/chapitres';
 import { identifier, indicesDuNom, lireCouverture } from '../src/domain/fiches';
 import { analyserPages } from '../src/domain/pages';
 import { comparerListes, tropDeDisparus, type FichierListe } from '../src/domain/verification';
 import { apresTache, delaiAvantSoir, soirDe, suiviParDefaut, tachesAFaire } from '../src/domain/soir';
-import { couverture, fichier } from './aides/fiches';
+import { couverture, fichier, tapee } from './aides/fiches';
 
 function suivi(id: string, nom: string, nbPages: number, o: { partie?: string; annee?: 'courante' | 'precedente'; edition?: string; modifie?: string; plages?: [number, number, number][] } = {}): FichierSuivi {
   const pages = fichier(3, nbPages, o.partie);
@@ -64,7 +64,14 @@ describe('chapitre en plusieurs parties', () => {
     expect(ch[0]!.parties.map((p) => [p.n, p.etape, p.fichier, p.debut, p.fin])).toEqual([[1, null, 'p1', 2, 6], [2, 1, 'a', 7, 10], [2, 2, 'b', 11, 15], [2, 3, 'c', 16, 19]]);
     expect(sommaire(ch[0]!)).toBe('Partie 1 : p. 2-6 · Partie 2a : p. 7-10 · Partie 2b : p. 11-15 · Partie 2c : p. 16-19');
     expect(ch[0]!.aVerifier).toEqual([]);
-    expect(ch[0]!.incomplete).toBe(false);
+    // « partie 2 FIN » termine la partie 2, pas le chapitre (vrais fichiers : « Cycle cellulaire partie 2 FIN », puis partie 3).
+    expect(ch[0]!.incomplete).toBeNull();
+  });
+  it('« partie 2 FIN » puis une partie 3 : la partie 3 est attendue, rien n\'est « terminé »', () => {
+    const p1 = suivi('p1', 'FC actu 3 Chap partie 1.pdf', 5, { partie: 'Partie 1' });
+    const fin2 = suivi('f2', 'FC actu 3 Chap partie 2 FIN.pdf', 9, { partie: 'Partie 2' });
+    const ch = construireChapitres([p1, { ...fin2, identification: { ...fin2.identification!, partie: { n: 2, total: null, fin: true } } }])[0]!;
+    expect(ch.incomplete).toBeNull();
   });
   it('même partie redéposée avec le même contenu : la plus récente remplace l\'autre, sans alerte', () => {
     const v1 = suivi('a', 'FC actu 3 - Chap 2sur4.pdf', 9, { partie: '2sur4', modifie: '2027-01-01T00:00:00Z' });
@@ -73,6 +80,29 @@ describe('chapitre en plusieurs parties', () => {
     expect(ch.aVerifier).toEqual([]);
     expect(ch.parties.map((p) => [p.n, p.fichier])).toEqual([[1, 'p'], [2, 'b']]);
     expect(ch.remplaces).toEqual(['a']);
+  });
+  it('fichiers séparés (un par partie, numérotés à partir de 1) : chaque partie a ses pages, rien n\'est « déjà vu »', () => {
+    const separe = (id: string, partie: string, graine: string, nb: number): FichierSuivi => {
+      const f = suivi(id, `FC actu 9 - Chap ${partie}.pdf`, nb, { partie });
+      const pages = [couverture({ numero: 3, titre: 'Chapitre fictif', partie }), ...Array.from({ length: nb }, (_, i) => tapee(i + 1, `${graine}${i}`))];
+      return { ...f, pages: analyserPages(pages) };
+    };
+    const ch = construireChapitres([separe('b', '2sur4', 'y', 5), separe('a', '1sur4', 'x', 5)])[0]!;
+    expect(sommaire(ch)).toBe('Partie 1 : p. 2-6 · Partie 2 : p. 2-6');
+    expect(nombreDeFichiers(ch)).toBe(2);
+    expect(ch.aVerifier).toEqual([]);
+  });
+  it('partie 1 en deux étapes (la seconde courte), puis une partie 2 cumulative : les pages de l\'étape courte restent à la partie 1', () => {
+    const a = suivi('a', 'FC actu 3 Chap partie 1 Pages 1 a 12.pdf', 12, { partie: 'Partie 1', modifie: '2027-01-01T00:00:00Z' });
+    const b = suivi('b', 'FC actu 3 Chap partie 1 FIN.pdf', 14, { partie: 'Partie 1', modifie: '2027-01-02T00:00:00Z' });
+    const c = suivi('c', 'FC actu 3 Chap partie 2.pdf', 18, { partie: 'Partie 2', modifie: '2027-01-03T00:00:00Z' });
+    const ch = construireChapitres([c, b, a])[0]!;
+    expect(sommaire(ch)).toBe('Partie 1a : p. 2-13 · Partie 1b : p. 14-15 · Partie 2 : p. 16-19');
+  });
+  it('un seul fichier : une partie en deux morceaux (« pages 14 à 20 + 24 à 31 ») ; une page seule s\'écrit « p. 10 »', () => {
+    const f = suivi('c', 'FC actu 2 - Chap.pdf', 35);
+    const ch = construireChapitres([{ ...f, identification: { ...f.identification!, plages: [{ n: 1, debut: 2, fin: 10 }, { n: 2, debut: 11, fin: 12 }, { n: 2, debut: 15, fin: 20 }, { n: 3, debut: 13, fin: 14 }, { n: 4, debut: 21, fin: 21 }] } }])[0]!;
+    expect(sommaire(ch)).toBe('Partie 1 : p. 3-11 · Partie 2 : p. 12-13 + 16-21 · Partie 3 : p. 14-15 · Partie 4 : p. 22');
   });
   it('seuls les fichiers rangés comptent (à confirmer, signalés : pas encore)', () => {
     expect(construireChapitres([{ ...suivi('a', 'FC actu 3 - Chap.pdf', 5), statut: 'a-confirmer' }])).toEqual([]);

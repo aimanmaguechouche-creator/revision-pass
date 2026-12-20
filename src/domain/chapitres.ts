@@ -3,7 +3,7 @@
 import type { Couverture, Genre, Identification } from './fiches';
 import type { Annee, IdMatiere } from './matieres';
 import { ANNEE_COURANTE } from './matieres';
-import { comparerFichiers, type InfoPage } from './pages';
+import { partRetrouvee, type InfoPage } from './pages';
 
 export type Statut = 'range' | 'a-confirmer' | 'attente-gemini' | 'signale' | 'a-lire' | 'autre';
 export interface VersionAncienne { md5: string | null; modifie: string; pages: InfoPage[] | null; archive: string | null; remplaceeLe: number }
@@ -38,8 +38,10 @@ export interface FichierSuivi {
   couvGemini?: Couverture | null; // première page lue par Gemini, gardée pour ne jamais refaire l'appel
 }
 
-// etape : 1, 2, 3… quand une même partie arrive en plusieurs fichiers cumulatifs (« partie 2 Pages 1 a 6 », « … Pages 1 a 15 », « … FIN »)
-export interface PartieChapitre { n: number; etape: number | null; edition: string; fichier: string; debut: number; fin: number; nouvelles: number }
+// etape : 1, 2, 3… quand une même partie arrive en plusieurs fichiers cumulatifs (« partie 2 Pages 1 a 6 », « … Pages 1 a 15 », « … FIN »).
+// fichier : le fichier qui a apporté ces pages (sa version la plus récente) ; document : le fichier où elles sont lues, le plus
+// complet qui les contient (debut, fin : pages dans ce document) ; suite : autres morceaux de la partie (« pages 14 à 20 + 24 à 31 »).
+export interface PartieChapitre { n: number; etape: number | null; edition: string; fichier: string; document: string; debut: number; fin: number; nouvelles: number; suite?: { debut: number; fin: number }[] }
 export interface Chapitre {
   cle: string;
   matiere: IdMatiere;
@@ -53,76 +55,143 @@ export interface Chapitre {
   aVerifier: string[];
 }
 
-// Ordre d'arrivée des fichiers d'un chapitre : par partie, la version « FIN » d'une partie après ses étapes, puis par longueur.
+// Une page est « déjà connue » quand au moins cette part de ses suites de mots se retrouve dans un fichier précédent.
+// Vrais fichiers : dans une même partie, 50 à 100 % pour une page reprise (même surlignée ou recoupée), 0 à 6 % pour une page
+// nouvelle ; entre deux parties séparées d'un même chapitre, jusqu'à 40 % par hasard (vocabulaire et formules communs).
+const SEUIL = 0.4;
+const SEUIL_AUTRE_PARTIE = 0.6;
+// Ordre d'arrivée des fichiers d'un chapitre : par partie, la version « FIN » après les étapes, puis par longueur, puis par date.
 const ordre = (f: FichierSuivi): [number, number, number, string] => {
   const p = f.identification!.partie;
-  return [p.n ?? (p.fin ? 1e6 : 0), p.fin ? 1 : 0, f.pages?.length ?? 0, f.modifie];
+  return [p.n ?? 1e6, p.fin ? 1 : 0, f.pages?.length ?? 0, f.modifie]; // sans numéro de partie : après les parties numérotées
 };
 const comparer = (a: FichierSuivi, b: FichierSuivi): number => {
   const [x, y] = [ordre(a), ordre(b)];
   return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || x[3].localeCompare(y[3]);
 };
-
-function partiesDUneEdition(fichiers: FichierSuivi[], edition: string): { parties: PartieChapitre[]; doc: FichierSuivi; remplaces: string[]; aVerifier: string[]; total: number | null; fin: boolean } {
-  const tries = [...fichiers].sort(comparer);
-  const parties: PartieChapitre[] = [];
-  const aVerifier: string[] = [];
-  const remplaces: string[] = [];
-  const garde: FichierSuivi[] = [];
-  let prec: FichierSuivi | null = null;
-  for (const f of tries) {
-    const avant = prec as FichierSuivi | null;
-    const c = comparerFichiers(avant?.pages ?? null, f.pages ?? [], f.couverture);
-    const nPrec = avant?.identification!.partie.n ?? null;
-    const nF = f.identification!.partie.n;
-    if (!c.nouvelles.length && avant) {
-      // Rien de nouveau : la même partie redéposée (nouvelle version, copie, « FIN » sans page de plus). La plus récente compte.
-      if (nF === null || nF === nPrec || f.identification!.partie.fin) {
-        const [ancien, recent] = avant.modifie > f.modifie ? [f, avant] : [avant, f];
-        remplaces.push(ancien.id);
-        garde.splice(garde.indexOf(avant), 1, recent);
-        for (const p of parties) if (p.fichier === avant.id) p.fichier = recent.id;
-        prec = recent;
-      } else {
-        aVerifier.push(`${f.nom} : aucune page nouvelle par rapport au fichier précédent`);
-        garde.push(f);
-        prec = f;
-      }
-      continue;
-    }
-    if (c.aVerifier) aVerifier.push(`${f.nom} : ${c.aVerifier}`);
-    const n = nF ?? (avant ? (parties.at(-1)?.n ?? 0) + 1 : 1);
-    if (c.nouvelles.length) parties.push({ n, etape: null, edition, fichier: f.id, debut: c.nouvelles[0]!, fin: c.nouvelles.at(-1)!, nouvelles: c.nouvelles.length });
-    garde.push(f);
-    prec = f;
+interface Lu { f: FichierSuivi; sigs: (Set<string> | null)[]; tout: Set<string> }
+// Contenu de chaque page (hors couverture) : sa signature, ou à défaut (fichier lu avant le 21/12/2026) son empreinte exacte.
+function lirePagesDe(f: FichierSuivi): Lu {
+  const sigs = (f.pages ?? []).map((p, i) => (i === 0 && f.couverture ? null : p.sig ? new Set(p.sig.split(' ')) : p.empreinte ? new Set([p.empreinte]) : null));
+  const tout = new Set<string>();
+  for (const x of sigs) if (x) for (const v of x) tout.add(v);
+  return { f, sigs, tout };
+}
+const segments = (pos: number[]): { debut: number; fin: number }[] => {
+  const r: { debut: number; fin: number }[] = [];
+  for (const p of [...pos].sort((a, b) => a - b)) {
+    const der = r.at(-1);
+    if (der && p === der.fin + 1) der.fin = p;
+    else r.push({ debut: p, fin: p });
   }
-  // Une partie arrivée en plusieurs fichiers cumulatifs : chaque fichier est une étape de cette partie (son CM, ses pages).
+  return r;
+};
+
+// Parties d'une édition, par le CONTENU des pages (section 6.5 bis) : chaque page d'un fichier est rattachée au premier fichier
+// (dans l'ordre d'arrivée) qui la contient. Ainsi, des fichiers cumulatifs (chaque fichier reprend les précédents) comme des
+// fichiers séparés (un fichier par partie, numéroté à partir de 1) donnent les bonnes plages ; les numéros imprimés ne servent pas.
+function partiesDUneEdition(fichiers: FichierSuivi[], edition: string): { parties: PartieChapitre[]; doc: FichierSuivi; remplaces: string[]; aVerifier: string[]; total: number | null; fin: boolean } {
+  const lus = [...fichiers].sort(comparer).map(lirePagesDe);
+  const aVerifier: string[] = [];
+  // Origine de chaque page de chaque fichier : l'indice du premier fichier (parmi `parmi`) qui la contient ; null sans texte.
+  const origine = (s: Set<string> | null, i: number, parmi: (j: number) => boolean): number | null => {
+    if (!s) return null;
+    for (let j = 0; j < i; j++) {
+      if (!parmi(j)) continue;
+      const memePartie = lus[j]!.f.identification!.partie.n === lus[i]!.f.identification!.partie.n;
+      if (partRetrouvee(s, lus[j]!.tout) >= (memePartie ? SEUIL : SEUIL_AUTRE_PARTIE)) return j;
+    }
+    return i;
+  };
+  const origines = lus.map((l, i) => l.sigs.map((s) => origine(s, i, () => true)));
+  // Partie de chaque fichier : lue sur la première page (ou le nom) ; sinon celle du fichier dont il reprend les pages.
+  const numerotes = lus.some((l) => l.f.identification!.partie.n !== null);
+  const partieDe: (number | null)[] = [];
+  lus.forEach((l, i) => {
+    const n = l.f.identification!.partie.n;
+    if (n !== null || !numerotes) { partieDe.push(n); return; }
+    const j = origines[i]!.find((x) => x !== null && x < i);
+    partieDe.push(j !== undefined && j !== null ? partieDe[j]! : Math.max(0, ...partieDe.map((x) => x ?? 0)) + 1);
+  });
+  const groupe = (i: number): number => partieDe[i] ?? 0;
+  lus.forEach((l, i) => {
+    const o = origines[i]!;
+    // Pages prises à une AUTRE partie : seulement si ce fichier reprend vraiment cette partie (au moins la moitié des pages de
+    // son fichier le plus complet, toutes étapes comptées) ; sinon, ressemblance de hasard entre fichiers séparés : la page est
+    // cherchée dans sa propre partie.
+    for (const g of new Set(o.filter((x): x is number => x !== null && groupe(x) !== groupe(i)).map(groupe))) {
+      const pagesAutre = Math.max(...lus.map((x, j) => (groupe(j) === g ? x.sigs.filter(Boolean).length : 0)));
+      if (o.filter((x) => x !== null && groupe(x) === g).length * 2 < pagesAutre) o.forEach((x, k) => { if (x !== null && groupe(x) === g) o[k] = origine(l.sigs[k]!, i, (j) => groupe(j) === groupe(i)); });
+    }
+    // Une page sans texte suit sa voisine (la précédente, sinon la suivante).
+    const debut = l.f.couverture ? 1 : 0;
+    for (let k = debut; k < o.length; k++) if (o[k] === null) o[k] = o.slice(debut, k).reverse().find((x) => x !== null) ?? null;
+    for (let k = o.length - 1; k >= debut; k--) if (o[k] === null) o[k] = o.slice(k + 1).find((x) => x !== null) ?? i;
+    const lisibles = l.sigs.slice(debut).filter(Boolean).length;
+    if (o.length - debut > 0 && lisibles < (o.length - debut) / 2) aVerifier.push(`${l.f.nom} : peu de pages avec du texte, impossible de reconnaître les pages déjà vues : plages à vérifier`);
+  });
+  // Document de chaque partie : son fichier le plus complet (le plus récent à longueur égale). Sans numéros : un seul document.
+  const groupes = new Map<number, number[]>();
+  lus.forEach((_, i) => { const k = groupe(i); groupes.set(k, [...(groupes.get(k) ?? []), i]); });
+  const docs = [...groupes.values()].map((g) => g.reduce((a, b) => {
+    const [x, y] = [lus[a]!.f, lus[b]!.f];
+    const d = (y.pages?.length ?? 0) - (x.pages?.length ?? 0);
+    return d > 0 || (d === 0 && y.modifie >= x.modifie) ? b : a;
+  }));
+  // Pages apportées par chaque fichier, situées dans le document qui les contient (la version la plus complète).
+  const apport = new Map<number, { doc: number; pos: number[] }>();
+  for (const d of docs) {
+    const parFichier = new Map<number, number[]>();
+    origines[d]!.forEach((o, k) => { if (o !== null && !(k === 0 && lus[d]!.f.couverture)) parFichier.set(o, [...(parFichier.get(o) ?? []), k + 1]); });
+    for (const [o, pos] of parFichier) if (pos.length >= (apport.get(o)?.pos.length ?? 0)) apport.set(o, { doc: d, pos }); // le document qui en a le plus (le plus récent à égalité)
+  }
+  // Remplacé : un fichier dont le suivant de la même partie n'ajoute aucune page (même partie redéposée, corrigée ou renommée).
+  const remplaces: string[] = [];
+  for (const g of groupes.values()) g.forEach((i, k) => { const suivant = g[k + 1]; if (suivant !== undefined && !origines[suivant]!.includes(suivant)) remplaces.push(lus[i]!.f.id); });
+  // Un document dont aucune page ne vient de sa partie : il ne fait que reprendre une autre partie.
+  for (const [k, g] of groupes) {
+    const d = docs[[...groupes.keys()].indexOf(k)]!;
+    if (!origines[d]!.some((o) => o !== null && g.includes(o))) aVerifier.push(`${lus[d]!.f.nom} : aucune page nouvelle par rapport aux fichiers précédents`);
+  }
+  // Un fichier redéposé (remplacé) : c'est sa version la plus récente qui compte.
+  const remplacant = (i: number): number => { const g = groupes.get(groupe(i))!; let k = g.indexOf(i); while (remplaces.includes(lus[g[k]!]!.f.id) && k + 1 < g.length) k++; return g[k]!; };
+  let parties: PartieChapitre[] = [...apport].sort((a, b) => a[0] - b[0]).map(([o, { doc, pos }], k) => {
+    const [premier, ...suite] = segments(pos);
+    return { n: numerotes ? partieDe[o]! : k + 1, etape: null, edition, fichier: lus[remplacant(o)]!.f.id, document: lus[doc]!.f.id, debut: premier!.debut, fin: premier!.fin, nouvelles: pos.length, ...(suite.length ? { suite } : {}) };
+  });
+  // Le document affiché : celui de la dernière partie.
+  const doc = lus[docs.reduce((a, b) => ((partieDe[b] ?? 0) >= (partieDe[a] ?? 0) ? b : a))]!.f;
+  // Plages annoncées sur la première page (« Partie 2 (pages 14 à 20 + 24 à 31) ») : numéros imprimés, situés par l'écart
+  // habituel entre numéro et position. Un seul document : elles font foi ; sinon elles comblent les parties sans fichier.
+  const plages = doc.identification!.plages;
+  const nb = doc.pages?.length ?? 0;
+  const ecarts = new Map<number, number>();
+  (doc.pages ?? []).forEach((p, i) => { if (p.numero !== null) ecarts.set(i + 1 - p.numero, (ecarts.get(i + 1 - p.numero) ?? 0) + 1); });
+  const situer = (e: number) => plages.map((pl) => ({ n: pl.n, debut: pl.debut + e, fin: pl.fin + e })).filter((pl) => pl.debut >= 1 && pl.fin <= nb && pl.debut <= pl.fin);
+  const ecart = [...ecarts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+  // Écart introuvable ou plages qui débordent avec lui : les numéros annoncés sont pris comme positions.
+  const situees = situer(ecart).length === plages.length ? situer(ecart) : situer(0);
+  if (situees.length && situees.length === plages.length) {
+    const seul = docs.length === 1;
+    const avec = new Set(parties.map((p) => p.n));
+    if (seul) { const annoncees = new Set(situees.map((pl) => pl.n)); parties = parties.filter((p) => !annoncees.has(p.n)); }
+    for (const n of [...new Set(situees.map((pl) => pl.n))]) {
+      if (!seul && avec.has(n)) continue;
+      const [premier, ...suite] = situees.filter((pl) => pl.n === n);
+      parties.push({ n, etape: null, edition, fichier: doc.id, document: doc.id, debut: premier!.debut, fin: premier!.fin, nouvelles: situees.filter((pl) => pl.n === n).reduce((t, pl) => t + pl.fin - pl.debut + 1, 0),
+        ...(suite.length ? { suite: suite.map((pl) => ({ debut: pl.debut, fin: pl.fin })) } : {}) });
+    }
+  } else if (plages.length) aVerifier.push(`${doc.nom} : plages de la première page hors du fichier`);
+  parties.sort((a, b) => a.n - b.n);
+  // Une partie arrivée en plusieurs fichiers : chaque fichier est une étape de cette partie (son CM, ses pages).
   for (const n of new Set(parties.map((p) => p.n))) {
     const memes = parties.filter((p) => p.n === n);
     if (memes.length > 1) memes.forEach((p, k) => { p.etape = k + 1; });
   }
-  const doc = garde.reduce((a, b) => ((b.pages?.length ?? 0) >= (a.pages?.length ?? 0) ? b : a));
-  // Les plages lues sur la couverture du fichier le plus complet comblent les parties sans fichier à elles (import d'une fiche déjà avancée).
-  const plages = doc.identification!.plages;
-  if (plages.length) {
-    const avec = new Set(parties.map((p) => p.n));
-    const derniere = parties.at(-1);
-    for (const pl of plages) {
-      const p = parties.find((x) => x.n === pl.n);
-      if (p && p.fichier === doc.id && (p.debut !== pl.debut || p.fin !== pl.fin) && parties.length > 1) aVerifier.push(`partie ${pl.n} : pages ${p.debut}-${p.fin} trouvées, ${pl.debut}-${pl.fin} annoncées sur la couverture`);
-      if (!avec.has(pl.n)) parties.push({ n: pl.n, etape: null, edition, fichier: doc.id, debut: pl.debut, fin: pl.fin, nouvelles: pl.fin - pl.debut + 1 });
-    }
-    // Seul fichier : ses pages nouvelles sont tout le fichier ; la couverture dit lesquelles sont à la dernière partie.
-    if (garde.length === 1 && derniere && plages.some((pl) => pl.n === derniere.n)) {
-      const pl = plages.find((x) => x.n === derniere.n)!;
-      derniere.debut = pl.debut;
-      derniere.fin = pl.fin;
-      derniere.nouvelles = pl.fin - pl.debut + 1;
-    }
-    parties.sort((a, b) => a.n - b.n || (a.etape ?? 0) - (b.etape ?? 0));
-  }
-  const total = Math.max(0, ...tries.map((f) => f.identification!.partie.total ?? 0)) || null;
-  return { parties, doc, remplaces, aVerifier, total, fin: tries.some((f) => f.identification!.partie.fin) };
+  const total = Math.max(0, ...lus.map((l) => l.f.identification!.partie.total ?? 0)) || null;
+  // « FIN » termine le chapitre seulement sans numéro de partie (« partie 2 FIN » termine la partie 2, d'autres peuvent suivre).
+  const fin = lus.some((l) => l.f.identification!.partie.fin && l.f.identification!.partie.n === null);
+  return { parties, doc, remplaces, aVerifier, total, fin };
 }
 
 export function construireChapitres(fichiers: FichierSuivi[]): Chapitre[] {
@@ -161,4 +230,7 @@ export function construireChapitres(fichiers: FichierSuivi[]): Chapitre[] {
   return chapitres.sort((a, b) => a.matiere.localeCompare(b.matiere) || a.numero - b.numero);
 }
 export const estEditionCourante = (e: string): boolean => e === ANNEE_COURANTE;
-export const sommaire = (c: Chapitre): string => c.parties.map((p) => `Partie ${p.n}${p.etape ? 'abcdefghijklmnopqrstuvwxyz'[p.etape - 1] ?? `.${p.etape}` : ''} : p. ${p.debut}-${p.fin}${p.edition !== c.document.edition ? ` (${p.edition})` : ''}`).join(' · ');
+const plage = (d: number, f: number): string => (d === f ? `${d}` : `${d}-${f}`);
+export const sommaire = (c: Chapitre): string => c.parties.map((p) => `Partie ${p.n}${p.etape ? 'abcdefghijklmnopqrstuvwxyz'[p.etape - 1] ?? `.${p.etape}` : ''} : p. ${[{ debut: p.debut, fin: p.fin }, ...(p.suite ?? [])].map((x) => plage(x.debut, x.fin)).join(' + ')}${p.edition !== c.document.edition ? ` (${p.edition})` : ''}`).join(' · ');
+// Nombre de fichiers distincts qui portent les parties (un par partie quand les fichiers sont séparés).
+export const nombreDeFichiers = (c: Chapitre): number => new Set(c.parties.map((p) => p.document)).size;

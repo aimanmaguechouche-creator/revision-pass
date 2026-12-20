@@ -14,7 +14,10 @@ import { ErreurGemini } from './gemini';
 // Version des règles de lecture et de rangement. L'augmenter quand elles sont corrigées : chaque fichier rangé avec une version
 // plus ancienne, et que je n'ai pas confirmé ou corrigé moi-même, est relu une fois (sans nouvel appel à Gemini).
 // 2 (20/12/2026) : chemin complet des dossiers suivis, CAPEC, « FC actu », titres, première page qui fait foi, doublons.
-export const REGLES = 2;
+// 3 (21/12/2026) : empreinte du contenu de chaque page (plages des parties par le contenu, fichiers cumulatifs ou séparés),
+// partie et titre lus sur plusieurs lignes de la première page. Les fiches que j'ai confirmées sont relues aussi, pour leurs
+// pages seulement : mon rangement est gardé tel quel.
+export const REGLES = 3;
 export type Resultat = 'fait' | 'passagere'; // « passagère » : réseau, jeton expiré… la vérification sera refaite
 // Fichiers lus par Gemini avant le 20/12/2026 : sa réponse n'était gardée que sous forme d'identification.
 const couvDepuisIdentification = (i: Identification | null): Couverture | null => i && { reconnue: true, matiere: null, numero: i.numero, titre: i.titre, edition: i.edition, partie: { ...i.partie }, plages: [...i.plages], actualisation: false };
@@ -119,7 +122,7 @@ export class Rangement {
       for (const f of autres) if (!parDrive.get(f.id)?.confirme) doublons.set(f.id, principal!);
     }
     const aRevoir = stockes.filter((s) => s.disparu === null && vus.has(s.drive) && (s.statut === 'attente-gemini' || s.statut === 'a-lire' || (s.statut === 'autre' && !s.confirme && (s.genre === 'fiche' || s.genre === 'fond'))
-      || ((s.regles ?? 1) < REGLES && !s.confirme)));
+      || ((s.regles ?? 1) < REGLES && (!s.confirme || (s.genre === 'fiche' && s.statut === 'range')))));
     const candidats: { f: FichierDrive; ancien: FichierSuivi | null }[] = [
       ...ecart.nouveaux.map((l) => ({ f: vus.get(l.id)!, ancien: null })),
       ...ecart.modifies.map((l) => ({ f: vus.get(l.id)!, ancien: stockes.find((s) => s.drive === l.id)! })),
@@ -178,6 +181,15 @@ export class Rangement {
       r.anciennes = [...ancien.anciennes, v];
       r.archive = null;
     }
+    // Fiche que j'ai confirmée ou corrigée, relue seulement parce que les règles de lecture ont changé : quoi qu'il arrive
+    // (fichier plus à lire, téléchargement refusé, PDF illisible), mon rangement n'est jamais remplacé.
+    const relectureSeule = !!ancien && ancien.confirme && ancien.statut === 'range' && ancien.genre === 'fiche' && !nouvelleVersion;
+    const garderAncien = async (pages?: FichierSuivi['pages']): Promise<Resultat> => {
+      const garde: FichierSuivi = { ...ancien!, nom: f.nom, chemin: f.chemin, racine: f.racine, canCopy: f.canCopy, ...(pages ? { pages } : {}), regles: REGLES };
+      await this.d.ecrire([{ store: 'fichiers-drive', put: garde as unknown as Record<string, unknown> }]);
+      return 'fait';
+    };
+    if (relectureSeule && !cls.aLire) return garderAncien();
     if (!cls.aLire) {
       r.raison = cls.raison;
       // Rien de changé pour un fichier non lu : rien n'est réécrit (pas de sauvegarde inutile à chaque vérification).
@@ -189,7 +201,7 @@ export class Rangement {
     try {
       octets = await this.d.telecharger(f.id);
     } catch (e) {
-      if (e instanceof ErreurGoogle && e.classe === 'definitive') return this.ecrireSignale(r, `téléchargement refusé par Google (code ${e.statut})`);
+      if (e instanceof ErreurGoogle && e.classe === 'definitive') return relectureSeule ? garderAncien() : this.ecrireSignale(r, `téléchargement refusé par Google (code ${e.statut})`);
       if (e instanceof ErreurGoogle && e.classe === 'session') this.d.sessionExpiree();
       else this.d.journal('téléchargement d\'une fiche', e);
       return 'passagere';
@@ -199,10 +211,13 @@ export class Rangement {
       pdf = await this.d.ouvrirPdf(octets);
     } catch (e) {
       this.d.journal('lecture d\'un PDF', e);
-      return this.ecrireSignale(r, 'PDF illisible');
+      return relectureSeule ? garderAncien() : this.ecrireSignale(r, 'PDF illisible');
     }
     try {
       const info = analyserPages(pdf.pages);
+      // Fiche que j'ai confirmée ou corrigée, relue seulement pour les règles de lecture : ses pages sont mises à jour, mon
+      // rangement (partie, numéro, matière, statut) est gardé tel quel.
+      if (relectureSeule) return await garderAncien(info);
       r.pages = info;
       r.lecture = lecture(info);
       if (cls.genre === 'fond') {
