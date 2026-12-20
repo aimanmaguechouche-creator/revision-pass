@@ -16,7 +16,7 @@ export function chargerPdfjs(): Promise<Pdfjs> {
 }
 const dossier = (nom: string): string => new URL(`pdfjs/${nom}/`, document.baseURI).href;
 
-export async function ouvrirPdf(octets: Uint8Array): Promise<{ doc: PDFDocumentProxy; ops: CodesImages }> {
+export async function ouvrirPdf(octets: Uint8Array): Promise<{ doc: PDFDocumentProxy; ops: CodesImages; fermer: () => Promise<void> }> {
   const m = await chargerPdfjs();
   // pdf.js 6 n'a plus aucun « eval » (option retirée par Mozilla) : isEvalSupported: false reste écrit, sans effet, et la politique
   // de sécurité du site (pas de 'unsafe-eval') bloquerait de toute façon toute évaluation de code.
@@ -29,6 +29,7 @@ export async function ouvrirPdf(octets: Uint8Array): Promise<{ doc: PDFDocumentP
     iccUrl: dossier('iccs'),
     wasmUrl: dossier('wasm'),
   };
-  const doc = await m.getDocument(parametres).promise;
-  return { doc, ops: m.OPS };
+  const tache = m.getDocument(parametres);
+  const doc = await tache.promise;
+  return { doc, ops: m.OPS, fermer: () => tache.destroy() };
 }

@@ -121,3 +121,38 @@ export function analyser429(corps: string): Erreur429 {
   return { limite: /PerDay/i.test(ids) ? 'jour' : 'minute', attenteMs: Number.isFinite(s) ? Math.ceil(s * 1000) : null };
 }
 export const attenteCroissante = (essai: number): number => Math.min(60_000, 5_000 * 2 ** essai);
+
+// ---- compteur d'usage (par jour du quota, par modèle et par usage) -------------------------------------------------
+export interface UsageModele { appels: number; entree: number; sortie: number; erreursQuota: number; taches: Record<string, number> }
+export interface UsageGemini {
+  jour: string; // jour du quota (Pacifique)
+  parModele: Record<string, UsageModele>;
+  epuises: string[];
+  historique: { jour: string; appels: number; jetons: number }[]; // 30 derniers jours
+  secours: { mois: string; depense: number }; // dépense estimée de la clé de secours, en euros
+}
+export const usageVide = (jour: string): UsageGemini => ({ jour, parModele: {}, epuises: [], historique: [], secours: { mois: jour.slice(0, 7), depense: 0 } });
+// Nouveau jour du quota : les compteurs repartent à zéro (le jour fini passe dans l'historique) ; nouveau mois : dépense de secours remise à zéro.
+export function usageDuJour(u: UsageGemini | null, jour: string): UsageGemini {
+  if (!u) return usageVide(jour);
+  let n = u;
+  if (u.jour !== jour) {
+    const tot = Object.values(u.parModele).reduce((s, m) => ({ appels: s.appels + m.appels, jetons: s.jetons + m.entree + m.sortie }), { appels: 0, jetons: 0 });
+    n = { ...u, jour, parModele: {}, epuises: [], historique: [...u.historique, { jour: u.jour, ...tot }].slice(-30) };
+  }
+  if (n.secours.mois !== jour.slice(0, 7)) n = { ...n, secours: { mois: jour.slice(0, 7), depense: 0 } };
+  return n;
+}
+export function noterAppel(u: UsageGemini, modele: string, tache: string, entree: number, sortie: number, cout = 0): UsageGemini {
+  const m = u.parModele[modele] ?? { appels: 0, entree: 0, sortie: 0, erreursQuota: 0, taches: {} };
+  return {
+    ...u,
+    parModele: { ...u.parModele, [modele]: { ...m, appels: m.appels + 1, entree: m.entree + entree, sortie: m.sortie + sortie, taches: { ...m.taches, [tache]: (m.taches[tache] ?? 0) + 1 } } },
+    secours: cout ? { ...u.secours, depense: u.secours.depense + cout } : u.secours,
+  };
+}
+export function noterEpuise(u: UsageGemini, modele: string): UsageGemini {
+  const m = u.parModele[modele] ?? { appels: 0, entree: 0, sortie: 0, erreursQuota: 0, taches: {} };
+  return { ...u, epuises: [...new Set([...u.epuises, modele])], parModele: { ...u.parModele, [modele]: { ...m, erreursQuota: m.erreursQuota + 1 } } };
+}
+export const etatQuota = (u: UsageGemini): EtatQuota => ({ utilises: Object.fromEntries(Object.entries(u.parModele).map(([k, v]) => [k, v.appels])), epuises: u.epuises });
