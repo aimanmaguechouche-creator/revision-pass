@@ -2,7 +2,7 @@
 // rien n'est téléchargé si rien n'a changé, une disparition ne supprime jamais rien, chaque fichier traité est écrit en un
 // bloc : un import coupé (app mise en pause par iPadOS) reprend où il s'était arrêté à la vérification suivante.
 import type { FichierSuivi, VersionAncienne } from '../domain/chapitres';
-import { identifier, indicesDuNom, lireCouverture, type Couverture, type Identification } from '../domain/fiches';
+import { identifier, indicesDuNom, lireCouverture, sansLegende, type Couverture, type Identification } from '../domain/fiches';
 import type { FichierDrive } from '../domain/google';
 import { analyserPages, compterMots, lecture, type PageBrute } from '../domain/pages';
 import { classer, type ReglagesMatieres } from '../domain/rangement';
@@ -19,8 +19,11 @@ import { ErreurGemini } from './gemini';
 // pages seulement : mon rangement est gardé tel quel.
 // 4 (21/12/2026) : le numéro et le titre du nom ne sont que des indices ; seuls les fichiers « à confirmer » sont relus
 // (les fiches déjà rangées par les règles 3 n'ont rien à y gagner).
-export const REGLES = 4;
-const aRelire = (s: FichierSuivi): boolean => (s.regles ?? 1) < (s.statut === 'a-confirmer' ? 4 : 3);
+// 5 (21/12/2026) : la légende de la première page (« Tombé une fois au concours », carrés vides) sort des titres ; seules les
+// fiches dont le titre enregistré contient cette légende sont relues (une fois, sans Gemini).
+export const REGLES = 5;
+const aTitreAvecLegende = (s: FichierSuivi): boolean => !!s.identification?.titre && sansLegende(s.identification.titre) !== s.identification.titre;
+const aRelire = (s: FichierSuivi): boolean => (s.regles ?? 1) < (s.statut === 'a-confirmer' ? 4 : 3) || ((s.regles ?? 1) < 5 && aTitreAvecLegende(s));
 export type Resultat = 'fait' | 'passagere'; // « passagère » : réseau, jeton expiré… la vérification sera refaite
 // Fichiers lus par Gemini avant le 20/12/2026 : sa réponse n'était gardée que sous forme d'identification.
 const couvDepuisIdentification = (i: Identification | null): Couverture | null => i && { reconnue: true, matiere: null, numero: i.numero, titre: i.titre, edition: i.edition, partie: { ...i.partie }, plages: [...i.plages], actualisation: false };
@@ -125,6 +128,7 @@ export class Rangement {
       for (const f of autres) if (!parDrive.get(f.id)?.confirme) doublons.set(f.id, principal!);
     }
     const aRevoir = stockes.filter((s) => s.disparu === null && vus.has(s.drive) && (s.statut === 'attente-gemini' || s.statut === 'a-lire' || (s.statut === 'autre' && !s.confirme && (s.genre === 'fiche' || s.genre === 'fond'))
+      || (s.statut === 'autre' && s.raison === 'pas un PDF' && (s.regles ?? 1) < 5) // fichiers non-PDF vus avant les vidéos : reclassés une fois
       || (aRelire(s) && (!s.confirme || (s.genre === 'fiche' && s.statut === 'range')))));
     const candidats: { f: FichierDrive; ancien: FichierSuivi | null }[] = [
       ...ecart.nouveaux.map((l) => ({ f: vus.get(l.id)!, ancien: null })),
@@ -169,6 +173,9 @@ export class Rangement {
       genre: 'autre', matiere: null, annee: null, statut: 'autre', raison: null, identification: null, confirme: false, lecture: null, modele: null, pages: null,
       couverture: false, disparu: null, archive: ancien?.archive ?? null, anciennes: ancien?.anciennes ?? [], ajoute: ancien?.ajoute ?? this.d.horloge(),
       regles: REGLES,
+      // Ce que j'ai saisi moi-même (nom lisible, rattachement d'une vidéo) survit à toute relecture du Drive.
+      ...(ancien?.nomAffiche !== undefined ? { nomAffiche: ancien.nomAffiche } : {}),
+      ...(ancien?.rattache !== undefined ? { rattache: ancien.rattache } : {}),
     };
   }
 

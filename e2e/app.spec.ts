@@ -43,7 +43,9 @@ test.describe('navigation', () => {
       await page.getByRole('link', { name: nom, exact: true }).first().click();
       await expect(page.locator('h1')).toHaveText(nom);
       await expect(page.locator('.nav-onglets a[aria-current="page"]')).toHaveText(nom);
-      await expect(page.locator('.vide')).toContainText('vide pour l\'instant');
+      // L'onglet Cours a son contenu depuis l'étape 5 (liste des matières) ; les autres sont encore vides.
+      if (nom === 'Cours') await expect(page.locator('[data-matiere]')).toHaveCount(8);
+      else await expect(page.locator('.vide')).toContainText('vide pour l\'instant');
     }
   });
 
@@ -162,7 +164,7 @@ test.describe('réglages', () => {
 
   test('affiche le numéro et la date de la version', async ({ page }) => {
     await page.goto('/#/reglages/diagnostic');
-    await expect(page.locator('[data-reglage="version"]')).toContainText(/Version 0\.1\.0 du \d\d\/\d\d\/\d{4}/);
+    await expect(page.locator('[data-reglage="version"]')).toContainText(/Version 0\.1\.0 du \d\d\/\d\d\/\d{4} à \d\d:\d\d \([0-9a-z-]{7}\)/);
     await expect(page.locator('.reglages-version')).toContainText('Version 0.1.0');
   });
 });

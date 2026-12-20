@@ -388,6 +388,53 @@ describe('vérification du Drive et rangement des fiches', () => {
     await r.verifier();
     expect(m.telecharges).toEqual([]);
   });
+  it('règles 5 : une fiche rangée dont le titre enregistré contient la légende « Tombé une fois… » est relue une fois, les autres non', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('a', 'FC actu 4 - Chapitre fictif.pdf', fichier(4, 3), { md5: 'A' });
+    m.ajouter('b', 'FC actu 5 - Chapitre fictif.pdf', fichier(5, 3), { md5: 'B' });
+    await r.verifier();
+    const titre = m.store.get('a')!.identification!.titre;
+    m.store.set('a', { ...m.store.get('a')!, regles: 4, identification: { ...m.store.get('a')!.identification!, titre: `${titre} \u25A1 Tombé une fois au concours` } });
+    m.store.set('b', { ...m.store.get('b')!, regles: 4 });
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect(m.telecharges).toEqual(['a']);
+    expect(m.store.get('a')).toMatchObject({ identification: { titre }, regles: REGLES });
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect(m.telecharges).toEqual([]);
+  });
+  it('vidéos (6.7) : classées dans leur matière sans être lues ni téléchargées ; nom lisible et rattachement survivent à toute relecture', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('c', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 3));
+    m.fichiers.set('v1', { octets: new Uint8Array(0), f: { id: 'v1', nom: 'VID_0042.mp4', chemin: `${COUR} / Biologie cellulaire approfondie / Vidéos`, mime: 'video/mp4', modifie: '2027-01-05T10:00:00Z', taille: 5000, racine: 'R', md5: 'mv1', canCopy: true } });
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect(m.telecharges).toEqual(['c']);
+    expect(m.store.get('v1')).toMatchObject({ genre: 'video', matiere: 'bca', statut: 'autre', raison: expect.stringMatching(/^vidéo/), regles: REGLES });
+    // Je donne un nom lisible et je rattache la vidéo au chapitre 3.
+    m.store.set('v1', { ...m.store.get('v1')!, nomAffiche: 'Cours de Mme X', rattache: 3 });
+    // La vidéo est renommée sur le Drive (nouvelle date) : la relecture garde mes choix.
+    const x = m.fichiers.get('v1')!;
+    m.fichiers.set('v1', { ...x, f: { ...x.f, nom: 'VID_0043.mp4', modifie: '2027-01-06T10:00:00Z' } });
+    await r.verifier();
+    expect(m.store.get('v1')).toMatchObject({ nom: 'VID_0043.mp4', nomAffiche: 'Cours de Mme X', rattache: 3, genre: 'video' });
+    expect(m.telecharges).toEqual(['c']); // jamais téléchargée
+  });
+  it('règles 5 : un fichier « pas un PDF » vu avant les vidéos est reclassé une fois, sans rien télécharger', async () => {
+    const { m, r } = mondeDrive();
+    m.fichiers.set('v1', { octets: new Uint8Array(0), f: { id: 'v1', nom: 'VID_1.mp4', chemin: `${COUR} / Biologie cellulaire approfondie / Vidéos`, mime: 'video/mp4', modifie: '2027-01-05T10:00:00Z', taille: 5000, racine: 'R', md5: 'mv1', canCopy: true } });
+    await r.verifier();
+    // État laissé par l'étape 4 : genre « autre », raison « pas un PDF », règles 4, avec un nom que j'ai déjà saisi (impossible alors, mais jamais perdu).
+    m.store.set('v1', { ...m.store.get('v1')!, genre: 'autre', raison: 'pas un PDF', regles: 4 });
+    const avant = m.ecritures;
+    await r.verifier();
+    expect(m.store.get('v1')).toMatchObject({ genre: 'video', regles: REGLES });
+    expect(m.ecritures).toBe(avant + 1);
+    await r.verifier();
+    expect(m.ecritures).toBe(avant + 1); // une seule fois
+    expect(m.telecharges).toEqual([]);
+  });
   it('version de test : aucune copie d\'archive', async () => {
     const { m, d } = mondeDrive();
     d.archiver = null;

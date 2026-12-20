@@ -121,7 +121,7 @@ export async function lireCouvertureParGemini(jpeg: Uint8Array, nbPages: number,
 }
 
 // ---- PDF ---------------------------------------------------------------------------------------------------------------
-const driveClient = new ClientDrive(depsDrive(), EDITION);
+export const driveClient = new ClientDrive(depsDrive(), EDITION);
 export async function ouvrirPdfPourLecture(octets: Uint8Array) {
   const { doc, ops, fermer } = await ouvrirPdf(octets);
   try {

@@ -15,6 +15,7 @@ import { cleLocale } from './services/espace';
 import { creerCoque } from './ui/coque';
 import { vider } from './ui/dom';
 import { ecranOnglet } from './ui/ecrans';
+import { ecranCours } from './ui/ongletCours';
 import { ecranReglages } from './ui/reglages';
 
 installerCapture();
@@ -42,6 +43,10 @@ function afficher(): void {
   vider(coque.centre);
   if (route.page === 'reglages') {
     const { element, nettoyer: arret } = ecranReglages(route.rubrique, route.onglet);
+    nettoyer = arret;
+    coque.centre.append(element);
+  } else if (route.page === 'cours') {
+    const { element, nettoyer: arret } = ecranCours(route.cours);
     nettoyer = arret;
     coque.centre.append(element);
   } else {

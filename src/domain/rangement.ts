@@ -11,6 +11,7 @@ export const importDe = (r: ReglagesMatieres, m: IdMatiere): ImportPrecedente =>
 
 export interface Classement { genre: Genre; matiere: IdMatiere | null; annee: Annee | null; aLire: boolean; raison: string | null; cleDossier: string | null }
 export const MIME_PDF = 'application/pdf';
+export const RAISON_VIDEO = 'vidéo : listée dans la page de sa matière (onglet Cours)';
 
 // Matière d'un dossier : mon association si elle existe, sinon la proposition tirée du nom (que je peux changer).
 // Avant le 20/12/2026, les dossiers CAPEC étaient pris pour des dossiers SupMédical (dossiers suivis nommés « S2 ») : une
@@ -32,6 +33,8 @@ export function classer(f: { nom: string; chemin: string; mime: string }, nomRac
   if (m === undefined) return { ...c, raison: `dossier « ${p.dossierMatiere} » pas encore associé à une matière (Réglages > Mes cours et le Drive)` };
   if (m === null) return { ...c, raison: `dossier « ${p.dossierMatiere} » ignoré` };
   c.matiere = m;
+  // Vidéo (section 6.7) : jamais lue ni téléchargée, seulement listée dans la page de sa matière (nom, date, lien Drive).
+  if (f.mime.startsWith('video/')) return { ...c, genre: 'video', raison: RAISON_VIDEO };
   if (f.mime !== MIME_PDF) return { ...c, raison: 'pas un PDF' };
   const anat = infoMatiere(m)!.anatomie;
   if (ind.genre === 'fond') {

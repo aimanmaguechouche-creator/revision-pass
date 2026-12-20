@@ -36,6 +36,9 @@ export interface FichierSuivi {
   // Ajoutés le 20/12/2026 (absents des fichiers enregistrés avant) :
   regles?: number; // version des règles de lecture qui ont rangé ce fichier : relu une fois quand elles sont corrigées
   couvGemini?: Couverture | null; // première page lue par Gemini, gardée pour ne jamais refaire l'appel
+  // Ajoutés à l'étape 5 (vidéos et fonds de schéma, sections 6.7, 7.2 et 7.4) : ce que j'ai saisi moi-même, jamais remplacé par la relecture du Drive.
+  nomAffiche?: string | null; // nom lisible que je donne à une vidéo ou à un fond de schéma (ne vaut que dans le site)
+  rattache?: number | null; // numéro du chapitre (de la même matière) auquel j'ai rattaché cette vidéo
 }
 
 // etape : 1, 2, 3… quand une même partie arrive en plusieurs fichiers cumulatifs (« partie 2 Pages 1 a 6 », « … Pages 1 a 15 », « … FIN »).
@@ -65,7 +68,7 @@ const ordre = (f: FichierSuivi): [number, number, number, string] => {
   const p = f.identification!.partie;
   return [p.n ?? 1e6, p.fin ? 1 : 0, f.pages?.length ?? 0, f.modifie]; // sans numéro de partie : après les parties numérotées
 };
-const comparer = (a: FichierSuivi, b: FichierSuivi): number => {
+export const comparer = (a: FichierSuivi, b: FichierSuivi): number => {
   const [x, y] = [ordre(a), ordre(b)];
   return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || x[3].localeCompare(y[3]);
 };
