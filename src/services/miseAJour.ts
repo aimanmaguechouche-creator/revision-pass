@@ -72,21 +72,26 @@ export async function demarrerMiseAJour(): Promise<void> {
   });
 }
 
-// Appui sur le bandeau. Renvoie un message à afficher si la mise à jour n'a pas pu se faire.
-export async function appliquerMiseAJour(): Promise<string | null> {
+// Appui sur le bandeau. Renvoie un message à afficher si la mise à jour n'a pas pu se faire : jamais un appui sans effet.
+// Safari peut faire attendre la vérification (registration.update) tant que la nouvelle version se télécharge encore :
+// l'attente est donc limitée, et ce cas a son propre message.
+const ENCORE_EN_TELECHARGEMENT = 'La nouvelle version se télécharge encore (quelques minutes en Wi-Fi). Laisse l\'app ouverte, puis touche à nouveau le bandeau.';
+export async function appliquerMiseAJour(
+  reg: ServiceWorkerRegistration | null = registration,
+  o: { delaiVerification: number; essais: number; pas: number } = { delaiVerification: 8000, essais: 40, pas: 250 },
+): Promise<string | null> {
   if (miseAJourBloquee()) return 'Termine d\'abord l\'activité en cours (examen, dessin ou séance), puis recommence.';
   try {
-    await registration?.update();
-    const attente = async (): Promise<ServiceWorker | null> => {
-      for (let i = 0; i < 40 && !registration?.waiting; i++) await new Promise((r) => setTimeout(r, 250));
-      return registration?.waiting ?? null;
-    };
-    const worker = registration ? await attente() : null;
-    if (!worker) {
-      if (registration) return 'La nouvelle version n\'est pas encore prête. Réessaie dans un instant.';
+    if (!reg) {
       location.reload();
       return null;
     }
+    if (!reg.waiting) {
+      await Promise.race([reg.update().catch(() => undefined), new Promise((r) => setTimeout(r, o.delaiVerification))]);
+      for (let i = 0; i < o.essais && !reg.waiting; i++) await new Promise((r) => setTimeout(r, o.pas));
+    }
+    const worker = reg.waiting;
+    if (!worker) return reg.installing ? ENCORE_EN_TELECHARGEMENT : 'La nouvelle version n\'est pas encore prête. Réessaie dans un instant.';
     navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
     worker.postMessage('ACTIVER');
     return null;

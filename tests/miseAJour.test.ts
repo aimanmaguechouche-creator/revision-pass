@@ -23,3 +23,16 @@ describe('mise à jour bloquée pendant une activité', () => {
     expect(miseAJourBloquee()).toBe(false);
   });
 });
+
+describe('appui sur le bandeau pendant que la nouvelle version se télécharge', () => {
+  const rapide = { delaiVerification: 20, essais: 3, pas: 5 };
+  it('vérification de Safari qui ne répond pas, version encore en téléchargement : un message, jamais un appui sans effet', async () => {
+    const reg = { installing: {}, waiting: null, update: () => new Promise(() => undefined) } as unknown as ServiceWorkerRegistration;
+    const message = await appliquerMiseAJour(reg, rapide);
+    expect(message).toMatch(/se télécharge encore/);
+  });
+  it('rien en téléchargement ni prêt : message « pas encore prête »', async () => {
+    const reg = { installing: null, waiting: null, update: () => Promise.reject(new Error('hors ligne')) } as unknown as ServiceWorkerRegistration;
+    expect(await appliquerMiseAJour(reg, rapide)).toMatch(/pas encore prête/);
+  });
+});

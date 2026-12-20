@@ -19,7 +19,8 @@ export const MAGASINS = {
   // fichier « contenu »
   questions: S('contenu'),
   flashcards: S('contenu', true),
-  'images-ajoutees': S('contenu'), // images que j'ai ajoutées : seule la référence va dans « contenu », les octets dans leur propre fichier
+  'images-ajoutees': S('contenu'),
+  'fichiers-drive': S('contenu'), // état de traitement de chaque fichier du Drive suivi (identification, pages, archive, disparition) // images que j'ai ajoutées : seule la référence va dans « contenu », les octets dans leur propre fichier
   // fichier « traits »
   traits: S('traits', true),
   // fichier « progression »
@@ -36,7 +37,8 @@ export const MAGASINS = {
   'index-drive': R,
   // « jamais » : informations de synchronisation propres à l'appareil
   meta: J, // dernière révision lue, restauration en cours, contexte, dernière version vue…
-  'avant-migration': J, // copie gardée dans le navigateur quand Drive n'est pas joignable (section 2.3 bis, point 4)
+  'avant-migration': J,
+  secrets: J, // clé Gemini et clé de secours : restent dans ce navigateur seulement, jamais dans une sauvegarde (section 2.3) // copie gardée dans le navigateur quand Drive n'est pas joignable (section 2.3 bis, point 4)
 } as const satisfies Record<string, DefinitionMagasin>;
 export type NomMagasin = keyof typeof MAGASINS;
 export const NOMS_MAGASINS = Object.keys(MAGASINS) as NomMagasin[];

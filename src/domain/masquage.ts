@@ -3,6 +3,7 @@
 
 const MOTIFS: [RegExp, string][] = [
   [/AIza[0-9A-Za-z_-]{20,}/g, '[clé masquée]'],
+  [/(?<![0-9A-Za-z])AQ\.[0-9A-Za-z_-][0-9A-Za-z_.-]{19,}/g, '[clé masquée]'], // nouveau format d'AI Studio
   [/GOCSPX-[0-9A-Za-z_-]{10,}/g, '[secret masqué]'],
   [/ya29\.[0-9A-Za-z._-]+/g, '[jeton masqué]'],
   [/\b(access_token|refresh_token|id_token|api_key|key)=[^&\s"'#]+/gi, '$1=[masqué]'],

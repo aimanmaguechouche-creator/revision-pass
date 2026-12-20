@@ -10,6 +10,9 @@ import { effacerDonneesLocalesDeCetteVersion } from '../services/donnees';
 import { sauvegarde } from '../services/donnees';
 import { EST_TEST } from '../services/version';
 import { icone } from './icones';
+import { blocCours } from './cours';
+import { blocLectureDiagnostic } from './diagnosticCours';
+import { blocGemini } from './gemini';
 
 let requete = ''; // la recherche reste affichée quand on change de rubrique
 let textePret = '';
@@ -110,15 +113,18 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
   const corps: HTMLElement[] = [];
   if (id === 'diagnostic') {
     preparerTexte();
-    corps.push(...blocDiagnostic());
+    const lecture = blocLectureDiagnostic();
+    nettoyagesBlocs.push(lecture.nettoyer);
+    corps.push(...blocDiagnostic(), lecture.element);
   } else if (id === 'sauvegardes') {
     const { element, nettoyer } = blocSauvegardes();
     nettoyagesBlocs.push(nettoyer);
     corps.push(element);
   } else if (id === 'compte' || id === 'cours') {
-    const { element, nettoyer } = id === 'compte' ? blocConnexion() : blocDossiers();
-    nettoyagesBlocs.push(nettoyer);
-    corps.push(element);
+    for (const bloc of id === 'compte' ? [blocConnexion(), blocGemini()] : [blocDossiers(), blocCours()]) {
+      nettoyagesBlocs.push(bloc.nettoyer);
+      corps.push(bloc.element);
+    }
   } else {
     if (id === 'fonctions' && onglet) {
       const titre = ONGLETS.find((o) => o.id === onglet)!.titre;

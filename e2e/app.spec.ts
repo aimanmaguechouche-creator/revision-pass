@@ -309,3 +309,27 @@ test.describe('app installable et mises à jour', () => {
     await expect(page.locator('[data-reglage="version"]')).toContainText('(test)');
   });
 });
+
+// iPad en paysage : aucune rubrique des réglages ne déborde à droite (boutons toujours visibles et touchables).
+test('aucune rubrique des réglages ne sort de l\'écran à droite', async ({ page }) => {
+  await page.route('https://generativelanguage.googleapis.com/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ models: [
+    'gemini-3.5-pro-preview-avec-un-nom-tres-long', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-preview-tts', 'gemini-live-2.5-flash-native-audio',
+  ].map((m) => ({ name: `models/${m}`, displayName: `Gemini ${m} (aperçu de démonstration)`, supportedGenerationMethods: ['generateContent'] })) }) }));
+  await page.goto('/#/reglages/compte');
+  await page.getByLabel('Clé Gemini').fill('AQ.' + 'Ab3_d-E'.repeat(7) + 'x');
+  await page.getByRole('button', { name: 'Enregistrer la clé' }).click();
+  await expect(page.locator('.message').filter({ hasText: 'Clé enregistrée' }).first()).toBeVisible();
+  const largeur = page.viewportSize()!.width;
+  for (const rubrique of ['compte', 'cours', 'diagnostic', 'sauvegardes', 'fonctions']) {
+    await page.goto(`/#/reglages/${rubrique}`);
+    await expect(page.locator('.reglages-contenu h2, .reglages-contenu h1, .reglages-contenu .reglage').first()).toBeVisible();
+    const deborde = await page.evaluate((l) => [...document.querySelectorAll('.reglages-contenu button, .reglages-contenu select, .reglages-contenu input')]
+      .filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().right > l + 1).map((e) => (e as HTMLElement).innerText || e.getAttribute('aria-label')), largeur);
+    expect(deborde, rubrique).toEqual([]);
+    expect(await page.locator('.reglages-contenu').evaluate((e) => e.scrollWidth - e.clientWidth), rubrique).toBeLessThanOrEqual(1);
+  }
+  await page.goto('/#/reglages/compte');
+  const recharger = page.getByRole('button', { name: 'Recharger la liste des modèles' });
+  await recharger.scrollIntoViewIfNeeded();
+  await expect(recharger).toBeInViewport({ ratio: 1 });
+});

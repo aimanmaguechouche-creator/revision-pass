@@ -155,7 +155,7 @@ export function controleIntegrite(t: Tables, revisions: { locale: number; envoye
 // ---- propriétés posées sur les fichiers Drive ---------------------------------------------------------------------
 // Drive limite chaque propriété à 124 octets, clé et valeur ensemble : clés et valeurs courtes.
 export const MAX_PROPRIETE = 124;
-export type TypeFichierDrive = 'courant' | 'dossier' | 'dossier-copies' | 'copie' | 'copie-fichier' | 'image';
+export type TypeFichierDrive = 'courant' | 'dossier' | 'dossier-copies' | 'copie' | 'copie-fichier' | 'image' | 'dossier-archive' | 'archive';
 export type GenreCopie = 'jour' | 'semaine' | 'nommee' | 'version' | 'securite';
 export interface Proprietes {
   ed: Edition;
@@ -170,8 +170,10 @@ export interface Proprietes {
   genre?: GenreCopie;
   date?: string; // jour de la copie (AAAA-MM-JJ)
   empreinte?: string; // image : SHA-256
+  source?: string; // archive des cours : identifiant Drive du fichier d'origine
+  md5?: string; // archive des cours : empreinte md5 du fichier d'origine
 }
-const CLES: [keyof Proprietes, string][] = [['ed', 'ed'], ['type', 'ty'], ['fichier', 'fi'], ['rev', 'rv'], ['fmt', 'fm'], ['ctx', 'cx'], ['rst', 'rs'], ['cv', 'cv'], ['tv', 'tv'], ['genre', 'ge'], ['date', 'dt'], ['empreinte', 'h']];
+const CLES: [keyof Proprietes, string][] = [['ed', 'ed'], ['type', 'ty'], ['fichier', 'fi'], ['rev', 'rv'], ['fmt', 'fm'], ['ctx', 'cx'], ['rst', 'rs'], ['cv', 'cv'], ['tv', 'tv'], ['genre', 'ge'], ['date', 'dt'], ['empreinte', 'h'], ['source', 'sr'], ['md5', 'm5']];
 export function versProprietes(p: Proprietes): Record<string, string> {
   const r: Record<string, string> = { app: 'pass' };
   for (const [champ, cle] of CLES) {
@@ -199,6 +201,8 @@ export function lireProprietes(brut: Record<string, string> | undefined): Propri
   if (brut.ge) p.genre = brut.ge as GenreCopie;
   if (brut.dt) p.date = brut.dt;
   if (brut.h) p.empreinte = brut.h;
+  if (brut.sr) p.source = brut.sr;
+  if (brut.m5) p.md5 = brut.m5;
   return p;
 }
 

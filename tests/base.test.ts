@@ -13,6 +13,21 @@ describe('base du navigateur (IndexedDB)', () => {
     expect([...db.objectStoreNames].sort()).toEqual([...NOMS_MAGASINS].sort());
   });
 
+  it('base de l\'étape 3 (version 1) : les nouveaux magasins s\'ajoutent, rien de ce qui existait n\'est perdu', async () => {
+    const idb = new IDBFactory();
+    const anciens = NOMS_MAGASINS.filter((n) => n !== 'fichiers-drive' && n !== 'secrets');
+    await new Promise<void>((ok) => {
+      const r = idb.open('revision-pass', 1);
+      r.onupgradeneeded = () => { for (const n of anciens) r.result.createObjectStore(n, { keyPath: 'id' }); };
+      r.onsuccess = () => { const t = r.result.transaction(['flashcards'], 'readwrite'); t.objectStore('flashcards').put({ id: 'f1', r: 'Recto' }); t.oncomplete = () => { r.result.close(); ok(); }; };
+    });
+    const base = new BaseLocale('revision-pass', idb);
+    expect(await base.lireTout('flashcards')).toEqual([{ id: 'f1', r: 'Recto' }]);
+    await base.ecrire([{ store: 'fichiers-drive', put: { id: 'd1' } }, { store: 'secrets', put: { id: 'cle-ia', valeur: 'x' } }]);
+    expect((await base.lireTout('fichiers-drive')).length).toBe(1);
+    expect((await base.lireMeta()).revisionLocale).toBe(1); // « secrets » (jamais sauvegardé) ne compte pas comme une modification à envoyer
+  });
+
   it('une action écrit tout ce qu\'elle modifie en UNE transaction : si une partie échoue, rien n\'est écrit', async () => {
     const { base } = neuve();
     await base.ecrire([{ store: 'flashcards', put: { id: 'f1' } }]);

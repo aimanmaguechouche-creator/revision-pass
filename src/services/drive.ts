@@ -53,8 +53,11 @@ interface BrutFichier {
   mimeType: string;
   modifiedTime?: string;
   size?: string;
+  md5Checksum?: string;
+  capabilities?: { canCopy?: boolean };
   shortcutDetails?: { targetId?: string; targetMimeType?: string };
 }
+const CHAMPS_FICHIER = 'id,name,mimeType,modifiedTime,size,md5Checksum,capabilities(canCopy),shortcutDetails(targetId,targetMimeType)';
 
 async function enfants(idDossier: string, d: DepsDrive): Promise<BrutFichier[]> {
   const tous: BrutFichier[] = [];
@@ -62,7 +65,7 @@ async function enfants(idDossier: string, d: DepsDrive): Promise<BrutFichier[]> 
   do {
     const p = new URLSearchParams({
       q: `'${idDossier}' in parents and trashed = false`,
-      fields: 'nextPageToken,files(id,name,mimeType,modifiedTime,size,shortcutDetails(targetId,targetMimeType))',
+      fields: `nextPageToken,files(${CHAMPS_FICHIER})`,
       pageSize: '1000',
       supportsAllDrives: 'true',
       includeItemsFromAllDrives: 'true',
@@ -73,6 +76,35 @@ async function enfants(idDossier: string, d: DepsDrive): Promise<BrutFichier[]> 
     page = o.nextPageToken;
   } while (page);
   return tous;
+}
+
+async function lireFichier(id: string, d: DepsDrive): Promise<BrutFichier> {
+  return lireJson<BrutFichier>(`${BASE}/files/${encodeURIComponent(id)}?${new URLSearchParams({ fields: CHAMPS_FICHIER, supportsAllDrives: 'true' })}`, d);
+}
+
+// Nom complet d'un dossier suivi : ses dossiers parents puis lui (« PREPA 2025-2026 / Cappec 25-26 / S2 »). Les dossiers suivis
+// s'appellent souvent tous « S2 » : seuls leurs parents disent la source (SupMédical ou CAPEC) et l'année (section 6.1).
+// Un parent illisible (pas partagé avec moi) arrête la remontée, sans erreur.
+export async function cheminDuDossier(id: string, d: DepsDrive): Promise<string> {
+  const p = new URLSearchParams({ fields: 'name,mimeType,trashed,parents', supportsAllDrives: 'true' });
+  const lire = (x: string) => lireJson<{ name?: string; mimeType?: string; parents?: string[] }>(`${BASE}/files/${encodeURIComponent(x)}?${p}`, d);
+  const o = await lire(id);
+  if (o.mimeType !== MIME_DOSSIER) throw new ErreurGoogle('definitive', 200, 'Ce lien n\'est pas celui d\'un dossier.');
+  const noms = [o.name ?? id];
+  let parent = o.parents?.[0];
+  for (let i = 0; parent && i < 8; i++) {
+    let x;
+    try {
+      x = await lire(parent);
+    } catch (e) {
+      if (e instanceof ErreurGoogle && e.classe === 'definitive') break;
+      throw e;
+    }
+    if (!x.name) break;
+    noms.unshift(x.name);
+    parent = x.parents?.[0];
+  }
+  return noms.join(' / ');
 }
 
 export async function nomDuDossier(id: string, d: DepsDrive): Promise<string> {
@@ -95,7 +127,7 @@ export async function listerFichiers(racines: { id: string }[], d: DepsDrive, su
   const dejaListes = new Set<string>();
   let lus = 0;
   for (const racine of racines) {
-    noms[racine.id] = await nomDuDossier(racine.id, d);
+    noms[racine.id] = await cheminDuDossier(racine.id, d);
     const file: { id: string; chemin: string }[] = [{ id: racine.id, chemin: '' }];
     vus.add(racine.id);
     while (file.length) {
@@ -113,8 +145,19 @@ export async function listerFichiers(racines: { id: string }[], d: DepsDrive, su
           file.push({ id: cibleId, chemin: chemin ? `${chemin} / ${f.name}` : f.name });
         } else if (mime !== MIME_RACCOURCI && !dejaListes.has(cibleId)) {
           dejaListes.add(cibleId); // un même fichier atteint par deux dossiers n'apparaît qu'une fois
-          // pour un raccourci : l'identifiant du fichier visé, seul lisible plus tard
-          fichiers.push({ id: cibleId, nom: f.name, chemin: chemin, mime, modifie: f.modifiedTime ?? '', taille: f.size ? Number(f.size) : null, racine: racine.id });
+          // pour un raccourci : le fichier visé (identifiant, empreinte, date), seul lisible plus tard
+          let c: BrutFichier = f;
+          if (cibleId !== f.id) {
+            try {
+              c = await lireFichier(cibleId, d);
+            } catch (e) {
+              // fichier visé supprimé ou plus partagé : ce raccourci seul est ignoré (il disparaît de la liste), le reste est lu
+              if (e instanceof ErreurGoogle && e.classe === 'definitive' && (e.statut === 404 || e.statut === 403)) { dejaListes.delete(cibleId); continue; }
+              throw e;
+            }
+          }
+          fichiers.push({ id: cibleId, nom: f.name, chemin: chemin, mime, modifie: c.modifiedTime ?? '', taille: c.size ? Number(c.size) : null, racine: racine.id,
+            md5: c.md5Checksum ?? null, canCopy: c.capabilities?.canCopy ?? null });
         }
       }
       surProgres?.(++lus);

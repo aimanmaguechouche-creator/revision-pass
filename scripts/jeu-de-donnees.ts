@@ -2,8 +2,8 @@
 // Créé à l'étape 3, à compléter à chaque étape qui ajoute un type de donnée. Sert à tester les migrations, la taille des
 // fichiers de sauvegarde (progression ≤ 2 Mo compressée) et la fluidité.
 // Usage : npm run jeu-de-donnees -- sortie.json   (aucun import : tourne tel quel avec Node et dans les tests)
-export interface VolumeJeu { cartes: number; reponses: number; jours: number; pagesAnnotees: number; lignes: number; questions: number; tracesParPage: number; pointsParTrace: number }
-export const VOLUME_AVRIL: VolumeJeu = { cartes: 6000, reponses: 20_000, jours: 800, pagesAnnotees: 300, lignes: 400, questions: 3000, tracesParPage: 40, pointsParTrace: 30 };
+export interface VolumeJeu { cartes: number; reponses: number; jours: number; pagesAnnotees: number; lignes: number; questions: number; tracesParPage: number; pointsParTrace: number; fichiers: number; pagesParFichier: number }
+export const VOLUME_AVRIL: VolumeJeu = { cartes: 6000, reponses: 20_000, jours: 800, pagesAnnotees: 300, lignes: 400, questions: 3000, tracesParPage: 40, pointsParTrace: 30, fichiers: 400, pagesParFichier: 30 };
 
 function graine(n: number): () => number {
   let s = n >>> 0;
@@ -13,7 +13,7 @@ function graine(n: number): () => number {
 export function creerJeu(v: VolumeJeu = VOLUME_AVRIL, n = 1): Record<string, Record<string, unknown>[]> {
   const alea = graine(n);
   const tables: Record<string, Record<string, unknown>[]> = {
-    questions: [], flashcards: [], lignes: [], jours: [], reponses: [], 'niveaux-cartes': [], traits: [], reglages: [{ id: 'google', valeur: { clientId: '', methode: 'fenetre', dossiers: [] } }],
+    questions: [], flashcards: [], lignes: [], jours: [], reponses: [], 'niveaux-cartes': [], traits: [], 'fichiers-drive': [], reglages: [{ id: 'google', valeur: { clientId: '', methode: 'fenetre', dossiers: [] } }],
   };
   for (let i = 0; i < v.questions; i++) tables.questions!.push({ id: `q${i}`, m: i % 9, c: i % 120, t: `Question fictive ${i}`, i: [0, 1, 2, 3, 4].map((k) => ({ t: `Item fictif ${i}.${k}`, v: (i + k) % 2 === 0 })) });
   for (let i = 0; i < v.cartes; i++) tables.flashcards!.push({ id: `f${i}`, c: i % 120, r: `Recto fictif ${i}`, v: `Verso fictif ${i}`, n: 1 + (i % 3), s: 'a' });
@@ -27,6 +27,20 @@ export function creerJeu(v: VolumeJeu = VOLUME_AVRIL, n = 1): Record<string, Rec
       return Array.from({ length: v.pointsParTrace }, () => [Math.round((x += (alea() - 0.5) * 0.02) * 1e4) / 1e4, Math.round((y += (alea() - 0.5) * 0.02) * 1e4) / 1e4]);
     });
     tables.traits!.push({ id: `t${i}`, ann: `a${i}`, p: i, traits });
+  }
+  // Fichiers du Drive suivi (étape 4) : chaque fiche garde le type, le numéro imprimé et l'empreinte de chaque page, et une version remplacée sur cinq.
+  const MATIERES = ['biomarqueurs', 'biostat', 'biophysique', 'reproduction', 'bca', 'anat-abdomen', 'anat-tronc', 'anat-tete'];
+  const pages = (k: number) => Array.from({ length: v.pagesParFichier }, (_, p) => ({ type: p % 5 === 4 ? 'image' : 'tapee', numero: p ? p : null, empreinte: p % 5 === 4 ? null : `${(k * 131 + p).toString(16)}:${400 + p}`, mots: p % 5 === 4 ? 0 : 300 }));
+  for (let i = 0; i < v.fichiers; i++) {
+    const numero = 1 + (i % 12);
+    tables['fichiers-drive']!.push({
+      id: `d${i}`, drive: `d${i}`, canCopy: true, nom: `FC${numero} - Chapitre fictif ${i} ${1 + (i % 3)}sur3.pdf`, chemin: `Matière fictive ${i % 8}/Cours`, racine: 'r0',
+      md5: (i * 2654435761 >>> 0).toString(16), modifie: '2026-10-01T08:00:00.000Z', taille: 2_000_000, genre: 'fiche', matiere: MATIERES[i % 8], annee: null,
+      statut: 'range', raison: null, identification: { numero, titre: `Chapitre fictif ${i}`, edition: '2026-2027', partie: { n: 1 + (i % 3), total: 3, fin: false }, plages: [] },
+      confirme: false, lecture: 'texte', modele: null, pages: pages(i), couverture: true, disparu: null, archive: `a${i}`,
+      anciennes: i % 5 ? [] : [{ md5: 'ancien', modifie: '2026-09-01T08:00:00.000Z', pages: pages(i + 100_000), archive: `b${i}`, remplaceeLe: 1_790_000_000_000 }],
+      ajoute: 1_790_000_000_000,
+    });
   }
   return tables;
 }

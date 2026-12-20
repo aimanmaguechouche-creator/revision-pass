@@ -30,10 +30,14 @@ export function creerCoque(): Coque {
   const texte = h('span', {}, 'Nouvelle version disponible — toucher pour mettre à jour');
   const retour = h('span', { class: 'bandeau-retour', role: 'status' });
   const maj = h('button', { class: 'bandeau-maj', type: 'button', hidden: true }, texte);
+  let enCours = false;
   maj.addEventListener('click', async () => {
-    retour.textContent = '';
+    if (enCours) return;
+    enCours = true;
+    retour.textContent = 'Préparation de la nouvelle version…'; // une réponse visible tout de suite, même si Safari fait attendre
     const probleme = await appliquerMiseAJour();
-    if (probleme) retour.textContent = probleme;
+    enCours = false;
+    retour.textContent = probleme ?? '';
   });
   const bandeauMaj = h('div', { class: 'bandeau-maj-zone' }, maj, retour);
   const rafraichir = (): void => {

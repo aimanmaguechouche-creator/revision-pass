@@ -3,6 +3,7 @@ import { declarerTexteSensible, masquer, oublierTextesSensibles } from '../src/d
 
 // Fausses clés construites à l'exécution : le garde-fou de commit refuse une vraie forme de clé dans le code.
 const cleGemini = 'AIza' + 'x'.repeat(35);
+const cleAuth = 'AQ.' + 'Ab3_d-E'.repeat(7) + 'x';
 const jetonGoogle = 'ya29.' + 'a0Ab-c_d'.repeat(5);
 
 describe('masquage du journal', () => {
@@ -12,6 +13,12 @@ describe('masquage du journal', () => {
     const s = masquer(`échec avec ${cleGemini} sur l'appel`);
     expect(s).not.toContain(cleGemini);
     expect(s).toContain('[clé masquée]');
+  });
+  it('masque la clé Gemini au nouveau format d\'AI Studio (AQ.…)', () => {
+    const s = masquer(`échec avec ${cleAuth}, puis key=${cleAuth} et "${cleAuth}"`);
+    expect(s).not.toContain(cleAuth.slice(3));
+    expect(s).toContain('[clé masquée]');
+    expect(masquer('Fiche AQ. 3 : rien à masquer')).toBe('Fiche AQ. 3 : rien à masquer');
   });
   it('masque les jetons Google, y compris dans une adresse', () => {
     expect(masquer(`Authorization: Bearer ${jetonGoogle}`)).not.toContain(jetonGoogle);

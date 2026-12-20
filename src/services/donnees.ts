@@ -11,6 +11,9 @@ import { Sauvegarde } from './sauvegarde';
 import { MESSAGE_DEJA_OUVERT, prendreVerrou } from './verrou';
 
 export const base = new BaseLocale(ESPACE.nomBase);
+// Après une restauration ou des données relues depuis le Drive : chaque partie du site relit la base.
+const ecouteursRestauration = new Set<() => void>();
+export const surRestauration = (f: () => void): (() => void) => { ecouteursRestauration.add(f); return () => ecouteursRestauration.delete(f); };
 export const sauvegarde = new Sauvegarde({
   base,
   drive: new ClientDrive(depsDrive(), EDITION),
@@ -25,7 +28,7 @@ export const sauvegarde = new Sauvegarde({
   build: BUILD,
   dateBuild: __PASS_DATE__,
   journal: consigner,
-  apresRestauration: () => void appliquerReglagesSauvegardes(),
+  apresRestauration: () => { void appliquerReglagesSauvegardes(); ecouteursRestauration.forEach((f) => f()); },
 });
 
 // Etat « base » à montrer à l'interface : mise à jour demandée par une version plus récente, ou en attente.
@@ -98,13 +101,16 @@ export async function demarrerDonnees(): Promise<void> {
     if (e === 'bloquee') etatBase.bloquee = true;
     notifierBase();
   });
-  surChangementGoogle(() => { void recopierReglagesDansLaBase(); if (lireEtatGoogle().etat === 'connecte' || lireEtatGoogle().etat === 'mauvais-compte') void sauvegarde.reprendre(); });
+  // Chaque déclencheur rattrape ses erreurs (journal), jamais une « promesse refusée » non rattrapée.
+  const reprendre = (): void => void sauvegarde.reprendre().catch((e) => consigner('sauvegarde (reprise)', e));
+  const envoyer = (): void => void sauvegarde.envoyerSiEnAttente().catch((e) => consigner('sauvegarde (envoi)', e));
+  surChangementGoogle(() => { void recopierReglagesDansLaBase(); if (lireEtatGoogle().etat === 'connecte' || lireEtatGoogle().etat === 'mauvais-compte') reprendre(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') void sauvegarde.envoyerSiEnAttente(); // au passage en arrière-plan, tout part sans attendre
-    else void sauvegarde.reprendre();
+    if (document.visibilityState === 'hidden') envoyer(); // au passage en arrière-plan, tout part sans attendre
+    else reprendre();
   });
-  window.addEventListener('online', () => void sauvegarde.reprendre());
-  window.addEventListener('pagehide', () => void sauvegarde.envoyerSiEnAttente());
+  window.addEventListener('online', reprendre);
+  window.addEventListener('pagehide', envoyer);
   await sauvegarde.demarrer();
   if (!base.lectureSeule) {
     await reglagesAuDemarrage();
