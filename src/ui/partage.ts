@@ -22,7 +22,8 @@ function telechargerClassique(fichier: File): void {
 export function partager(fichier: File): Promise<'partage' | 'annule' | 'telecharge'> {
   const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
   if (typeof nav.share === 'function' && nav.canShare?.({ files: [fichier] })) {
-    return nav.share({ files: [fichier], title: fichier.name }).then(
+    // Seulement le fichier : avec un `title`, certaines applications (Notes Plus) reçoivent ce texte à la place du PDF.
+    return nav.share({ files: [fichier] }).then(
       () => 'partage' as const,
       (e: unknown) => {
         if ((e as { name?: string } | null)?.name === 'AbortError') return 'annule' as const; // j'ai fermé la feuille moi-même

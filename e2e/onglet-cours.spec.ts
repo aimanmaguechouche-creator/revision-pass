@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { FauxDrive } from '../tests/aides/fauxDrive';
 import { creerPdf } from '../tests/aides/pdf';
@@ -56,12 +57,22 @@ async function simuler(page: Page, drive: FauxDrive, erreurs: string[], etat: Et
 // Le partage de l'iPad est simulé : le test relève le fichier reçu (nom, type, taille) et si l'appel est venu tout de suite.
 async function simulerPartage(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const w = window as unknown as { __partages: { nom: string; type: string; taille: number }[] };
+    const w = window as unknown as { __partages: { nom: string; type: string; taille: number; cles: string[]; sha: string }[] };
     w.__partages = [];
     Object.defineProperty(navigator, 'canShare', { value: (d: { files?: File[] }) => !!d.files?.length, configurable: true });
-    Object.defineProperty(navigator, 'share', { value: async (d: { files?: File[] }) => { for (const f of d.files ?? []) w.__partages.push({ nom: f.name, type: f.type, taille: f.size }); }, configurable: true });
+    Object.defineProperty(navigator, 'share', { value: async (d: { files?: File[] }) => {
+      for (const f of d.files ?? []) {
+        const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join('');
+        w.__partages.push({ nom: f.name, type: f.type, taille: f.size, cles: Object.keys(d), sha });
+      }
+    }, configurable: true });
   });
 }
+// Octets du fichier d'origine sur le faux Drive : ce que le partage doit contenir, ni plus ni moins.
+const shaDrive = (drive: FauxDrive, nom: string): string => createHash('sha256').update([...drive.fichiers.values()].find((f) => f.name === nom)!.contenu!).digest('hex');
+type Partage = { nom: string; type: string; taille: number; cles: string[]; sha: string };
+const partages = (page: Page) => page.evaluate(() => (window as unknown as { __partages: Partage[] }).__partages);
+
 async function connecterEtActualiser(page: Page, nbFichiers: number): Promise<void> {
   await page.goto('/#/reglages/compte');
   await page.getByLabel('Identifiant client Google').fill(CLIENT);
@@ -154,10 +165,10 @@ test('onglet Cours : matières, chapitres, lecteur (pages à la demande, texte, 
 
   // 4. Télécharger : la feuille de partage reçoit le fichier PDF (nom du fichier d'origine), sans attente.
   await page.locator('[data-telecharger]').click();
-  const partages = await page.evaluate(() => (window as unknown as { __partages: { nom: string; type: string; taille: number }[] }).__partages);
-  expect(partages).toHaveLength(1);
-  expect(partages[0]).toMatchObject({ nom: 'FC actu 4 - Chapitre fictif.pdf', type: 'application/pdf' });
-  expect(partages[0]!.taille).toBeGreaterThan(1000);
+  const p1 = await partages(page);
+  expect(p1).toHaveLength(1);
+  expect(p1[0]).toMatchObject({ nom: 'FC actu 4 - Chapitre fictif.pdf', type: 'application/pdf', cles: ['files'] }); // seulement le fichier : ni titre ni texte
+  expect(p1[0]!.sha).toBe(shaDrive(drive, 'FC actu 4 - Chapitre fictif.pdf')); // exactement les octets du PDF d'origine
 
   // 5. Chapitre en deux parties : sa page, le sommaire, une partie ouvre le lecteur à sa première page.
   await aller(page, '#/cours/bca');
@@ -173,8 +184,15 @@ test('onglet Cours : matières, chapitres, lecteur (pages à la demande, texte, 
   await expect(page.locator('[data-fichiers-origine] button').first()).toBeEnabled({ timeout: 20_000 });
   await expect(page.locator('[data-fichiers-origine] button').nth(1)).toBeEnabled({ timeout: 20_000 });
   await page.locator('[data-fichiers-origine] button').nth(1).click();
-  const p2 = await page.evaluate(() => (window as unknown as { __partages: { nom: string }[] }).__partages);
-  expect(p2.at(-1)!.nom).toBe('FC actu 3 - Chapitre fictif 2sur2.pdf');
+  await expect.poll(async () => (await partages(page)).length).toBe(2); // le test calcule l'empreinte, c'est asynchrone
+  const p2 = await partages(page);
+  expect(p2.at(-1)).toMatchObject({ nom: 'FC actu 3 - Chapitre fictif 2sur2.pdf', cles: ['files'] });
+  expect(p2.at(-1)!.sha).toBe(shaDrive(drive, 'FC actu 3 - Chapitre fictif 2sur2.pdf'));
+  await page.locator('[data-fichiers-origine] button').first().click();
+  await expect.poll(async () => (await partages(page)).length).toBe(3);
+  const p3 = (await partages(page)).at(-1)!;
+  expect(p3.nom).toBe('FC actu 3 - Chapitre fictif 1sur2.pdf');
+  expect(p3.sha).toBe(shaDrive(drive, 'FC actu 3 - Chapitre fictif 1sur2.pdf'));
   await page.locator('[data-partie="2"]').click();
   await expect(page.locator('[data-total-pages]')).toHaveText('/ 10', { timeout: 20_000 });
   await expect(page.locator('[data-numero-page]')).toHaveValue('7');
