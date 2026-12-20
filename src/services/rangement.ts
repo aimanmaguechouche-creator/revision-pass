@@ -245,7 +245,7 @@ export class Rangement {
           }
         }
         r.couverture = !!couv?.reconnue;
-        const id = identifier(indicesDuNom(f.nom), couv, cls.annee, cls.matiere);
+        const id = identifier(indicesDuNom(f.nom), couv, cls.annee, cls.matiere, pdf.pages[0]?.lignes ?? []);
         r.identification = id.identification;
         // Anatomie : jamais la fiche de l'année précédente, même si le dossier ne donnait pas l'année.
         if (id.identification && cls.matiere?.startsWith('anat-') && cls.annee === null && id.identification.edition !== '2026-2027') {

@@ -198,6 +198,11 @@ test.describe('dossiers suivis et liste des fichiers (simulés)', () => {
     await expect(page.locator('.fichier-nom')).toHaveText(['FC actu chapitre 1.pdf', 'ACC sujet 2024.pdf']);
     await expect(page.locator('.dossier-nom')).toHaveText('Biologie cellulaire');
     await expect(page.locator('.fichier-chemin').nth(1)).toHaveText('Biologie cellulaire / S2');
+    // Liste repliée par défaut : seule la ligne « Lu à … : N fichiers » se voit, et un bouton l'ouvre.
+    await expect(page.locator('.fichier-nom').first()).toBeHidden();
+    await expect(page.getByLabel('Filtrer les fichiers')).toBeHidden();
+    await page.getByText('Afficher les fichiers (2)').click();
+    await expect(page.locator('.fichier-nom').first()).toBeVisible();
     await page.getByLabel('Filtrer les fichiers').fill('acc');
     await expect(page.locator('.fichier-nom')).toHaveText(['ACC sujet 2024.pdf']);
     await page.getByRole('button', { name: 'Ne plus suivre' }).click();

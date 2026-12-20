@@ -177,3 +177,4 @@ a.bouton { display: inline-block; text-decoration: none; }
 .diagnostic-resultat { overflow-x: auto; margin: 8px 0 18px; }
 .tableau td { overflow-wrap: anywhere; }
 .tableau .champ.court { width: 7ch; }
+.repli > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }

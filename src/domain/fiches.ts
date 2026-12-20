@@ -140,6 +140,13 @@ export function titresEquivalents(a: string, b: string): boolean {
   return (ca.length >= 2 && ca === sigle(mb)) || (cb.length >= 2 && cb === sigle(ma));
 }
 
+// Le titre du nom figure-t-il quelque part sur la première page (titre sur deux lignes, sous-titre) ? Au moins 6 lettres.
+export function titreSurLaPage(titre: string, lignes: string[]): boolean {
+  const colle = (t: string) => sansAccents(sansBruit(t.replace(/[_]+/g, ' ')).replace(/\b\d+\s*sur\s*\d+\b/gi, ' ')).replace(/[^a-z0-9]+/g, '');
+  const t = colle(titre);
+  return t.length >= 6 && colle(lignes.map(normaliser).join(' ')).includes(t);
+}
+
 export interface Identification {
   numero: number;
   titre: string;
@@ -152,7 +159,7 @@ export interface ResultatIdentification { identification: Identification | null;
 // le nom dit autre chose (en biophysique et en biostatistique, « FC actu 17 » est le numéro de l'actu, pas celui de la fiche ;
 // les titres des noms sont abrégés ou collés). Restent des doutes (fichier à confirmer, jamais rangé de travers) : première page
 // illisible, numéro ET titre différents du nom, partie différente du nom, édition différente de l'année du dossier, autre matière que le dossier, numéro ou année introuvable.
-export function identifier(nom: IndicesNom, couv: Couverture | null, annee: Annee | null, matiereDossier: IdMatiere | null = null): ResultatIdentification {
+export function identifier(nom: IndicesNom, couv: Couverture | null, annee: Annee | null, matiereDossier: IdMatiere | null = null, lignesCouv: string[] = []): ResultatIdentification {
   const doutes: string[] = [];
   const editionDossier = annee === 'courante' ? ANNEE_COURANTE : annee === 'precedente' ? ANNEE_PRECEDENTE : null;
   if (!couv || !couv.reconnue) doutes.push('première page non reconnue : seul le nom du fichier a servi');
@@ -160,7 +167,7 @@ export function identifier(nom: IndicesNom, couv: Couverture | null, annee: Anne
   const titre = couv?.titre ?? nom.titre;
   const edition = couv?.edition ?? editionDossier;
   // Numéro du nom différent (numéro d'actu) : normal. Numéro ET titre différents : ce n'est sans doute pas le même chapitre.
-  if (couv?.numero != null && nom.numero !== null && couv.numero !== nom.numero && couv.titre && nom.titre && !titresEquivalents(couv.titre, nom.titre)) {
+  if (couv?.numero != null && nom.numero !== null && couv.numero !== nom.numero && couv.titre && nom.titre && !titresEquivalents(couv.titre, nom.titre) && !titreSurLaPage(nom.titre, lignesCouv)) {
     doutes.push(`numéro et titre différents dans le nom (${nom.numero}, « ${nom.titre} ») et sur la première page (${couv.numero}, « ${couv.titre} »)`);
   }
   if (couv?.edition && editionDossier && couv.edition !== editionDossier) doutes.push(`édition ${couv.edition} rangée dans le dossier de l'année ${editionDossier}`);

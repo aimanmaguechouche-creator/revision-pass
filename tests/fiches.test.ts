@@ -174,6 +174,14 @@ describe('la première page fait foi (6.3) : rangé sans me demander, sauf vrai 
       expect(r.doutes, nom).toEqual([]);
     }
   });
+  it('titre du nom présent sur la première page, même hors du titre lu (« Optique et Basses fréquences / Les spectrométries optiques ») : aucun doute', () => {
+    const nom = indicesDuNom('FC actu 19 - Spectrometries optiques 2sur2 (F).pdf');
+    const surDeuxLignes = ['Biophysique', 'Fiche de cours n°6', 'Optique et Basses fréquences', 'Les spectrométries optiques', '2/2'];
+    expect(identifier(nom, couv(...surDeuxLignes), 'precedente', null, surDeuxLignes).doutes).toEqual([]);
+    expect(identifier(nom, sup('Biophysique', 'Fiche de cours n°6', 'Optique et Basses fréquences : Les spectrométries optiques', '2/2'), 'precedente').doutes).toEqual([]);
+    // Un titre absent de la première page reste un vrai conflit.
+    expect(identifier(indicesDuNom('FC actu 19 - Radioactivite 2sur2.pdf'), couv(...surDeuxLignes), 'precedente', null, surDeuxLignes).doutes.join()).toMatch(/numéro et titre/);
+  });
   it('vrai conflit gardé : numéro ET titre du nom différents de la première page', () => {
     const r = identifier(indicesDuNom('FC actu 3 - Génétique.pdf'), sup('Biologie cellulaire approfondie', 'Fiche de cours n°7', 'Communication cellulaire'), 'precedente');
     expect(r.doutes.join()).toMatch(/numéro et titre/);

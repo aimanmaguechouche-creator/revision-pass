@@ -85,6 +85,7 @@ export function blocDossiers(): { element: HTMLElement; nettoyer: () => void } {
   let message = '';
   let combien = PAR_PAGE;
   let filtre = '';
+  let listeOuverte = false; // liste des fichiers repliée par défaut (gardée ouverte d'un dessin à l'autre)
   const dessiner = (): void => {
     vider(zone);
     const reg = getReglagesGoogle();
@@ -120,8 +121,10 @@ export function blocDossiers(): { element: HTMLElement; nettoyer: () => void } {
     if (l.fichiers.length) {
       const f = h('input', { class: 'champ', type: 'search', placeholder: 'Filtrer par nom…', 'aria-label': 'Filtrer les fichiers', value: filtre, autocomplete: 'off' });
       f.addEventListener('input', () => { filtre = f.value; combien = PAR_PAGE; dessinerListe(); });
-      zone.append(f);
-      zone.append(liste);
+      const plie = h('details', { class: 'repli', 'data-repli': 'fichiers', open: listeOuverte },
+        h('summary', {}, `Afficher les fichiers (${l.fichiers.length})`), f, liste);
+      plie.addEventListener('toggle', () => { listeOuverte = plie.open; });
+      zone.append(plie);
       dessinerListe();
     }
   };

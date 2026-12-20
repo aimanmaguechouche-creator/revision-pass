@@ -33,6 +33,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
   const zone = h('div', { class: 'bloc-cours', 'data-bloc': 'cours' });
   let message = '';
   let place = '';
+  let autresOuvertes = false; // fiches sans rien à vérifier : repliées par défaut
   const ecrireFichier = async (f: FichierSuivi, patch: Partial<FichierSuivi>, texte: string): Promise<void> => {
     try {
       await modifierFichier({ ...f, ...patch });
@@ -97,14 +98,27 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
     // 4. Fiches rangées : un chapitre = un document, avec ses parties
     const chapitres = construireChapitres(c.fichiersSuivis);
     const parId = new Map(c.fichiersSuivis.map((f) => [f.id, f]));
-    zone.append(ligneReglage('fiches-rangees', chapitres.length ? h('ul', { class: 'liste-simple' }, ...chapitres.map((ch) => {
+    // Les fiches qui ont un « À vérifier » d'abord ; les autres dans une partie repliée.
+    const ligneChapitre = (ch: (typeof chapitres)[number]): HTMLElement => {
       const doc = parId.get(ch.document.fichier);
       return h('li', { 'data-chapitre': ch.cle },
         h('strong', {}, `${nomMatiere(ch.matiere)} · Fiche ${ch.numero} — ${ch.titre}`),
         h('span', { class: 'detail' }, ` ${ch.document.edition} · ${ch.document.pages} pages${doc?.lecture ? ` · ${LECTURE[doc.lecture]}` : ''}${ch.incomplete ? ' · incomplète' : ''}`),
         ch.parties.length ? h('div', { class: 'detail', 'data-sommaire': '' }, sommaire(ch)) : null,
         ...ch.aVerifier.map((a) => h('div', { class: 'detail alerte-texte' }, `À vérifier : ${a}`)));
-    })) : h('span', { class: 'vide' }, 'Aucune fiche rangée pour l\'instant.')));
+    };
+    const aVoir = chapitres.filter((ch) => ch.aVerifier.length);
+    const sansSouci = chapitres.filter((ch) => !ch.aVerifier.length);
+    let autres: HTMLElement | null = null;
+    if (sansSouci.length) {
+      autres = h('details', { class: 'repli', 'data-repli': 'fiches-sans-souci', open: autresOuvertes },
+        h('summary', {}, `${aVoir.length ? 'Autres fiches rangées' : 'Fiches rangées sans rien à vérifier'} (${sansSouci.length})`),
+        h('ul', { class: 'liste-simple' }, ...sansSouci.map(ligneChapitre)));
+      autres.addEventListener('toggle', () => { autresOuvertes = (autres as HTMLDetailsElement).open; });
+    }
+    zone.append(ligneReglage('fiches-rangees', chapitres.length ? h('div', {},
+      aVoir.length ? h('ul', { class: 'liste-simple', 'data-a-verifier': '' }, ...aVoir.map(ligneChapitre)) : h('p', { class: 'vide' }, 'Aucune fiche à vérifier.'),
+      autres) : h('span', { class: 'vide' }, 'Aucune fiche rangée pour l\'instant.')));
 
     // 5. Fichiers en attente : à confirmer, signalés, en attente de Gemini
     const attente = c.fichiersSuivis.filter((f) => f.disparu === null && (f.statut === 'a-confirmer' || f.statut === 'signale' || f.statut === 'attente-gemini'));

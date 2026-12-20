@@ -64,6 +64,11 @@ test('« Actualiser » : fiches lues par pdf.js et rangées ; la partie 2 ne com
 
   const chapitres = page.locator('[data-chapitre]');
   await expect(chapitres).toHaveCount(2);
+  // Rien à vérifier : les fiches sont dans la partie repliée, qui s'ouvre d'un toucher.
+  await expect(page.locator('[data-a-verifier]')).toHaveCount(0);
+  await expect(chapitres.first()).toBeHidden();
+  await page.getByText('Fiches rangées sans rien à vérifier (2)').click();
+  await expect(chapitres.first()).toBeVisible();
   await expect(chapitres.filter({ hasText: 'Fiche 3' })).toContainText('Biologie cellulaire');
   await expect(chapitres.filter({ hasText: 'Fiche 1' })).toContainText('lu par le texte'); // Tête et cou : tapée malgré le filigrane
   await expect(page.locator('[data-dossier-matiere]')).toHaveCount(2);
