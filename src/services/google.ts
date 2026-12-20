@@ -244,7 +244,15 @@ async function reprendreFile(): Promise<void> {
   const taches = [...file.entries()];
   file.clear();
   notifier();
-  for (const [, t] of taches) await t();
+  // Chaque tâche à part : une tâche en échec ne fait jamais perdre les suivantes, et son erreur va au journal
+  // (jamais une « promesse refusée » non rattrapée).
+  for (const [cle, t] of taches) {
+    try {
+      await t();
+    } catch (e) {
+      consigner(`file d'attente Google (${cle})`, e);
+    }
+  }
 }
 export const tailleFile = (): number => file.size;
 

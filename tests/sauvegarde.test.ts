@@ -968,6 +968,21 @@ describe('mise à jour du site : copie « Avant la version… » (section 2.3 bi
   });
 });
 
+describe('journal : une absence de session n\'est pas une erreur (retouche 3 de l\'étape 3)', () => {
+  it('copie « Avant la version » sans session Google : gardée dans le navigateur, sans rien écrire dans le journal', async () => {
+    const m = new Monde();
+    const a = m.contexte('A', { build: 'v1' });
+    await agir(a, jeu(2));
+    await a.sauv.demarrer();
+    const b = m.recharger(a, 'v2');
+    b.etat.jeton = false; // jeton expiré à la réouverture de l'app
+    await b.sauv.demarrer();
+    expect(b.sauv.phase).toBe('pret');
+    expect((await b.base.lireMeta()).copieVersionEnAttente?.libelle).toContain('Avant la version');
+    expect(b.erreurs).toEqual([]);
+  });
+});
+
 describe('à la lecture, une progression qui pointe vers des éléments absents n\'est jamais nettoyée', () => {
   it('les éléments sont mis de côté (rien n\'est effacé), l\'envoi n\'est pas bloqué, une alerte propose la dernière copie cohérente', async () => {
     const m = new Monde();

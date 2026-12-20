@@ -98,13 +98,16 @@ export async function demarrerDonnees(): Promise<void> {
     if (e === 'bloquee') etatBase.bloquee = true;
     notifierBase();
   });
-  surChangementGoogle(() => { void recopierReglagesDansLaBase(); if (lireEtatGoogle().etat === 'connecte' || lireEtatGoogle().etat === 'mauvais-compte') void sauvegarde.reprendre(); });
+  // Chaque déclencheur rattrape ses erreurs (journal), jamais une « promesse refusée » non rattrapée.
+  const reprendre = (): void => void sauvegarde.reprendre().catch((e) => consigner('sauvegarde (reprise)', e));
+  const envoyer = (): void => void sauvegarde.envoyerSiEnAttente().catch((e) => consigner('sauvegarde (envoi)', e));
+  surChangementGoogle(() => { void recopierReglagesDansLaBase(); if (lireEtatGoogle().etat === 'connecte' || lireEtatGoogle().etat === 'mauvais-compte') reprendre(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') void sauvegarde.envoyerSiEnAttente(); // au passage en arrière-plan, tout part sans attendre
-    else void sauvegarde.reprendre();
+    if (document.visibilityState === 'hidden') envoyer(); // au passage en arrière-plan, tout part sans attendre
+    else reprendre();
   });
-  window.addEventListener('online', () => void sauvegarde.reprendre());
-  window.addEventListener('pagehide', () => void sauvegarde.envoyerSiEnAttente());
+  window.addEventListener('online', reprendre);
+  window.addEventListener('pagehide', envoyer);
   await sauvegarde.demarrer();
   if (!base.lectureSeule) {
     await reglagesAuDemarrage();

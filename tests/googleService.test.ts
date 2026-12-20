@@ -125,3 +125,24 @@ describe('garde-fou multi-comptes', () => {
     expect(g.lireEtatGoogle().compte!.permissionId).toBe('P1');
   });
 });
+
+describe('file d\'attente Google (retouche 3 de l\'étape 3 : « promesse refusée »)', () => {
+  beforeEach(() => vi.unstubAllGlobals());
+  it('une tâche en échec ne fait perdre aucune autre tâche et ne laisse aucune promesse refusée', async () => {
+    const g = await neuf();
+    const journal = await import('../src/services/journal');
+    const faites: string[] = [];
+    g.mettreEnFile('a', async () => { throw new Error('panne'); });
+    g.mettreEnFile('b', async () => { faites.push('b'); });
+    reponduAvec(MOI);
+    const refusees: unknown[] = [];
+    const ecoute = (r: unknown) => refusees.push(r);
+    process.on('unhandledRejection', ecoute);
+    await g.adopterJeton('t1', 3600);
+    await new Promise((r) => setTimeout(r, 10));
+    process.off('unhandledRejection', ecoute);
+    expect(faites).toEqual(['b']);
+    expect(refusees).toEqual([]);
+    expect(journal.lireJournal().some((e) => /panne/.test(e.message))).toBe(true);
+  });
+});

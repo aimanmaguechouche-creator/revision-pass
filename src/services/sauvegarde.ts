@@ -312,6 +312,8 @@ export class Sauvegarde {
   private async copieAvantVersion(): Promise<void> {
     const libelle = `Avant la version du ${dateCourte(this.d.dateBuild)}`;
     try {
+      // Pas de session ou pas de réseau : ce n'est pas une erreur, la copie attend simplement dans le navigateur.
+      if (!this.d.jetonUtilisable() || !this.d.enLigne()) throw new ErreurGoogle('session', 0, 'Pas de session Google utilisable.');
       const snap = await this.d.base.instantane();
       const trouve = await this.chercher(false);
       const pasDeNouveau = snap.meta.revisionLocale <= snap.meta.revisionEnvoyee;
@@ -319,7 +321,7 @@ export class Sauvegarde {
       else if (!estVide(snap.tables)) await this.copieDepuisLocal('version', snap, libelle);
     } catch (e) {
       // Drive injoignable : ces données d'avant la migration sont gardées DANS LE NAVIGATEUR, puis envoyées avant tout autre envoi.
-      this.d.journal('copie avant la version', e);
+      if (!(e instanceof ErreurGoogle && (e.classe === 'session' || e.classe === 'passagere'))) this.d.journal('copie avant la version', e);
       const snap = await this.d.base.instantane();
       await this.d.base.ecrire([{ store: 'avant-migration', put: { id: 'copie', libelle, date: this.d.horloge(), tables: snap.tables, meta: { rev: snap.meta.revisionLocale, vc: snap.meta.versionContenu, vt: snap.meta.versionTraits } } }]).catch((x) => this.d.journal('copie avant la version', x));
       await this.d.base.ecrireMeta({ copieVersionEnAttente: { libelle } });
