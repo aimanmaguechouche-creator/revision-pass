@@ -160,6 +160,10 @@ test('Diagnostic : la confirmation d\'effacement passe à la ligne et laisse voi
   await expect(confirmation).toBeVisible();
   const bouton = confirmation.getByRole('button', { name: 'Effacer', exact: true });
   await expect(bouton).toBeVisible();
+  // Choix de l'utilisateur (exception à 4.1) : rouge foncé un peu transparent, plus l'orange d'accent.
+  const [fond, bord] = await bouton.evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).borderColor]);
+  expect(fond).toBe('rgba(170, 44, 40, 0.8)');
+  expect(bord).toBe('rgba(170, 44, 40, 0.8)');
   const l = page.viewportSize()!.width;
   for (const el of [confirmation, confirmation.locator('p'), bouton, confirmation.getByRole('button', { name: 'Annuler' })]) {
     const r = (await el.boundingBox())!;
@@ -186,8 +190,8 @@ test('import : le bouton de confirmation s\'appelle « Confirmer l\'import » et
   await expect(confirmer).toBeVisible();
   await expect(page.getByRole('button', { name: 'Importer', exact: true })).toHaveCount(0);
   const [fond, bord] = await confirmer.evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).borderColor]);
-  expect(fond).toBe('rgb(76, 175, 122)'); // --juste
-  expect(bord).toBe('rgb(76, 175, 122)');
+  expect(fond).toBe('rgb(67, 160, 110)'); // un peu plus foncé que --juste (choix de l'utilisateur, 19/12/2026)
+  expect(bord).toBe('rgb(67, 160, 110)');
   await confirmer.click();
   await expect(page.getByText('Import terminé')).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Afficher mes copies' }).click();

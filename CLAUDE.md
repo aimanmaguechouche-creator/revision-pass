@@ -39,8 +39,7 @@ Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; 
 ## État d'avancement
 - Étapes validées : 1, 2 (validée le 19/12/2026, fusionnée), 3 (validée le 19/12/2026 ; fusion dans `main` demandée avec ce « validé »).
 - Retouches demandées par l'utilisateur après la validation de l'étape 3, à faire plus tard (session de corrections ou début de l'étape 4) :
-  1. Bouton « Effacer » de la confirmation d'effacement des données locales (Diagnostic, version de test) : rouge foncé un peu transparent au lieu de l'orange. Choix de l'utilisateur, exception à la section 4.1 pour ce bouton seulement.
-  2. Bouton vert « Confirmer l'import » : un tout petit peu plus foncé (actuellement `--juste`, `.bouton.confirmer-import` dans `src/styles.css`).
+  1. et 2. Faits le 19/12/2026 (bouton « Effacer » rouge foncé un peu transparent, `.bouton.effacer-danger` ; vert de « Confirmer l'import » plus foncé, #43a06e) ; en attente du « validé » de l'utilisateur.
   3. Journal d'erreurs (Diagnostic) : 3 erreurs relevées à 20:59 et 21:45, « promesse refusée » et « copie avant la version : pas de session Google utilisable ». À examiner à l'étape suivante (pistes : `copieAvantVersion` dans `src/services/sauvegarde.ts` ne doit pas journaliser une absence de session comme une erreur ; chercher d'où vient le rejet de promesse non rattrapé). Test d'abord, puis correction.
   4. « Sauvegarder maintenant » ne paraît pas grisé : sans doute parce que l'envoi est très court (le bouton n'est grisé que pendant l'envoi). À regarder, sans urgence.
 - À reprendre plus tard : le refus « Mauvais compte Google » n'a pas pu être vu sur l'iPad (Google bloque l'autre compte avant le site) ; il n'est prouvé que par les tests automatiques.
