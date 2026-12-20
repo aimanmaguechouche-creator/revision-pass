@@ -155,7 +155,7 @@ export async function diagnostiquer(f: FichierSuivi, avecGemini: boolean): Promi
         erreurGemini = e instanceof Error ? e.message : 'lecture par Gemini impossible';
       }
     }
-    const id = identifier(indicesDuNom(f.nom), couv?.reconnue ? couv : null, f.annee, f.matiere, pdf.pages[0]?.lignes ?? []);
+    const id = identifier(indicesDuNom(f.nom), couv?.reconnue ? couv : null, f.annee, f.matiere);
     return { pages, lecture: lecture(pages), couverture: couv?.reconnue ? couv : null, parGemini, identification: id.identification, doutes: id.doutes, erreurGemini, premierePage: (pdf.pages[0]?.lignes ?? []).slice(0, 40) };
   } finally {
     await pdf.fermer().catch(() => undefined);

@@ -128,7 +128,8 @@ function partiesDUneEdition(fichiers: FichierSuivi[], edition: string): { partie
     for (let k = debut; k < o.length; k++) if (o[k] === null) o[k] = o.slice(debut, k).reverse().find((x) => x !== null) ?? null;
     for (let k = o.length - 1; k >= debut; k--) if (o[k] === null) o[k] = o.slice(k + 1).find((x) => x !== null) ?? i;
     const lisibles = l.sigs.slice(debut).filter(Boolean).length;
-    if (o.length - debut > 0 && lisibles < (o.length - debut) / 2) aVerifier.push(`${l.f.nom} : peu de pages avec du texte, impossible de reconnaître les pages déjà vues : plages à vérifier`);
+    // Seulement s'il y a quelque chose à comparer : une fiche courte en un seul fichier n'a aucune page « déjà vue » à chercher.
+    if (lus.length > 1 && o.length - debut > 0 && lisibles < (o.length - debut) / 2) aVerifier.push(`${l.f.nom} : peu de pages avec du texte, impossible de reconnaître les pages déjà vues : plages à vérifier`);
   });
   // Document de chaque partie : son fichier le plus complet (le plus récent à longueur égale). Sans numéros : un seul document.
   const groupes = new Map<number, number[]>();

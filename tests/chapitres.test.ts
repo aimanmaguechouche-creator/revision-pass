@@ -5,7 +5,7 @@ import { identifier, indicesDuNom, lireCouverture } from '../src/domain/fiches';
 import { analyserPages } from '../src/domain/pages';
 import { comparerListes, tropDeDisparus, type FichierListe } from '../src/domain/verification';
 import { apresTache, delaiAvantSoir, soirDe, suiviParDefaut, tachesAFaire } from '../src/domain/soir';
-import { couverture, fichier, tapee } from './aides/fiches';
+import { couverture, fichier, image, tapee } from './aides/fiches';
 
 function suivi(id: string, nom: string, nbPages: number, o: { partie?: string; annee?: 'courante' | 'precedente'; edition?: string; modifie?: string; plages?: [number, number, number][] } = {}): FichierSuivi {
   const pages = fichier(3, nbPages, o.partie);
@@ -103,6 +103,16 @@ describe('chapitre en plusieurs parties', () => {
     const f = suivi('c', 'FC actu 2 - Chap.pdf', 35);
     const ch = construireChapitres([{ ...f, identification: { ...f.identification!, plages: [{ n: 1, debut: 2, fin: 10 }, { n: 2, debut: 11, fin: 12 }, { n: 2, debut: 15, fin: 20 }, { n: 3, debut: 13, fin: 14 }, { n: 4, debut: 21, fin: 21 }] } }])[0]!;
     expect(sommaire(ch)).toBe('Partie 1 : p. 3-11 · Partie 2 : p. 12-13 + 16-21 · Partie 3 : p. 14-15 · Partie 4 : p. 22');
+  });
+  it('fiche courte en un seul fichier, pages surtout sans texte (biostatistique) : rien à comparer, aucune alerte ; à plusieurs fichiers, l\'alerte reste', () => {
+    const court = (id: string, nom: string, partie?: string): FichierSuivi => {
+      const f = suivi(id, nom, 4, { partie });
+      const pages = [couverture({ numero: 3, titre: 'Chapitre fictif', partie }), tapee(1, `${id}1`), image(2), image(3), image(4)];
+      return { ...f, pages: analyserPages(pages) };
+    };
+    expect(construireChapitres([court('a', 'FC actu 3 - Chap.pdf')])[0]!.aVerifier).toEqual([]);
+    const deux = construireChapitres([court('a', 'FC actu 3 - Chap 1sur2.pdf', '1sur2'), court('b', 'FC actu 3 - Chap 2sur2.pdf', '2sur2')])[0]!;
+    expect(deux.aVerifier.join()).toMatch(/peu de pages avec du texte/);
   });
   it('seuls les fichiers rangés comptent (à confirmer, signalés : pas encore)', () => {
     expect(construireChapitres([{ ...suivi('a', 'FC actu 3 - Chap.pdf', 5), statut: 'a-confirmer' }])).toEqual([]);

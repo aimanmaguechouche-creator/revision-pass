@@ -177,14 +177,15 @@ describe('la première page fait foi (6.3) : rangé sans me demander, sauf vrai 
   it('titre du nom présent sur la première page, même hors du titre lu (« Optique et Basses fréquences / Les spectrométries optiques ») : aucun doute', () => {
     const nom = indicesDuNom('FC actu 19 - Spectrometries optiques 2sur2 (F).pdf');
     const surDeuxLignes = ['Biophysique', 'Fiche de cours n°6', 'Optique et Basses fréquences', 'Les spectrométries optiques', '2/2'];
-    expect(identifier(nom, couv(...surDeuxLignes), 'precedente', null, surDeuxLignes).doutes).toEqual([]);
+    expect(identifier(nom, couv(...surDeuxLignes), 'precedente').doutes).toEqual([]);
     expect(identifier(nom, sup('Biophysique', 'Fiche de cours n°6', 'Optique et Basses fréquences : Les spectrométries optiques', '2/2'), 'precedente').doutes).toEqual([]);
-    // Un titre absent de la première page reste un vrai conflit.
-    expect(identifier(indicesDuNom('FC actu 19 - Radioactivite 2sur2.pdf'), couv(...surDeuxLignes), 'precedente', null, surDeuxLignes).doutes.join()).toMatch(/numéro et titre/);
   });
-  it('vrai conflit gardé : numéro ET titre du nom différents de la première page', () => {
+  it('décision du 21/12/2026 : le numéro ET le titre du nom ne sont que des indices ; seule la première page décide', () => {
+    // Noms anarchiques (deux chapitres différents nommés « FC actu 3 ») ; première page lue autrement que le nom.
     const r = identifier(indicesDuNom('FC actu 3 - Génétique.pdf'), sup('Biologie cellulaire approfondie', 'Fiche de cours n°7', 'Communication cellulaire'), 'precedente');
-    expect(r.doutes.join()).toMatch(/numéro et titre/);
+    expect(r).toMatchObject({ doutes: [], identification: { numero: 7, titre: 'Communication cellulaire' } });
+    const surUneLigne = ['Biophysique', 'Fiche de cours n°6 partie 2/2', 'Optique et Basses fréquences :', 'Autre intitulé – Partie 2/2'];
+    expect(identifier(indicesDuNom('FC actu 19 - Spectrometries optiques 2sur2 (F).pdf'), couv(...surUneLigne), 'precedente')).toMatchObject({ doutes: [], identification: { numero: 6, partie: { n: 2, total: 2 } } });
   });
   it('vrai conflit gardé : le nom dit partie 3, la première page dit partie 2/6', () => {
     const r = identifier(indicesDuNom('FC actu 15 Radioactivite 3sur6.pdf'), sup('Biophysique', 'Fiche de cours n°3', 'Radioactivité', 'partie 2/6'), 'precedente');

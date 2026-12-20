@@ -33,7 +33,7 @@ async function lire(nom: string, rang: number, matiere: IdMatiere): Promise<Fich
   try {
     const pages = await lirePages(await tache.promise, OPS);
     const couv = lireCouverture(pages[0]?.lignes ?? []);
-    const id = identifier(indicesDuNom(vrai), couv.reconnue ? couv : null, 'precedente', matiere, pages[0]?.lignes ?? []);
+    const id = identifier(indicesDuNom(vrai), couv.reconnue ? couv : null, 'precedente', matiere);
     expect(id.doutes, nom).toEqual([]);
     return { id: `f${rang}`, drive: `f${rang}`, canCopy: true, nom, chemin: 'S2', racine: 'R', md5: `m${rang}`, modifie: `2026-01-${String(rang + 1).padStart(2, '0')}T00:00:00Z`, taille: 1,
       genre: 'fiche', matiere, annee: 'precedente', statut: 'range', raison: null, identification: id.identification, confirme: false, lecture: 'texte', modele: null,

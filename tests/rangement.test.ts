@@ -372,6 +372,22 @@ describe('vérification du Drive et rangement des fiches', () => {
     await r.verifier();
     expect(m.store.get('c')).toMatchObject({ statut: 'range', confirme: true, identification: { numero: 18 }, regles: REGLES });
   });
+  it('règles du 21/12 (le nom n\'est qu\'un indice) : seuls les fichiers « à confirmer » sont relus, pas les fiches déjà rangées', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('a', 'FC actu 9 - Autre titre.pdf', fichier(3, 3), { md5: 'A' });
+    m.ajouter('b', 'FC actu 4 - Chapitre fictif.pdf', fichier(4, 3), { md5: 'B' });
+    await r.verifier();
+    // État laissé par la version précédente (règles 3) : « a » mis à confirmer pour numéro et titre différents.
+    m.store.set('a', { ...m.store.get('a')!, statut: 'a-confirmer', raison: 'numéro et titre différents', regles: 3 });
+    m.store.set('b', { ...m.store.get('b')!, regles: 3 });
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect(m.telecharges).toEqual(['a']);
+    expect(m.store.get('a')).toMatchObject({ statut: 'range', raison: null, identification: { numero: 3 } });
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect(m.telecharges).toEqual([]);
+  });
   it('version de test : aucune copie d\'archive', async () => {
     const { m, d } = mondeDrive();
     d.archiver = null;

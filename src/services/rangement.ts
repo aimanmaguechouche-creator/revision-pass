@@ -17,7 +17,10 @@ import { ErreurGemini } from './gemini';
 // 3 (21/12/2026) : empreinte du contenu de chaque page (plages des parties par le contenu, fichiers cumulatifs ou séparés),
 // partie et titre lus sur plusieurs lignes de la première page. Les fiches que j'ai confirmées sont relues aussi, pour leurs
 // pages seulement : mon rangement est gardé tel quel.
-export const REGLES = 3;
+// 4 (21/12/2026) : le numéro et le titre du nom ne sont que des indices ; seuls les fichiers « à confirmer » sont relus
+// (les fiches déjà rangées par les règles 3 n'ont rien à y gagner).
+export const REGLES = 4;
+const aRelire = (s: FichierSuivi): boolean => (s.regles ?? 1) < (s.statut === 'a-confirmer' ? 4 : 3);
 export type Resultat = 'fait' | 'passagere'; // « passagère » : réseau, jeton expiré… la vérification sera refaite
 // Fichiers lus par Gemini avant le 20/12/2026 : sa réponse n'était gardée que sous forme d'identification.
 const couvDepuisIdentification = (i: Identification | null): Couverture | null => i && { reconnue: true, matiere: null, numero: i.numero, titre: i.titre, edition: i.edition, partie: { ...i.partie }, plages: [...i.plages], actualisation: false };
@@ -122,7 +125,7 @@ export class Rangement {
       for (const f of autres) if (!parDrive.get(f.id)?.confirme) doublons.set(f.id, principal!);
     }
     const aRevoir = stockes.filter((s) => s.disparu === null && vus.has(s.drive) && (s.statut === 'attente-gemini' || s.statut === 'a-lire' || (s.statut === 'autre' && !s.confirme && (s.genre === 'fiche' || s.genre === 'fond'))
-      || ((s.regles ?? 1) < REGLES && (!s.confirme || (s.genre === 'fiche' && s.statut === 'range')))));
+      || (aRelire(s) && (!s.confirme || (s.genre === 'fiche' && s.statut === 'range')))));
     const candidats: { f: FichierDrive; ancien: FichierSuivi | null }[] = [
       ...ecart.nouveaux.map((l) => ({ f: vus.get(l.id)!, ancien: null })),
       ...ecart.modifies.map((l) => ({ f: vus.get(l.id)!, ancien: stockes.find((s) => s.drive === l.id)! })),
@@ -260,7 +263,7 @@ export class Rangement {
           }
         }
         r.couverture = !!couv?.reconnue;
-        const id = identifier(indicesDuNom(f.nom), couv, cls.annee, cls.matiere, pdf.pages[0]?.lignes ?? []);
+        const id = identifier(indicesDuNom(f.nom), couv, cls.annee, cls.matiere);
         r.identification = id.identification;
         // Anatomie : jamais la fiche de l'année précédente, même si le dossier ne donnait pas l'année.
         if (id.identification && cls.matiere?.startsWith('anat-') && cls.annee === null && id.identification.edition !== '2026-2027') {
