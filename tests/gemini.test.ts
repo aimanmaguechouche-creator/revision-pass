@@ -1,6 +1,6 @@
 // Règles de l'usage de Gemini (sections 2.2 et 2.4) : remise à zéro, seuil réservé, choix du modèle, erreur 429, préselection.
 import { describe, expect, it } from 'vitest';
-import { analyser429, choisirModele, heureParis, jourQuota, prochaineRemiseAZero, seuilReserve, type DemandeModele } from '../src/domain/gemini';
+import { analyser429, choisirModele, estCleGemini, heureParis, jourQuota, prochaineRemiseAZero, seuilReserve, type DemandeModele } from '../src/domain/gemini';
 import { deplacer, lireReglagesGemini, preselectionner, reglagesGeminiParDefaut } from '../src/domain/modeles';
 
 describe('remise à zéro du quota : minuit heure du Pacifique', () => {
@@ -109,5 +109,19 @@ describe('réglages des modèles', () => {
     expect(lireReglagesGemini({ classement: [{ id: 'x', niveau: 9 }], marge: -1 }).classement).toEqual([]);
     expect(deplacer(['a', 'b', 'c'], 2, -1)).toEqual(['a', 'c', 'b']);
     expect(deplacer(['a', 'b'], 0, -1)).toEqual(['a', 'b']);
+  });
+});
+
+describe('format de la clé Gemini', () => {
+  // Fausses clés construites à l'exécution : jamais une forme de clé entière dans un fichier.
+  const standard = 'AIza' + 'x'.repeat(35);
+  const auth = 'AQ.' + 'Ab3_d-E'.repeat(7) + 'x';
+  it('accepte l\'ancien format (AIza…) et le nouveau format d\'AI Studio (AQ.…), espaces autour ignorés', () => {
+    expect(estCleGemini(standard)).toBe(true);
+    expect(estCleGemini(auth)).toBe(true);
+    expect(estCleGemini(`  ${auth}\n`)).toBe(true);
+  });
+  it('refuse ce qui n\'est pas une clé', () => {
+    for (const v of ['', 'AIza', 'AQ.', 'AQ.court', 'aq.' + 'x'.repeat(40), 'AQ ' + 'x'.repeat(40), 'ya29.' + 'x'.repeat(40), standard + ' ' + standard, 'AQ.' + 'x'.repeat(40) + '<']) expect(estCleGemini(v), v).toBe(false);
   });
 });

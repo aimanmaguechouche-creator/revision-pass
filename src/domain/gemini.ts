@@ -156,3 +156,10 @@ export function noterEpuise(u: UsageGemini, modele: string): UsageGemini {
   return { ...u, epuises: [...new Set([...u.epuises, modele])], parModele: { ...u.parModele, [modele]: { ...m, erreursQuota: m.erreursQuota + 1 } } };
 }
 export const etatQuota = (u: UsageGemini): EtatQuota => ({ utilises: Object.fromEntries(Object.entries(u.parModele).map(([k, v]) => [k, v.appels])), epuises: u.epuises });
+
+// Format de la clé Gemini : ancien format « AIza… » ou nouveau format d'AI Studio « AQ.… » (clé d'authentification).
+// Les deux s'envoient de la même façon, dans l'en-tête x-goog-api-key (jamais dans l'adresse).
+export const estCleGemini = (v: string): boolean => {
+  const c = v.trim();
+  return /^AIza[0-9A-Za-z_-]{30,}$/.test(c) || /^AQ\.[0-9A-Za-z_-][0-9A-Za-z_.-]{29,}$/.test(c);
+};

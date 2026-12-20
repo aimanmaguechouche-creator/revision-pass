@@ -91,10 +91,13 @@ button, input, textarea { font: inherit; color: inherit; }
 .rubrique h2 { font-size: 24px; }
 .rubrique .intro { color: var(--secondaire); margin: 6px 0 14px; padding-bottom: 14px; border-bottom: 1px solid var(--bordure); }
 .groupe { font-size: 18px; margin: 8px 0; }
-.reglage { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 13px 0; border-bottom: 1px solid var(--bordure); }
+.reglage { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 24px; padding: 13px 0; border-bottom: 1px solid var(--bordure); }
 .reglage-nom { color: var(--titre); display: flex; align-items: center; gap: 8px; }
 .reglage-explication { color: var(--secondaire); font-size: 14px; }
-.reglage-valeur { display: flex; align-items: center; gap: 12px; flex: none; }
+.reglage-texte { flex: 1 1 260px; min-width: 0; }
+/* La valeur garde sa largeur naturelle tant qu'elle tient ; trop large (listes, tableaux), elle passe sous le texte et peut rétrécir. */
+.reglage-valeur { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.reglage-valeur > * { min-width: 0; max-width: 100%; }
 .mention { font-size: 12px; color: var(--secondaire); border: 1px solid var(--bordure); border-radius: 6px; padding: 0 6px; }
 .rubrique-pied { margin-top: 22px; }
 .defaut { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -167,7 +170,10 @@ a.bouton { display: inline-block; text-decoration: none; }
 .liste-modeles li > span { flex: 1 1 12ch; }
 .detail { color: var(--secondaire); font-size: 14px; margin: 4px 0; }
 .alerte-texte { color: var(--faux); }
-.champ.court { width: 9ch; }
+.champ.court { width: 9ch; min-width: 0; }
+.tableau .champ, .liste-modeles .champ { min-width: 0; }
 .modeles h4 { margin: 14px 0 4px; color: var(--titre); font-weight: 500; font-size: 15px; }
 .modeles label, .bloc-gemini label { display: block; margin: 6px 0; }
 .diagnostic-resultat { overflow-x: auto; margin: 8px 0 18px; }
+.tableau td { overflow-wrap: anywhere; }
+.tableau .champ.court { width: 7ch; }

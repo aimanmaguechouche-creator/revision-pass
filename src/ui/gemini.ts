@@ -1,7 +1,7 @@
 // Rubrique « Compte et Gemini » (section 13.2, clé et modèles Gemini) : clé, liste des modèles disponibles avec la clé,
 // classement de qualité, niveau de départ des tâches, voix, conversation, vérificateur et dictée (désactivés par défaut),
 // limites par modèle, compteur d'usage, seuil réservé, clé de secours.
-import { heureParis, jourQuota, NOMS_NIVEAUX, prochaineRemiseAZero, TACHES, usageDuJour, type Limites, type Niveau } from '../domain/gemini';
+import { estCleGemini, heureParis, jourQuota, NOMS_NIVEAUX, prochaineRemiseAZero, TACHES, usageDuJour, type Limites, type Niveau } from '../domain/gemini';
 import { deplacer, genereDuContenu, type ModeleDispo } from '../domain/modeles';
 import { chargerModeles, enregistrerCle, etatCours, modifierReglagesGemini, seuilDuJour, surChangementCours } from '../services/cours';
 import { ErreurGemini } from '../services/gemini';
@@ -48,12 +48,12 @@ export function blocGemini(): { element: HTMLElement; nettoyer: () => void } {
     const texte = dispo.filter(genereDuContenu);
 
     // Clé Gemini
-    const champ = h('input', { class: 'champ', type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: c.aCle ? 'Clé enregistrée sur cet appareil' : 'AIza…', 'aria-label': 'Clé Gemini' });
+    const champ = h('input', { class: 'champ', type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: c.aCle ? 'Clé enregistrée sur cet appareil' : 'AQ.…', 'aria-label': 'Clé Gemini' });
     const lien = h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener noreferrer' }, 'Créer ou copier ma clé dans Google AI Studio');
     zone.append(ligneReglage('cle-gemini', h('div', {}, champ, h('div', { class: 'detail' }, lien)),
       bouton('Enregistrer la clé', async () => {
         const v = champ.value.trim();
-        if (!/^AIza[0-9A-Za-z_-]{30,}$/.test(v)) { message = 'Ce n\'est pas une clé Gemini : elle commence par « AIza ». Copie-la dans Google AI Studio.'; return dessiner(); }
+        if (!estCleGemini(v)) { message = 'Ce n\'est pas une clé Gemini : elle commence par « AQ. » (ou « AIza » pour une ancienne clé). Copie-la en entier dans Google AI Studio.'; return dessiner(); }
         try {
           await enregistrerCle('normale', v);
           message = 'Clé enregistrée sur cet appareil. Chargement des modèles disponibles…';
@@ -150,7 +150,7 @@ export function blocGemini(): { element: HTMLElement; nettoyer: () => void } {
       })),
       bouton('Enregistrer', async () => {
         const v = secours.value.trim();
-        if (v && !/^AIza[0-9A-Za-z_-]{30,}$/.test(v)) { message = 'Ce n\'est pas une clé Gemini (elle commence par « AIza »).'; return dessiner(); }
+        if (v && !estCleGemini(v)) { message = 'Ce n\'est pas une clé Gemini : elle commence par « AQ. » (ou « AIza » pour une ancienne clé).'; return dessiner(); }
         if (v) { await enregistrerCle('secours', v); message = 'Clé de secours enregistrée sur cet appareil.'; dessiner(); }
       }),
       c.aSecours ? bouton('Effacer', async () => { await enregistrerCle('secours', null); message = 'Clé de secours effacée.'; dessiner(); }) : null));
