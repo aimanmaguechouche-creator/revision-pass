@@ -21,6 +21,7 @@ export interface OptionsLecteur {
   // Éléments ajoutés au début de la barre (bouton retour, titre) par l'écran qui contient le lecteur.
   debutBarre?: (Node | string)[];
   surPage?: (n: number, total: number) => void;
+  lienDrive?: string; // lien du fichier dans le Drive : ajoute « Ouvrir dans le Drive » à côté de « Télécharger » (lecture seule)
 }
 export interface Lecteur {
   element: HTMLElement;
@@ -41,8 +42,9 @@ export function creerLecteur(o: OptionsLecteur): Lecteur {
   const moins = h('button', { class: 'bouton-icone lecteur-bouton', type: 'button', 'aria-label': 'Zoom arrière', 'data-zoom-moins': '' }, icone('Minus', 18));
   const plus = h('button', { class: 'bouton-icone lecteur-bouton', type: 'button', 'aria-label': 'Zoom avant', 'data-zoom-plus': '' }, icone('Plus', 18));
   const telecharger = h('button', { class: 'bouton lecteur-telecharger', type: 'button', 'data-telecharger': '', 'aria-label': 'Télécharger' }, icone('Download', 18), h('span', {}, 'Télécharger'));
+  const ouvrirDrive = o.lienDrive ? h('a', { class: 'bouton lecteur-telecharger', href: o.lienDrive, target: '_blank', rel: 'noopener noreferrer', 'data-ouvrir-drive-lecteur': '', 'aria-label': 'Ouvrir dans le Drive' }, icone('ExternalLink', 18), h('span', {}, 'Ouvrir dans le Drive')) : null;
   const barre = h('div', { class: 'lecteur-barre' }, ...(o.debutBarre ?? []),
-    h('div', { class: 'lecteur-outils' }, moins, zoomTexte, plus, h('span', { class: 'lecteur-sep' }), champPage, total, telecharger));
+    h('div', { class: 'lecteur-outils' }, moins, zoomTexte, plus, h('span', { class: 'lecteur-sep' }), champPage, total, telecharger, ouvrirDrive));
   const element = h('div', { class: 'lecteur', 'data-lecteur': '' }, barre, defilement);
 
   // Le fichier à partager est préparé dès l'ouverture : l'appui l'envoie tout de suite, sans attente (section 7.3 bis).
@@ -211,7 +213,7 @@ export function creerLecteur(o: OptionsLecteur): Lecteur {
   const changerZoom = (sens: 1 | -1): void => appliquerZoom(zoomSuivant(zoom, sens));
   moins.addEventListener('click', () => changerZoom(-1));
   plus.addEventListener('click', () => changerZoom(1));
-  // Pincement à deux doigts (ou au pavé tactile) : il zoome le PDF seulement, jamais toute la page du site. Pendant le geste, les pages
+  // Pincement à deux doigts sur l'écran tactile (le pavé tactile garde son comportement habituel) : il zoome le PDF seulement, jamais toute la page du site. Pendant le geste, les pages
   // sont agrandies par une simple transformation (aucun redessin) ; le vrai zoom est appliqué quand les doigts se lèvent.
   const pages = h('div', { class: 'lecteur-pages' });
   let pince: { depart: number; facteur: number; x: number; y: number } | null = null;
@@ -247,27 +249,6 @@ export function creerLecteur(o: OptionsLecteur): Lecteur {
   const finTouche = (e: TouchEvent): void => { if (pince && e.touches.length < 2) pincerFin(); };
   defilement.addEventListener('touchend', finTouche);
   defilement.addEventListener('touchcancel', finTouche);
-  // Safari de bureau (pavé tactile) : événements « gesture » ; autres navigateurs : molette avec Ctrl.
-  let gestureDepart = 1;
-  for (const nom of ['gesturestart', 'gesturechange', 'gestureend'] as const) {
-    defilement.addEventListener(nom, (e) => {
-      e.preventDefault();
-      const scale = (e as unknown as { scale?: number }).scale ?? 1;
-      if (nom === 'gesturestart') { const r = defilement.getBoundingClientRect(); pincerDebut(r.left + r.width / 2, r.top + r.height / 2); gestureDepart = scale || 1; }
-      else if (nom === 'gesturechange') pincerPendant(scale / gestureDepart);
-      else pincerFin();
-    });
-  }
-  let finMolette = 0;
-  defilement.addEventListener('wheel', (e) => {
-    if (!e.ctrlKey) return;
-    e.preventDefault();
-    if (!pince) pincerDebut(e.clientX, e.clientY);
-    pincerPendant((pince?.facteur ?? 1) * Math.exp(-e.deltaY * 0.01));
-    clearTimeout(finMolette);
-    finMolette = window.setTimeout(pincerFin, 160);
-  }, { passive: false });
-
   let largeurVue = 0;
   let minuteurTaille = 0;
   const surTaille = new ResizeObserver(() => {
@@ -348,7 +329,6 @@ export function creerLecteur(o: OptionsLecteur): Lecteur {
     surTaille.disconnect();
     cancelAnimationFrame(rafScroll);
     clearTimeout(minuteurTaille);
-    clearTimeout(finMolette);
     for (const n of [...dessinees.keys()]) liberer(n);
     const f = fermerDoc;
     doc = null;

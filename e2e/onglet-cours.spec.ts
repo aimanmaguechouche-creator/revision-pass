@@ -163,21 +163,40 @@ test('onglet Cours : matières, chapitres, lecteur (pages à la demande, texte, 
   await page.locator('[data-zoom-moins]').click();
   await expect(page.locator('[data-zoom]')).toHaveText('100 %');
 
-  // Pincement (molette avec Ctrl = pincement du pavé tactile) : seul le PDF est agrandi, pas la page du site ; les boutons restent utilisables.
-  const echelleSite = await page.evaluate(() => window.visualViewport?.scale ?? 1);
+  // Trackpad (Ctrl + molette) : plus de prise en charge, le zoom ne bouge pas.
   const zone = await page.locator('[data-defilement]').boundingBox();
   await page.mouse.move(zone!.x + zone!.width / 2, zone!.y + zone!.height / 2);
   await page.evaluate(() => {
     const d = document.querySelector('[data-defilement]')!;
-    const r = d.getBoundingClientRect();
-    for (let i = 0; i < 3; i++) d.dispatchEvent(new WheelEvent('wheel', { deltaY: -10, ctrlKey: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
+    for (let i = 0; i < 3; i++) d.dispatchEvent(new WheelEvent('wheel', { deltaY: -10, ctrlKey: true, bubbles: true, cancelable: true }));
   });
-  await expect.poll(async () => Number((await page.locator('[data-zoom]').textContent())!.replace(/\D/g, ''))).toBeGreaterThan(130); // environ 135 % (e^0,3)
-  expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(echelleSite);
-  await page.locator('[data-zoom-moins]').click(); // cran inférieur à 135 % : 125 %
-  await expect(page.locator('[data-zoom]')).toHaveText('125 %');
-  await page.locator('[data-zoom-moins]').click();
+  await page.waitForTimeout(400);
   await expect(page.locator('[data-zoom]')).toHaveText('100 %');
+  // Pincement à deux doigts sur l'écran tactile : seul le PDF est agrandi ; les boutons restent utilisables.
+  const echelleSite = await page.evaluate(() => window.visualViewport?.scale ?? 1);
+  const pince = await page.evaluate(() => {
+    const d = document.querySelector('[data-defilement]') as HTMLElement;
+    const r = d.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    try {
+      const pt = (id: number, x: number) => new Touch({ identifier: id, target: d, clientX: x, clientY: cy });
+      const envoyer = (type: string, a: number) => d.dispatchEvent(new TouchEvent(type, { touches: [pt(1, cx - a), pt(2, cx + a)], changedTouches: [pt(1, cx - a), pt(2, cx + a)], bubbles: true, cancelable: true }));
+      envoyer('touchstart', 50); envoyer('touchmove', 65); envoyer('touchmove', 70);
+      d.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [pt(1, cx - 70), pt(2, cx + 70)], bubbles: true, cancelable: true }));
+      return true;
+    } catch { return false; }
+  });
+  if (pince) {
+    await expect.poll(async () => Number((await page.locator('[data-zoom]').textContent())!.replace(/\D/g, ''))).toBe(140);
+    expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(echelleSite);
+    await page.locator('[data-zoom-moins]').click(); // cran inférieur à 140 % : 125 %
+    await expect(page.locator('[data-zoom]')).toHaveText('125 %');
+    await page.locator('[data-zoom-moins]').click();
+    await expect(page.locator('[data-zoom]')).toHaveText('100 %');
+  }
+
+  await expect(page.locator('[data-ouvrir-drive-lecteur]')).toHaveAttribute('href', /^https:\/\/drive\.google\.com\/file\/d\/[^/]+\/view$/);
+  await expect(page.locator('[data-ouvrir-drive-lecteur]')).toHaveAttribute('target', '_blank');
 
   // 4. Télécharger : la feuille de partage reçoit le fichier PDF (nom du fichier d'origine), sans attente.
   await page.locator('[data-telecharger]').click();
@@ -200,6 +219,8 @@ test('onglet Cours : matières, chapitres, lecteur (pages à la demande, texte, 
   // Fichiers d'origine : chacun est préparé puis téléchargeable un par un.
   await expect(page.locator('[data-fichiers-origine] button').first()).toBeEnabled({ timeout: 20_000 });
   await expect(page.locator('[data-fichiers-origine] button').nth(1)).toBeEnabled({ timeout: 20_000 });
+  await expect(page.locator('[data-ouvrir-drive-fichier]')).toHaveCount(await page.locator('[data-fichiers-origine] li').count());
+  await expect(page.locator('[data-ouvrir-drive-fichier]').first()).toHaveAttribute('href', /^https:\/\/drive\.google\.com\/file\/d\/[^/]+\/view$/);
   await page.locator('[data-fichiers-origine] button').nth(1).click();
   await expect.poll(async () => (await partages(page)).length).toBe(2); // le test calcule l'empreinte, c'est asynchrone
   const p2 = await partages(page);

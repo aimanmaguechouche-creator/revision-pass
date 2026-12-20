@@ -216,7 +216,8 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
       const boutons = origine.map((f) => {
         const b = h('button', { class: 'bouton petit', type: 'button', disabled: true, 'data-telecharger-fichier': f.id, 'aria-label': `Télécharger « ${f.nom} »` }, icone('Download', 15), 'Préparation…');
         b.addEventListener('click', () => { const fichier = pret.get(f.id); if (fichier) void partager(fichier); });
-        liste.append(h('li', {}, h('span', { class: 'fichier-nom' }, f.nom), b));
+        const d = h('a', { class: 'bouton petit', href: lienDrive(f.drive), target: '_blank', rel: 'noopener noreferrer', 'data-ouvrir-drive-fichier': f.id }, icone('ExternalLink', 15), 'Ouvrir dans le Drive');
+        liste.append(h('li', {}, h('span', { class: 'fichier-nom' }, f.nom), b, d));
         return b;
       });
       void (async () => {
@@ -271,7 +272,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
         if (!vivant) return;
         const { creerLecteur } = await import('./lecteur');
         if (!vivant) return;
-        const l = creerLecteur({ octets: pdf.octets, nomFichier: nomTelechargement(f), page: r.page, debutBarre: debut() });
+        const l = creerLecteur({ octets: pdf.octets, nomFichier: nomTelechargement(f), page: r.page, debutBarre: debut(), lienDrive: lienDrive(f.drive) });
         zone.replaceChildren(l.element);
         lect = l;
         await l.ouvrir();
