@@ -22,11 +22,12 @@ describe('matière : sections et chapitres', () => {
     expect(s[0]!.titre).toBeNull();
     expect(s[0]!.chapitres.map((c) => c.numero)).toEqual([1, 3]);
   });
-  it('la reproduction est séparée en deux sections (une seule moyenne : section 3) ; une section vide n\'est pas affichée', () => {
+  it('la reproduction et l\'embryologie sont une seule liste « Reproduction » (décision du 21/12/2026, il n\'y a que 8 matières)', () => {
     const l = [chapitre(1, 'Gamétogenèse', {}, 'reproduction'), chapitre(2, 'Embryologie : la gastrulation', {}, 'reproduction'), chapitre(3, 'Cycle féminin', {}, 'reproduction')];
-    expect(sectionsDeMatiere('reproduction', l).map((s) => [s.titre, s.chapitres.map((c) => c.numero)])).toEqual([['Biologie de la reproduction', [1, 3]], ['Embryologie', [2]]]);
-    expect(sectionsDeMatiere('reproduction', [l[0]!]).map((s) => s.titre)).toEqual(['Biologie de la reproduction']);
-    expect(sectionsDeMatiere('reproduction', [])).toEqual([]);
+    const s = sectionsDeMatiere('reproduction', l);
+    expect(s).toHaveLength(1);
+    expect(s[0]!.titre).toBeNull();
+    expect(s[0]!.chapitres.map((c) => c.numero)).toEqual([1, 2, 3]);
   });
   it('un chapitre en un seul document s\'ouvre dans le lecteur, un chapitre en plusieurs parties sur sa page', () => {
     const seul = chapitre(3, 'Seul');

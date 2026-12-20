@@ -4,7 +4,6 @@
 import { estEditionCourante, type Chapitre, type FichierSuivi } from './chapitres';
 import { indicesDuNom } from './fiches';
 import { matiere, type IdMatiere } from './matieres';
-import { sansAccents } from './reglages';
 import type { RouteCours } from './routes';
 
 export const sansExtension = (nom: string): string => nom.replace(/\.[A-Za-z0-9]{2,5}$/, '');
@@ -28,14 +27,10 @@ export function nomLisible(f: FichierSuivi): string {
 export const chapitresDe = (chapitres: Chapitre[], id: IdMatiere): Chapitre[] => chapitres.filter((c) => c.matiere === id).sort((a, b) => a.numero - b.numero);
 
 export interface Section { titre: string | null; chapitres: Chapitre[] }
-// La matière 2.4 est séparée en deux sections (section 3) ; elle garde une seule moyenne. Les autres n'ont qu'une liste.
-// Règle provisoire : un chapitre dont le titre parle d'embryologie va dans « Embryologie », les autres dans « Biologie de la reproduction ».
+// Une seule liste par matière : la reproduction et l'embryologie sont réunies dans « Reproduction » (décision du 21/12/2026,
+// qui remplace la séparation en deux sections de la section 3 : il n'y a que 8 matières).
 export function sectionsDeMatiere(id: IdMatiere, chapitres: Chapitre[]): Section[] {
-  const liste = chapitresDe(chapitres, id);
-  if (id !== 'reproduction') return [{ titre: null, chapitres: liste }];
-  const embryo = liste.filter((c) => /embryo/.test(sansAccents(c.titre)));
-  const repro = liste.filter((c) => !embryo.includes(c));
-  return [{ titre: 'Biologie de la reproduction', chapitres: repro }, { titre: 'Embryologie', chapitres: embryo }].filter((s) => s.chapitres.length);
+  return [{ titre: null, chapitres: chapitresDe(chapitres, id) }];
 }
 
 // Un chapitre en un seul document et une seule partie s'ouvre directement dans le lecteur (section 7.3) ; sinon, sa page.
