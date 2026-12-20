@@ -5,23 +5,51 @@ const ESSENTIEL = __ESSENTIEL__;
 const RESTE = __RESTE__;
 const MODE = '__MODE__';
 
+// Toujours depuis le serveur, jamais la copie gardée par le navigateur : GitHub Pages autorise 10 minutes de cache, et une
+// ancienne page d'accueil mise dans le cache de la nouvelle version appelait un programme effacé (écran noir, 21/12/2026).
+const frais = (url) => new Request(url, { cache: 'reload' });
+// Programmes appelés par une page d'accueil (« ./assets/index-….js »).
+const scriptsDe = (html) => [...html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map((m) => './' + m[1].replace(/^\.?\//, ''));
+
+// Version active cassée : sa page d'accueil appelle un programme absent de son cache (il ne s'ouvre plus du tout).
+async function versionActiveCassee() {
+  for (const nom of await caches.keys()) {
+    if (!nom.startsWith(PREFIXE_CACHE) || nom === CACHE) continue;
+    const ancien = await caches.open(nom);
+    const accueil = await ancien.match('./');
+    if (!accueil) continue;
+    for (const s of scriptsDe(await accueil.text())) if (!(await ancien.match(s))) return true;
+  }
+  return false;
+}
+
 self.addEventListener('install', (event) => {
   // Le minimum pour ouvrir le site : si cette étape échoue, l'installation échoue et l'ancienne version reste.
   // Le reste se met en cache ensuite, sans jamais faire échouer l'installation (coupure du Wi-Fi possible).
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE);
-      await cache.addAll(ESSENTIEL);
+      await cache.addAll(ESSENTIEL.map(frais));
+      // Contrôle : la page d'accueil gardée appelle bien les programmes de CETTE version (publication à moitié faite :
+      // installation refusée, l'ancienne version reste et la mise à jour sera retentée).
+      for (const page of ['./', './index.html']) {
+        const r = await cache.match(page);
+        if (!r) continue;
+        for (const s of scriptsDe(await r.text())) if (!ESSENTIEL.includes(s)) throw new Error(`page d'accueil d'une autre version : ${s}`);
+      }
       for (const url of RESTE) {
         try {
-          await cache.add(url);
+          await cache.add(frais(url));
         } catch {
           /* sera repris à la prochaine ouverture */
         }
       }
+      // Pas de skipWaiting automatique : la nouvelle version n'est activée que par le bandeau « Nouvelle version disponible ».
+      // Sauf si la version active ne peut plus s'ouvrir (bandeau impossible à toucher) : la réparation s'active d'elle-même.
+      // Les données (base de l'iPad, stockage local) ne sont jamais touchées : seuls les caches de programmes changent.
+      if (await versionActiveCassee()) await self.skipWaiting();
     })(),
   );
-  // Pas de skipWaiting automatique : la nouvelle version n'est activée que par le bandeau « Nouvelle version disponible ».
 });
 
 self.addEventListener('message', (event) => {
