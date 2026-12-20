@@ -90,7 +90,7 @@ const segments = (pos: number[]): { debut: number; fin: number }[] => {
 // Parties d'une édition, par le CONTENU des pages (section 6.5 bis) : chaque page d'un fichier est rattachée au premier fichier
 // (dans l'ordre d'arrivée) qui la contient. Ainsi, des fichiers cumulatifs (chaque fichier reprend les précédents) comme des
 // fichiers séparés (un fichier par partie, numéroté à partir de 1) donnent les bonnes plages ; les numéros imprimés ne servent pas.
-function partiesDUneEdition(fichiers: FichierSuivi[], edition: string): { parties: PartieChapitre[]; doc: FichierSuivi; remplaces: string[]; aVerifier: string[]; total: number | null; fin: boolean } {
+function partiesDUneEdition(fichiers: FichierSuivi[], edition: string): { parties: PartieChapitre[]; doc: FichierSuivi; remplaces: string[]; aVerifier: string[]; total: number | null; fin: boolean; atteinte: number } {
   const lus = [...fichiers].sort(comparer).map(lirePagesDe);
   const aVerifier: string[] = [];
   // Origine de chaque page de chaque fichier : l'indice du premier fichier (parmi `parmi`) qui la contient ; null sans texte.
@@ -145,13 +145,30 @@ function partiesDUneEdition(fichiers: FichierSuivi[], edition: string): { partie
     // Seulement s'il y a quelque chose à comparer : une fiche courte en un seul fichier n'a aucune page « déjà vue » à chercher.
     if (lus.length > 1 && o.length - debut > 0 && lisibles < (o.length - debut) / 2) aVerifier.push(`${l.f.nom} : peu de pages avec du texte, impossible de reconnaître les pages déjà vues : plages à vérifier`);
   });
+  // Règle de l'utilisateur (21/12/2026) : un fichier d'une autre partie qui a exactement les mêmes pages qu'une partie déjà
+  // arrivée, sans aucune page nouvelle (« Partie2sur2 » = « Partie1sur2 » actualisé, passages en bleu), est la nouvelle
+  // version de cette partie : le numéro le plus haut est gardé, l'ancien est remplacé. Les passages bleus : étape 16.
+  const fusionnes: number[] = [];
+  lus.forEach((l, i) => {
+    const g = groupe(i);
+    const o = origines[i]!.slice(l.f.couverture ? 1 : 0);
+    if (!o.length || o.some((x) => x === null || groupe(x) === g) || lus.some((_, j) => j !== i && groupe(j) === g)) return;
+    const autres = new Set(o.map((x) => groupe(x!)));
+    if (autres.size !== 1) return;
+    const cible = [...autres][0]!;
+    const taille = Math.max(...lus.map((x, j) => (j !== i && groupe(j) === cible ? x.sigs.length - (x.f.couverture ? 1 : 0) : 0)));
+    if (o.length !== taille) return; // pas les mêmes pages (moins ou plus) : règle habituelle
+    partieDe[i] = cible === 0 ? null : cible;
+    fusionnes.push(i);
+  });
   // Document de chaque partie : son fichier le plus complet (le plus récent à longueur égale). Sans numéros : un seul document.
   const groupes = new Map<number, number[]>();
   lus.forEach((_, i) => { const k = groupe(i); groupes.set(k, [...(groupes.get(k) ?? []), i]); });
   const docs = [...groupes.values()].map((g) => g.reduce((a, b) => {
     const [x, y] = [lus[a]!.f, lus[b]!.f];
     const d = (y.pages?.length ?? 0) - (x.pages?.length ?? 0);
-    return d > 0 || (d === 0 && y.modifie >= x.modifie) ? b : a;
+    const n = (y.identification!.partie.n ?? 0) - (x.identification!.partie.n ?? 0); // à longueur égale : le numéro le plus haut
+    return d > 0 || (d === 0 && (n > 0 || (n === 0 && y.modifie >= x.modifie))) ? b : a;
   }));
   // Pages apportées par chaque fichier, situées dans le document qui les contient (la version la plus complète).
   const apport = new Map<number, { doc: number; pos: number[] }>();
@@ -206,7 +223,9 @@ function partiesDUneEdition(fichiers: FichierSuivi[], edition: string): { partie
   const total = Math.max(0, ...lus.map((l) => l.f.identification!.partie.total ?? 0)) || null;
   // « FIN » termine le chapitre seulement sans numéro de partie (« partie 2 FIN » termine la partie 2, d'autres peuvent suivre).
   const fin = lus.some((l) => l.f.identification!.partie.fin && l.f.identification!.partie.n === null);
-  return { parties, doc, remplaces, aVerifier, total, fin };
+  // La partie annoncée par un fichier gardé comme nouvelle version (« 2sur2 ») est arrivée : la fiche n'est pas « incomplète ».
+  const atteinte = Math.max(0, ...fusionnes.map((i) => lus[i]!.f.identification!.partie.n ?? 0));
+  return { parties, doc, remplaces, aVerifier, total, fin, atteinte };
 }
 
 export function construireChapitres(fichiers: FichierSuivi[]): Chapitre[] {
@@ -227,7 +246,7 @@ export function construireChapitres(fichiers: FichierSuivi[]): Chapitre[] {
     for (const ed of [...parEdition].reverse()) for (const n of new Set(ed.parties.map((p) => p.n))) parties.set(n, ed.parties.filter((p) => p.n === n));
     const total = Math.max(0, ...parEdition.map((x) => x.total ?? 0)) || null;
     const fin = parEdition.some((x) => x.fin);
-    const maxN = Math.max(0, ...parties.keys());
+    const maxN = Math.max(0, ...parties.keys(), ...parEdition.map((x) => x.atteinte));
     const incomplete = fin ? false : total !== null ? maxN < total : null;
     chapitres.push({
       cle,

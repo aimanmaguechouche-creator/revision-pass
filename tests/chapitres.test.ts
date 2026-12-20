@@ -115,6 +115,20 @@ describe('chapitre en plusieurs parties', () => {
     const p2b = avec('b', '2sur2', [...texte.slice(0, 3), image(4), ...texte.slice(3), tapee(8, 'n8'), tapee(9, 'n9')]);
     expect(sommaire(construireChapitres([p1b, p2b])[0]!)).toBe('Partie 1 : p. 2-8 · Partie 2 : p. 9-10');
   });
+  it('« Partie2sur2 » avec exactement les mêmes pages que « Partie1sur2 » (actualisation, passages bleus) : le numéro le plus haut est gardé, l\'autre remplacé, ni « À vérifier » ni « incomplète »', () => {
+    const avec = (id: string, partie: string, modifie: string): FichierSuivi => {
+      const f = suivi(id, `FC actu 03 Chap Partie${partie}.pdf`, 6, { partie, modifie });
+      return { ...f, pages: analyserPages([couverture({ numero: 3, titre: 'Chapitre fictif', partie }), ...Array.from({ length: 6 }, (_, i) => tapee(i + 1, `t${i}`))]) };
+    };
+    // Le « 2sur2 » gagne même s'il est plus ancien sur le Drive : c'est le numéro qui décide.
+    const ch = construireChapitres([avec('b', '2sur2', '2027-01-01T00:00:00Z'), avec('a', '1sur2', '2027-01-05T00:00:00Z')])[0]!;
+    expect(sommaire(ch)).toBe('Partie 1 : p. 2-7');
+    expect(ch.parties.map((p) => [p.fichier, p.document])).toEqual([['b', 'b']]);
+    expect(ch.remplaces).toEqual(['a']);
+    expect(ch.aVerifier).toEqual([]);
+    expect(ch.incomplete).toBe(false);
+    expect(ch.document.fichier).toBe('b');
+  });
   it('un seul fichier : une partie en deux morceaux (« pages 14 à 20 + 24 à 31 ») ; une page seule s\'écrit « p. 10 »', () => {
     const f = suivi('c', 'FC actu 2 - Chap.pdf', 35);
     const ch = construireChapitres([{ ...f, identification: { ...f.identification!, plages: [{ n: 1, debut: 2, fin: 10 }, { n: 2, debut: 11, fin: 12 }, { n: 2, debut: 15, fin: 20 }, { n: 3, debut: 13, fin: 14 }, { n: 4, debut: 21, fin: 21 }] } }])[0]!;
