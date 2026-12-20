@@ -162,7 +162,7 @@ test.describe('réglages', () => {
 
   test('affiche le numéro et la date de la version', async ({ page }) => {
     await page.goto('/#/reglages/diagnostic');
-    await expect(page.locator('[data-reglage="version"]')).toContainText(/Version 0\.1\.0 du \d\d\/\d\d\/\d{4}/);
+    await expect(page.locator('[data-reglage="version"]')).toContainText(/Version 0\.1\.0 du \d\d\/\d\d\/\d{4} à \d\d:\d\d \([0-9a-z]{7}\)/);
     await expect(page.locator('.reglages-version')).toContainText('Version 0.1.0');
   });
 });

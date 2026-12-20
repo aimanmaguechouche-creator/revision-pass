@@ -388,6 +388,22 @@ describe('vérification du Drive et rangement des fiches', () => {
     await r.verifier();
     expect(m.telecharges).toEqual([]);
   });
+  it('règles 5 : une fiche rangée dont le titre enregistré contient la légende « Tombé une fois… » est relue une fois, les autres non', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('a', 'FC actu 4 - Chapitre fictif.pdf', fichier(4, 3), { md5: 'A' });
+    m.ajouter('b', 'FC actu 5 - Chapitre fictif.pdf', fichier(5, 3), { md5: 'B' });
+    await r.verifier();
+    const titre = m.store.get('a')!.identification!.titre;
+    m.store.set('a', { ...m.store.get('a')!, regles: 4, identification: { ...m.store.get('a')!.identification!, titre: `${titre} \u25A1 Tombé une fois au concours` } });
+    m.store.set('b', { ...m.store.get('b')!, regles: 4 });
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect(m.telecharges).toEqual(['a']);
+    expect(m.store.get('a')).toMatchObject({ identification: { titre }, regles: REGLES });
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect(m.telecharges).toEqual([]);
+  });
   it('version de test : aucune copie d\'archive', async () => {
     const { m, d } = mondeDrive();
     d.archiver = null;

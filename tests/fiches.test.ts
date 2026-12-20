@@ -211,4 +211,20 @@ describe('première page en plusieurs lignes (vrais fichiers de biologie cellula
     expect(c.plages).toEqual([{ n: 1, debut: 1, fin: 13 }, { n: 2, debut: 14, fin: 20 }, { n: 2, debut: 24, fin: 31 }]);
     expect(c.titre).toBe('Titre fictif sur deux lignes');
   });
+  it('biostatistique : la légende de la première page (« Tombé une fois… », carrés vides) n\'entre jamais dans le titre', () => {
+    const base = ['2025-2026', 'Matière fictive', 'Fiche de cours n°3', 'Titre fictif des tests', 'et des choses'];
+    const attendu = { numero: 3, titre: 'Titre fictif des tests et des choses' };
+    expect(lireCouverture([...base, '□ Tombé une fois au concours', '□ Tombé deux fois au concours'])).toMatchObject(attendu);
+    expect(lireCouverture([...base, 'Tombé une fois au concours \u25A1', '\uF0A8 Tombé deux fois au concours'])).toMatchObject(attendu);
+    expect(lireCouverture(['2025-2026', 'Fiche de cours n°3', 'Titre fictif des tests', '\u25A1 Tombé une fois au concours \u25A1 Tombé deux fois au concours', 'Partie 1'])).toMatchObject({ titre: 'Titre fictif des tests' });
+    // la légende sur la ligne du titre : le titre reste
+    expect(lireCouverture(['2025-2026', 'Fiche de cours n°3', 'Titre fictif des tests \u25A1 Tombé une fois au concours \u25A1 Tombé deux fois au concours']).titre).toBe('Titre fictif des tests');
+    // légende avant le titre
+    expect(lireCouverture(['2025-2026', 'Fiche de cours n°3', '\u25A1 Tombé une fois au concours', 'Titre fictif des tests']).titre).toBe('Titre fictif des tests');
+  });
+  it('la reconnaissance ne change pas (numéro, partie, plages) et un titre de Gemini est nettoyé de même', () => {
+    const c = lireCouverture(['2025-2026', 'Fiche de cours n°3', 'Partie 1 (pages 1 à 5)', 'Titre fictif', '□ Tombé une fois au concours']);
+    expect(c).toMatchObject({ reconnue: true, numero: 3, titre: 'Titre fictif', plages: [{ n: 1, debut: 1, fin: 5 }] });
+    expect(couvertureDepuisGemini({ couverture: true, fin: false, plages: [], numero: 3, partie: null, total: null, titre: 'Titre fictif □ Tombé deux fois au concours', matiere: null, edition: '2025-2026' }, 10)?.titre).toBe('Titre fictif');
+  });
 });

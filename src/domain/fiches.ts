@@ -80,6 +80,11 @@ const BRUIT: RegExp[] = [
 ];
 const sansBruit = (x: string): string => BRUIT.reduce((t, r) => t.replace(r, ' '), sansExposants(x)).replace(/\s+/g, ' ').trim();
 const PAS_UN_TITRE = /supm[ée]dical|t[ée]l\s*:|fiche\s+de\s+cours|notion\s+tomb|^[µμ]/i;
+// Légende de la première page (« Tombé une fois au concours », « Tombé deux fois au concours », précédée de carrés vides) :
+// jamais dans un titre. Les carrés sortent selon la police : formes géométriques, cases à cocher, zone privée, caractère de remplacement.
+const LEGENDE = /(?:notions?\s+)?tomb[ée]e?s?\s+(?:une|deux|trois|quatre|\d+)\s+fois(?:\s+au\s+concours)?/giu;
+const CARRES = /[\u25A0-\u25FF\u2610-\u2612\u2750\u2751\uFFFD\uE000-\uF8FF]/gu;
+export const sansLegende = (x: string): string => x.replace(LEGENDE, ' ').replace(CARRES, ' ').replace(/\s+/g, ' ').trim();
 // Candidat au titre : sans bruit, avec au moins un mot de 4 lettres. « titre » finit par « : » quand c'est un intitulé à compléter.
 function candidat(x: string): { titre: string; suite: boolean } | null {
   if (PAS_UN_TITRE.test(x)) return null;
@@ -104,9 +109,10 @@ export function lireCouverture(lignes: string[]): Couverture {
     const apres = /fiche\s+de\s+cours\s*n\s*[°o]?\s*\d+(.*)$/i.exec(l[iFiche]!)?.[1] ?? '';
     const morceaux: string[] = [];
     for (const brute of [apres, ...l.slice(iFiche + 1)]) {
-      const x = sansExposants(brute);
+      const x = sansLegende(sansExposants(brute));
+      const legendeSeule = x !== sansExposants(brute) && !/\p{L}{4,}/u.test(x);
       if (PLAGE.test(x) || /^pages?\s*\d/i.test(x)) continue;
-      if (PAS_UN_TITRE.test(x)) { if (morceaux.length) break; continue; }
+      if (legendeSeule || PAS_UN_TITRE.test(x)) { if (morceaux.length) break; continue; }
       const marque = MARQUE_PARTIE.exec(x);
       const ligne = marque ? x.slice(0, marque.index) : x;
       const cand = candidat(ligne);
@@ -202,7 +208,8 @@ export function couvertureDepuisGemini(o: unknown, nbPages: number): Couverture 
   const numero = ent(r.numero, 99);
   const partie = ent(r.partie, 20);
   const total = ent(r.total, 20);
-  const titre = txt(r.titre);
+  const titreBrut = txt(r.titre);
+  const titre = typeof titreBrut === 'string' ? sansLegende(titreBrut) || null : titreBrut;
   const matiere = txt(r.matiere ?? null);
   let edition = txt(r.edition);
   if ([numero, partie, total, titre, matiere, edition].includes(undefined)) return null;
