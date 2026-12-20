@@ -128,6 +128,7 @@ export class Rangement {
       for (const f of autres) if (!parDrive.get(f.id)?.confirme) doublons.set(f.id, principal!);
     }
     const aRevoir = stockes.filter((s) => s.disparu === null && vus.has(s.drive) && (s.statut === 'attente-gemini' || s.statut === 'a-lire' || (s.statut === 'autre' && !s.confirme && (s.genre === 'fiche' || s.genre === 'fond'))
+      || (s.statut === 'autre' && s.raison === 'pas un PDF' && (s.regles ?? 1) < 5) // fichiers non-PDF vus avant les vidéos : reclassés une fois
       || (aRelire(s) && (!s.confirme || (s.genre === 'fiche' && s.statut === 'range')))));
     const candidats: { f: FichierDrive; ancien: FichierSuivi | null }[] = [
       ...ecart.nouveaux.map((l) => ({ f: vus.get(l.id)!, ancien: null })),
@@ -172,6 +173,9 @@ export class Rangement {
       genre: 'autre', matiere: null, annee: null, statut: 'autre', raison: null, identification: null, confirme: false, lecture: null, modele: null, pages: null,
       couverture: false, disparu: null, archive: ancien?.archive ?? null, anciennes: ancien?.anciennes ?? [], ajoute: ancien?.ajoute ?? this.d.horloge(),
       regles: REGLES,
+      // Ce que j'ai saisi moi-même (nom lisible, rattachement d'une vidéo) survit à toute relecture du Drive.
+      ...(ancien?.nomAffiche !== undefined ? { nomAffiche: ancien.nomAffiche } : {}),
+      ...(ancien?.rattache !== undefined ? { rattache: ancien.rattache } : {}),
     };
   }
 

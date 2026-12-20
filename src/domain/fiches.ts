@@ -4,7 +4,7 @@ import { normaliser } from './pages';
 import type { Annee } from './matieres';
 import { ANNEE_COURANTE, ANNEE_PRECEDENTE, devinerMatiere, type IdMatiere } from './matieres';
 
-export type Genre = 'fiche' | 'fond' | 'annale' | 'qcm' | 'ebc' | 'seance' | 'autre';
+export type Genre = 'fiche' | 'fond' | 'annale' | 'qcm' | 'ebc' | 'seance' | 'video' | 'autre';
 export interface Partie { n: number | null; total: number | null; fin: boolean }
 export interface Plage { n: number; debut: number; fin: number }
 export interface IndicesNom { genre: Genre; numero: number | null; partie: Partie; titre: string | null; pages: { debut: number; fin: number } | null }
