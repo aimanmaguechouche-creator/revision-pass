@@ -414,6 +414,11 @@ export class Sauvegarde {
       r[f] = await this.lireEtVerifier(fichier.id, f);
     }
     const d = r as DonneesLues;
+    // Un fichier plus récent que la liste : l'autre appareil envoie en ce moment. Ce mélange porterait déjà son dernier numéro sans avoir sa fin,
+    // et l'envoi suivant l'écraserait sans question ni copie : rien n'est gardé, la lecture est refaite.
+    if (FICHIERS.some((f) => d[f].rev > (t.serie.revMax ?? 0)) && signature(await this.chercher(false)) !== signature(t)) {
+      throw new ErreurGoogle('passagere', 0, 'L\'autre appareil envoie sa sauvegarde en ce moment : la lecture sera refaite.');
+    }
     const incoherent = coherenceVersions(d.contenu, d.traits, d.progression);
     if (incoherent) throw new ErreurSauvegarde('abime', incoherent);
     return d;
