@@ -27,11 +27,15 @@ export const reglagesGeminiParDefaut = (): ReglagesGemini => ({
 
 // Modèles légers (« Flash-Lite ») : jamais pour écrire ou relire mes cartes (décision du 22/12/2026), seulement pour la lecture des pages.
 export const estLeger = (id: string): boolean => /(^|[-_\s])lite\b/i.test(id);
-export const modelesPourCartes = (r: ReglagesGemini): ModeleClasse[] => r.classement.filter((m) => !estLeger(m.id));
+// `principaux` : seulement les modèles du niveau de départ des flashcards (principal, sauf si je l'ai réglé plus bas). Les autres ne servent qu'avec mon accord.
+export const modelesPourCartes = (r: ReglagesGemini, principaux = false): ModeleClasse[] => r.classement.filter((m) => !estLeger(m.id) && (!principaux || m.niveau <= r.depart.flashcards));
 
 const cle = (t: string): string => sansAccents(t).replace(/^models\//, '').replace(/[\s_]+/g, '-');
 export const trouver = (p: ModelePrefere, dispo: ModeleDispo[]): ModeleDispo | undefined =>
   dispo.find((m) => p.noms.some((n) => cle(n) === cle(m.id) || cle(n) === cle(m.nom)));
+// Nom affiché d'un modèle, même quand la liste de Google n'est pas encore chargée (carte écrite par un modèle retiré depuis : son identifiant).
+export const nomModele = (id: string, dispo: ModeleDispo[]): string =>
+  dispo.find((m) => m.id === id)?.nom ?? [...TEXTE_PREFERES, ...VOIX_PREFERES].find((p) => p.noms.some((n) => cle(n) === cle(id)))?.noms[0] ?? id;
 // Ne garder que les modèles qui savent générer du contenu (ou converser en direct, pour la liste « conversation »).
 export const genereDuContenu = (m: ModeleDispo): boolean => m.methodes.includes('generateContent');
 

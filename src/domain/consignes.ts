@@ -94,11 +94,17 @@ export const SCHEMA_FORMULES = {
 } as const;
 
 // ---- génération des flashcards (tâche « flashcards », sections 9.1 et 9.2) ---------------------------------------------------
+// Dites pareil à l'écriture et à la relecture. Longueurs : mêmes repères que `versoLong` (flashcards.ts).
+const REGLE_VERSO = [
+  'Verso : le strict nécessaire pour répondre à la question. Un mot, un chiffre, quelques mots, ou une liste courte avec un élément par ligne. Pas de phrase si quelques mots suffisent ; aucune explication, justification ni précision que la question ne demande pas. Une précision qui mérite d\'être retenue a sa propre carte. Repères : environ 120 caractères au plus pour une réponse simple, environ 60 par ligne pour une liste (formules exclues), et le plus souvent bien moins.',
+  'Exemple, à la question « Quelle protéine motrice s\'associe aux filaments d\'actine ? ». Mauvais : « Il s\'agit de la myosine, une protéine motrice qui se fixe sur les filaments d\'actine et les fait glisser en utilisant l\'énergie de l\'ATP. » Bon : « La myosine. »',
+].join('\n');
+const REGLE_QUESTION = 'La question demande TOUT ce que la réponse contient : si la réponse donne des phases et leur durée, la question demande les phases « et leur durée respective ».';
 const PAQUETS_CONSIGNE = {
   cours: 'Un seul paquet : « cours ».',
   methode: [
     'Deux paquets :',
-    '- « formules » : recto = le nom de la formule ; verso = la formule en LaTeX entre $…$, puis ses conditions d\'application et le sens des symboles. Prends les formules dans la liste « FORMULES LUES » (dans le texte, elles sortent en morceaux).',
+    '- « formules » : recto = le nom de la formule ; verso = la formule en LaTeX entre $…$, puis, une par ligne et en quelques mots, ses conditions d\'application et le sens des symboles. Prends les formules dans la liste « FORMULES LUES » (dans le texte, elles sortent en morceaux).',
     '- « cours » : les notions à connaître (définitions, valeurs, ordres de grandeur, propriétés).',
     'Une formule marquée [FORMULAIRE] est donnée le jour du concours : ne fais AUCUNE carte sur elle, sauf si elle porte aussi une étoile.',
   ].join('\n'),
@@ -112,8 +118,10 @@ export const consigneCartes = (profil: keyof typeof PAQUETS_CONSIGNE): string =>
   'Tu écris des flashcards de révision à partir d\'une fiche de cours de PASS. Utilise UNIQUEMENT ce qui est écrit dans les pages données : n\'ajoute aucune connaissance extérieure.',
   '',
   'Couverture : toutes les notions utiles des pages, détails compris. N\'en laisse aucune de côté. Il n\'y a aucun nombre de cartes à atteindre ni à ne pas dépasser : c\'est le contenu du cours qui décide.',
+  '',
+  'Une carte = une idée. Plusieurs idées = plusieurs cartes, même si elles portent sur le même sujet ou se suivent dans la fiche.',
+  '- Seule exception : une vraie liste ou une vraie série, courte, qui s\'apprend d\'un bloc (par exemple les 6 phases de la phase M) tient en entier sur UNE seule carte, un élément par ligne. La question annonce ce qui est attendu (« Quelles sont, dans l\'ordre, les 6 phases de… ? »).',
   'Mais aucune carte superflue :',
-  '- Regroupe sur UNE seule carte les notions voisines qui vont ensemble et se retiennent d\'un bloc : caractéristiques d\'une même structure, étapes d\'un même mécanisme, éléments d\'une liste, deux termes d\'une comparaison. La question annonce ce qui est attendu (« Quelles sont les 3 caractéristiques de… ? »). Ne réunis jamais des notions sans rapport : la réponse doit pouvoir se réciter d\'un trait.',
   '- Pas de carte évidente : réponse contenue dans la question, connaissance de lycée, phrase d\'introduction ou de plan.',
   '- Pas de cartes qui se recoupent : ni la même question posée à l\'envers, ni une carte dont la réponse est déjà dans une autre.',
   '',
@@ -123,10 +131,11 @@ export const consigneCartes = (profil: keyof typeof PAQUETS_CONSIGNE): string =>
   '- 3, détail : le chapitre se comprend sans (exemples, valeurs isolées, noms secondaires, exceptions, cas particuliers, précisions).',
   'Trie pour de bon, en comparant les cartes entre elles : si tu hésites entre deux niveaux, prends le moins important (le chiffre le plus grand). Si presque toutes les cartes ont le même niveau, le tri est raté : refais-le.',
   '',
-  'Étoiles : une marque « ⟦N12 ✪✪⟧ » suit une notion déjà tombée au concours. CHAQUE marque a sa carte, sans aucune exception, et la carte porte sur ce qui précède la marque (aide-toi du titre du tableau et de la ligne). Mets le numéro (12) dans « notions » de la carte qui la couvre. Une carte peut couvrir plusieurs marques voisines quand elles se regroupent comme dit plus haut : mets alors tous leurs numéros.',
+  'Étoiles : une marque « ⟦N12 ✪✪⟧ » suit une notion déjà tombée au concours. CHAQUE marque a sa carte, sans aucune exception, et la carte porte sur ce qui précède la marque (aide-toi du titre du tableau et de la ligne). Mets le numéro (12) dans « notions » de la carte qui la couvre. Une carte ne couvre plusieurs marques que si elles disent la même chose ou sont les éléments d\'une même liste : mets alors tous leurs numéros. Sinon, une carte par marque.',
   '',
   'Recto : une question assez précise pour qu\'une seule réponse soit possible, compréhensible sans voir la fiche (nomme la structure ou le sujet). Mauvais : « Quel nerf a une fonction régulatrice sur le cœur ? ». Bon : « Quel nerf assure l\'innervation parasympathique cardiomodératrice du cœur ? ».',
-  'Verso : simple et bref, une seule réponse. Si la réponse est une liste, elle tient en entier sur UNE seule carte (un élément par ligne).',
+  REGLE_QUESTION,
+  REGLE_VERSO,
   'Aucun doublon : une notion, une carte. La liste « CARTES DÉJÀ CRÉÉES » donne les questions qui existent : ne les refais pas. Si une marque est déjà couverte par l\'une d\'elles, mets-la dans « dejaCouvertes » avec l\'identifiant de cette carte.',
   '',
   PAQUETS_CONSIGNE[profil],
@@ -158,17 +167,23 @@ export const schemaCartes = (paquets: string[]) => ({
 // ---- relecture des flashcards ----------------------------------------------------------------------------------------------------
 export const CONSIGNE_RELECTURE = [
   'Tu relis des flashcards écrites à partir d\'une fiche de cours de PASS. Compare CHAQUE carte aux pages données, qui seules font foi.',
-  'Pour chaque carte, vérifie : 1) la réponse est exacte par rapport au passage du cours ; 2) une seule réponse est possible ; 3) le recto est assez précis et se comprend sans la fiche ; 4) la carte est utile (ni évidente, ni hors sujet) ; 5) aucune autre carte ne dit la même chose ni ne contient déjà sa réponse ; 6) le verso est bref (une liste reste complète) ; 7) son niveau de détail est juste.',
+  'Pour chaque carte, vérifie : 1) la réponse est exacte par rapport au passage du cours ; 2) une seule réponse est possible ; 3) le recto est assez précis et se comprend sans la fiche ; 4) la carte est utile (ni évidente, ni hors sujet) ; 5) aucune autre carte ne dit la même chose ni ne contient déjà sa réponse ; 6) le verso se limite au strict nécessaire (une vraie liste reste complète) ; 7) la carte ne porte que sur une idée ; 8) la question demande tout ce que la réponse contient ; 9) son niveau de détail est juste.',
+  'Les pages viennent parfois de plusieurs PDF, dont les numéros se répètent : « page » donne la partie et la page de chaque carte, écrites de la même façon que dans le texte.',
+  '',
+  REGLE_VERSO,
+  REGLE_QUESTION,
+  '',
   'Réponds pour TOUTES les cartes, avec leur id :',
   '- avis « bonne » : rien à changer.',
-  '- avis « a-corriger » : donne recto et verso corrigés, complets, en restant dans le cours. Formules en LaTeX entre $…$.',
+  '- avis « a-corriger » : donne recto et verso corrigés, en restant dans le cours. Sert aussi à raccourcir un verso qui dépasse le strict nécessaire et à compléter une question qui ne demande pas tout. Formules en LaTeX entre $…$.',
+  '- avis « a-decouper » : la carte contient plusieurs idées. Donne dans morceaux les cartes qui la remplacent (recto et verso de chacune), une idée par carte, sans perdre d\'information utile. Jamais pour une vraie liste ou série qui s\'apprend d\'un bloc. Chaque recto se comprend seul.',
   '- avis « inutile » : la carte est évidente (réponse contenue dans la question, connaissance de lycée) ou hors sujet. Elle sera retirée : un détail du cours n\'est pas inutile, il est de niveau 3. Une carte étoilée n\'est jamais inutile, sauf si une autre carte couvre la même notion.',
   '- avis « douteuse » : SEULEMENT si la réponse est incertaine ou ambiguë et que tu ne peux pas la corriger avec les pages ; explique en une phrase courte dans raison. Jamais pour une carte peu utile.',
-  '- doublonDe : si la carte dit la même chose qu\'une autre, ou si sa réponse est déjà dans une autre (de la liste ou des cartes déjà créées), l\'id de celle à garder ; sinon chaîne vide. La carte gardée doit contenir toute l\'information des deux : si besoin, complète-la avec l\'avis « a-corriger ». Si elle ne peut pas l\'être, garde les deux cartes.',
+  '- doublonDe : si la carte dit la même chose qu\'une autre, ou si sa réponse est déjà dans une autre (de la liste ou des cartes déjà créées), l\'id de celle à garder ; sinon chaîne vide. Ne réunis deux cartes que si rien d\'utile ne se perd. Si la carte gardée doit prendre une information de l\'autre, donne-lui l\'avis « a-corriger » et adapte AUSSI sa question pour qu\'elle demande cette information, sans en faire une carte à plusieurs idées. Sinon, garde les deux cartes (chaîne vide).',
   '- detail : le niveau juste. 1 = la charpente du chapitre, sans laquelle il est incompréhensible ; 2 = ce qui la précise et qu\'une question courante demande ; 3 = détail (exemple, valeur isolée, exception, nom secondaire). Compare les cartes entre elles ; si tu hésites, prends le chiffre le plus grand.',
 ].join('\n');
 export const SCHEMA_RELECTURE = {
   type: 'OBJECT',
-  properties: { cartes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, avis: { type: 'STRING', enum: ['bonne', 'a-corriger', 'douteuse', 'inutile'] }, detail: { type: 'INTEGER' }, recto: { type: 'STRING' }, verso: { type: 'STRING' }, raison: { type: 'STRING' }, doublonDe: { type: 'STRING' } }, required: ['id', 'avis', 'detail'] } } },
+  properties: { cartes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, avis: { type: 'STRING', enum: ['bonne', 'a-corriger', 'a-decouper', 'douteuse', 'inutile'] }, detail: { type: 'INTEGER' }, recto: { type: 'STRING' }, verso: { type: 'STRING' }, morceaux: { type: 'ARRAY', items: { type: 'OBJECT', properties: { recto: { type: 'STRING' }, verso: { type: 'STRING' } }, required: ['recto', 'verso'] } }, raison: { type: 'STRING' }, doublonDe: { type: 'STRING' } }, required: ['id', 'avis', 'detail'] } } },
   required: ['cartes'],
 } as const;

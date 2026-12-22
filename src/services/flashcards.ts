@@ -105,6 +105,7 @@ export const generateur = new Generateur({
   peutTravailler: pretAGenerer,
   oublierPauses: () => gemini.oublierPauses(),
   modelesChoisis: () => modelesPourCartes(etatCours().reglagesGemini).length > 0,
+  principalChoisi: () => modelesPourCartes(etatCours().reglagesGemini, true).length > 0,
   horloge: () => Date.now(),
   nouvelId: () => crypto.randomUUID(),
   journal: consigner,
@@ -165,7 +166,7 @@ export async function demarrerFlashcards(): Promise<void> {
     notifier(); // le bouton « Générer » dépend de cet état
     if (p) reprendre();
   });
-  const gemini = (): string => `${etatCours().aCle} ${modelesPourCartes(etatCours().reglagesGemini).length > 0}`;
+  const gemini = (): string => `${etatCours().aCle} ${modelesPourCartes(etatCours().reglagesGemini).length > 0} ${modelesPourCartes(etatCours().reglagesGemini, true).length > 0}`;
   let avant = gemini();
   surChangementCours(() => {
     const g = gemini();

@@ -70,38 +70,48 @@ export interface Lot { partie: number; etape: number | null; edition: string; fi
 export interface Formule { nom: string; latex: string; formulaire: boolean; etoiles: number }
 // Ce que Gemini a lu sur l'image d'une page, gardé pour ne jamais refaire l'appel.
 export interface LecturePage { lignes: { texte: string; etoiles: number; retire: boolean }[] | null; formules: Formule[] | null }
-export type Appels = Record<Niveau, number>;
-export interface Bilan { date: number; pages: number; cartes: number; appels: Appels; parties: number[]; remplacees?: number }
+export type Appels = Record<Niveau, number>; // envoyés, réussis ou non
+export type ParModele = Record<string, { reussis: number; rates: number }>;
+export interface Bilan { date: number; pages: number; cartes: number; appels: Appels; modeles?: ParModele; parties: number[]; remplacees?: number } // modeles : absent des bilans d'avant le 22/12/2026
 export interface NotionManquante { cle: string; texte: string; etoiles: number; page: number; lot: Lot }
 export type EtapeTravail = 'cartes' | 'ciblee' | 'relecture';
 export interface Travail {
-  lots: Lot[]; // le premier est en cours
+  lots: Lot[]; // à écrire ; le premier est en cours. Vide : tout est écrit, il reste la relecture
+  ecrits?: Lot[]; // morceaux écrits et enregistrés, dont des cartes attendent la relecture (une seule, à la fin)
   total: number; // lots au départ (redécoupages compris)
   etape: EtapeTravail;
   essais: number; // générations ciblées déjà faites pour ce lot
-  parRelecture?: number; // cartes relues par appel, après une réponse coupée
+  parRelecture?: number; // cartes relues par appel, après une réponse coupée ou trop lente
+  moinsBon?: boolean; // « Continuer avec un modèle moins bon » : pour cette génération seulement
   appels: Appels;
+  modeles?: ParModele;
   cartes: number;
   pages: number;
   parties: number[];
   debut: number;
   anciennes?: string[]; // « Refaire les flashcards » : cartes à remplacer, gardées visibles jusqu'à la fin
   manquantesAvant?: NotionManquante[]; // rendues si la réécriture est abandonnée
+  pagesAvant?: string[]; // pages déjà traitées au départ de la réécriture (fichier, version, page)
   echecs?: number; // arrêts de suite sans avancer : les reprises automatiques s'espacent
   coupures?: number; // demandes de suite coupées parce que l'app a été quittée
   erreur: { code: string; message: string; reprise: number | null } | null;
 }
 // Arrêt passager : la génération repart toute seule (à l'heure notée dans « reprise », sinon dès que possible).
-export const estPassagere = (code: string): boolean => ['hors-ligne', 'session', 'incomplet', 'reseau', 'surcharge', 'delai', 'debit', 'interrompue'].includes(code);
+export const estPassagere = (code: string): boolean => ['hors-ligne', 'session', 'incomplet', 'reseau', 'surcharge', 'delai', 'debit', 'interrompue', 'plafond'].includes(code);
+// Les meilleurs modèles sont indisponibles : le choix « Attendre » ou « Continuer avec un modèle moins bon » a un sens (pas pour une panne de réseau).
+export const modelesIndisponibles = (code: string): boolean => ['attente', 'surcharge', 'delai', 'debit', 'plafond', 'sans-principal'].includes(code);
+// Appels ratés d'un chapitre pendant un jour de quota : au-delà, plus rien ne part tout seul avant la remise à zéro.
+export const RATES_PAR_JOUR = 6;
+export const ratesDuJour = (g: Generation, jour: string): number => (g.rates?.jour === jour ? g.rates.n : 0);
 // Arrêt parce qu'aucun modèle n'était choisi (avant le 22/12/2026, noté à tort comme une attente de quota jusqu'au lendemain).
 export const sansModele = (e: Travail['erreur'] | undefined): boolean => e?.code === 'sans-modele' || (e?.code === 'attente' && e.message.startsWith('Aucun modèle'));
-export interface Generation { id: string; matiere: IdMatiere; chapitre: number; faites: PageFaite[]; lectures: Record<string, LecturePage>; bilans: Bilan[]; manquantes: NotionManquante[]; travail: Travail | null }
+export interface Generation { id: string; matiere: IdMatiere; chapitre: number; faites: PageFaite[]; lectures: Record<string, LecturePage>; bilans: Bilan[]; manquantes: NotionManquante[]; travail: Travail | null; rates?: { jour: string; n: number } }
 export const generationVide = (m: IdMatiere, n: number): Generation => ({ id: cleChapitre(m, n), matiere: m, chapitre: n, faites: [], lectures: {}, bilans: [], manquantes: [], travail: null });
 export const cleLecture = (f: Pick<FichierSuivi, 'id' | 'md5'>, page: number): string => `${f.id}:${f.md5 ?? ''}:${page}`;
 
 // Pages d'une partie pas encore traitées (section 6.5 bis : les pages déjà traitées ne sont jamais renvoyées à Gemini). Une page est
 // reconnue par son contenu (fichiers cumulatifs) ; sans texte, par le même fichier, sinon par les pages qui l'entourent.
-export const TAILLE_LOT = 15;
+export const TAILLE_LOT = 20;
 export function lotsAFaire(c: Chapitre, fichiers: FichierSuivi[], g: Generation | null, partie: number | null = null): Lot[] {
   const faites = (g?.faites ?? []).filter((x) => !x.ancienne).map((x) => ({ ...x, set: x.sig ? new Set(x.sig.split(' ')) : null }));
   const groupes = new Map<string, Omit<Lot, 'pages'> & { pages: number[] }>(); // étapes d'une même partie dans le même fichier : un seul lot (moins d'appels)
@@ -131,7 +141,7 @@ export function lotsAFaire(c: Chapitre, fichiers: FichierSuivi[], g: Generation 
     else groupes.set(cle, { partie: p.n, etape: p.etape, edition: p.edition, fichier: f.id, md5: f.md5, pages: aFaire });
   }
   return [...groupes.values()].flatMap((g) => {
-    const taille = Math.ceil(g.pages.length / Math.ceil(g.pages.length / TAILLE_LOT)); // tranches égales (20 pages : 10 + 10, pas 15 + 5)
+    const taille = Math.ceil(g.pages.length / Math.ceil(g.pages.length / TAILLE_LOT)); // tranches égales (22 pages : 11 + 11, pas 20 + 2)
     return Array.from({ length: Math.ceil(g.pages.length / taille) }, (_, i) => ({ ...g, pages: g.pages.slice(i * taille, (i + 1) * taille) }));
   });
 }
@@ -141,12 +151,26 @@ export function couperLot(l: Lot): [Lot, Lot] | null {
   const m = Math.ceil(l.pages.length / 2);
   return [{ ...l, pages: l.pages.slice(0, m) }, { ...l, pages: l.pages.slice(m) }];
 }
+// Relecture : une seule pour toutes les cartes écrites, en plusieurs fois au-delà d'environ 100 cartes.
+const CARTES_PAR_RELECTURE = 100;
+export const nbRelectures = (cartes: number): number => Math.max(1, Math.ceil(cartes / CARTES_PAR_RELECTURE));
 export const totalAppels = (a: Appels): number => a[1] + a[2] + a[3];
 export const texteAppels = (a: Appels): string => {
   const n = totalAppels(a);
   const d = ([[1, 'principal'], [2, 'intermédiaire'], [3, 'rapide']] as [Niveau, string][]).filter(([k]) => a[k]).map(([k, nom]) => `${a[k]} du modèle ${nom}`);
   return `${n} appel${n > 1 ? 's' : ''} à Gemini${d.length ? ` (${d.join(', ')})` : ''}`;
 };
+
+// Réussis et ratés séparés, avec le nom des modèles. Bilan d'avant : l'ancien texte ; génération commencée avant : le reste est dit à part.
+export function texteAppelsBilan(b: Pick<Bilan, 'appels' | 'modeles'>, nom: (id: string) => string): string {
+  if (!b.modeles) return texteAppels(b.appels);
+  const l = Object.entries(b.modeles);
+  const compte = (k: 'reussis' | 'rates'): { n: number; qui: string } => ({ n: l.reduce((s, [, m]) => s + m[k], 0), qui: l.filter(([, m]) => m[k]).map(([id, m]) => `${m[k]} ${nom(id)}`).join(', ') });
+  const [ok, ko] = [compte('reussis'), compte('rates')];
+  const pl = (n: number): string => (n > 1 ? 's' : '');
+  const avant = totalAppels(b.appels) - ok.n - ko.n;
+  return `${ok.n} appel${pl(ok.n)} à Gemini réussi${pl(ok.n)}${ok.n ? ` (${ok.qui})` : ''}${ko.n ? ` et ${ko.n} raté${pl(ko.n)} (${ko.qui})` : ', aucun raté'}${avant > 0 ? `, et ${avant} appel${pl(avant)} d'avant la mise à jour` : ''}`;
+}
 
 // ---- réponses de Gemini, vérifiées ------------------------------------------------------------------------------------------------
 type Obj = Record<string, unknown>;
@@ -193,21 +217,38 @@ export function verifierCartes(json: unknown, pages: number[], paquets: Paquet[]
   return cartes.length || dejaCouvertes.length || !notions.size ? { cartes, dejaCouvertes } : null;
 }
 
-export interface Avis { id: string; avis: 'bonne' | 'a-corriger' | 'douteuse' | 'inutile'; detail?: Detail | null; recto: string; verso: string; raison: string; doublonDe: string | null }
+export interface Morceau { recto: string; verso: string }
+export interface Avis { id: string; avis: 'bonne' | 'a-corriger' | 'a-decouper' | 'douteuse' | 'inutile'; detail?: Detail | null; recto: string; verso: string; morceaux?: Morceau[]; raison: string; doublonDe: string | null }
 export function verifierAvis(json: unknown, ids: string[]): Avis[] | null {
   const o = obj(json);
   if (!o || !Array.isArray(o.cartes)) return null;
   const vus = new Map<string, Avis>();
   for (const brut of o.cartes) {
     const a = obj(brut);
-    if (!a || typeof a.id !== 'string' || !ids.includes(a.id) || !['bonne', 'a-corriger', 'douteuse', 'inutile'].includes(a.avis as string)) continue;
-    vus.set(a.id, { id: a.id, avis: a.avis as Avis['avis'], detail: estDetail(a.detail) ? a.detail : null, recto: txt(a.recto), verso: txt(a.verso), raison: txt(a.raison).slice(0, 200), doublonDe: typeof a.doublonDe === 'string' && a.doublonDe !== a.id && a.doublonDe ? a.doublonDe : null });
+    if (!a || typeof a.id !== 'string' || !ids.includes(a.id) || !['bonne', 'a-corriger', 'a-decouper', 'douteuse', 'inutile'].includes(a.avis as string)) continue;
+    let [avis, recto, verso] = [a.avis as Avis['avis'], txt(a.recto), txt(a.verso)];
+    const morceaux = avis === 'a-decouper' && Array.isArray(a.morceaux) ? a.morceaux.map(obj).map((m) => ({ recto: txt(m?.recto), verso: txt(m?.verso) })).filter((m) => m.recto && m.verso) : [];
+    if (avis === 'a-decouper' && morceaux.length < 2) { // rien à découper : une correction, ou rien
+      if (morceaux[0]) ({ recto, verso } = morceaux[0]);
+      avis = recto && verso ? 'a-corriger' : 'bonne';
+    }
+    vus.set(a.id, { id: a.id, avis, detail: estDetail(a.detail) ? a.detail : null, recto, verso, ...(avis === 'a-decouper' ? { morceaux } : {}), raison: txt(a.raison).slice(0, 200), doublonDe: typeof a.doublonDe === 'string' && a.doublonDe !== a.id && a.doublonDe ? a.doublonDe : null });
   }
   return vus.size >= ids.length * 0.9 ? [...vus.values()] : null; // une relecture incomplète est redemandée
 }
 
 // ---- contrôles par le code (section 9.1, « Relecture automatique ») -----------------------------------------------------------------
-export const VERSO_LONG = 600;
+// Réponse trop longue : repères, formules exclues. Signalée à la relecture, qui la raccourcit ou la découpe ; encore trop longue ensuite, elle
+// est « à vérifier », jamais douteuse ni supprimée. Une ligne de liste n'est jamais plus longue qu'une réponse simple (explication cachée).
+const REPERE_SIMPLE = 120;
+const REPERE_LIGNE = 60;
+export function versoLong(verso: string): boolean {
+  const l = verso.replace(/\$\$?[^$]+\$\$?/g, '').split('\n').map((x) => x.trim().length);
+  return l.some((n) => n > REPERE_SIMPLE) || l.reduce((a, b) => a + b, 0) > Math.max(REPERE_SIMPLE, REPERE_LIGNE * l.length);
+}
+const LONGUE = 'réponse longue';
+const MOINS_PUISSANT = 'écrite par un modèle moins puissant';
+const aVerifier = (raisons: (string | false)[]): Pick<Carte, 'signe' | 'raison'> => { const r = raisons.filter(Boolean).join(' ; '); return { signe: r ? 'a-verifier' : null, raison: r || null }; };
 const formuleNue = (t: string): string => t.replace(/\\(left|right|mathrm|text|displaystyle|,|;|!|quad)|[\s${}\\]/g, '').toLowerCase();
 const latexDe = (t: string): string[] => [...t.matchAll(/\$([^$]+)\$/g)].map((m) => formuleNue(m[1]!));
 // La carte ne fait que redonner une formule du formulaire du concours (repère F).
@@ -258,13 +299,12 @@ export function controler(recues: CartesRecues, existantes: Carte[], x: Contexte
     const page = annoncee && (!r.extrait || partDeLExtrait(r.extrait, annoncee.texte) >= 0.6) ? r.page : r.extrait && parExtrait ? parExtrait.page : notions[0]?.page ?? r.page ?? 0;
     const raisons = [
       r.extrait && dansPages < 0.6 ? 'passage du cours pas retrouvé dans la fiche' : null,
-      r.verso.length > VERSO_LONG ? 'réponse très longue' : null,
       nouvelles.some((n) => seRessemblent(n, r)) || existantes.some((e) => e.etat !== 'archivee' && seRessemblent(e, r)) ? 'ressemble à une autre carte' : null,
     ].filter(Boolean);
     nouvelles.push(donner({
       id: x.nouvelId(), matiere: x.matiere, chapitre: x.chapitre, partie: x.lot.partie, etape: x.lot.etape, paquet: r.paquet, recto: r.recto, verso: r.verso, detail: r.detail, etoiles: 0, notions: [],
       source: { fichier: x.lot.fichier, md5: x.md5, page: page || x.lot.pages[0]!, edition: x.lot.edition, extrait: r.extrait }, etat: 'en-relecture',
-      signe: raisons.length ? 'douteuse' : x.niveau > 1 ? 'a-verifier' : null, raison: raisons.join(' ; ') || (x.niveau > 1 ? 'écrite par un modèle moins puissant' : null),
+      ...(raisons.length ? { signe: 'douteuse' as const, raison: raisons.join(' ; ') } : aVerifier([x.niveau > 1 && MOINS_PUISSANT, versoLong(r.verso) && LONGUE])),
       nouvelle: true, modele: x.modele, niveauModele: x.niveau, creee: x.maintenant, modifiee: null,
     }, notions));
   }
@@ -278,30 +318,45 @@ export function notionsSansCarte(notions: NotionEtoilee[], cartes: Carte[]): Not
 }
 
 // Résultat de la relecture par Gemini, appliqué aux cartes du lot. Un doublon est archivé (jamais effacé) et la carte
-// gardée prend ses notions. Une carte peu utile est archivée aussi, sauf si elle est la seule à couvrir une notion à étoiles.
-export function appliquerAvis(cartes: Carte[], autres: Carte[], avis: Avis[], niveauRelecteur: Niveau): Carte[] {
+// gardée prend ses notions. Une carte peu utile est archivée aussi, sauf si elle est la seule à couvrir une notion à étoiles. Une carte
+// découpée garde son identifiant pour le premier morceau ; tous gardent sa page, son paquet, ses notions et ses étoiles.
+export function appliquerAvis(cartes: Carte[], autres: Carte[], avis: Avis[], niveauRelecteur: Niveau, nouvelId: () => string = () => crypto.randomUUID()): Carte[] {
   const par = new Map(avis.map((a) => [a.id, a]));
   const absorbee = (id: string, par2: string): boolean => par.get(id)?.doublonDe === par2; // deux cartes réunies en une
   const r = new Map<string, Carte>();
+  const morceaux: Carte[] = [];
+  // Question déjà posée par une autre carte (dans son dernier état), ou par un morceau.
+  const posee = (id: string, recto: string): Carte | undefined => morceaux.find((m) => memeRecto(m.recto, recto))
+    ?? [...cartes, ...autres].filter((o) => o.id !== id && !absorbee(o.id, id) && o.etat !== 'archivee').map((o) => r.get(o.id) ?? o).find((o) => memeRecto(o.recto, recto));
   for (const c of cartes) {
     const a = par.get(c.id);
     let n: Carte = { ...c, etat: 'active', detail: a?.detail ?? c.detail };
-    if (!a) n = { ...n, signe: 'douteuse', raison: c.raison ?? 'pas relue par Gemini' };
+    if (!a) n = { ...n, signe: 'douteuse', raison: (c.signe === 'douteuse' && c.raison) || 'pas relue par Gemini' };
     else if (a.avis === 'douteuse') n = { ...n, signe: 'douteuse', raison: a.raison || 'jugée douteuse à la relecture' };
     else {
-      // Un défaut trouvé par le code et levé par la relecture n'est plus signalé, sauf un passage introuvable dans la fiche.
-      const garde = c.signe === 'douteuse' && !/^passage du cours/.test(c.raison ?? '');
-      if (garde) n = c.niveauModele > 1 ? { ...n, signe: 'a-verifier', raison: 'écrite par un modèle moins puissant' } : { ...n, signe: null, raison: null };
-      if (a.avis === 'a-corriger') {
-        const [recto, verso] = [a.recto || c.recto, a.verso || c.verso];
-        const pris = [...cartes, ...autres].some((o) => o.id !== c.id && !absorbee(o.id, c.id) && o.etat !== 'archivee' && memeRecto((r.get(o.id) ?? o).recto, recto));
-        if (pris) n = { ...n, signe: 'douteuse', raison: 'correction identique à une autre carte' };
-        else {
-          n = { ...n, recto, verso };
-          if (niveauRelecteur > 1 && n.signe === null) n = { ...n, signe: 'a-verifier', raison: 'corrigée par un modèle moins puissant' };
-        }
+      let corrigee = false;
+      let douteuse = c.signe === 'douteuse' && /^passage du cours/.test(c.raison ?? '') ? c.raison : null; // un passage introuvable dans la fiche reste signalé
+      // Morceau déjà présent (même question, même réponse) : inutile. Même question mais autre réponse : la carte reste entière, rien ne se perd.
+      const decoupe: Morceau[] = [];
+      let entiere = false;
+      for (const m of a.avis === 'a-decouper' && !a.doublonDe ? a.morceaux ?? [] : []) {
+        const deja = posee(c.id, m.recto) ?? decoupe.find((x) => memeRecto(x.recto, m.recto));
+        if (!deja) decoupe.push(m);
+        else if (cleTexte(deja.verso) !== cleTexte(m.verso)) entiere = true;
       }
-      if (n.verso.length > VERSO_LONG && n.signe !== 'douteuse') n = { ...n, signe: 'douteuse', raison: 'réponse très longue' };
+      if (decoupe.length && !entiere) {
+        n = { ...n, ...decoupe[0]! };
+        corrigee = true;
+      } else if (a.avis === 'a-corriger') {
+        const [recto, verso] = [a.recto || c.recto, a.verso || c.verso];
+        if (posee(c.id, recto)) douteuse ??= 'correction identique à une autre carte';
+        else { n = { ...n, recto, verso }; corrigee = true; }
+      }
+      // Un défaut trouvé par le code et levé par la relecture n'est plus signalé.
+      const signer = (x: Carte): Carte => ({ ...x, ...(douteuse ? { signe: 'douteuse' as const, raison: douteuse }
+        : aVerifier([c.niveauModele > 1 ? MOINS_PUISSANT : corrigee && niveauRelecteur > 1 && 'corrigée par un modèle moins puissant', versoLong(x.verso) ? LONGUE : entiere && 'plusieurs idées'])) });
+      n = signer(n);
+      if (!entiere) morceaux.push(...decoupe.slice(1).map((m) => signer({ ...n, ...m, id: nouvelId() })));
     }
     r.set(c.id, n);
   }
@@ -326,8 +381,10 @@ export function appliquerAvis(cartes: Carte[], autres: Carte[], avis: Avis[], ni
     const reste = [...changees.values(), ...autres.filter((o) => !changees.has(o.id))].filter((o) => o.id !== c.id && o.etat !== 'archivee');
     if (c.notions.every((n) => reste.some((o) => o.notions.includes(n)))) changees.set(c.id, { ...c, etat: 'archivee', signe: null, raison: 'peu utile' });
   }
-  return [...changees.values()];
+  return [...changees.values(), ...morceaux];
 }
+// « Voir les cartes sans relecture » : montrées telles quelles, et dites pas relues.
+export const montrerPasRelue = (c: Carte): Carte => ({ ...c, etat: 'active', ...(c.signe === 'douteuse' ? { raison: [c.raison, 'pas relue'].filter(Boolean).join(' ; ') } : aVerifier(['pas relue', c.raison ?? false])) });
 
 // Texte d'une carte découpé en morceaux de texte et de formules LaTeX ($…$).
 export function morceauxLatex(t: string): { formule: boolean; t: string }[] {

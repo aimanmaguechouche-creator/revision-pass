@@ -47,7 +47,9 @@ export type Priorite = 1 | 2 | 3 | 4 | 5;
 // ---- budget du jour (seuil réservé) -----------------------------------------------------------------------------
 export const RESERVE_PAR_DEFAUT = 6;
 export interface CoursDuJour { pages: number; cartesPretes: boolean }
-export const appelsPourUnCours = (pages: number): number => (pages > 15 ? 2 * Math.ceil(pages / 15) + 1 : 3);
+// Sans panne : une écriture par morceau de 20 pages, une relecture à la fin (deux au-delà d'environ 100 cartes, soit une quarantaine de pages),
+// et un appel de réserve pour les notions à étoiles oubliées.
+export const appelsPourUnCours = (pages: number): number => Math.ceil(pages / 20) + Math.ceil(pages / 40) + 1;
 // null pour les cours : emploi du temps pas importé ou tableau de suivi vide → réserve par défaut (6 appels).
 export function seuilReserve(o: { aujourdhui: CoursDuJour[] | null; demainNonPrets: number | null; podcast: boolean; marge: number }): { seuil: number; parDefaut: boolean } {
   if (o.aujourdhui === null) return { seuil: RESERVE_PAR_DEFAUT, parDefaut: true };

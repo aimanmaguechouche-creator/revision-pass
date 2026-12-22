@@ -2,10 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Chapitre, FichierSuivi } from '../src/domain/chapitres';
 import {
-  appliquerAvis, controler, couperLot, detailAffiche, estVisible, generationVide, lireReglagesFlashcards, lotsAFaire, morceauxLatex, pageDeLaSource, paquetsDe, profilDe, texteAppels, texteReprise, trierCartes,
-  verifierAvis, verifierCartes, type Carte, type Contexte,
+  appliquerAvis, controler, couperLot, detailAffiche, estVisible, generationVide, lireReglagesFlashcards, lotsAFaire, morceauxLatex, nbRelectures, pageDeLaSource, paquetsDe, profilDe, texteAppels, texteAppelsBilan, texteReprise, trierCartes,
+  verifierAvis, verifierCartes, versoLong, type Avis, type Carte, type Contexte,
 } from '../src/domain/flashcards';
-import { consigneCartes } from '../src/domain/consignes';
+import { CONSIGNE_RELECTURE, consigneCartes } from '../src/domain/consignes';
 import type { InfoPage } from '../src/domain/pages';
 
 const carte = (o: Partial<Carte> = {}): Carte => ({
@@ -46,9 +46,9 @@ it('paquets par matière ; la biophysique se règle par chapitre', () => {
 describe('pages à traiter', () => {
   const f = (nb: number, md5 = 'm'): FichierSuivi => ({ id: 'f', md5, pages: Array.from({ length: nb }, (_, i) => page(i)) }) as unknown as FichierSuivi;
   const c = (...p: [number, number, number, (number | null)?][]): Chapitre => ({ parties: p.map(([n, debut, fin, etape = null]) => ({ n, etape, edition: 'e', document: 'f', debut, fin })) }) as unknown as Chapitre;
-  it('20 pages : deux lots égaux ; 15 pages : un seul', () => {
-    expect(lotsAFaire(c([1, 2, 21]), [f(21)], null).map((l) => l.pages.length)).toEqual([10, 10]);
-    expect(lotsAFaire(c([1, 2, 16]), [f(16)], null).map((l) => l.pages.length)).toEqual([15]);
+  it('22 pages : deux lots égaux ; 20 pages : un seul', () => {
+    expect(lotsAFaire(c([1, 2, 23]), [f(23)], null).map((l) => l.pages.length)).toEqual([11, 11]);
+    expect(lotsAFaire(c([1, 2, 21]), [f(21)], null).map((l) => l.pages.length)).toEqual([20]);
   });
   it('étapes d\'une même partie : un seul lot ; deux parties : deux lots, ou une seule demandée', () => {
     const ch = c([1, 2, 4, 1], [1, 5, 7, 2], [2, 8, 9]);
@@ -115,10 +115,11 @@ describe('contrôles par le code', () => {
   it('passage retiré : pas de carte', () => {
     expect(controler(r({ extrait: 'ancien passage barre disparu' }), [], x()).nouvelles).toEqual([]);
   });
-  it('page corrigée d\'après l\'extrait ; extrait introuvable ou réponse trop longue : douteuse', () => {
+  it('page corrigée d\'après l\'extrait ; extrait introuvable : douteuse ; réponse trop longue : « à vérifier », jamais « douteuse »', () => {
     expect(controler(r({ page: 2, extrait: 'second contenu different' }), [], x()).nouvelles[0]).toMatchObject({ source: { page: 3 }, signe: null });
     expect(controler(r({ extrait: 'rien de tout cela' }), [], x()).nouvelles[0]!.signe).toBe('douteuse');
-    expect(controler(r({ verso: 'mot '.repeat(200) }), [], x()).nouvelles[0]!.signe).toBe('douteuse');
+    expect(controler(r({ verso: 'mot '.repeat(200) }), [], x()).nouvelles[0]).toMatchObject({ signe: 'a-verifier', raison: 'réponse longue' });
+    expect(controler(r({ verso: 'mot '.repeat(200) }), [], x({ niveau: 2 })).nouvelles[0]).toMatchObject({ signe: 'a-verifier', raison: 'écrite par un modèle moins puissant ; réponse longue' });
   });
   it('modèle de niveau 2 ou 3 : « à vérifier »', () => {
     expect(controler(r({}), [], x({ niveau: 2 })).nouvelles[0]!.signe).toBe('a-verifier');
@@ -152,6 +153,79 @@ it('cartes jugées inutiles : retirées, mais une notion à étoiles garde toujo
   expect([x, y]).toMatchObject([{ etat: 'active', recto: 'b', verso: 'complet', signe: null }, { etat: 'archivee' }]);
   expect(appliquerAvis(l.slice(1), [], [avis('b', 'bonne', { doublonDe: 'c' }), avis('c', 'inutile')], 1).map((c) => c.etat)).toEqual(['archivee', 'active']);
 });
+describe('réponses trop longues', () => {
+  const avis = (id: string, o: Partial<Avis> = {}): Avis => ({ id, avis: 'bonne', recto: '', verso: '', raison: '', doublonDe: null, ...o });
+  const long = 'mot '.repeat(60).trim();
+  it('repères : environ 120 caractères pour une réponse simple, 60 par ligne pour une liste, formules exclues', () => {
+    expect(versoLong('La myosine.')).toBe(false);
+    expect(versoLong('a'.repeat(120))).toBe(false);
+    expect(versoLong('a'.repeat(121))).toBe(true);
+    expect(versoLong(Array.from({ length: 6 }, () => 'a'.repeat(55)).join('\n'))).toBe(false); // une vraie liste de 6 éléments
+    expect(versoLong(Array.from({ length: 6 }, () => 'a'.repeat(75)).join('\n'))).toBe(true);
+    expect(versoLong(`court\n${'a'.repeat(150)}\ncourt\ncourt`)).toBe(true); // une explication cachée dans une liste
+    expect(versoLong(`$${'x+'.repeat(200)}y$ : loi fictive`)).toBe(false);
+  });
+  it('raccourcie à la relecture : plus rien à signaler', () => {
+    const [c] = appliquerAvis([carte({ etat: 'en-relecture', verso: long, signe: 'a-verifier', raison: 'réponse longue' })], [], [avis('a', { avis: 'a-corriger', recto: 'Question ?', verso: 'Trois mots seulement' })], 1);
+    expect(c).toMatchObject({ verso: 'Trois mots seulement', signe: null, raison: null, etat: 'active' });
+  });
+  it('découpée : les morceaux gardent la page, le paquet, les notions, les étoiles et le modèle de la carte d\'origine', () => {
+    let n = 0;
+    const origine = carte({ etat: 'en-relecture', verso: long, notions: ['n1', 'n2'], etoiles: 3, paquet: 'fonctions', source: { fichier: 'f', md5: 'm', page: 7, edition: 'e', extrait: 'x' } });
+    const r = appliquerAvis([origine], [], [avis('a', { avis: 'a-decouper', detail: 1, morceaux: [{ recto: 'Un ?', verso: '1' }, { recto: 'Deux ?', verso: '2' }, { recto: 'Trois ?', verso: '3' }] })], 1, () => `n${++n}`);
+    expect(r.map((c) => [c.id, c.recto, c.verso])).toEqual([['a', 'Un ?', '1'], ['n1', 'Deux ?', '2'], ['n2', 'Trois ?', '3']]);
+    for (const c of r) expect(c).toMatchObject({ etat: 'active', detail: 1, notions: ['n1', 'n2'], etoiles: 3, paquet: 'fonctions', source: origine.source, modele: 'x', signe: null });
+  });
+  it('morceau déjà présent ailleurs, même question et même réponse : pas créé deux fois ; il n\'en reste qu\'un : simple correction', () => {
+    const autre = carte({ id: 'z', recto: 'Deux ?', verso: '2' });
+    const r = appliquerAvis([carte({ etat: 'en-relecture', verso: long, notions: ['n1'], etoiles: 1 })], [autre], [avis('a', { avis: 'a-decouper', morceaux: [{ recto: 'Un ?', verso: '1' }, { recto: 'deux ?', verso: '2' }, { recto: 'UN ?', verso: ' 1 ' }] })], 1, () => 'n');
+    expect(r.map((c) => [c.id, c.recto])).toEqual([['a', 'Un ?']]);
+    expect(r[0]).toMatchObject({ notions: ['n1'], etat: 'active' });
+  });
+  it('morceaux à la même question mais aux réponses différentes : la carte reste entière et signalée, aucune information ne disparaît', () => {
+    const morceaux = [{ recto: 'Quelle durée ?', verso: '1 h' }, { recto: 'Quelle durée ?', verso: '4 h' }];
+    const [c, ...reste] = appliquerAvis([carte({ etat: 'en-relecture', verso: long })], [], [avis('a', { avis: 'a-decouper', morceaux })], 1, () => 'n');
+    expect(reste).toEqual([]);
+    expect(c).toMatchObject({ recto: 'Question ?', verso: long, signe: 'a-verifier', raison: 'réponse longue', etat: 'active' });
+    // Déjà demandée par une autre carte, avec une autre réponse ; ici la carte d'origine n'est pas trop longue.
+    const [d, ...r] = appliquerAvis([carte({ etat: 'en-relecture', verso: '1 h puis 4 h' })], [carte({ id: 'z', recto: 'Quelle durée ?', verso: '9 h' })], [avis('a', { avis: 'a-decouper', morceaux: [morceaux[0]!, { recto: 'Et ensuite ?', verso: '4 h' }] })], 1, () => 'n');
+    expect(r).toEqual([]);
+    expect(d).toMatchObject({ verso: '1 h puis 4 h', signe: 'a-verifier', raison: 'plusieurs idées' });
+  });
+  it('carte découpée et doublon d\'une autre : un seul des deux, jamais des morceaux orphelins', () => {
+    const l = [carte({ id: 'a', recto: 'a', notions: ['n1'], etoiles: 1, etat: 'en-relecture' }), carte({ id: 'b', recto: 'b', etat: 'en-relecture' })];
+    const r = appliquerAvis(l, [], [avis('a', { avis: 'a-decouper', doublonDe: 'b', morceaux: [{ recto: 'Un ?', verso: '1' }, { recto: 'Deux ?', verso: '2' }] }), avis('b')], 1, () => 'n');
+    expect(r.map((c) => [c.id, c.etat])).toEqual([['a', 'archivee'], ['b', 'active']]);
+    expect(r[1]).toMatchObject({ notions: ['n1'], etoiles: 1 });
+  });
+  it('encore trop longue après la relecture : « à vérifier : réponse longue », jamais douteuse ni supprimée', () => {
+    for (const a of [avis('a'), avis('a', { avis: 'a-corriger', recto: 'Question ?', verso: `${long} encore` })]) {
+      expect(appliquerAvis([carte({ etat: 'en-relecture', verso: long })], [], [a], 1)[0]).toMatchObject({ etat: 'active', signe: 'a-verifier', raison: 'réponse longue' });
+    }
+    expect(appliquerAvis([carte({ etat: 'en-relecture', verso: long, niveauModele: 2 })], [], [avis('a')], 1)[0]!.raison).toBe('écrite par un modèle moins puissant ; réponse longue');
+    expect(appliquerAvis([carte({ etat: 'en-relecture', verso: long })], [], [avis('a', { avis: 'douteuse', raison: 'ambiguë' })], 1)[0]).toMatchObject({ signe: 'douteuse', raison: 'ambiguë' });
+  });
+  it('réponse de Gemini : morceaux vérifiés ; un seul valable devient une correction, aucun ne change rien', () => {
+    const lire = (o: object) => verifierAvis({ cartes: [{ id: 'c1', detail: 2, ...o }] }, ['c1'])![0]!;
+    expect(lire({ avis: 'a-decouper', morceaux: [{ recto: 'A ?', verso: '1' }, { recto: '', verso: '2' }, 'x', { recto: 'B ?', verso: '3' }] })).toMatchObject({ avis: 'a-decouper', morceaux: [{ recto: 'A ?', verso: '1' }, { recto: 'B ?', verso: '3' }] });
+    expect(lire({ avis: 'a-decouper', morceaux: [{ recto: 'A ?', verso: '1' }] })).toMatchObject({ avis: 'a-corriger', recto: 'A ?', verso: '1' });
+    expect(lire({ avis: 'a-decouper' })).toMatchObject({ avis: 'bonne' });
+  });
+});
+it('consignes : réponse au strict nécessaire avec un bon et un mauvais exemple, une idée par carte, question qui demande tout', () => {
+  for (const t of [consigneCartes('cours'), CONSIGNE_RELECTURE]) {
+    expect(t).toMatch(/strict nécessaire/);
+    expect(t).toMatch(/Mauvais : «[^»]{80,}»[^«]*Bon : « La myosine\. »/);
+    expect(t).toMatch(/durée respective/);
+    expect(t).not.toMatch(/deux termes d'une comparaison|étapes d'un même mécanisme|complète-la avec/); // regroupements trop larges
+  }
+  expect(consigneCartes('cours')).toMatch(/Plusieurs idées = plusieurs cartes/);
+  expect(CONSIGNE_RELECTURE).toMatch(/garde les deux cartes/);
+});
+it('une relecture pour 100 cartes au plus', () => {
+  expect([0, 1, 65, 100, 101, 200, 250].map(nbRelectures)).toEqual([1, 1, 1, 1, 2, 2, 3]);
+});
+
 it('consigne de génération : niveaux définis, aucun nombre de cartes visé', () => {
   for (const p of ['cours', 'methode', 'anatomie'] as const) {
     const t = consigneCartes(p);
@@ -163,6 +237,11 @@ it('consigne de génération : niveaux définis, aucun nombre de cartes visé', 
 
 it('textes affichés : appels, reprise, formules', () => {
   expect(texteAppels({ 1: 3, 2: 0, 3: 1 })).toBe('4 appels à Gemini (3 du modèle principal, 1 du modèle rapide)');
+  const nom = (id: string): string => ({ h: 'Gemini Helium', y: 'Gemini 4 Hydrogen' })[id] ?? id;
+  expect(texteAppelsBilan({ appels: { 1: 6, 2: 0, 3: 0 }, modeles: { h: { reussis: 3, rates: 2 }, y: { reussis: 1, rates: 0 } } }, nom)).toBe('4 appels à Gemini réussis (3 Gemini Helium, 1 Gemini 4 Hydrogen) et 2 ratés (2 Gemini Helium)');
+  expect(texteAppelsBilan({ appels: { 1: 1, 2: 0, 3: 0 }, modeles: { h: { reussis: 1, rates: 0 } } }, nom)).toBe('1 appel à Gemini réussi (1 Gemini Helium), aucun raté');
+  expect(texteAppelsBilan({ appels: { 1: 19, 2: 0, 3: 0 } }, nom)).toBe('19 appels à Gemini (19 du modèle principal)'); // bilan enregistré avant cette version
+  expect(texteAppelsBilan({ appels: { 1: 9, 2: 0, 3: 0 }, modeles: { h: { reussis: 2, rates: 0 } } }, nom)).toBe('2 appels à Gemini réussis (2 Gemini Helium), aucun raté, et 7 appels d\'avant la mise à jour'); // génération commencée avant
   expect(texteReprise(Date.parse('2027-01-13T08:00:00Z'), Date.parse('2027-01-12T20:00:00Z'))).toBe('demain vers 9 h');
   expect(texteReprise(Date.parse('2027-01-13T08:00:00Z'), Date.parse('2027-01-13T06:00:00Z'))).toBe('aujourd\'hui vers 9 h');
   expect(morceauxLatex('vaut $a^2$ ici')).toEqual([{ formule: false, t: 'vaut ' }, { formule: true, t: 'a^2' }, { formule: false, t: ' ici' }]);

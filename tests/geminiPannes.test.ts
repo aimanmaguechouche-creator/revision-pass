@@ -352,6 +352,52 @@ describe('Flash-Lite n\'écrit jamais les cartes', () => {
   });
 });
 
+describe('modèles principaux seulement, et appels ratés plafonnés', () => {
+  const cartes = { sansLeger: true, principaux: true };
+  it('principaux surchargés ou épuisés : la demande attend, le modèle intermédiaire n\'est pas appelé ; avec mon accord, il prend le relais', async () => {
+    const m = monde((id) => (id === 'milieu' ? bon() : id === 'haut' ? quota(JOUR) : surcharge()));
+    const e = await echoue(m.client.generer({ ...dem(), ...cartes }));
+    expect(e.code).toBe('surcharge');
+    expect(e.reprise).not.toBeNull();
+    expect(m.modeles()).not.toContain('milieu');
+    const avant = m.appels.length;
+    expect((await m.client.generer({ ...dem(), sansLeger: true })).modele).toBe('milieu');
+    expect(m.modeles().slice(avant)).toEqual(['milieu']); // les modèles mis de côté ne sont pas rappelés
+    const q = monde((id) => (id === 'milieu' ? bon() : quota(JOUR)));
+    expect(await echoue(q.client.generer({ ...dem(), ...cartes }))).toMatchObject({ code: 'attente' });
+  });
+  it('niveau de départ des flashcards réglé plus bas par moi : respecté ; aucun modèle principal choisi : dit comme tel', async () => {
+    const m = monde(() => bon());
+    m.d.reglages().depart.flashcards = 2;
+    expect((await m.client.generer({ ...dem(), ...cartes })).modele).toBe('milieu');
+    const n = monde(() => bon());
+    n.d.reglages().classement = [{ id: 'milieu', niveau: 2 }];
+    expect((await echoue(n.client.generer({ ...dem(), ...cartes }))).code).toBe('sans-principal');
+    expect(n.appels).toHaveLength(0);
+  });
+  it('jamais plus d\'appels ratés que permis, quelle que soit la panne ; chaque échec est signalé avec son modèle', async () => {
+    for (const f of [surcharge, () => quota(MINUTE, '20s'), () => 'reseau' as const, () => 'muet' as const, () => flux(morceau('pas du json', 'STOP'))]) for (const permis of [1, 2, 3]) {
+      const m = monde(f);
+      const vus: string[] = [];
+      let dernier = '';
+      await echoue(m.client.generer({ ...dem(), echecsPermis: permis, surAppel: (_n, id) => { dernier = id; }, surEchec: (compte) => { vus.push(`${dernier} ${compte}`); } }));
+      expect(m.appels.length).toBeLessThanOrEqual(permis);
+      expect(vus).toEqual(m.modeles().map((id) => `${id} true`));
+    }
+  });
+  it('plafond atteint sur une première réponse inutilisable : arrêt par le plafond (reprise plus tard), pas « deux fois inutilisable »', async () => {
+    const m = monde(() => flux(morceau('pas du json', 'STOP')));
+    expect((await echoue(m.client.generer({ ...dem(), echecsPermis: 1 }))).code).toBe('plafond');
+    expect((await echoue(monde(() => flux(morceau('pas du json', 'STOP'))).client.generer({ ...dem(), echecsPermis: 2 }))).code).toBe('invalide');
+  });
+  it('app quittée pendant la demande : signalée, mais pas comptée comme un raté de Google', async () => {
+    const m = monde(() => () => { m.e.masquee = m.e.t; m.e.t += 5000; return 'reseau'; });
+    const vus: boolean[] = [];
+    await echoue(m.client.generer({ ...dem(), surEchec: (compte) => { vus.push(compte); } }));
+    expect(vus).toEqual([false]);
+  });
+});
+
 describe('compteur et journal', () => {
   it('chaque appel envoyé est compté, échecs et nouvelles tentatives compris', async () => {
     const m = monde((id) => (id === 'haut' ? surcharge() : bon()));

@@ -14,7 +14,7 @@ window.google = { accounts: { oauth2: { initTokenClient(cfg) {
 const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
 const PIEGE = '<img src=x onerror="window.__xss=1">';
 
-interface Gemini { deux?: boolean; appels: { genre: string; texte: string }[]; mode: 'normal' | 'quota' | 'panne' | 'relais' | 'surcharge' | 'lente'; modeles?: string[]; couper?: () => Promise<void> }
+interface Gemini { deux?: boolean; troisieme?: boolean; appels: { genre: string; texte: string }[]; mode: 'normal' | 'quota' | 'panne' | 'relais' | 'surcharge' | 'lente' | 'principaux-epuises' | 'relecture-impossible'; modeles?: string[]; couper?: () => Promise<void> }
 // Gemini simulé : une carte par notion étoilée, sauf la première fois où il en oublie une ; il ajoute un doublon et une carte sans étoile.
 function repondre(g: Gemini, corps: { contents: { parts: { text?: string }[] }[] }): unknown {
   const texte = corps.contents[0]!.parts.map((p) => p.text ?? '').join('\n');
@@ -47,13 +47,13 @@ async function simuler(page: Page, drive: FauxDrive, g: Gemini, erreurs: string[
     const req = r.request();
     if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
     const json = (o: unknown, status = 200) => r.fulfill({ status, headers: CORS, contentType: 'application/json', body: JSON.stringify(o) });
-    if (!/:(streamG|g)enerateContent/.test(req.url())) return json({ models: [['gemini-helium', 'Gemini Helium'], ...(g.deux ? [['gemini-4-hydrogen', 'Gemini 4 Hydrogen'], ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite']] : [])].map(([id, nom]) => ({ name: `models/${id}`, displayName: nom, supportedGenerationMethods: ['generateContent'] })) });
+    if (!/:(streamG|g)enerateContent/.test(req.url())) return json({ models: [['gemini-helium', 'Gemini Helium'], ...(g.deux ? [['gemini-4-hydrogen', 'Gemini 4 Hydrogen'], ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite']] : []), ...(g.troisieme ? [['gemini-3.8-flash', 'Gemini 3.8 Flash']] : [])].map(([id, nom]) => ({ name: `models/${id}`, displayName: nom, supportedGenerationMethods: ['generateContent'] })) });
     (g.modeles ??= []).push(/models\/([^:]+):/.exec(req.url())![1]!);
     if (g.mode === 'lente') return new Promise<void>((ok) => { g.couper = async () => { await r.abort().catch(() => undefined); ok(); }; });
     if (g.mode === 'surcharge') return json({ error: { code: 503, status: 'UNAVAILABLE', message: 'The model is overloaded. Please try again later.' } }, 503);
     if (g.mode === 'relais' && req.url().includes('gemini-helium')) return json({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', quotaValue: '20' }] }, { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '31s' }] } }, 429);
     if (g.mode === 'relais') await new Promise((ok) => setTimeout(ok, 1500));
-    if (g.mode === 'quota') return json({ error: { details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } }, 429);
+    if (g.mode === 'quota' || (g.mode === 'principaux-epuises' && !req.url().includes('gemini-3.8-flash')) || (g.mode === 'relecture-impossible' && (req.postData() ?? '').includes('CARTES À RELIRE'))) return json({ error: { details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } }, 429);
     if (g.mode === 'panne') return json({ error: { message: 'refus fictif' } }, 404);
     // Réponse au fil de l'eau, comme Google : des morceaux de réflexion, puis le texte coupé n'importe où.
     const t = JSON.stringify(repondre(g, req.postDataJSON()));
@@ -73,9 +73,9 @@ const aller = async (page: Page, ancre: string): Promise<void> => { await page.e
 // Fiche fictive : 5 pages, une notion étoilée sur chaque page tapée (la 4e page est une image).
 const fiche = () => creerPdf(fichier(3, 5).map((p, i) => ({ lignes: p.lignes.map((l, k) => (i > 0 && k === 2 && p.lignes.length > 4 ? `${l} ${'✪'.repeat(1 + (i % 3))}` : l)), image: p.images > 1 && i === 0 })));
 
-async function preparer(page: Page, avecCle = true, deux = false): Promise<{ g: Gemini; erreurs: string[] }> {
+async function preparer(page: Page, avecCle = true, deux = false, troisieme = false): Promise<{ g: Gemini; erreurs: string[] }> {
   const drive = new FauxDrive();
-  const g: Gemini = { appels: [], mode: 'normal', deux };
+  const g: Gemini = { appels: [], mode: 'normal', deux, troisieme };
   const erreurs: string[] = [];
   drive.ajouter({ id: RACINE, name: 'PREPA 2026-2027', mimeType: DOSSIER });
   const dossier = (nom: string, parent: string) => drive.ajouter({ name: nom, mimeType: DOSSIER, parents: [parent] }).id;
@@ -124,7 +124,7 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
   await expect(page.locator('[data-refaire]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Générer les flashcards' }).click();
   await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('[data-bilan]')).toContainText('3 appels à Gemini');
+  await expect(page.locator('[data-bilan]')).toContainText('3 appels à Gemini réussis (3 Gemini Helium), aucun raté.');
   expect(g.appels.map((a) => a.genre)).toEqual(['cartes', 'ciblee', 'relecture']); // la notion oubliée a été redemandée seule
   const notions = [...g.appels[0]!.texte.matchAll(/⟦N\d+ (✪+)⟧/g)].map((x) => x[1]!.length);
   expect(notions).toEqual([2, 3, 1, 3]); // les pages 2, 3, 4 et 6 du PDF
@@ -142,6 +142,7 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
   await expect(formule.locator('[data-formule="dessinee"] math mfrac')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
   await expect(formule.locator('[data-source]')).toContainText('Chapitre fictif, partie 1');
+  await expect(page.locator('[data-modele-carte]').first()).toHaveText('· écrite par Gemini Helium');
   await formule.screenshot({ path: info.outputPath('formule.png') });
   await page.locator('[data-voir-masquees]').click();
   await expect(page.locator('[data-carte]')).toHaveCount(5);
@@ -373,4 +374,59 @@ test('flashcards : app quittée pendant une demande : reprise au retour, sans ac
   await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 15_000 });
   await aller(page, '#/reglages/compte');
   await expect(page.locator('[data-usage="gemini-helium"]')).not.toContainText(/en échec|mis de côté/);
+});
+
+test('meilleurs modèles épuisés : « Attendre » par défaut, « Continuer avec un modèle moins bon » seulement avec mon accord, jamais Flash-Lite', async ({ page }, info) => {
+  const { g, erreurs } = await preparer(page, true, true, true);
+  await aller(page, '#/cours/bca/3');
+  g.mode = 'principaux-epuises';
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-erreur-generation="attente"]')).toContainText(/Quota du jour atteint pour Gemini Helium et Gemini 4 Hydrogen, reprise (demain|aujourd'hui) vers \d+ h/);
+  const choix = page.locator('[data-choix-modele]');
+  await expect(choix).toContainText('Tes meilleurs modèles (Gemini Helium et Gemini 4 Hydrogen) ne sont pas disponibles.');
+  await expect(choix).toContainText('avec Gemini 3.8 Flash. Les cartes peuvent être moins bonnes.');
+  await expect(page.locator('[data-sans-relecture]')).toHaveCount(0); // rien n'est encore écrit
+  await page.screenshot({ path: info.outputPath('choix.png') });
+  await choix.getByRole('button', { name: 'Attendre', exact: true }).click();
+  await expect(choix).toContainText('C\'est noté, tu n\'as rien d\'autre à faire');
+  await page.reload(); // le choix reste proposé après une fermeture, et rien n'est parti tout seul vers un modèle moins bon
+  await expect(choix).toContainText('« Attendre » est le choix par défaut');
+  expect(g.modeles).toEqual(['gemini-helium', 'gemini-4-hydrogen']);
+
+  await choix.getByRole('button', { name: 'Continuer avec un modèle moins bon' }).click();
+  await expect(page.locator('[data-bilan]')).toContainText('3 appels à Gemini réussis (3 Gemini 3.8 Flash) et 2 ratés (1 Gemini Helium, 1 Gemini 4 Hydrogen).', { timeout: 30_000 });
+  expect(g.modeles!.filter((m) => m.includes('lite'))).toEqual([]);
+  await page.locator('[data-voir-cartes]').click();
+  await expect(page.locator('[data-modele-carte]').first()).toHaveText('· écrite par Gemini 3.8 Flash');
+  // Pour cette génération seulement : la suivante attend de nouveau mon accord.
+  await aller(page, '#/cours/bca/3');
+  await page.getByRole('button', { name: 'Refaire les flashcards' }).click();
+  await page.locator('[data-refaire-oui]').click();
+  await expect(choix).toBeVisible();
+  expect(erreurs).toEqual([]);
+});
+
+test('relecture impossible : « Voir les cartes sans relecture », marquées « À vérifier : pas relue »', async ({ page }, info) => {
+  const { g, erreurs } = await preparer(page);
+  await aller(page, '#/cours/bca/3');
+  g.mode = 'relecture-impossible';
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-erreur-generation="attente"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-choix-modele]')).toHaveCount(0); // aucun modèle moins bon dans le classement
+  await expect(page.locator('[data-voir-cartes]')).toHaveCount(0);
+  const bloc = page.locator('[data-sans-relecture]');
+  await expect(bloc).toContainText('5 cartes sont écrites, il ne manque que la relecture.');
+  await page.reload(); // les cartes écrites sont gardées
+  await expect(bloc).toContainText('5 cartes sont écrites');
+  await page.screenshot({ path: info.outputPath('sans-relecture.png') });
+  await bloc.getByRole('button', { name: 'Voir les cartes sans relecture' }).click();
+  await expect(page.locator('[data-bilan]')).toContainText('2 appels à Gemini réussis (2 Gemini Helium) et 1 raté (1 Gemini Helium).');
+  await expect(page.locator('[data-erreur-generation]')).toHaveCount(0);
+  await page.locator('[data-voir-cartes]').click();
+  await expect(page.locator('[data-signe="a-verifier"]')).toHaveCount(4);
+  await expect(page.locator('[data-signe="a-verifier"]').first()).toHaveText(/^À vérifier : .*pas relue/);
+  await expect(page.locator('[data-signe="douteuse"]')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('cartes.png') });
+  expect(g.appels.map((a) => a.genre)).toEqual(['cartes', 'ciblee']); // jamais réécrites
+  expect(erreurs).toEqual([]);
 });

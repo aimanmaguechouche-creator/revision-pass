@@ -1,16 +1,18 @@
 // Génération des flashcards d'un chapitre (section 9.1). Chaque étape (lecture d'une page, génération, notions manquantes, relecture)
 // est enregistrée avec ses cartes en UN bloc : une génération interrompue reprend où elle en était, sans refaire un seul appel.
+// Les morceaux (20 pages au plus, jamais deux parties ensemble) sont écrits l'un après l'autre, puis TOUTES les cartes sont relues en une fois.
 // Les cartes ne deviennent visibles qu'après la relecture. Toutes les dépendances sont passées : testé sans navigateur.
 import type { Chapitre, FichierSuivi } from '../domain/chapitres';
 import {
   CONSIGNE_CIBLEE, CONSIGNE_FORMULES, CONSIGNE_PAGE_SCANNEE, CONSIGNE_RELECTURE, consigneCartes, SCHEMA_FORMULES, SCHEMA_PAGE_SCANNEE, SCHEMA_RELECTURE, schemaCartes,
 } from '../domain/consignes';
 import {
-  appliquerAvis, cleLecture, controler, couperLot, estPassagere, generationVide, lotsAFaire, notionsSansCarte, pageDeLaSource, paquetsDe, seRessemblent, verifierAvis, verifierCartes, verifierLecture,
-  type Appels, type Avis, type Carte, type Formule, type Generation, type LecturePage, type Lot, type Profil, type Travail,
+  appliquerAvis, cleLecture, controler, couperLot, estPassagere, generationVide, lotsAFaire, montrerPasRelue, nbRelectures, notionsSansCarte, pageDeLaSource, paquetsDe, RATES_PAR_JOUR, ratesDuJour,
+  seRessemblent, verifierAvis, verifierCartes, verifierLecture, versoLong,
+  type Avis, type Carte, type Formule, type Generation, type LecturePage, type Lot, type PageFaite, type Profil, type Travail,
   sansModele,
 } from '../domain/flashcards';
-import { prochaineRemiseAZero, type Niveau } from '../domain/gemini';
+import { jourQuota, prochaineRemiseAZero, type Niveau } from '../domain/gemini';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { lireLegende, pageDepuisLecture, preparerPages, type Legende, type NotionEtoilee, type PageElements, type PagePreparee } from '../domain/texteFiche';
 import type { Op } from './base';
@@ -29,6 +31,7 @@ export interface DepsGeneration {
   relecture: () => boolean; // fonction facultative (section 13.1)
   peutTravailler: () => boolean;
   modelesChoisis: () => boolean;
+  principalChoisi?: () => boolean; // un des meilleurs modèles est dans le classement
   oublierPauses?: () => Promise<void>; // « Réessayer » : les modèles mis de côté après une panne sont essayés de nouveau
   horloge: () => number;
   nouvelId: () => string;
@@ -41,6 +44,7 @@ const ESSAIS_CIBLES = 2;
 const REPRISES_MIN = [0, 5, 30];
 const RETOURS_MIN = [0, 0, 5, 30]; // app quittée pendant une demande : dès le retour, sauf si ça se répète (chaque demande coupée coûte un appel)
 const NOMS_ETAPES = { cartes: 'cartes', ciblee: 'notions oubliées', relecture: 'relecture' } as const;
+const RELECTURE_A_COUPER = 40; // relecture inutilisable : au-delà, elle est refaite en deux fois avant de renoncer
 const MESSAGES: Record<string, string> = {
   invalide: 'Gemini a répondu deux fois de façon inutilisable. Ce qui est déjà fait est gardé : touche « Réessayer ».',
   tronquee: 'La réponse de Gemini a été coupée. Ce qui est déjà fait est gardé : touche « Réessayer ».',
@@ -57,6 +61,8 @@ export class Generateur {
   surcharge = false; // Google surchargé : la durée ne veut plus rien dire
   private envoyes = 0; // appels partis pour la dernière demande
   private durees: number[] = []; // durée des derniers appels, pour estimer le temps restant
+  private manuels = new Map<string, boolean>(); // chapitres relancés par moi ; vrai : les modèles mis de côté sont essayés de nouveau
+  private plafond = RATES_PAR_JOUR; // appels ratés permis aujourd'hui pour le chapitre en cours
   constructor(private d: DepsGeneration) {}
 
   private lire(id: string): Generation | undefined {
@@ -76,10 +82,35 @@ export class Generateur {
     const lots = this.lots(c, partie).map((l) => ({ ...l, pages: l.pages.filter((p) => !pris.has(`${l.fichier}:${p}`)) })).filter((l) => l.pages.length);
     if (!lots.length && !g.travail) return;
     const t: Travail = g.travail
-      ? { ...g.travail, lots: [...deja, ...lots], total: g.travail.total + lots.length, erreur: null }
+      ? { ...g.travail, lots: [...deja, ...lots], total: g.travail.total + lots.length, etape: deja.length ? g.travail.etape : 'cartes', erreur: null }
       : { lots, total: lots.length, etape: 'cartes', essais: 0, appels: { 1: 0, 2: 0, 3: 0 }, cartes: 0, pages: 0, parties: [], debut: this.d.horloge(), erreur: null };
     await this.d.ecrire([{ store: 'generations', put: ligne({ ...g, travail: t }) }]);
+    this.relancer(c.cle);
+  }
+  private relancer(id: string, oublierPauses = false): void {
+    this.manuels.set(id, oublierPauses);
     void this.reprendre();
+  }
+  // « Réessayer » : toujours possible, même après trop d'appels ratés.
+  async reessayer(id: string): Promise<void> {
+    this.relancer(id, true);
+  }
+  // « Continuer avec un modèle moins bon », pour cette génération seulement (jamais Flash-Lite). Les meilleurs restent essayés en premier dès qu'ils sont libres.
+  async continuerMoinsBon(id: string): Promise<void> {
+    if (!this.lire(id)?.travail || this.enCours === id) return;
+    await this.maj(id, (t) => ({ ...t, moinsBon: true, echecs: 0, erreur: null }));
+    this.relancer(id);
+  }
+  // « Voir les cartes sans relecture » : tout est écrit, la génération se termine là.
+  async montrerSansRelecture(id: string): Promise<void> {
+    const t = this.lire(id)?.travail;
+    if (!t || t.lots.length || !t.erreur || this.enCours === id) return;
+    await this.terminer(id, true);
+  }
+  // Appels annoncés par « Refaire », sans panne ni notion oubliée. Le nombre de cartes actuel donne une idée du nombre de relectures.
+  appelsPrevus(c: Chapitre): number {
+    const g = this.lire(c.cle);
+    return this.lotsRefaire(c).length + (this.d.relecture() ? nbRelectures(g ? this.cartesDuChapitre(g).length : 0) : 0);
   }
   // « Refaire les flashcards » : tout le chapitre est réécrit. Les anciennes cartes restent visibles jusqu'à la fin, puis vont dans la
   // corbeille d'un seul bloc (voir `terminer`) ; celles que j'ai créées ou modifiées sont gardées.
@@ -96,7 +127,13 @@ export class Generateur {
     const g = this.lire(id);
     if (!g?.travail?.anciennes || this.enCours === id) return;
     await this.maj(id, () => null, this.cartesDuChapitre(g).filter((c) => c.etat !== 'active').map((c) => ({ store: 'flashcards', put: ligne({ ...c, etat: 'archivee', raison: 'refaite puis abandonnée' }) })),
-      (x) => ({ ...x, faites: x.faites.map((y) => ({ ...y, ancienne: undefined })), manquantes: g.travail!.manquantesAvant ?? [] }));
+      (x) => ({ ...x, faites: this.faitesAvant(g, () => true), manquantes: g.travail!.manquantesAvant ?? [] }));
+  }
+  // Pages traitées avant « Refaire », pour les parties dont les nouvelles cartes sont écartées. Une page ajoutée et écrite depuis n'y est
+  // pas : elle n'a plus de carte, elle reste donc à générer.
+  private faitesAvant(g: Generation, ecartee: (partie: number) => boolean): Generation['faites'] {
+    const avant = g.travail?.pagesAvant;
+    return g.faites.filter((x) => !ecartee(x.partie) || !avant || avant.includes(clePage(x))).map((x) => (ecartee(x.partie) ? { ...x, ancienne: undefined } : x));
   }
   async refaire(m: IdMatiere, n: number): Promise<void> {
     const c = this.d.chapitre(m, n);
@@ -108,9 +145,9 @@ export class Generateur {
     const anciennes = this.cartesDuChapitre(g).filter((x) => x.modifiee === null && parties.has(x.partie)).map((x) => x.id);
     await this.d.ecrire([{ store: 'generations', put: ligne({
       ...g, faites: g.faites.map((x) => (parties.has(x.partie) ? { ...x, ancienne: true } : x)), manquantes: g.manquantes.filter((x) => !parties.has(x.lot.partie)),
-      travail: { lots, total: lots.length, etape: 'cartes', essais: 0, appels: { 1: 0, 2: 0, 3: 0 }, cartes: 0, pages: 0, parties: [], debut: this.d.horloge(), anciennes, manquantesAvant: g.manquantes, erreur: null },
+      travail: { lots, total: lots.length, etape: 'cartes', essais: 0, appels: { 1: 0, 2: 0, 3: 0 }, cartes: 0, pages: 0, parties: [], debut: this.d.horloge(), anciennes, manquantesAvant: g.manquantes, pagesAvant: g.faites.map(clePage), erreur: null },
     }) }]);
-    void this.reprendre();
+    this.relancer(g.id);
   }
   // Notions étoilées restées sans carte : une nouvelle génération ciblée, à ma demande.
   async demanderManquantes(id: string): Promise<void> {
@@ -126,24 +163,33 @@ export class Generateur {
     if (manquantes.length < g.manquantes.length) throw new Error('La fiche a changé et cette page n\'y est plus : génère d\'abord les nouvelles pages du chapitre.');
     const lots = new Map(manquantes.map((x) => [`${x.lot.fichier}:${x.lot.pages.join()}`, x.lot]));
     await this.d.ecrire([{ store: 'generations', put: ligne({ ...g, manquantes, travail: { lots: [...lots.values()], total: lots.size, etape: 'ciblee', essais: 0, appels: { 1: 0, 2: 0, 3: 0 }, cartes: 0, pages: 0, parties: [], debut: this.d.horloge(), erreur: null } }) }]);
-    void this.reprendre();
+    this.relancer(id);
   }
 
   // Traite tout ce qui attend, un chapitre à la fois. `forcer` : reprendre aussi un travail arrêté par une erreur (bouton « Réessayer »).
   async reprendre(forcer = false): Promise<void> {
-    if (this.actif || !this.d.peutTravailler()) return;
+    if (forcer) for (const g of this.d.generations()) if (g.travail?.erreur) this.manuels.set(g.id, true);
+    if (this.actif || !this.d.peutTravailler()) return; // déjà au travail : un chapitre relancé par moi passera ensuite
     this.actif = true;
     try {
-      if (forcer) await this.d.oublierPauses?.();
       const passes = new Set<string>();
       for (;;) {
         const pret = (g: Generation): boolean => {
           const e = g.travail?.erreur;
-          return !!g.travail && !passes.has(g.id) && (!e || forcer || (estPassagere(e.code) && (e.reprise ?? 0) <= this.d.horloge()) || (sansModele(e) && this.d.modelesChoisis()) || (e.code === 'attente' && (e.reprise ?? 0) <= this.d.horloge()));
+          if (g.travail && this.manuels.has(g.id)) return true;
+          return !!g.travail && !passes.has(g.id) && (!e || (estPassagere(e.code) && (e.reprise ?? 0) <= this.d.horloge()) || (sansModele(e) && this.d.modelesChoisis()) || (e.code === 'sans-principal' && !!this.d.principalChoisi?.()) || (e.code === 'attente' && (e.reprise ?? 0) <= this.d.horloge()));
         };
         const g = this.d.generations().filter(pret).sort((a, b) => a.travail!.debut - b.travail!.debut)[0];
         if (!g) break;
         passes.add(g.id);
+        const manuel = this.manuels.get(g.id);
+        this.manuels.delete(g.id);
+        if (manuel) { // une seule fois pour tous les chapitres relancés ensemble
+          for (const k of this.manuels.keys()) this.manuels.set(k, false);
+          await this.d.oublierPauses?.();
+        }
+        // Tout seul : 6 appels ratés au plus par jour de quota. Relancé par moi : 6 de plus au plus.
+        this.plafond = RATES_PAR_JOUR + (manuel === undefined ? 0 : this.rates(g.id));
         this.enCours = g.id;
         this.relais = '';
         this.surcharge = false;
@@ -164,6 +210,10 @@ export class Generateur {
       this.d.notifier();
     }
   }
+  private rates(id: string): number {
+    const g = this.lire(id);
+    return g ? ratesDuJour(g, jourQuota(this.d.horloge())) : 0;
+  }
   private async noterErreur(id: string, e: unknown): Promise<void> {
     const g = this.lire(id);
     if (!g?.travail) return;
@@ -177,11 +227,16 @@ export class Generateur {
       reprise = this.d.horloge() + RETOURS_MIN[Math.min(Math.max(coupures - 1, 0), RETOURS_MIN.length - 1)]! * 60_000;
     } else if (e instanceof ErreurGemini && passagere && code !== 'hors-ligne') {
       const maintenant = this.d.horloge();
-      if (reprise !== null && !this.envoyes) echecs = Math.max(0, echecs - 1); // modèles déjà en pause : rien n'a été envoyé
+      if ((reprise !== null || code === 'plafond') && !this.envoyes) echecs = Math.max(0, echecs - 1); // modèles déjà en pause : rien n'a été envoyé
       const min = REPRISES_MIN[echecs];
       echecs++;
       if (min === undefined) suite = ' Plusieurs essais de suite ont échoué : pour ne pas vider ton quota, le site attend la remise à zéro.';
       reprise = min === undefined ? prochaineRemiseAZero(maintenant) : reprise ?? maintenant + min * 60_000;
+      const rates = this.rates(id);
+      if (rates >= RATES_PAR_JOUR) {
+        reprise = Math.max(reprise, prochaineRemiseAZero(maintenant));
+        suite = ` Déjà ${rates} appels ratés aujourd'hui pour ce chapitre : pour ne pas vider ton quota, le site attend la remise à zéro.`;
+      }
     }
     if (!passagere && code !== 'attente' && code !== 'sans-modele') this.d.journal('génération des flashcards', e);
     const message = (e instanceof ErreurGemini ? MESSAGES[code] : undefined) ?? (code !== 'interne' && e instanceof Error ? e.message : 'La génération s\'est arrêtée sur une erreur. Ce qui est déjà fait est gardé : touche « Réessayer ».');
@@ -202,25 +257,17 @@ export class Generateur {
       if (!g || !t) return;
       if (t.erreur) { await this.maj(id, (x) => ({ ...x, erreur: null })); continue; }
       const lot = t.lots[0];
-      if (!lot) return this.terminer(id);
-      // La fiche a été remplacée sur le Drive depuis la demande : les pages à traiter sont recalculées sur la nouvelle version.
-      // Les cartes déjà écrites, pas encore relues, le seront avec les suivantes.
-      if (this.d.fichiers().find((x) => x.id === lot.fichier)?.md5 !== lot.md5) {
-        const c = this.d.chapitre(g.matiere, g.chapitre);
-        const parties = new Set(t.lots.map((l) => l.partie));
-        const lots = c ? this.lots(c).filter((l) => parties.has(l.partie) && (!t.anciennes || this.lisible(c, l.partie))) : [];
-        // « Refaire » : la fiche d'une partie a disparu entre-temps. Ses anciennes cartes restent, ses nouvelles (incomplètes) sont écartées.
-        const perdues = new Set(t.anciennes ? [...parties].filter((n) => !this.lisible(c, n)) : []);
-        await this.maj(id, (x) => ({ ...x, lots, etape: 'cartes', essais: 0 }),
-          this.cartesDuChapitre(g).filter((x) => perdues.has(x.partie) && x.etat !== 'active').map((x) => ({ store: 'flashcards', put: ligne({ ...x, etat: 'archivee', raison: 'fiche disparue' }) })),
-          (x) => ({ ...x, faites: x.faites.map((y) => (perdues.has(y.partie) ? { ...y, ancienne: undefined } : y)) }));
-        continue;
+      // La fiche a été remplacée sur le Drive depuis la demande (ou depuis l'écriture, quand il ne reste que la relecture).
+      if (lot ? this.perime(lot) : (t.ecrits ?? []).some((l) => this.perime(l))) { await this.recalculer(id); continue; }
+      if (!lot) {
+        if (await this.etapeRelecture(id)) continue;
+        return this.terminer(id);
       }
       const p = await this.preparer(id, lot);
       try {
         if (t.etape === 'cartes') await this.etapeCartes(id, p);
         else if (t.etape === 'ciblee') await this.etapeCiblee(id, p);
-        else await this.etapeRelecture(id, p);
+        else await this.finirLot(id, p); // « relecture » avec un morceau en cours : génération commencée avec l'ancienne version
       } catch (e) {
         // Réponse coupée : la demande est redécoupée, jamais refaite à l'identique (section 2.4).
         // Trop long à répondre : redécoupée aussi, mais pour la reprise seulement.
@@ -230,31 +277,73 @@ export class Generateur {
       }
     }
   }
+  private perime(l: Lot): boolean {
+    return this.d.fichiers().find((x) => x.id === l.fichier)?.md5 !== l.md5;
+  }
+  // Les pages à traiter sont recalculées sur la nouvelle version de la fiche. Un morceau déjà écrit n'est pas réécrit : ses pages y sont
+  // retrouvées par leur contenu, pour la relecture. Celles qui ont disparu laissent des cartes sans relecture (voir `terminer`).
+  private async recalculer(id: string): Promise<void> {
+    const g = this.lire(id)!;
+    const t = g.travail!;
+    const c = this.d.chapitre(g.matiere, g.chapitre);
+    const ecrits = t.ecrits ?? [];
+    const parties = new Set((t.lots.length ? t.lots : ecrits.filter((l) => this.perime(l))).map((l) => l.partie));
+    const lots = c ? this.lots(c).filter((l) => parties.has(l.partie) && (!t.anciennes || this.lisible(c, l.partie))) : [];
+    // « Refaire » : la fiche d'une partie a disparu entre-temps. Ses anciennes cartes restent, ses nouvelles (incomplètes) sont écartées.
+    const perdues = new Set(t.anciennes ? [...parties].filter((n) => !this.lisible(c, n)) : []);
+    const suivis = ecrits.filter((l) => !perdues.has(l.partie)).flatMap((l) => {
+      if (!this.perime(l)) return [l];
+      const f = this.d.fichiers().find((x) => x.id === l.fichier);
+      const pages = l.pages.map((page) => pageDeLaSource({ fichier: l.fichier, md5: l.md5, page, edition: '', extrait: '' }, f, g)).filter((n) => n !== null);
+      return f && pages.length ? [{ ...l, md5: f.md5, pages: [...new Set(pages)].sort((a, b) => a - b) }] : [];
+    });
+    await this.maj(id, (x) => ({ ...x, lots, ecrits: suivis, total: x.total - x.lots.length + lots.length, etape: lots.length ? 'cartes' : 'relecture', essais: 0 }),
+      this.cartesDuChapitre(g).filter((x) => perdues.has(x.partie) && x.etat !== 'active').map((x) => ({ store: 'flashcards', put: ligne({ ...x, etat: 'archivee', raison: 'fiche disparue' }) })),
+      (x) => ({ ...x, faites: this.faitesAvant(g, (n) => perdues.has(n)) }));
+  }
   // Modifie le travail en cours, à partir de son état le plus récent (jamais une copie ancienne).
   private async maj(id: string, f: (t: Travail) => Travail | null, plus: Op[] = [], g2: (g: Generation) => Generation = (g) => g): Promise<void> {
     const g = this.lire(id)!;
     await this.d.ecrire([...plus, { store: 'generations', put: ligne(g2({ ...g, travail: f(g.travail!) })) }]);
   }
-  private async appeler<T>(id: string, dem: Omit<Demande<T>, 'priorite' | 'surAppel' | 'surEtat' | 'contexte' | 'sansLeger'>): Promise<Reponse<T>> {
-    const appels: Appels = { 1: 0, 2: 0, 3: 0 };
+  private async appeler<T>(id: string, dem: Omit<Demande<T>, 'priorite' | 'surAppel' | 'surEchec' | 'surEtat' | 'contexte' | 'sansLeger' | 'principaux' | 'echecsPermis'>, quoi = ''): Promise<Reponse<T>> {
     this.envoyes = 0;
+    const echecsPermis = this.plafond - this.rates(id);
+    if (echecsPermis <= 0) throw new ErreurGemini('plafond', 'Gemini n\'a pas répondu.');
     const debut = this.d.horloge();
-    const { travail } = this.lire(id)!;
-    const lot = travail!.lots[0]!;
+    const travail = this.lire(id)!.travail!;
+    const lot = travail.lots[0];
     const detail = this.detail;
-    const contexte = `chapitre ${id}, morceau ${travail!.total - travail!.lots.length + 1} sur ${travail!.total} (${lot.pages.length} page${lot.pages.length > 1 ? 's' : ''}), ${dem.tache === 'lecture-page' ? 'lecture d\'une page' : NOMS_ETAPES[travail!.etape]}`;
+    const contexte = `chapitre ${id}, ${[...(lot ? [`morceau ${travail.total - travail.lots.length + 1} sur ${travail.total} (${lot.pages.length} page${lot.pages.length > 1 ? 's' : ''})`] : []), quoi || (dem.tache === 'lecture-page' ? 'lecture d\'une page' : NOMS_ETAPES[travail.etape])].join(', ')}`;
     const surEtat = (texte: string, modele: boolean, surcharge: boolean): void => {
       if (modele) this.relais = texte;
       this.surcharge = surcharge;
       this.dire(modele ? detail : texte || detail);
     };
+    const cartes = dem.tache === 'flashcards';
+    let parti = null as { niveau: Niveau; modele: string } | null; // envoyé, sans résultat connu pour l'instant
+    // Chaque appel raté est noté aussitôt : fermer l'app ne remet pas le compte à zéro.
+    const noter = async (reussi: boolean, compte: boolean): Promise<void> => {
+      if (!parti) return;
+      const { niveau, modele } = parti;
+      parti = null;
+      const jour = jourQuota(this.d.horloge());
+      await this.maj(id, (t) => {
+        const m = t.modeles?.[modele] ?? { reussis: 0, rates: 0 };
+        return { ...t, appels: { ...t.appels, [niveau]: t.appels[niveau] + 1 }, modeles: { ...t.modeles, [modele]: reussi ? { ...m, reussis: m.reussis + 1 } : { ...m, rates: m.rates + 1 } }, ...(reussi ? { echecs: 0, coupures: 0 } : {}) };
+      }, [], (g) => (reussi || !compte ? g : { ...g, rates: { jour, n: ratesDuJour(g, jour) + 1 } }));
+    };
+    let fini = false;
     try {
-      const r = await this.d.generer({ ...dem, priorite: 2, contexte, surEtat, sansLeger: dem.tache === 'flashcards', surAppel: (n: Niveau) => { appels[n]++; this.envoyes++; } });
-      if (travail!.echecs || travail!.coupures) await this.maj(id, (t) => ({ ...t, echecs: 0, coupures: 0 }));
+      const r = await this.d.generer({
+        ...dem, priorite: 2, contexte, surEtat, sansLeger: cartes, principaux: cartes && !travail.moinsBon, echecsPermis,
+        surAppel: (niveau, modele) => { parti = { niveau, modele }; this.envoyes++; }, surEchec: (compte) => noter(false, compte),
+      });
+      fini = true;
       return r;
     } finally {
       this.durees = [...this.durees, this.d.horloge() - debut].slice(-6);
-      if (appels[1] + appels[2] + appels[3]) await this.maj(id, (t) => ({ ...t, appels: { 1: t.appels[1] + appels[1], 2: t.appels[2] + appels[2], 3: t.appels[3] + appels[3] } }));
+      await noter(fini, false);
     }
   }
   private dire(texte: string): void {
@@ -321,9 +410,10 @@ export class Generateur {
     const aRemplacer = this.aRemplacer(g);
     return this.d.cartes().filter((c) => c.matiere === g.matiere && c.chapitre === g.chapitre && c.etat !== 'archivee' && !aRemplacer(c));
   }
-  private texteDuCours(p: Prepare): string {
-    const f = p.formules.map((x) => `- ${x.nom || 'formule'} : $${x.latex}$${x.etoiles ? ` ${'✪'.repeat(x.etoiles)}` : ''}${x.formulaire ? ' [FORMULAIRE]' : ''}`);
-    return [...p.pages.map((x) => `=== PAGE ${x.page} ===\n${x.lignes.join('\n')}`), ...(f.length ? [`=== FORMULES LUES ===\n${f.join('\n')}`] : [])].join('\n\n');
+  // `nomPage` : pour la relecture, qui mélange plusieurs PDF aux numéros de page identiques.
+  private texteDuCours(l: Prepare[], nomPage = (_l: Lot, n: number): string => `PAGE ${n}`): string {
+    const f = l.flatMap((p) => p.formules).map((x) => `- ${x.nom || 'formule'} : $${x.latex}$${x.etoiles ? ` ${'✪'.repeat(x.etoiles)}` : ''}${x.formulaire ? ' [FORMULAIRE]' : ''}`);
+    return [...l.flatMap((p) => p.pages.map((x) => `=== ${nomPage(p.lot, x.page)} ===\n${x.lignes.join('\n')}`)), ...(f.length ? [`=== FORMULES LUES ===\n${f.join('\n')}`] : [])].join('\n\n');
   }
   private async demanderCartes(id: string, p: Prepare, cible: number[] | null): Promise<{ cartes: Op[]; nb: number }> {
     const g = this.lire(id)!;
@@ -337,7 +427,7 @@ export class Generateur {
       tache: 'flashcards', approfondie: true, consigne: consigneCartes(profil), schema: schemaCartes(paquets),
       parties: [{ text: [
         `Matière : ${matiere(g.matiere)!.nom}. Chapitre ${g.chapitre} : ${c?.titre ?? ''}.`,
-        this.texteDuCours(p),
+        this.texteDuCours([p]),
         `=== CARTES DÉJÀ CRÉÉES ===\n${existantes.length ? existantes.map((x, i) => `c${i + 1} : ${x.recto}`).join('\n') : 'aucune'}`,
         ...(cible ? [CONSIGNE_CIBLEE + cible.map((n) => `N${n} (« ${p.notions.get(n)!.texte} », page ${p.notions.get(n)!.page})`).join(' ; ')] : []),
       ].join('\n\n') }],
@@ -354,7 +444,7 @@ export class Generateur {
     return [...p.notions].filter(([, n]) => manque.has(n)).map(([k]) => k);
   }
   private async etapeCartes(id: string, p: Prepare): Promise<void> {
-    if (!p.pages.some((x) => x.lignes.length)) return this.maj(id, (t) => ({ ...t, etape: 'relecture' })); // schémas seuls : rien à demander
+    if (!p.pages.some((x) => x.lignes.length)) return this.finirLot(id, p); // schémas seuls : rien à demander
     this.dire(`Écriture des cartes (${texteDesPages(p.lot.pages)})…`);
     const r = await this.demanderCartes(id, p, null);
     await this.maj(id, (t) => ({ ...t, etape: 'ciblee', essais: 0, cartes: t.cartes + r.nb }), r.cartes);
@@ -363,7 +453,7 @@ export class Generateur {
   private async etapeCiblee(id: string, p: Prepare): Promise<void> {
     const cible = this.sansCarte(id, p);
     const essais = this.lire(id)!.travail!.essais;
-    if (!cible.length || essais >= ESSAIS_CIBLES) return this.maj(id, (t) => ({ ...t, etape: 'relecture' }));
+    if (!cible.length || essais >= ESSAIS_CIBLES) return this.finirLot(id, p);
     this.dire(cible.length > 1 ? `Cartes de ${cible.length} notions à étoiles oubliées…` : 'Carte d\'une notion à étoiles oubliée…');
     try {
       await this.cibler(id, p, cible);
@@ -385,66 +475,118 @@ export class Generateur {
       await this.cibler(id, p, cible.slice(m));
     }
   }
-  private async etapeRelecture(id: string, p: Prepare): Promise<void> {
+  // Le morceau est écrit : ses pages sont notées comme traitées et ne seront plus jamais réécrites, les notions encore sans carte sont
+  // signalées, tout dans le même bloc. Ses cartes attendent la relecture (désactivée : elles sont montrées tout de suite).
+  private async finirLot(id: string, p: Prepare): Promise<void> {
     const g = this.lire(id)!;
-    const toutes = this.cartesDuChapitre(g);
-    const attente = toutes.filter((c) => c.etat === 'en-relecture');
-    const aRelire = attente.slice(0, this.lire(id)!.travail!.parRelecture ?? attente.length);
-    const estAutre = (c: Carte): boolean => !aRelire.some((x) => x.id === c.id);
-    let resultat: Carte[];
-    if (!aRelire.length) resultat = [];
-    else if (!this.d.relecture()) resultat = aRelire.map((c) => ({ ...c, etat: 'active' as const }));
-    else {
-      this.dire(`Relecture de ${aRelire.length} carte${aRelire.length > 1 ? 's' : ''}…`);
-      let r: { avis: Avis[]; niveau: Niveau };
-      try {
-        r = await this.relire(id, p, aRelire, toutes.filter(estAutre));
-      } catch (e) {
-        if (e instanceof ErreurGemini && e.code === 'delai' && aRelire.length > 1) await this.maj(id, (t) => ({ ...t, parRelecture: Math.ceil(aRelire.length / 2) })); // moins de cartes à la reprise
-        if (!(e instanceof ErreurGemini) || (e.code !== 'invalide' && e.code !== 'tronquee')) throw e;
-        // Réponse coupée : relecture par moitiés, chacune enregistrée aussitôt (une interruption ne refait pas la première).
-        if (e.code === 'tronquee' && aRelire.length > 1) return this.maj(id, (t) => ({ ...t, parRelecture: Math.ceil(aRelire.length / 2) }));
-        r = { avis: [], niveau: 1 }; // relecture inutilisable : les cartes sont montrées comme douteuses, jamais perdues ni bloquées
-      }
-      resultat = appliquerAvis(aRelire, this.cartesDuChapitre(g).filter(estAutre), r.avis, r.niveau);
-    }
-    if (g.travail!.anciennes) resultat = resultat.map((c) => (c.etat === 'active' && !estAutre(c) ? { ...c, etat: 'prete' } : c)); // visibles seulement à la fin
-    const retirees = resultat.filter((c) => c.etat === 'archivee').length;
-    if (aRelire.length < attente.length) return this.maj(id, (t) => ({ ...t, cartes: t.cartes - retirees }), resultat.map((c) => ({ store: 'flashcards', put: ligne(c) })));
-    // Le lot est fini : cartes visibles, pages notées comme traitées, notions encore sans carte signalées, tout dans le même bloc.
-    const parId = new Map(resultat.map((c) => [c.id, c]));
-    const manque = notionsSansCarte([...p.notions.values()], this.cartesDuChapitre(g).map((c) => parId.get(c.id) ?? c));
+    const cartes = this.cartesDuChapitre(g);
+    const relecture = this.d.relecture();
+    const manque = notionsSansCarte([...p.notions.values()], cartes);
     const faites = p.lot.pages.map((n) => ({ partie: p.lot.partie, fichier: p.f.id, md5: p.f.md5, page: n, sig: p.f.pages?.[n - 1]?.sig ?? null }));
     const dejaFaite = (l: Lot | undefined, n: number): boolean => !!l && g.faites.some((x) => !x.ancienne && x.fichier === l.fichier && x.md5 === l.md5 && x.page === n);
-    await this.maj(id, (t) => ({ ...t, lots: t.lots.slice(1), etape: t.lots[1]?.pages.every((n) => dejaFaite(t.lots[1], n)) ? 'ciblee' : 'cartes', essais: 0, parRelecture: undefined, cartes: t.cartes - retirees, pages: t.pages + p.lot.pages.filter((n) => !dejaFaite(p.lot, n)).length, parties: [...new Set([...t.parties, p.lot.partie])] }),
-      resultat.map((c) => ({ store: 'flashcards', put: ligne(c) })),
-      (x) => ({
-        ...x, faites: [...x.faites.filter((y) => !faites.some((z) => z.fichier === y.fichier && z.md5 === y.md5 && z.page === y.page)), ...faites],
-        manquantes: [...x.manquantes.filter((y) => !(y.lot.fichier === p.f.id && y.lot.md5 === p.f.md5 && p.lot.pages.includes(y.page))), ...manque.map((n) => ({ ...n, lot: p.lot }))],
-      }));
+    await this.maj(id, (t) => ({
+      ...t, lots: t.lots.slice(1), ecrits: relecture ? [...(t.ecrits ?? []), p.lot] : [], etape: t.lots.length < 2 ? 'relecture' : t.lots[1]!.pages.every((n) => dejaFaite(t.lots[1], n)) ? 'ciblee' : 'cartes',
+      essais: 0, parRelecture: undefined, pages: t.pages + p.lot.pages.filter((n) => !dejaFaite(p.lot, n)).length, parties: [...new Set([...t.parties, p.lot.partie])],
+    }), relecture ? [] : this.montrer(g, cartes.filter((c) => c.etat === 'en-relecture')), (x) => ({
+      ...x, faites: [...x.faites.filter((y) => !faites.some((z) => z.fichier === y.fichier && z.md5 === y.md5 && z.page === y.page)), ...faites],
+      manquantes: [...x.manquantes.filter((y) => !(y.lot.fichier === p.f.id && y.lot.md5 === p.f.md5 && p.lot.pages.includes(y.page))), ...manque.map((n) => ({ ...n, lot: p.lot }))],
+    }));
   }
-  private async relire(id: string, p: Prepare, cartes: Carte[], autres: Carte[]): Promise<{ avis: Avis[]; niveau: Niveau }> {
+  // Cartes relues : visibles tout de suite, sauf pendant « Refaire » (seulement à la fin, toutes ensemble).
+  private montrer(g: Generation, l: Carte[]): Op[] {
+    return l.map((c) => ({ store: 'flashcards', put: ligne({ ...c, etat: g.travail!.anciennes ? 'prete' : 'active' }) }));
+  }
+  // Tout est écrit : une seule relecture pour toutes les cartes, avec les pages de tous leurs morceaux (en plusieurs fois au-delà d'environ
+  // 100 cartes, ou après une réponse coupée ou trop lente). Faux : il n'y a plus rien à relire.
+  private async etapeRelecture(id: string): Promise<boolean> {
+    const g = this.lire(id)!;
+    const t = g.travail!;
+    const toutes = this.cartesDuChapitre(g);
+    const enAttente = toutes.filter((c) => c.etat === 'en-relecture');
+    if (enAttente.length && !this.d.relecture()) { await this.maj(id, (x) => ({ ...x, ecrits: [] }), this.montrer(g, enAttente)); return true; }
+    // Page de chaque carte dans la version actuelle de sa fiche, et son morceau (reconstitué s'il n'est pas noté).
+    const lots = [...(t.ecrits ?? [])];
+    const placees = enAttente.flatMap((c) => {
+      const f = this.d.fichiers().find((x) => x.id === c.source.fichier);
+      const page = pageDeLaSource(c.source, f, g);
+      if (!f) return [];
+      if (page === null) { // fiche remplacée avant la fin de son morceau : relue avec les pages réécrites depuis dans la même partie
+        const l = (t.ecrits ?? []).find((x) => x.partie === c.partie && x.fichier === f.id && x.md5 === f.md5);
+        return l ? [{ c, page: Infinity, lot: l }] : [];
+      }
+      let lot = lots.find((l) => l.fichier === f.id && l.md5 === f.md5 && l.pages.includes(page));
+      if (!lot) lots.push(lot = { partie: c.partie, etape: c.etape, edition: c.source.edition, fichier: f.id, md5: f.md5, pages: [page] });
+      return [{ c, page, lot }];
+    }).sort((a, b) => a.lot.partie - b.lot.partie || lots.indexOf(a.lot) - lots.indexOf(b.lot) || a.c.creee - b.c.creee);
+    if (!placees.length) return false;
+    const taille = Math.min(t.parRelecture ?? Infinity, Math.ceil(placees.length / nbRelectures(placees.length)));
+    const ici = placees.slice(0, taille);
+    const aRelire = ici.map((x) => x.c);
+    const estAutre = (c: Carte): boolean => !aRelire.some((x) => x.id === c.id);
+    const autres = toutes.filter(estAutre);
+    // Un seul envoi de chaque page, même si plusieurs morceaux viennent du même PDF.
+    const envois = new Map<string, Lot>();
+    for (const l of new Set(ici.map((x) => x.lot))) {
+      const k = `${l.partie}|${l.fichier}`;
+      envois.set(k, { ...l, pages: [...new Set([...(envois.get(k)?.pages ?? []), ...l.pages])].sort((a, b) => a - b) });
+    }
+    const liste = [...envois.values()];
+    const nomPage = (l: Lot, n: number): string => {
+      const memes = liste.filter((x) => x.partie === l.partie).map((x) => x.fichier);
+      return `PARTIE ${l.partie}${memes.length > 1 ? ` (fichier ${memes.indexOf(l.fichier) + 1})` : ''}, ${n === Infinity ? 'page à retrouver' : `PAGE ${n}`}`;
+    };
+    const prepares: Prepare[] = [];
+    for (const l of liste) prepares.push(await this.preparer(id, l));
+    const nb = `${aRelire.length} carte${aRelire.length > 1 ? 's' : ''}`;
+    this.dire(aRelire.length < placees.length ? `Relecture de ${nb} sur ${placees.length}…` : `Relecture de ${nb}…`);
+    const moitie = (): Promise<void> => this.maj(id, (x) => ({ ...x, parRelecture: Math.ceil(aRelire.length / 2) }));
+    let r: { avis: Avis[]; niveau: Niveau };
+    try {
+      r = await this.relire(id, this.texteDuCours(prepares, nomPage).replace(/⟦N\d+ (✪+)⟧/g, '$1'), ici.map((x) => ({ c: x.c, page: nomPage(x.lot, x.page) })), autres,
+        `relecture de ${nb} (${liste.reduce((s, l) => s + l.pages.length, 0)} pages)`);
+    } catch (e) {
+      if (e instanceof ErreurGemini && e.code === 'delai' && aRelire.length > 1) await moitie(); // moins de cartes à la reprise
+      if (!(e instanceof ErreurGemini) || (e.code !== 'invalide' && e.code !== 'tronquee')) throw e;
+      // Réponse coupée : relecture par moitiés, chacune enregistrée aussitôt (une interruption ne refait pas la première).
+      if (aRelire.length > (e.code === 'tronquee' ? 1 : RELECTURE_A_COUPER)) { await moitie(); return true; }
+      r = { avis: [], niveau: 1 }; // relecture inutilisable : les cartes sont montrées comme douteuses, jamais perdues ni bloquées
+    }
+    const actuelles = this.cartesDuChapitre(g).filter(estAutre); // dans leur état le plus récent
+    const connues = new Set(actuelles.map((c) => c.id));
+    const resultat = appliquerAvis(aRelire, actuelles, r.avis, r.niveau, this.d.nouvelId);
+    const relues = resultat.filter((c) => !connues.has(c.id) && c.etat === 'active'); // morceaux d'une carte découpée compris
+    const restantes = new Set(placees.slice(taille).map((x) => x.lot));
+    await this.maj(id, (x) => ({ ...x, cartes: x.cartes + relues.length - aRelire.length, ecrits: (x.ecrits ?? []).filter((l) => [...restantes].some((y) => y.fichier === l.fichier && y.md5 === l.md5 && y.pages.some((n) => l.pages.includes(n)))) }),
+      [...resultat.filter((c) => !relues.includes(c)).map((c): Op => ({ store: 'flashcards', put: ligne(c) })), ...this.montrer(g, relues)]);
+    return true;
+  }
+  private async relire(id: string, cours: string, l: { c: Carte; page: string }[], autres: Carte[], quoi: string): Promise<{ avis: Avis[]; niveau: Niveau }> {
+    const cartes = l.map((x) => x.c);
     const courts = new Map([...cartes, ...autres].map((c, i) => [c.id, `c${i + 1}`]));
     const longs = new Map([...courts].map(([a, b]) => [b, a]));
     const paires = cartes.flatMap((a, i) => [...cartes.slice(i + 1), ...autres].filter((b) => seRessemblent(a, b)).map((b) => `${courts.get(a.id)} et ${courts.get(b.id)}`));
+    const longues = cartes.filter((c) => versoLong(c.verso)).map((c) => courts.get(c.id));
     const r = await this.appeler(id, {
       tache: 'flashcards', approfondie: true, consigne: CONSIGNE_RELECTURE, schema: SCHEMA_RELECTURE,
       parties: [{ text: [
-        this.texteDuCours(p),
-        `=== CARTES À RELIRE ===\n${JSON.stringify(cartes.map((c) => ({ id: courts.get(c.id), recto: c.recto, verso: c.verso, page: c.source.page, etoiles: c.etoiles, detail: c.detail })))}`,
+        cours,
+        `=== CARTES À RELIRE ===\n${JSON.stringify(l.map(({ c, page }) => ({ id: courts.get(c.id), recto: c.recto, verso: c.verso, page, etoiles: c.etoiles, detail: c.detail })))}`,
         `=== CARTES DÉJÀ CRÉÉES ===\n${autres.length ? autres.map((c) => `${courts.get(c.id)} : ${c.recto}`).join('\n') : 'aucune'}`,
         ...(paires.length ? [`Paires qui se ressemblent, à comparer : ${paires.join(' ; ')}.`] : []),
+        ...(longues.length ? [`Réponses trop longues, à raccourcir (« a-corriger ») ou à découper (« a-decouper ») : ${longues.join(' ; ')}.`] : []),
       ].join('\n\n') }],
       verifier: (j) => verifierAvis(j, cartes.map((c) => courts.get(c.id)!)),
-    });
+    }, quoi);
     return { avis: r.resultat.map((a) => ({ ...a, id: longs.get(a.id)!, doublonDe: a.doublonDe ? longs.get(a.doublonDe) ?? null : null })), niveau: r.niveau };
   }
-  private async terminer(id: string): Promise<void> {
-    // Cartes restées sans relecture (leurs pages ont disparu de la fiche entre-temps) : montrées comme douteuses, jamais cachées.
+  private async terminer(id: string, sansRelecture = false): Promise<void> {
+    // Cartes restées sans relecture (leurs pages ont disparu de la fiche entre-temps) : montrées comme douteuses, jamais cachées. À ma
+    // demande (« Voir les cartes sans relecture ») : « à vérifier : pas relue ».
     const g = this.lire(id)!;
     const t = g.travail!;
     const duChapitre = this.cartesDuChapitre(g);
-    const nouvelles = [...appliquerAvis(duChapitre.filter((c) => c.etat === 'en-relecture'), [], [], 1), ...duChapitre.filter((c) => c.etat === 'prete').map((c) => ({ ...c, etat: 'active' as const }))];
+    const pasRelues = duChapitre.filter((c) => c.etat === 'en-relecture');
+    const nouvelles = [...(sansRelecture ? pasRelues.map(montrerPasRelue) : appliquerAvis(pasRelues, [], [], 1)), ...duChapitre.filter((c) => c.etat === 'prete').map((c) => ({ ...c, etat: 'active' as const }))];
     const ops: Op[] = nouvelles.map((c) => ({ store: 'flashcards', put: ligne(c) }));
     // « Refaire » : les nouvelles cartes deviennent visibles et les anciennes partent dans la corbeille, dans le même bloc. Une ancienne
     // carte reste si sa partie n'a reçu aucune nouvelle carte, ou si elle est la seule à couvrir une notion à étoiles.
@@ -462,7 +604,7 @@ export class Generateur {
     }
     await this.maj(id, () => null, ops, (x) => ({
       ...x, manquantes: x.manquantes.filter((y) => manque.has(y.cle)),
-      bilans: [...x.bilans, { date: this.d.horloge(), pages: t.pages, cartes: t.cartes, appels: t.appels, parties: t.parties, ...(t.anciennes ? { remplacees } : {}) }],
+      bilans: [...x.bilans, { date: this.d.horloge(), pages: t.pages, cartes: t.cartes, appels: t.appels, ...(t.modeles ? { modeles: t.modeles } : {}), parties: t.parties, ...(t.anciennes ? { remplacees } : {}) }],
     }));
   }
 
@@ -471,14 +613,17 @@ export class Generateur {
     const t = g.travail;
     if (!t) return 0;
     const moyenne = this.durees.length ? this.durees.reduce((a, b) => a + b, 0) / this.durees.length : 40_000;
-    const parLot = this.d.relecture() ? 2 : 1;
     const f = (x: Lot): FichierSuivi | undefined => this.d.fichiers().find((y) => y.id === x.fichier);
     const methode = this.d.profil(g.matiere, g.chapitre) === 'methode';
     const lectures = t.lots.reduce((s, l) => s + l.pages.filter((n) => { const y = f(l); return y && !g.lectures[cleLecture(y, n)] && (methode || y.pages?.[n - 1]?.type === 'scannee'); }).length, 0);
-    const appels = Math.max(1, t.lots.length * parLot - (t.etape === 'cartes' ? 0 : 1)) + lectures * 0.25;
+    const ecritures = t.lots.length - (t.lots.length && t.etape !== 'cartes' ? 1 : 0);
+    const aRelire = this.d.cartes().filter((c) => c.matiere === g.matiere && c.chapitre === g.chapitre && c.etat === 'en-relecture').length;
+    const relectures = this.d.relecture() ? Math.max(nbRelectures(aRelire), Math.ceil(aRelire / (t.parRelecture ?? Infinity))) : 0;
+    const appels = Math.max(1, ecritures + relectures) + lectures * 0.25;
     return appels * moyenne;
   }
 }
+const clePage = (x: Pick<PageFaite, 'fichier' | 'md5' | 'page'>): string => `${x.fichier}|${x.md5}|${x.page}`;
 export const texteDesPages = (l: number[]): string => {
   const s = [...l].sort((a, b) => a - b);
   const suite = s.every((n, i) => i === 0 || n === s[i - 1]! + 1);

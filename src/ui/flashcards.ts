@@ -2,12 +2,12 @@
 // leur source, « Modifier / Supprimer »), réglages et corbeille. Tout texte venu de Gemini s'affiche avec textContent (section 2.4).
 import { construireChapitres, type Chapitre } from '../domain/chapitres';
 import {
-  cleChapitre, detailAffiche, estPassagere, estVisible, etatParties, nbEtoilees, NOMS_DETAILS, NOMS_PAQUETS, pageDeLaSource, paquetsDe, profilDe, reglagesFlashcardsParDefaut, texteAppels, texteReprise, trierCartes, totalAppels,
+  cleChapitre, detailAffiche, estPassagere, estVisible, etatParties, modelesIndisponibles, nbEtoilees, NOMS_DETAILS, NOMS_PAQUETS, pageDeLaSource, paquetsDe, profilDe, reglagesFlashcardsParDefaut, texteAppelsBilan, texteReprise, trierCartes, totalAppels,
   type Carte, type Detail, type Generation, type Paquet,
   sansModele,
 } from '../domain/flashcards';
 import { heureParis } from '../domain/gemini';
-import { estLeger, modelesPourCartes } from '../domain/modeles';
+import { estLeger, modelesPourCartes, nomModele } from '../domain/modeles';
 import { MATIERES, matiere, type IdMatiere } from '../domain/matieres';
 import { ancreCours, ancreFiltre, type FiltreChapitre } from '../domain/routes';
 import { etatCours, remettreGeminiParDefaut, remettreMatieresParDefaut, surChangementCours } from '../services/cours';
@@ -29,6 +29,8 @@ const bouton = (texte: string, f: () => void | Promise<unknown>, classe = '', at
   b.addEventListener('click', () => { void Promise.resolve(f()).catch((e) => { consigner('flashcards', e); b.after(h('span', { class: 'message alerte-texte', role: 'alert' }, ` ${e instanceof Error ? e.message : 'Enregistrement impossible.'}`)); }); });
   return b;
 };
+const nomDuModele = (id: string): string => nomModele(id, etatCours().modelesDispo);
+const enListe = (l: string[]): string => (l.length > 1 ? `${l.slice(0, -1).join(', ')} et ${l.at(-1)}` : l[0] ?? '');
 const lienGemini = (): HTMLElement => h('a', { class: 'lien', href: '#/reglages/compte' }, 'Réglages > Compte et Gemini');
 // Ce qui manque côté Gemini pour générer, dit clairement avec un lien vers le réglage ; null si tout est là.
 function manqueGemini(): HTMLElement | null {
@@ -54,11 +56,38 @@ export function blocFlashcards(c: Chapitre): Bloc {
   let avant = '';
   let minuteur: ReturnType<typeof setInterval> | null = null;
   let confirmer = false; // « Refaire les flashcards » demande une confirmation
+  let attendre = false; // « Attendre » touché : confirmé à l'écran (c'est déjà ce qui se passe si je ne touche rien)
 
   const suiteArret = (reprise: number | null): string => {
     const loin = reprise !== null && reprise - Date.now() > 6 * 3_600_000;
     return `La génération reprendra toute seule${reprise && reprise > Date.now() ? loin ? ` ${texteReprise(reprise, Date.now())}` : ` à ${heureParis(reprise)}` : ''}. Ce qui est déjà fait est gardé ; tu peux aussi toucher « Réessayer ».`;
   };
+  // Meilleurs modèles indisponibles : attendre (par défaut), ou continuer cette génération avec un moins bon, jamais Flash-Lite.
+  function choixModele(g: Generation): Node[] {
+    const t = g.travail!;
+    const r = etatCours().reglagesGemini;
+    const principaux = modelesPourCartes(r, true).map((m) => m.id);
+    const autres = modelesPourCartes(r).map((m) => m.id).filter((id) => !principaux.includes(id));
+    if (!t.erreur || t.moinsBon || !autres.length || !modelesIndisponibles(t.erreur.code)) return [];
+    const moins = enListe(autres.map(nomDuModele));
+    return [h('div', { class: 'encadre', role: 'group', 'aria-label': 'Attendre ou continuer avec un modèle moins bon', 'data-choix-modele': '' },
+      h('p', {}, h('strong', {}, principaux.length ? `Tes meilleurs modèles (${enListe(principaux.map(nomDuModele))}) ne sont pas disponibles.` : 'Aucun de tes meilleurs modèles n\'est choisi.')),
+      h('div', { class: 'actions' },
+        principaux.length ? bouton('Attendre', () => { attendre = true; dessiner(); }, 'accent', { 'data-attendre': '', 'aria-pressed': 'true' }) : null,
+        bouton('Continuer avec un modèle moins bon', () => generateur.continuerMoinsBon(g.id), '', { 'data-moins-bon': '' })),
+      h('p', { class: 'detail', ...(attendre ? { role: 'status' } : {}) }, ...(principaux.length
+        ? [`${attendre ? 'C\'est noté, tu n\'as rien d\'autre à faire : ' : '« Attendre » est le choix par défaut, sans rien toucher : '}la génération reprendra toute seule avec tes meilleurs modèles.`]
+        : ['Choisis un modèle « principal » dans ', lienGemini(), ' : la génération reprendra toute seule.'])),
+      h('p', { class: 'detail' }, `« Continuer » : pour cette génération seulement, avec ${moins}. Les cartes peuvent être moins bonnes.`))];
+  }
+  // Tout est écrit, seule la relecture manque.
+  function sansRelecture(g: Generation): Node[] {
+    const n = cartesDe(c.matiere, c.numero).filter((x) => x.etat === 'en-relecture').length;
+    if (!g.travail!.erreur || g.travail!.lots.length || !n) return [];
+    return [h('div', { class: 'encadre', 'data-sans-relecture': '' },
+      h('p', { class: 'detail' }, `${n > 1 ? `${n} cartes sont écrites` : '1 carte est écrite'}, il ne manque que la relecture. Tu peux les voir tout de suite : elles seront marquées « À vérifier : pas relue » et Gemini ne les relira plus.${g.travail!.anciennes ? ' Tes anciennes cartes iront dans la corbeille pendant 30 jours.' : ''}`),
+      h('div', { class: 'actions' }, bouton('Voir les cartes sans relecture', () => generateur.montrerSansRelecture(g.id), '', { 'data-voir-sans-relecture': '' })))];
+  }
   function avancement(g: Generation): Node[] {
     const t = g.travail!;
     if (t.erreur && sansModele(t.erreur)) {
@@ -66,42 +95,49 @@ export function blocFlashcards(c: Chapitre): Bloc {
       return [
         h('div', { 'data-erreur-generation': 'sans-modele' }, pret ? h('p', { class: 'message' }, 'Un modèle Gemini est maintenant choisi : touche « Réessayer ».') : manqueGemini()),
         h('p', { class: 'detail' }, 'Ce qui est déjà fait est gardé.'),
-        h('div', { class: 'actions' }, bouton('Réessayer', () => generateur.reprendre(true), '', { 'data-reessayer-generation': '', disabled: !pret }),
+        h('div', { class: 'actions' }, bouton('Réessayer', () => generateur.reessayer(g.id), '', { 'data-reessayer-generation': '', disabled: !pret }),
           t.anciennes ? bouton('Garder les cartes actuelles', () => generateur.abandonner(g.id), '', { 'data-abandonner': '' }) : null),
+        ...sansRelecture(g),
       ];
     }
     if (t.erreur) {
+      const choix = choixModele(g);
       const attente = t.erreur.code === 'attente' && t.erreur.reprise;
       return [
         h('p', { class: `message${attente ? '' : ' alerte-texte'}`, role: 'status', 'data-erreur-generation': t.erreur.code }, attente && /^Quota/.test(t.erreur.message)
-          ? `Quota Gemini du jour atteint, reprise ${texteReprise(t.erreur.reprise!, Date.now())}. Ce qui est déjà fait est gardé.${etatCours().reglagesGemini.classement.some((m) => estLeger(m.id)) ? ' Les modèles Flash-Lite ne servent jamais à écrire tes cartes.' : ''}`
+          ? `${choix.length ? `Quota du jour atteint pour ${enListe(modelesPourCartes(etatCours().reglagesGemini, true).map((m) => nomDuModele(m.id)))}` : 'Quota Gemini du jour atteint'}, reprise ${texteReprise(t.erreur.reprise!, Date.now())}. Ce qui est déjà fait est gardé.${etatCours().reglagesGemini.classement.some((m) => estLeger(m.id)) ? ' Les modèles Flash-Lite ne servent jamais à écrire tes cartes.' : ''}`
           : estPassagere(t.erreur.code) ? `${t.erreur.message} ${suiteArret(t.erreur.reprise)}` : t.erreur.message),
-        h('div', { class: 'actions' }, bouton('Réessayer', () => generateur.reprendre(true), '', { 'data-reessayer-generation': '' }),
+        ...choix, ...sansRelecture(g),
+        h('div', { class: 'actions' }, bouton('Réessayer', () => generateur.reessayer(g.id), '', { 'data-reessayer-generation': '' }),
           t.anciennes ? bouton('Garder les cartes actuelles', () => generateur.abandonner(g.id), '', { 'data-abandonner': '' }) : null),
         ...(t.anciennes ? [h('p', { class: 'detail' }, 'Tes cartes actuelles sont toujours là. « Garder les cartes actuelles » arrête la réécriture.')] : []),
       ];
     }
-    const fait = t.total - t.lots.length;
+    attendre = false;
+    // Une case par morceau à écrire, et une pour la relecture finale, qui avance avec les cartes déjà relues.
+    const relire = etatFlashcards().relecture ? 1 : 0;
+    const relues = t.lots.length ? 0 : 1 - cartesDe(c.matiere, c.numero).filter((x) => x.etat === 'en-relecture').length / Math.max(1, t.cartes);
+    const fait = t.total - t.lots.length + (t.lots.length ? (t.etape === 'cartes' ? 0 : 0.6) : relire * Math.max(0, relues));
     const min = Math.max(1, Math.ceil(generateur.resteMs(g) / 60_000));
     const actif = etatFlashcards().enCours === g.id;
     return [
-      h('progress', { max: String(t.total), value: String(fait + (t.etape === 'relecture' ? 0.6 : t.etape === 'ciblee' ? 0.5 : 0)), 'aria-label': 'Avancement de la génération' }),
+      h('progress', { max: String(t.total + relire), value: String(fait), 'aria-label': 'Avancement de la génération' }),
       h('p', { class: 'message', role: 'status', 'data-avancement': '' }, actif ? etatFlashcards().detail || 'Préparation…' : etatFlashcards().enCours ? 'En attente : un autre chapitre est en cours.' : pretAGenerer() ? 'En attente…' : 'En pause : la génération reprendra quand la sauvegarde sera prête (icône de nuage en bas à droite).'),
       actif && etatFlashcards().relais ? h('p', { class: 'message', role: 'status', 'data-relais': '' }, etatFlashcards().relais) : h('span', { hidden: true }),
       h('p', { class: 'message', 'data-duree': '' }, `${actif && etatFlashcards().surcharge ? 'Durée impossible à prévoir tant que Google est surchargé.' : `Encore environ ${min} min.`} ${pluriel(t.cartes, 'carte')} pour l'instant.`),
       h('p', { class: 'detail', 'data-rester': '' }, 'Reste dans l\'app, écran allumé : la quitter interrompt la génération. Elle reprend à ton retour, mais la demande coupée est perdue et compte dans ton quota.'),
+      ...(t.moinsBon ? [h('p', { class: 'detail', 'data-moins-bon-permis': '' }, 'Avec ton accord, un modèle moins bon peut servir pour cette génération (jamais Flash-Lite).')] : []),
       ...(t.anciennes ? [h('p', { class: 'detail', 'data-refaire-en-cours': '' }, 'Tes cartes actuelles restent en place jusque-là.')] : []),
     ];
   }
   function refaire(possible: boolean): Node[] {
-    const lots = generateur.lotsRefaire(c).length;
-    if (!lots) return []; // fiche pas encore lue, ou absente
+    if (!generateur.lotsRefaire(c).length) return []; // fiche pas encore lue, ou absente
     if (!confirmer) return [h('div', { class: 'actions' }, bouton('Refaire les flashcards', () => { confirmer = true; dessiner(); }, '', { 'data-refaire': '', disabled: !possible }),
       possible ? null : manqueGemini() ?? h('span', { class: 'detail' }, 'Possible quand la sauvegarde sera prête (icône de nuage en bas à droite).'))];
     const fin = (): void => { confirmer = false; dessiner(); };
-    return [h('div', { class: 'refaire', role: 'group', 'aria-label': 'Refaire les flashcards', 'data-confirmer-refaire': '' },
+    return [h('div', { class: 'encadre', role: 'group', 'aria-label': 'Refaire les flashcards', 'data-confirmer-refaire': '' },
       h('p', {}, h('strong', {}, 'Refaire toutes les flashcards de ce chapitre ?')),
-      h('p', { class: 'detail' }, `Gemini réécrit les cartes à partir de la fiche (environ ${lots * (etatFlashcards().relecture ? 2 : 1)} appels). Tes cartes actuelles restent en place jusqu'à ce que les nouvelles soient prêtes, puis vont dans la corbeille pendant 30 jours. Les cartes que tu as créées ou modifiées sont gardées.`),
+      h('p', { class: 'detail' }, `Gemini réécrit les cartes à partir de la fiche (environ ${pluriel(generateur.appelsPrevus(c), 'appel')}, 1 ou 2 de plus si une notion à étoiles est oubliée). Tes cartes actuelles restent en place jusqu'à ce que les nouvelles soient prêtes, puis vont dans la corbeille pendant 30 jours. Les cartes que tu as créées ou modifiées sont gardées.`),
       h('div', { class: 'actions' }, bouton('Confirmer', async () => { confirmer = false; await generateur.refaire(c.matiere, c.numero); }, 'accent', { 'data-refaire-oui': '', disabled: !possible }), bouton('Annuler', fin, '', { 'data-refaire-non': '' })))];
   }
   function dessiner(): void {
@@ -146,7 +182,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
     if (actives.length && !g?.travail) contenu.push(...refaire(pretAGenerer() && !manqueGemini()));
     const bilan = g?.bilans.at(-1);
     if (bilan && !g?.travail) {
-      contenu.push(h('p', { class: 'detail', 'data-bilan': String(totalAppels(bilan.appels)) }, `Dernière génération : ${pluriel(bilan.cartes, 'carte')}, ${pluriel(bilan.pages, 'page')}, ${texteAppels(bilan.appels)}.${bilan.remplacees ? ` ${bilan.remplacees > 1 ? `Les ${bilan.remplacees} anciennes cartes sont` : 'L\'ancienne carte est'} dans la corbeille pendant 30 jours (Réglages > Sauvegardes et données).` : ''}`));
+      contenu.push(h('p', { class: 'detail', 'data-bilan': String(totalAppels(bilan.appels)) }, `Dernière génération : ${pluriel(bilan.cartes, 'carte')}, ${pluriel(bilan.pages, 'page')}, ${texteAppelsBilan(bilan, nomDuModele)}.${bilan.remplacees ? ` ${bilan.remplacees > 1 ? `Les ${bilan.remplacees} anciennes cartes sont` : 'L\'ancienne carte est'} dans la corbeille pendant 30 jours (Réglages > Sauvegardes et données).` : ''}`));
     }
 
     // Curseur du chapitre : choisit seulement les cartes affichées.
@@ -169,11 +205,11 @@ export function blocFlashcards(c: Chapitre): Bloc {
   const cleAffichage = (): string => {
     const e = etatFlashcards();
     const g = generationDe(c.matiere, c.numero);
-    return JSON.stringify([e.charge, e.enCours, e.detail, e.relais, e.surcharge, e.reglages, g?.travail, g?.manquantes, g?.bilans.length, g?.faites.length, cartesDe(c.matiere, c.numero).map((x) => x.etat + x.detail + x.etoiles), etatCours().aCle, etatCours().charge, modelesPourCartes(etatCours().reglagesGemini).length > 0, pretAGenerer()]);
+    return JSON.stringify([e.charge, e.enCours, e.detail, e.relais, e.surcharge, e.reglages, g?.travail, g?.manquantes, g?.bilans.length, g?.faites.length, cartesDe(c.matiere, c.numero).map((x) => x.etat + x.detail + x.etoiles), etatCours().aCle, etatCours().charge, modelesPourCartes(etatCours().reglagesGemini), modelesPourCartes(etatCours().reglagesGemini, true).length, etatCours().modelesDispo.length, pretAGenerer()]);
   };
   const maj = (): void => { const k = cleAffichage(); if (k !== avant) { avant = k; dessiner(); } };
   maj();
-  const arrets = [surChangementFlashcards(maj)];
+  const arrets = [surChangementFlashcards(maj), surChangementCours(maj)];
   minuteur = setInterval(() => { if (generationDe(c.matiere, c.numero)?.travail) dessiner(); }, 30_000); // temps restant
   return { element: zone, nettoyer: () => { arrets.forEach((f) => f()); if (minuteur) clearInterval(minuteur); } };
 }
@@ -228,7 +264,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
         h('div', { class: 'flashcard-pied' },
           h('span', { class: 'detail', 'data-source': '' }, `${source} · `, page
             ? h('a', { class: 'lien', href: ancreCours({ vue: 'lecteur', matiere: c.matiere, chapitre: c.chapitre, fichier: c.source.fichier, page }), 'data-voir-cours': '' }, `page ${page}, voir dans le cours`)
-            : 'page à vérifier'),
+            : 'page à vérifier', c.modele ? h('span', { 'data-modele-carte': c.modele }, ` · écrite par ${nomDuModele(c.modele)}`) : null),
           h('span', { class: 'actions' }, bouton('Modifier', modifier, 'petit', { 'data-modifier': '' }),
             bouton('Supprimer', async () => { message = 'Carte supprimée. Elle reste récupérable 30 jours dans Réglages > Sauvegardes et données.'; await supprimerCarte(c.id); }, 'petit', { 'data-supprimer': '' }))),
       ]);
@@ -287,7 +323,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
     if (edition) return;
     const e = etatFlashcards();
     const fichiers = etatCours().fichiersSuivis;
-    const k = JSON.stringify([e.charge, e.reglages, filtre ? cartesDe(filtre.matiere, filtre.chapitre) : e.cartes.map((c) => [c.id, c.etat, c.signe]), message, fichiers.map((f) => [f.id, f.md5, f.identification?.titre]), filtre ? !!generationDe(filtre.matiere, filtre.chapitre)?.travail : 0]);
+    const k = JSON.stringify([e.charge, e.reglages, filtre ? cartesDe(filtre.matiere, filtre.chapitre) : e.cartes.map((c) => [c.id, c.etat, c.signe]), message, etatCours().modelesDispo.length, fichiers.map((f) => [f.id, f.md5, f.identification?.titre]), filtre ? !!generationDe(filtre.matiere, filtre.chapitre)?.travail : 0]);
     if (k === avant) return;
     avant = k;
     vider(ecran);

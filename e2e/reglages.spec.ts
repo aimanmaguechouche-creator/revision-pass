@@ -163,6 +163,23 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await expect(p.getByLabel('Clé Gemini', { exact: true })).toHaveAttribute('placeholder', 'Clé enregistrée sur cet appareil');
 });
 
+test('limites des modèles : 250000 jetons par minute s\'affiche en entier', async ({ context, page }, info) => {
+  await preparer(context, page);
+  const champ = page.getByLabel('Jetons par minute gemini-helium', { exact: true });
+  await expect(champ).toHaveValue('250000');
+  // Largeur du nombre dessiné, comparée à la place dans la case (avec les petites flèches de certains navigateurs).
+  const place = await champ.evaluate((e: HTMLInputElement) => {
+    const s = getComputedStyle(e);
+    const c = document.createElement('canvas').getContext('2d')!;
+    c.font = `${s.fontSize} ${s.fontFamily}`;
+    return e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - 16 - c.measureText('1000000').width;
+  });
+  expect(place).toBeGreaterThanOrEqual(0);
+  await page.locator('[data-reglage="limites-gemini"]').screenshot({ path: info.outputPath('limites.png') });
+  // Le tableau ne déborde pas de l'écran pour autant.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});
+
 // Remet la base dans l'état laissé par le défaut : réglages Gemini écrasés par les valeurs par défaut (et l'ancien plafond de 4).
 const effacerModeles = (page: Page): Promise<void> => page.evaluate(() => new Promise<void>((ok, ko) => {
   const r = indexedDB.open('revision-pass-preview');

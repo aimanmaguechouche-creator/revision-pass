@@ -2,7 +2,7 @@
 // classement de qualité, niveau de départ des tâches, voix, conversation, vérificateur et dictée (désactivés par défaut),
 // limites par modèle, compteur d'usage, seuil réservé, clé de secours.
 import { appelsComptes, enPause, estCleGemini, heureParis, jourQuota, NOMS_NIVEAUX, prochaineRemiseAZero, TACHES, TEXTES_PANNE, usageDuJour, type Limites, type Niveau } from '../domain/gemini';
-import { deplacer, genereDuContenu, PLAFOND_TEST, type ModeleDispo } from '../domain/modeles';
+import { deplacer, genereDuContenu, nomModele, PLAFOND_TEST, type ModeleDispo } from '../domain/modeles';
 import { chargerModeles, enregistrerCle, etatCours, modifierReglagesGemini, seuilDuJour, surChangementCours } from '../services/cours';
 import { ErreurGemini } from '../services/gemini';
 import { EST_TEST } from '../services/version';
@@ -16,7 +16,6 @@ const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false,
   b.addEventListener('click', () => { void f(); });
   return b;
 };
-const nomModele = (id: string, dispo: ModeleDispo[]): string => dispo.find((m) => m.id === id)?.nom ?? id;
 
 // `changer` reçoit une fonction appliquée à la liste ENREGISTRÉE, jamais à celle affichée (qui peut être en retard d'un changement).
 // Liste ordonnée modifiable (classement, voix, conversation) : monter, descendre, retirer, ajouter depuis les modèles disponibles.
@@ -31,8 +30,8 @@ function listeOrdonnee(ids: string[], dispo: ModeleDispo[], changer: (f: (l: str
   const choix = h('select', { class: 'champ', 'aria-label': 'Modèle à ajouter' }, ...restants.map((m) => h('option', { value: m.id }, m.nom)));
   return h('div', {}, ol, h('div', { class: 'actions' }, choix, bouton('Ajouter', () => changer((l) => (l.includes(choix.value) ? l : [...l, choix.value])))));
 }
-const nombre = (v: number | null, label: string, surChange: (n: number | null) => void, pas = '1'): HTMLInputElement => {
-  const x = h('input', { class: 'champ court', type: 'number', min: '0', step: pas, value: v === null ? '' : String(v), 'aria-label': label, placeholder: 'illimité' });
+const nombre = (v: number | null, label: string, surChange: (n: number | null) => void, pas = '1', classe = 'court'): HTMLInputElement => {
+  const x = h('input', { class: `champ ${classe}`, type: 'number', min: '0', step: pas, value: v === null ? '' : String(v), 'aria-label': label, placeholder: 'illimité' });
   // Gardé dès la frappe : sur l'iPad, « change » n'arrive qu'en quittant le champ, et fermer l'app avant perdait le nombre tapé.
   x.addEventListener('input', () => { if (x.value !== '') surChange(Math.max(0, Number(x.value))); });
   x.addEventListener('change', () => surChange(x.value === '' ? null : Math.max(0, Number(x.value))));
@@ -143,7 +142,7 @@ export function blocGemini(): { element: HTMLElement; nettoyer: () => void } {
           return h('tr', { 'data-usage': id },
             h('td', {}, nomModele(id, dispo)),
             h('td', {}, nombre(l.parMinute, `Par minute ${id}`, maj('parMinute'))),
-            h('td', {}, nombre(l.jetonsMinute, `Jetons par minute ${id}`, maj('jetonsMinute'))),
+            h('td', {}, nombre(l.jetonsMinute, `Jetons par minute ${id}`, maj('jetonsMinute'), '1', 'court jetons')),
             h('td', {}, nombre(l.parJour, `Par jour ${id}`, maj('parJour'))),
             h('td', {}, `${m?.appels ?? 0} appel${(m?.appels ?? 0) > 1 ? 's' : ''} · ${(m?.entree ?? 0) + (m?.sortie ?? 0)} jetons${m?.echecs ? ` · dont ${m.echecs} en échec` : ''}${m?.erreursQuota ? ` · ${m.erreursQuota} erreur(s) de quota` : ''}`),
             h('td', {}, epuise ? 'épuisé jusqu\'à la remise à zéro' : pauses[id] ? `mis de côté jusqu'à ${heureParis(pauses[id].jusqua)} (${TEXTES_PANNE[pauses[id].raison]})` : reste === null ? '—' : String(reste)));

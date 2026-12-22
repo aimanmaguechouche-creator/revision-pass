@@ -1,6 +1,6 @@
 // Règles de l'usage de Gemini (sections 2.2 et 2.4) : remise à zéro, seuil réservé, choix du modèle, erreur 429, préselection.
 import { describe, expect, it } from 'vitest';
-import { analyser429, choisirModele, estCleGemini, heureParis, jourQuota, prochaineRemiseAZero, seuilReserve, type DemandeModele } from '../src/domain/gemini';
+import { analyser429, appelsPourUnCours, choisirModele, estCleGemini, heureParis, jourQuota, prochaineRemiseAZero, seuilReserve, type DemandeModele } from '../src/domain/gemini';
 import { deplacer, lireReglagesGemini, preselectionner, reglagesGeminiParDefaut } from '../src/domain/modeles';
 
 describe('remise à zéro du quota : minuit heure du Pacifique', () => {
@@ -38,9 +38,10 @@ describe('budget du jour (seuil réservé)', () => {
     expect(s).toBe(6);
     expect(choisirModele(base(20, s))).toMatchObject({ niveau: 1 });
   });
-  it('emploi du temps absent ou tableau vide : 6 par défaut, et le site le dit ; fiche longue : 2 appels par tranche de 15 pages + 1', () => {
+  it('emploi du temps absent ou tableau vide : 6 par défaut, et le site le dit ; fiche longue : une écriture par tranche de 20 pages, une relecture par tranche de 40, plus 1', () => {
     expect(seuilReserve({ aujourdhui: null, demainNonPrets: null, podcast: false, marge: 2 })).toEqual({ seuil: 6, parDefaut: true });
-    expect(seuilReserve({ aujourdhui: [{ pages: 31, cartesPretes: false }, { pages: 8, cartesPretes: true }], demainNonPrets: 3, podcast: false, marge: 2 }).seuil).toBe(7 + 2);
+    expect(seuilReserve({ aujourdhui: [{ pages: 31, cartesPretes: false }, { pages: 8, cartesPretes: true }], demainNonPrets: 3, podcast: false, marge: 2 }).seuil).toBe(4 + 2);
+    expect([4, 20, 21, 50].map(appelsPourUnCours)).toEqual([3, 3, 4, 6]);
   });
 });
 

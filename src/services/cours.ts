@@ -5,7 +5,7 @@ import { CONSIGNE_COUVERTURE, SCHEMA_COUVERTURE } from '../domain/consignes';
 import { couvertureDepuisGemini, identifier, indicesDuNom, lireCouverture, type Couverture, type Identification } from '../domain/fiches';
 import { analyserPages, lecture, type InfoPage } from '../domain/pages';
 import { seuilReserve, type UsageGemini } from '../domain/gemini';
-import { avecPlafondTest, completer, lireReglagesGemini, preselectionner, reglagesGeminiParDefaut, type ModeleDispo, type ReglagesGemini } from '../domain/modeles';
+import { avecPlafondTest, completer, lireReglagesGemini, nomModele, preselectionner, reglagesGeminiParDefaut, type ModeleDispo, type ReglagesGemini } from '../domain/modeles';
 import { reglagesMatieresParDefaut, type ReglagesMatieres } from '../domain/rangement';
 import { apresTache, delaiAvantSoir, tachesAFaire } from '../domain/soir';
 import type { Proprietes } from '../domain/sauvegarde';
@@ -165,7 +165,7 @@ export const gemini = new ClientGemini({
   derniereMiseEnVeille: () => (document.visibilityState === 'hidden' ? Date.now() : miseEnVeille),
   cachee: () => document.visibilityState === 'hidden',
   journal: (message) => consigner('Gemini', { message }),
-  nom: (id) => modelesDispo.find((m) => m.id === id)?.nom ?? id,
+  nom: (id) => nomModele(id, modelesDispo),
 });
 export async function lireCouvertureParGemini(jpeg: Uint8Array, nbPages: number, priorite: 1 | 4 = 4) {
   const r = await gemini.generer({

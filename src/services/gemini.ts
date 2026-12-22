@@ -10,7 +10,7 @@ import {
 import { modelesPourCartes, type ModeleDispo, type ReglagesGemini } from '../domain/modeles';
 
 export const API_GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
-export type CodeErreurGemini = 'sans-cle' | 'sans-modele' | 'attente' | 'refus' | 'invalide' | 'tronquee' | 'hors-ligne' | 'interrompue' | RaisonPanne;
+export type CodeErreurGemini = 'sans-cle' | 'sans-modele' | 'attente' | 'refus' | 'invalide' | 'tronquee' | 'hors-ligne' | 'interrompue' | 'plafond' | 'sans-principal' | RaisonPanne;
 export class ErreurGemini extends Error {
   constructor(public code: CodeErreurGemini, message: string, public reprise: number | null = null) {
     super(message);
@@ -27,7 +27,10 @@ export interface Demande<T> {
   extraction?: boolean; // température basse et réflexion faible (lectures simples)
   approfondie?: boolean; // réflexion élevée et plafond de sortie plus haut (flashcards : la qualité passe avant la vitesse, section 2.2)
   depart?: Niveau; // niveau de départ imposé (seconde tentative d'une lecture de page, section 2.4)
-  surAppel?: (niveau: Niveau) => void; // chaque appel envoyé, échecs et nouveaux essais compris (relevé du nombre réel d'appels)
+  surAppel?: (niveau: Niveau, modele: string) => void; // chaque appel envoyé, échecs et nouveaux essais compris (relevé du nombre réel d'appels)
+  surEchec?: (compte: boolean) => Promise<void> | void; // le dernier appel envoyé a raté ; faux : coupé parce que l'app a été quittée ou le réseau de l'iPad perdu
+  echecsPermis?: number; // appels ratés au plus pour cette demande, tous modèles confondus
+  principaux?: boolean; // seulement les meilleurs modèles : les autres attendent mon accord
   sansLeger?: boolean; // écriture et relecture des cartes : jamais un modèle Flash-Lite, mieux vaut attendre
   // Montré à l'écran : modèle utilisé (et pourquoi pas un meilleur), ou attente avant un nouvel essai ('' : elle est finie).
   surEtat?: (texte: string, modele: boolean, surcharge: boolean) => void;
@@ -249,13 +252,13 @@ export class ClientGemini {
   }
 
   // Plus aucun modèle libre : la vraie raison, et l'heure du prochain essai.
-  private aucunModele(r: ReglagesGemini, u: UsageGemini): ErreurGemini {
+  private aucunModele(r: ReglagesGemini, u: UsageGemini, principauxSeuls: boolean): ErreurGemini {
     if (!r.classement.length) return new ErreurGemini('sans-modele', 'Aucun modèle Gemini choisi.'); // attendre demain n'y changerait rien
     const pauses = enPause(u, this.d.horloge());
     const l = r.classement.filter((m) => pauses[m.id] && !u.epuises.includes(m.id)).sort((a, b) => pauses[a.id]!.jusqua - pauses[b.id]!.jusqua);
     if (!l.length) return new ErreurGemini('attente', 'Quota Gemini atteint, reprise après la remise à zéro du quota.', prochaineRemiseAZero(this.d.horloge()));
     const p = pauses[l[0]!.id]!;
-    return new ErreurGemini(p.raison, `${this.raisons(r, u, r.classement.map((m) => m.id)).texte} Aucun modèle n'est libre pour l'instant.`, p.jusqua);
+    return new ErreurGemini(p.raison, `${this.raisons(r, u, r.classement.map((m) => m.id)).texte} ${principauxSeuls ? 'Aucun de tes meilleurs modèles' : 'Aucun modèle'} n'est libre pour l'instant.`, p.jusqua);
   }
 
   private async executer<T>(dem: Demande<T>): Promise<Reponse<T>> {
@@ -267,16 +270,22 @@ export class ClientGemini {
     let lents = 0; // modèles abandonnés parce que trop longs à répondre
     const secoursEpuise = new Set<string>();
     const essais = new Map<string, number>();
+    let rates = 0;
+    let derniere: RaisonPanne | 'plafond' = 'plafond';
+    const rater = async (): Promise<void> => { rates++; await dem.surEchec?.(true); };
+    const tropDeRates = (): boolean => rates >= (dem.echecsPermis ?? Infinity);
     for (;;) {
       const tous = this.d.reglages();
-      const r = dem.sansLeger ? { ...tous, classement: modelesPourCartes(tous) } : tous;
+      const r = dem.sansLeger ? { ...tous, classement: modelesPourCartes(tous, dem.principaux) } : tous;
+      if (dem.principaux && !r.classement.length && modelesPourCartes(tous).length) throw new ErreurGemini('sans-principal', 'Aucun des meilleurs modèles (niveau « principal ») n\'est choisi dans Réglages > Compte et Gemini.');
       const u = await this.usage();
+      if (tropDeRates()) throw new ErreurGemini(derniere, this.raisons(r, u, r.classement.map((m) => m.id)).texte || 'Gemini n\'a pas répondu.');
       const choix = choisirModele({
         classement: r.classement, limites: r.limites, quota: etatQuota(u), depart: dem.depart ?? r.depart[dem.tache], tache: dem.tache, cout: 1, seuil: this.d.seuil(), priorite: dem.priorite,
         pauses: Object.keys(enPause(u, this.d.horloge())),
         secours: { disponible: !!cles.secours && !secoursEpuise.size, resteBudget: u.secours.depense < r.secours.plafondMensuel },
       });
-      if ('attendre' in choix) throw this.aucunModele(r, u);
+      if ('attendre' in choix) throw this.aucunModele(r, u, !!dem.principaux && modelesPourCartes(tous).length > r.classement.length);
       const { modele } = choix;
       const rang = r.classement.findIndex((m) => m.id === modele);
       const pourquoi = this.raisons(r, u, r.classement.slice(0, rang).map((m) => m.id));
@@ -302,7 +311,7 @@ export class ClientGemini {
       const horsLigne = this.d.enLigne?.() === false; // rien ne partira : pas compté
       if (!horsLigne) {
         await this.changerUsage((x) => noterAppel(x, modele, dem.tache));
-        dem.surAppel?.(choix.niveau);
+        dem.surAppel?.(choix.niveau, modele);
       }
       const debut = this.d.horloge();
       const lue = await this.envoyer(`${API_GEMINI}/models/${encodeURIComponent(modele)}:${dem.approfondie ? 'streamGenerateContent?alt=sse' : 'generateContent'}`, choix.cle === 'secours' ? cles.secours! : cles.normale, corps, !!dem.approfondie);
@@ -311,10 +320,13 @@ export class ClientGemini {
       if ('panne' in lue) {
         const p = lue.panne;
         const { raison } = p;
+        if ((raison === 'hors-ligne' && !horsLigne) || raison === 'interrompue') await dem.surEchec?.(false);
         if (raison === 'hors-ligne') throw new ErreurGemini('hors-ligne', 'Pas de réseau sur l\'iPad.');
         noter(p);
         if (raison === 'interrompue') throw new ErreurGemini('interrompue', APP_QUITTEE); // pas un échec du modèle
         await this.changerUsage((x) => noterEchec(x, modele, p.http === 429, raison === 'reseau' && p.http === null));
+        await rater();
+        if (raison !== 'refus' && raison !== 'jour') derniere = raison;
         if (raison === 'refus') {
           if (p.http === 400 && /thinking/i.test(p.corps) && reflexion) { this.sansReflexion.add(modele); continue; } // modèle sans réglage de réflexion
           if (choix.cle === 'secours') { secoursEpuise.add(modele); continue; } // clé de secours refusée : les modèles gratuits restent possibles
@@ -333,7 +345,7 @@ export class ClientGemini {
           await this.changerUsage((x) => Object.entries(x.pauses ?? {}).filter(([, y]) => y.raison === 'reseau').reduce((y, [k]) => leverPause(y, k), x));
           throw new ErreurGemini('reseau', 'Gemini est injoignable : la connexion est coupée ou trop faible.');
         }
-        if (essai < max && !(raison === 'delai' && lents) && attente <= ATTENTE_MAX_MS) {
+        if (essai < max && !tropDeRates() && !(raison === 'delai' && lents) && attente <= ATTENTE_MAX_MS) {
           const suite = `ouvel essai dans ${Math.ceil(attente / 1000)} s (${essai + 1} sur ${max})…`;
           const charge = raison === 'surcharge';
           const debutTexte = `Google est surchargé, ${this.raisons(r, u, r.classement.map((m) => m.id)).quota ? 'ce n\'est pas ton quota' : 'ton quota n\'est pas épuisé'}.`;
@@ -358,6 +370,7 @@ export class ClientGemini {
       };
       if (lue.fin === 'MAX_TOKENS' || lue.fin === 'CONTINUATION') {
         echec('réponse coupée (trop longue)');
+        await rater();
         throw new ErreurGemini('tronquee', 'Réponse de Gemini coupée (trop longue) : la demande doit être redécoupée.');
       }
       let json: unknown = null;
@@ -365,7 +378,9 @@ export class ClientGemini {
       const resultat = json === null ? null : dem.verifier(json);
       if (resultat !== null) return { resultat, modele, niveau: choix.niveau };
       echec('réponse inutilisable');
+      await rater();
       if (++invalides >= 2) throw new ErreurGemini('invalide', 'Gemini a répondu deux fois de façon inutilisable : le fichier est signalé.');
+      if (tropDeRates()) throw new ErreurGemini('plafond', 'La réponse de Gemini était inutilisable.'); // un seul essai : pas une raison de renoncer
     }
   }
   private refus(modele: string, p: Panne): ErreurGemini {
