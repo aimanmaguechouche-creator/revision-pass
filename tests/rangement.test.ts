@@ -474,6 +474,25 @@ describe('vérification du Drive et rangement des fiches', () => {
       expect(m.store.get('p1')).toMatchObject({ md5: 'B', identification: { numero: 9 } });
     });
   });
+  it('fiche dont la nouvelle version n\'est pas lue : elle disparaît du Drive, puis revient avec l\'ancien contenu : plus « disparue » du tout', async () => {
+    const { m, r, d } = mondeDrive();
+    m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 5), { md5: 'A' });
+    await r.verifier();
+    const ancienne = m.fichiers.get('p1')!;
+    const tel = d.telecharger;
+    d.telecharger = async () => new Uint8Array([1, 2, 3]); // nouvelle version illisible
+    d.journal = () => undefined; // l'échec de lecture est noté dans le journal
+    m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 6), { md5: 'B' });
+    await r.verifier();
+    expect(m.store.get('p1')!.raison).toMatch(/^nouvelle version pas encore lue/);
+    m.fichiers.delete('p1');
+    await r.verifier();
+    expect(m.store.get('p1')!.disparu).not.toBeNull();
+    d.telecharger = tel;
+    m.fichiers.set('p1', ancienne);
+    await r.verifier();
+    expect(m.store.get('p1')).toMatchObject({ md5: 'A', statut: 'range', disparu: null, raison: null });
+  });
   it('nouvelle version dont Gemini a déjà dit que la première page est illisible : jamais redemandée, sauf si le fichier change encore', async () => {
     const { m, r, d } = mondeDrive();
     m.geminiRepond = luParGemini;

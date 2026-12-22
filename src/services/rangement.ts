@@ -221,7 +221,7 @@ export class Rangement {
     // L'ancien fichier est revenu à la place de la nouvelle version : plus rien n'attend d'être lu.
     const changes = new Set([...ecart.modifies, ...ecart.deplaces].map((l) => l.id));
     const listes = new Set(fichiers.map((f) => f.id));
-    for (const s of stockes) if (nouvellePasLue(s) && listes.has(s.drive) && !changes.has(s.drive)) ops.push({ store: 'fichiers-drive', put: { ...s, raison: null } as unknown as Record<string, unknown> });
+    for (const s of stockes) if (nouvellePasLue(s) && listes.has(s.drive) && !changes.has(s.drive)) ops.push({ store: 'fichiers-drive', put: { ...s, raison: null, disparu: null } as unknown as Record<string, unknown> });
     if (ops.length) await this.d.ecrire(ops);
     const signales = nouveauxDisparus.filter((s) => !this.acceptes.has(s.id)); // ceux que j'ai déjà acceptés ne sont pas signalés une deuxième fois
     this.acceptes.clear();
