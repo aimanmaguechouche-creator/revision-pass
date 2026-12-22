@@ -223,6 +223,18 @@ test('texte tapé dans une carte : gardé si j\'en enregistre ou supprime une au
   await expect(verso(0)).toHaveValue('mon long texte');
   await expect(carte(0)).toContainText('Texte pas encore enregistré.');
   await expect(page.locator('h1')).toContainText('Chapitre fictif');
+  // Carte changée ailleurs depuis (ici, la version de départ gardée avec mon texte n'est plus la sienne) : je suis prévenu avant de la remplacer.
+  await expect(page.locator('[data-carte-changee]')).toHaveCount(0);
+  await aller(page, '#/cours/bca/3');
+  await page.evaluate(() => {
+    const cle = 'preview.pass.brouillons';
+    const b = JSON.parse(localStorage.getItem(cle)!) as Record<string, { de: { verso: string } }>;
+    for (const x of Object.values(b)) x.de.verso = 'ancienne réponse';
+    localStorage.setItem(cle, JSON.stringify(b));
+  });
+  await aller(page, '#/flashcards/bca/3');
+  await expect(carte(0).locator('[data-carte-changee]')).toContainText('Réponse');
+  await expect(verso(0)).toHaveValue('mon long texte');
   await carte(0).locator('[data-enregistrer-carte]').click();
   await expect(carte(0).locator('.flashcard-verso')).toHaveText('mon long texte');
 
@@ -260,6 +272,8 @@ test('carte remplacée pendant que je la modifie : « Enregistrer » ne fait jam
   await expect(garde).toContainText('supprimée ou remplacée');
   await expect(garde).toContainText('mon texte à moi');
   await expect(page.locator(`[data-carte="${id}"]`)).toHaveCount(0);
+  await aller(page, '#/flashcards');
+  await expect(garde).toContainText('mon texte à moi'); // signalé aussi dans la liste des chapitres
 
   // La carte restaurée depuis la corbeille retrouve mon texte.
   await aller(page, '#/reglages/sauvegardes');
@@ -267,6 +281,7 @@ test('carte remplacée pendant que je la modifie : « Enregistrer » ne fait jam
   await expect(page.locator(`[data-supprimee="${id}"]`)).toHaveCount(0);
   await aller(page, '#/flashcards/bca/3');
   await expect(garde).toHaveCount(0);
+  await expect(page.locator('[data-carte-changee]')).toHaveCount(0);
   await page.locator('[data-enregistrer-carte]').click();
   await expect(page.locator(`[data-carte="${id}"] .flashcard-verso`)).toHaveText('mon texte à moi');
   expect(erreurs).toEqual([]);

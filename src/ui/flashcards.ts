@@ -237,6 +237,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
     const actives = cartes.filter((c) => c.etat === 'active');
     ecran.append(entete('Flashcards', false));
     if (!charge) { ecran.append(h('p', { class: 'vide' }, 'Chargement…')); return; }
+    for (const [id, b] of Object.entries(brouillons())) if (!actives.some((c) => c.id === id)) ecran.append(vueOrpheline(id, b)); // son chapitre n'a peut-être plus aucune carte
     if (!actives.length) {
       ecran.append(h('p', { class: 'vide', 'data-aucune-carte': '' }, 'Aucune flashcard pour l\'instant. Ouvre un chapitre dans l\'onglet Cours et touche « Générer les flashcards ».'), h('div', { class: 'actions' }, h('a', { class: 'bouton', href: '#/cours' }, 'Ouvrir l\'onglet Cours')));
       return;
@@ -283,12 +284,14 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
       const verso = h('textarea', { class: 'champ zone-carte', rows: '4', 'aria-label': 'Réponse', 'data-champ-verso': '' });
       recto.value = brouillon?.recto ?? c.recto;
       verso.value = brouillon?.verso ?? c.verso;
-      const garder = (): void => garderBrouillon(c.id, recto.value === c.recto && verso.value === c.verso ? null : { matiere: c.matiere, chapitre: c.chapitre, recto: recto.value, verso: verso.value });
+      const garder = (): void => garderBrouillon(c.id, recto.value === c.recto && verso.value === c.verso ? null : { matiere: c.matiere, chapitre: c.chapitre, recto: recto.value, verso: verso.value, de: brouillon?.de ?? { recto: c.recto, verso: c.verso } });
       for (const x of [recto, verso]) x.addEventListener('input', garder);
       const etat = h('p', { class: 'message', role: 'status' }, brouillon ? 'Texte pas encore enregistré.' : '');
+      const changee = brouillon?.de && (brouillon.de.recto !== c.recto || brouillon.de.verso !== c.verso)
+        ? h('div', { class: 'message alerte-texte', 'data-carte-changee': '' }, 'Cette carte a changé entre-temps (autre appareil ou restauration). « Enregistrer » remplacera ce texte par le tien :', h('div', {}, c.recto), h('div', {}, c.verso)) : null;
       const fin = (): void => { garderBrouillon(c.id, null); ouvertes.delete(c.id); avant = ''; maj(); };
       li.replaceChildren(h('label', { class: 'detail' }, 'Question', recto), h('label', { class: 'detail' }, 'Réponse', verso),
-        h('p', { class: 'detail' }, `Une formule s'écrit entre deux signes $.${c.signe ? ' « Enregistrer », même sans rien changer, valide la carte.' : ''}`), etat,
+        h('p', { class: 'detail' }, `Une formule s'écrit entre deux signes $.${c.signe ? ' « Enregistrer », même sans rien changer, valide la carte.' : ''}`), ...(changee ? [changee] : []), etat,
         h('div', { class: 'actions' }, bouton('Enregistrer', async () => {
           if (!recto.value.trim() || !verso.value.trim()) { etat.textContent = 'La question et la réponse ne peuvent pas être vides.'; return; }
           await modifierCarte(c.id, recto.value.trim(), verso.value.trim());

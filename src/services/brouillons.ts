@@ -2,7 +2,8 @@
 // « Enregistrer » ou « Annuler ». Changer d'onglet, fermer l'app ou la mettre à jour ne le perd donc jamais.
 import { cleLocale } from './espace';
 
-export interface Brouillon { matiere: string; chapitre: number; recto: string; verso: string }
+// `de` : la carte telle qu'elle était quand j'ai commencé à taper, pour me prévenir si elle a changé ailleurs entre-temps.
+export interface Brouillon { matiere: string; chapitre: number; recto: string; verso: string; de?: { recto: string; verso: string } }
 const CLE = cleLocale('pass.brouillons');
 let memoire: Record<string, Brouillon> = {}; // secours si le stockage est plein ou refusé
 
