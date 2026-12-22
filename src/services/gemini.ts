@@ -23,6 +23,9 @@ export interface Demande<T> {
   schema: object;
   verifier: (json: unknown) => T | null; // null : réponse refusée (une nouvelle tentative, puis erreur « invalide »)
   extraction?: boolean; // température basse et réflexion faible (lectures simples)
+  approfondie?: boolean; // réflexion élevée et plafond de sortie plus haut (flashcards : la qualité passe avant la vitesse, section 2.2)
+  depart?: Niveau; // niveau de départ imposé (seconde tentative d'une lecture de page, section 2.4)
+  surAppel?: (niveau: Niveau) => void; // chaque réponse de Gemini, tentatives comprises (relevé du nombre réel d'appels)
 }
 export interface Reponse<T> { resultat: T; modele: string; niveau: Niveau }
 
@@ -120,7 +123,7 @@ export class ClientGemini {
       let u = await this.usage();
       const plafond = r.secours.plafondMensuel;
       const choix = choisirModele({
-        classement: r.classement, limites: r.limites, quota: etatQuota(u), depart: r.depart[dem.tache], tache: dem.tache, cout: 1, seuil: this.d.seuil(), priorite: dem.priorite,
+        classement: r.classement, limites: r.limites, quota: etatQuota(u), depart: dem.depart ?? r.depart[dem.tache], tache: dem.tache, cout: 1, seuil: this.d.seuil(), priorite: dem.priorite,
         secours: { disponible: !!cles.secours, resteBudget: u.secours.depense < plafond },
       });
       if ('attendre' in choix) {
@@ -134,11 +137,11 @@ export class ClientGemini {
         systemInstruction: { parts: [{ text: dem.consigne }] },
         contents: [{ role: 'user', parts: dem.parties }],
         generationConfig: {
-          temperature: dem.extraction ? 0.1 : 0.7,
+          temperature: dem.extraction ? 0.1 : dem.approfondie ? 0.3 : 0.7,
           responseMimeType: 'application/json',
           responseSchema: dem.schema,
-          maxOutputTokens: 16_384, // plafond élevé : la réflexion en consomme une partie (section 2.4, « réponses tronquées »)
-          ...(dem.extraction && !sansReflexion ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
+          maxOutputTokens: dem.approfondie ? 65_536 : 16_384, // plafond élevé : la réflexion en consomme une partie (section 2.4, « réponses tronquées »)
+          ...((dem.extraction || dem.approfondie) && !sansReflexion ? { thinkingConfig: { thinkingLevel: dem.approfondie ? 'high' : 'low' } } : {}),
         },
       };
       let rep: Response;
@@ -180,6 +183,7 @@ export class ClientGemini {
       const tarif = choix.cle === 'secours' ? r.secours.tarifs[choix.modele] : undefined;
       const cout = tarif ? (entree * tarif.entree + sortie * tarif.sortie) / 1e6 : 0;
       await this.d.ecrireUsage(noterAppel(await this.usage(), choix.modele, dem.tache, entree, sortie, cout));
+      dem.surAppel?.(choix.niveau);
       const c = o.candidates?.[0];
       if (c?.finishReason === 'MAX_TOKENS') throw new ErreurGemini('tronquee', 'Réponse de Gemini coupée (trop longue) : la demande doit être redécoupée.');
       const texte = (c?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('');

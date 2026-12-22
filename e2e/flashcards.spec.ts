@@ -1,0 +1,201 @@
+import { expect, test, type Page } from '@playwright/test';
+import { FauxDrive } from '../tests/aides/fauxDrive';
+import { fichier } from '../tests/aides/fiches';
+import { creerPdf } from '../tests/aides/pdf';
+
+// Étape 9 : génération des flashcards, dans le vrai navigateur. Google, le Drive et Gemini sont simulés ; fiches fictives.
+test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
+const DOSSIER = 'application/vnd.google-apps.folder';
+const RACINE = '1AbCdEfGhIjKlMnOpQrStUv';
+const FAUX_GIS = `
+window.google = { accounts: { oauth2: { initTokenClient(cfg) {
+  return { requestAccessToken() { setTimeout(() => cfg.callback({ access_token: 'tok', expires_in: 3600 }), 0); } };
+} } } };`;
+const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+const PIEGE = '<img src=x onerror="window.__xss=1">';
+
+interface Gemini { appels: { genre: string; texte: string }[]; mode: 'normal' | 'quota' | 'panne' }
+// Gemini simulé : une carte par notion étoilée, sauf la première fois où il en oublie une ; il ajoute un doublon et une carte sans étoile.
+function repondre(g: Gemini, corps: { contents: { parts: { text?: string }[] }[] }): unknown {
+  const texte = corps.contents[0]!.parts.map((p) => p.text ?? '').join('\n');
+  const ciblee = /N\d+ \(/.test(texte.split('=== CARTES DÉJÀ')[1] ?? '');
+  const genre = texte.includes('=== CARTES À RELIRE') ? 'relecture' : ciblee ? 'ciblee' : 'cartes';
+  g.appels.push({ genre, texte });
+  if (genre === 'relecture') {
+    const l = JSON.parse(/=== CARTES À RELIRE ===\n(.*)/.exec(texte)![1]!) as { id: string }[];
+    return { cartes: l.map((c, i) => ({ id: c.id, avis: i === 1 ? 'douteuse' : 'bonne', recto: '', verso: '', raison: i === 1 ? 'question trop vague' : '', doublonDe: '' })) };
+  }
+  const nums = ciblee ? [...texte.split('=== CARTES DÉJÀ')[1]!.matchAll(/N(\d+) \(/g)].map((x) => Number(x[1])) : [...texte.matchAll(/⟦N(\d+) /g)].map((x) => Number(x[1]));
+  const cartes = nums.filter((n) => ciblee || n !== nums.at(-1)).map((n) => {
+    const i = texte.indexOf(`⟦N${n} `);
+    const extrait = texte.slice(0, i).split('\n').at(-1)!.trim();
+    return { paquet: 'cours', recto: `Question fictive sur ${extrait} ?`, verso: !ciblee && n === nums[0] ? `Réponse ${PIEGE} avec $\\frac{a}{b}$` : `Réponse ${n}`, detail: 3, notions: [n], page: Number([...texte.slice(0, i).matchAll(/=== PAGE (\d+)/g)].at(-1)![1]), extrait };
+  });
+  return { cartes: ciblee ? cartes : [...cartes, { ...cartes[0]!, notions: [] }, { paquet: 'cours', recto: 'Détail sans étoile ?', verso: 'Oui', detail: 3, notions: [], page: 2, extrait: '' }], dejaCouvertes: [] };
+}
+async function simuler(page: Page, drive: FauxDrive, g: Gemini, erreurs: string[]): Promise<void> {
+  page.on('pageerror', (e) => erreurs.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/status of 4(29|04)|ERR_FAILED/.test(m.text())) erreurs.push(m.text()); });
+  await page.route('https://accounts.google.com/gsi/client', (r) => r.fulfill({ contentType: 'application/javascript', body: FAUX_GIS }));
+  await page.route('https://www.googleapis.com/**', async (r) => {
+    const req = r.request();
+    if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
+    const rep = await drive.fetch(req.url(), { method: req.method(), headers: req.headers(), body: req.postDataBuffer() ? new Uint8Array(req.postDataBuffer()!) : undefined });
+    await r.fulfill({ status: rep.status, headers: { ...Object.fromEntries(rep.headers), ...CORS }, body: Buffer.from(await rep.arrayBuffer()) });
+  });
+  await page.route('https://generativelanguage.googleapis.com/**', async (r) => {
+    const req = r.request();
+    if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
+    const json = (o: unknown, status = 200) => r.fulfill({ status, headers: CORS, contentType: 'application/json', body: JSON.stringify(o) });
+    if (!req.url().includes(':generateContent')) return json({ models: [{ name: 'models/gemini-helium', displayName: 'Gemini Helium', supportedGenerationMethods: ['generateContent'] }] });
+    if (g.mode === 'quota') return json({ error: { details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } }, 429);
+    if (g.mode === 'panne') return json({ error: { message: 'refus fictif' } }, 404);
+    return json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(repondre(g, req.postDataJSON())) }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } });
+  });
+}
+const aller = async (page: Page, ancre: string): Promise<void> => { await page.evaluate((a) => { location.hash = a; }, ancre); };
+// Fiche fictive : 5 pages, une notion étoilée sur chaque page tapée (la 4e page est une image).
+const fiche = () => creerPdf(fichier(3, 5).map((p, i) => ({ lignes: p.lignes.map((l, k) => (i > 0 && k === 2 && p.lignes.length > 4 ? `${l} ${'✪'.repeat(1 + (i % 3))}` : l)), image: p.images > 1 && i === 0 })));
+
+async function preparer(page: Page, avecCle = true): Promise<{ g: Gemini; erreurs: string[] }> {
+  const drive = new FauxDrive();
+  const g: Gemini = { appels: [], mode: 'normal' };
+  const erreurs: string[] = [];
+  drive.ajouter({ id: RACINE, name: 'PREPA 2026-2027', mimeType: DOSSIER });
+  const dossier = (nom: string, parent: string) => drive.ajouter({ name: nom, mimeType: DOSSIER, parents: [parent] }).id;
+  const cours = dossier('Cours', dossier('Biologie cellulaire approfondie', dossier('S2', dossier('Supmed', RACINE))));
+  drive.ajouter({ name: 'FC actu 3 - Chapitre fictif.pdf', mimeType: 'application/pdf', parents: [cours], contenu: fiche() });
+  await simuler(page, drive, g, erreurs);
+  await page.goto('/#/reglages/compte');
+  await page.getByLabel('Identifiant client Google').fill('123456789-testtesttest.apps.googleusercontent.com');
+  await page.getByLabel('Identifiant client Google').blur();
+  await page.getByRole('button', { name: 'Se connecter à Google' }).click();
+  await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
+  await page.locator('[data-nuage]').click();
+  await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
+  await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+  await page.goto('/#/reglages/cours');
+  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${RACINE}`);
+  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await expect(page.locator('.fichier')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
+  await expect(page.locator('[data-etat-verif]')).toContainText('Dernière vérification', { timeout: 60_000 });
+  if (avecCle) await saisirCle(page);
+  return { g, erreurs };
+}
+async function saisirCle(page: Page): Promise<void> {
+  await aller(page, '#/reglages/compte');
+  await page.getByLabel('Clé Gemini', { exact: true }).fill('AIza' + 'x'.repeat(35));
+  await page.getByRole('button', { name: 'Enregistrer la clé' }).first().click();
+  await expect(page.locator('[data-modele]').first()).toBeVisible();
+}
+
+test('flashcards : générer un chapitre, toutes les étoiles couvertes sans doublon, cartes, curseur, modifier, supprimer, restaurer', async ({ page }, info) => {
+  const { g, erreurs } = await preparer(page);
+  await aller(page, '#/flashcards');
+  await expect(page.locator('[data-aucune-carte]')).toContainText('Aucune flashcard pour l\'instant');
+
+  // Depuis le lecteur (chapitre en un seul PDF) jusqu'au bouton de la page chapitre.
+  await aller(page, '#/cours/bca');
+  await page.locator('[data-chapitre-cours="3"]').click();
+  await page.locator('[data-details-chapitre]').click();
+  await expect(page.locator('[data-flashcards-chapitre]')).toContainText('Pas encore de flashcards');
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-bilan]')).toContainText('3 appels à Gemini');
+  expect(g.appels.map((a) => a.genre)).toEqual(['cartes', 'ciblee', 'relecture']); // la notion oubliée a été redemandée seule
+  const notions = [...g.appels[0]!.texte.matchAll(/⟦N\d+ (✪+)⟧/g)].map((x) => x[1]!.length);
+  expect(notions).toEqual([2, 3, 1, 3]); // les pages 2, 3, 4 et 6 du PDF
+  await expect(page.locator('[data-manquantes]')).toHaveCount(0);
+  await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', '5'); // 4 notions et 1 détail, sans le doublon
+  await expect(page.locator('[data-tout-genere]')).toBeVisible();
+
+  // Les cartes : la douteuse d'abord, étoiles, source avec sa page, texte de Gemini jamais interprété, formule dessinée.
+  await page.getByRole('link', { name: 'Voir les cartes' }).click();
+  await expect(page.locator('[data-carte]')).toHaveCount(4); // le détail (niveau 3) est masqué au niveau 2
+  await expect(page.locator('[data-carte]').first().locator('[data-signe="douteuse"]')).toContainText('question trop vague');
+  await expect(page.locator('[data-etoiles="3"]')).toHaveCount(2);
+  const formule = page.locator('[data-carte]', { hasText: PIEGE });
+  await expect(formule).toHaveCount(1);
+  await expect(formule.locator('[data-formule="dessinee"] math mfrac')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
+  await expect(formule.locator('[data-source]')).toContainText('Chapitre fictif, partie 1');
+  await formule.screenshot({ path: info.outputPath('formule.png') });
+  await page.locator('[data-voir-masquees]').click();
+  await expect(page.locator('[data-carte]')).toHaveCount(5);
+
+  // Modifier valide la carte ; un champ vide est refusé.
+  const douteuse = page.locator('[data-carte]').first();
+  await douteuse.locator('[data-modifier]').click();
+  await page.locator('[data-champ-verso]').fill('  ');
+  await page.locator('[data-enregistrer-carte]').click();
+  await expect(page.locator('.flashcard').filter({ hasText: 'ne peuvent pas être vides' })).toHaveCount(1);
+  await page.locator('[data-champ-verso]').fill('Réponse revue par moi');
+  await page.locator('[data-enregistrer-carte]').click();
+  await expect(page.locator('[data-carte]', { hasText: 'Réponse revue par moi' })).toHaveCount(1);
+  await expect(page.locator('[data-signe]')).toHaveCount(0);
+
+  // Supprimer : récupérable dans la corbeille.
+  await page.locator('[data-carte]', { hasText: 'Réponse revue par moi' }).locator('[data-supprimer]').click();
+  await expect(page.locator('[data-carte]')).toHaveCount(4);
+  await expect(page.locator('[data-message-cartes]')).toContainText('30 jours');
+  await aller(page, '#/reglages/sauvegardes');
+  await expect(page.locator('[data-supprimee]')).toHaveCount(1);
+  await page.locator('[data-supprimee]').getByRole('button', { name: 'Restaurer' }).click();
+  await expect(page.locator('[data-reglage="corbeille"]')).toContainText('Vide');
+
+  // Curseur du chapitre, gardé après un rechargement ; la source ouvre le PDF à la bonne page.
+  await aller(page, '#/cours/bca/3');
+  await page.locator('[data-curseur="chapitre"]').fill('3');
+  await expect(page.locator('[data-nb-cartes]')).toContainText('dont 5 affichées');
+  await page.reload();
+  await expect(page.locator('[data-nb-cartes]')).toContainText('dont 5 affichées');
+  await page.getByRole('button', { name: 'Comme la matière' }).click();
+  await expect(page.locator('[data-nb-cartes]')).toContainText('dont 4 affichées');
+  await aller(page, '#/flashcards/bca/3');
+  await expect(page.locator('[data-carte]')).toHaveCount(4);
+  const lien = page.locator('[data-carte]', { hasText: 'Réponse revue par moi' }).locator('[data-voir-cours]');
+  const n = Number(/page (\d+)/.exec(await lien.innerText())![1]);
+  await lien.click();
+  await expect(page.locator('[data-numero-page]')).toHaveValue(String(n), { timeout: 20_000 });
+  expect(g.appels).toHaveLength(3); // rien n'a été redemandé
+  expect(erreurs).toEqual([]);
+});
+
+test('flashcards : sans clé, refus de Gemini, quota atteint, app fermée puis rouverte', async ({ page }) => {
+  const { g } = await preparer(page, false);
+  await aller(page, '#/cours/bca/3');
+  await expect(page.getByRole('button', { name: 'Générer les flashcards' })).toBeDisabled();
+  await expect(page.locator('[data-flashcards-chapitre]')).toContainText('Il faut d\'abord ta clé Gemini');
+  await saisirCle(page);
+  await aller(page, '#/cours/bca/3');
+  g.mode = 'panne';
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-erreur-generation="refus"]')).toContainText('n\'existe plus chez Google');
+  g.mode = 'quota';
+  await page.getByRole('button', { name: 'Réessayer' }).click();
+  await expect(page.locator('[data-erreur-generation="attente"]')).toContainText(/Quota Gemini du jour atteint, reprise (demain|aujourd'hui) vers \d+ h/);
+  await page.locator('[data-nuage]').click();
+  await expect(page.locator('body')).toContainText(/Flashcards de Chapitre fictif : quota Gemini du jour atteint, reprise/);
+  await page.reload(); // le travail en attente est gardé
+  await expect(page.locator('[data-erreur-generation="attente"]')).toBeVisible();
+  expect(g.appels).toHaveLength(0);
+});
+
+test('réglages des flashcards : niveaux, relecture automatique, valeurs par défaut', async ({ page }) => {
+  await page.goto('/#/reglages/flashcards');
+  await page.locator('[data-curseur="general"]').fill('1');
+  await expect(page.locator('[data-detail-matiere="bca"]')).toContainText('L\'essentiel');
+  await page.locator('[data-curseur="anat-tete"]').fill('3');
+  await expect(page.locator('[data-detail-matiere="anat-tete"]')).toContainText('Tout le cours');
+  await page.reload();
+  await expect(page.locator('[data-detail-matiere="anat-tete"]')).toContainText('Tout le cours');
+  await page.getByRole('button', { name: 'Valeurs par défaut' }).click();
+  await page.getByRole('button', { name: 'Confirmer' }).click();
+  await expect(page.locator('.rubrique-pied .message')).toContainText('remis à leur valeur par défaut');
+  await expect(page.locator('[data-detail-matiere="anat-tete"]')).toContainText('Intermédiaire');
+  await page.goto('/#/reglages/fonctions/flashcards');
+  await page.locator('[data-relecture]').click();
+  await page.reload();
+  await expect(page.locator('[data-relecture]')).not.toBeChecked();
+});

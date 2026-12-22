@@ -19,6 +19,7 @@ export const MAGASINS = {
   // fichier « contenu »
   questions: S('contenu'),
   flashcards: S('contenu', true),
+  generations: S('contenu'), // génération des flashcards par chapitre (étape 9) : pages déjà traitées, pages lues par Gemini, travail en cours, appels
   'images-ajoutees': S('contenu'),
   'fichiers-drive': S('contenu'), // état de traitement de chaque fichier du Drive suivi (identification, pages, archive, disparition) // images que j'ai ajoutées : seule la référence va dans « contenu », les octets dans leur propre fichier
   // fichier « traits »

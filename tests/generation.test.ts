@@ -1,0 +1,279 @@
+// Génération des flashcards (étape 9), avec un Gemini simulé : étoiles toutes couvertes, sans doublon, reprise sans rien refaire,
+// réponses coupées ou inutilisables, quota atteint, fiche remplacée. Textes fictifs, aucun contenu de cours.
+import { describe, expect, it } from 'vitest';
+import type { Chapitre, FichierSuivi } from '../src/domain/chapitres';
+import type { Carte, Generation, Profil } from '../src/domain/flashcards';
+import type { InfoPage } from '../src/domain/pages';
+import type { ElementTexte, PageElements } from '../src/domain/texteFiche';
+import type { Op } from '../src/services/base';
+import { ErreurGemini, type Demande } from '../src/services/gemini';
+import { Generateur, type DepsGeneration } from '../src/services/generation';
+
+const el = (t: string, x: number, y: number, police = 'Calibri'): ElementTexte => ({ t, x, y, l: t.length * 5, h: 11, police });
+const etoile = (n: number, x: number, y: number): ElementTexte => el('\uf0b5'.repeat(n), x, y, 'AAAAAB+Wingdings-Regular');
+const elementsDe = (n: number): PageElements => ({ images: 0, traits: [], bleus: [], elements: [
+  el(`Titre ${'abcdefghijklmnopqrstuvwxyz'[n]}`, 50, 780), el(`structure ${mot(n)} alpha situation haute`, 50, 700), etoile(1, 300, 700),
+  el(`organe ${mot(n)} beta fonction basse`, 50, 660), etoile(3, 300, 660), el(`detail ${mot(n)} gamma sans repere`, 50, 620), ...['un', 'deux', 'trois'].map((x, i) => el(`pied ${mot(n)} ${x}`, 50, 90 - i * 20))] });
+const mot = (n: number): string => `zeta${'abcdefghijklmnopqrstuvwxyz'[n]}`;
+const page = (n: number, type: InfoPage['type'] = 'tapee'): InfoPage => ({ type, numero: n, empreinte: null, mots: 80, sig: Array.from({ length: 10 }, (_, i) => `s${n}x${i}`).join(' ') });
+
+type Reponse = unknown | Error;
+interface Options { pages?: number; matiere?: 'bca' | 'biostat'; profil?: Profil; types?: Record<number, InfoPage['type']>; relecture?: boolean }
+function monde(o: Options = {}) {
+  const nb = o.pages ?? 3;
+  const matiere = o.matiere ?? 'bca';
+  const store = { cartes: new Map<string, Carte>(), generations: new Map<string, Generation>() };
+  const f = { id: 'f1', drive: 'f1', md5: 'm1', modifie: 'd', couverture: true, pages: [page(0), ...Array.from({ length: nb }, (_, i) => page(i + 1, o.types?.[i + 2]))], identification: null } as unknown as FichierSuivi;
+  const c = { cle: `${matiere}:1`, matiere, numero: 1, titre: 'Chapitre fictif', parties: [{ n: 1, etape: null, edition: '2026-2027', fichier: 'f1', document: 'f1', debut: 2, fin: nb + 1, nouvelles: nb }] } as unknown as Chapitre;
+  const e = { t: 1_000_000, ids: 0, relecture: o.relecture ?? true, journal: [] as unknown[], coupe: null as null | number, ecritures: 0, prets: true };
+  const appels: { genre: 'cartes' | 'ciblee' | 'relecture' | 'page'; texte: string; dem: Demande<unknown> }[] = [];
+  const m = {
+    e, f, c, store, appels,
+    repondre: null as null | ((genre: string, texte: string, n: number) => Reponse | undefined),
+    cartes: () => [...store.cartes.values()],
+    g: () => store.generations.get(c.cle)!,
+    neuf: () => new Generateur(deps),
+  };
+  // Réponse par défaut : une carte par notion étoilée du texte (ou demandée), et tout est « bonne » à la relecture.
+  const defaut = (genre: string, texte: string): unknown => {
+    if (genre === 'page') return { formules: [], lignes: [] };
+    if (genre === 'relecture') return { cartes: (JSON.parse(/=== CARTES À RELIRE ===\n(.*)/.exec(texte)![1]!) as { id: string }[]).map((x) => ({ id: x.id, avis: 'bonne' })) };
+    const vises = genre === 'ciblee' ? [...texte.split('=== CARTES DÉJÀ')[1]!.matchAll(/N(\d+) \(/g)].map((x) => Number(x[1])) : [...texte.matchAll(/⟦N(\d+) /g)].map((x) => Number(x[1]));
+    return { cartes: vises.map((n) => carte(texte, n)), dejaCouvertes: [] };
+  };
+  const deps: DepsGeneration = {
+    fichiers: () => [f], chapitre: () => c,
+    ouvrir: async () => ({ elements: Array.from({ length: f.pages!.length }, (_, i) => elementsDe(i)), jpeg: async (n) => new Uint8Array([n]), fermer: async () => undefined }),
+    generer: async <T,>(dem: Demande<T>) => {
+      const texte = dem.parties.map((p) => ('text' in p ? p.text : '')).join('\n');
+      const genre = dem.tache === 'lecture-page' ? 'page' : texte.includes('=== CARTES À RELIRE') ? 'relecture' : texte.split('=== CARTES DÉJÀ')[1]?.match(/N\d+ \(/) ? 'ciblee' : 'cartes';
+      appels.push({ genre, texte, dem: dem as Demande<unknown> });
+      e.t += 1000;
+      const r = m.repondre?.(genre, texte, appels.length) ?? defaut(genre, texte);
+      if (r instanceof Error) throw r;
+      const niveau = dem.depart ?? (dem.tache === 'lecture-page' ? 3 : 1);
+      dem.surAppel?.(niveau);
+      const v = dem.verifier(r);
+      if (v === null) throw new ErreurGemini('invalide', 'inutilisable');
+      return { resultat: v, modele: `modele-${niveau}`, niveau };
+    },
+    cartes: m.cartes, generations: () => [...store.generations.values()],
+    ecrire: async (ops: Op[]) => {
+      if (e.coupe !== null && e.ecritures >= e.coupe) throw new Error('app fermée');
+      e.ecritures++;
+      for (const x of structuredClone(ops)) if ('put' in x) (x.store === 'flashcards' ? store.cartes : store.generations).set(x.put.id as string, x.put as never);
+    },
+    profil: () => o.profil ?? 'cours', relecture: () => e.relecture, peutTravailler: () => e.prets, horloge: () => e.t, nouvelId: () => `k${++e.ids}`,
+    journal: (_c, x) => e.journal.push(x), notifier: () => undefined,
+  };
+  return m;
+}
+const carte = (texte: string, n: number, plus: object = {}) => {
+  const avant = texte.slice(0, texte.indexOf(`⟦N${n} `)).split('\n').at(-1)!.trim();
+  const p = Number([...texte.slice(0, texte.indexOf(`⟦N${n} `)).matchAll(/=== PAGE (\d+)/g)].at(-1)![1]);
+  return { paquet: 'cours', recto: `Question sur ${avant} ?`, verso: `réponse ${avant}`, detail: 3, notions: [n], page: p, extrait: avant, ...plus };
+};
+const finir = async (g: Generateur, m: ReturnType<typeof monde>): Promise<void> => { await g.demander(m.c.matiere, 1); await attendre(g); };
+const attendre = async (g: Generateur): Promise<void> => { for (let i = 0; i < 200; i++) await new Promise((ok) => setImmediate(ok)); expect(g.enCours).toBeNull(); };
+const sansDoublon = (l: Carte[]): boolean => new Set(l.map((c) => c.recto)).size === l.length;
+const couvertes = (l: Carte[]): number => new Set(l.filter((c) => c.etat === 'active').flatMap((c) => c.notions)).size;
+
+describe('génération des flashcards', () => {
+  it('une fiche : toutes les notions à étoiles ont une carte, sans doublon, en 2 appels (génération et relecture)', async () => {
+    const m = monde();
+    await finir(m.neuf(), m);
+    expect(m.appels.map((a) => a.genre)).toEqual(['cartes', 'relecture']);
+    expect(couvertes(m.cartes())).toBe(6);
+    expect(sansDoublon(m.cartes())).toBe(true);
+    expect(m.cartes().every((c) => c.etat === 'active' && c.source.page >= 2 && c.signe === null)).toBe(true);
+    expect(m.cartes().filter((c) => c.etoiles === 3)).toHaveLength(3);
+    expect(m.g()).toMatchObject({ travail: null, manquantes: [], bilans: [{ pages: 3, cartes: 6, appels: { 1: 2, 2: 0, 3: 0 } }] });
+  });
+  it('notion à étoiles oubliée : une génération ciblée sur elle seulement', async () => {
+    const m = monde();
+    m.repondre = (genre, texte) => (genre === 'cartes' ? { cartes: [1, 3, 4, 5, 6].map((n) => carte(texte, n)), dejaCouvertes: [] } : undefined);
+    await finir(m.neuf(), m);
+    expect(m.appels.map((a) => a.genre)).toEqual(['cartes', 'ciblee', 'relecture']);
+    expect(m.appels[1]!.texte).toMatch(/N2 \(/);
+    expect(m.appels[1]!.texte.split('=== CARTES DÉJÀ')[1]).not.toMatch(/N1 \(/);
+    expect(couvertes(m.cartes())).toBe(6);
+    expect(sansDoublon(m.cartes())).toBe(true);
+  });
+  it('notion jamais couverte : deux essais, puis signalée ; « Réessayer » relance sur elle seulement', async () => {
+    const m = monde();
+    m.repondre = (genre, texte) => (genre === 'cartes' ? { cartes: [1, 3, 4, 5, 6].map((n) => carte(texte, n)) } : genre === 'ciblee' ? { cartes: [carte(texte, 2, { notions: [] })] } : undefined);
+    const g = m.neuf();
+    await finir(g, m);
+    expect(m.appels.map((a) => a.genre)).toEqual(['cartes', 'ciblee', 'ciblee', 'relecture']);
+    expect(m.g().manquantes).toHaveLength(1);
+    expect(m.g().manquantes[0]).toMatchObject({ etoiles: 3, page: 2 });
+    m.repondre = null;
+    await g.demanderManquantes(m.g().id);
+    await attendre(g);
+    expect(m.appels.slice(4).map((a) => a.genre)).toEqual(['ciblee', 'relecture']);
+    expect(m.g()).toMatchObject({ manquantes: [], travail: null });
+    expect(couvertes(m.cartes())).toBe(6);
+    expect(m.g().bilans.at(-1)!.pages).toBe(0); // aucune page comptée deux fois
+  });
+  it('recto en double dans la réponse : une seule carte, qui prend les deux notions', async () => {
+    const m = monde();
+    m.repondre = (genre, texte) => (genre === 'cartes' ? { cartes: [1, 2, 3, 4, 5, 6].map((n) => carte(texte, n, n < 3 ? { recto: n === 1 ? 'Même question ?' : 'même  QUESTION ?' } : {})) } : undefined);
+    await finir(m.neuf(), m);
+    expect(m.cartes()).toHaveLength(5);
+    expect(couvertes(m.cartes())).toBe(6);
+    expect(m.cartes().find((c) => c.recto === 'Même question ?')).toMatchObject({ etoiles: 3 });
+  });
+  it('doublon de sens vu à la relecture : archivé, jamais effacé, et la carte gardée prend sa notion', async () => {
+    const m = monde();
+    m.repondre = (genre, texte) => {
+      if (genre !== 'relecture') return undefined;
+      const l = JSON.parse(/=== CARTES À RELIRE ===\n(.*)/.exec(texte)![1]!) as { id: string }[];
+      return { cartes: l.map((x, i) => ({ id: x.id, avis: i === 2 ? 'douteuse' : i === 3 ? 'a-corriger' : 'bonne', raison: i === 2 ? 'trop vague' : '', verso: i === 3 ? 'réponse corrigée' : '', doublonDe: i === 1 ? l[0]!.id : '' })) };
+    };
+    await finir(m.neuf(), m);
+    expect(m.cartes().map((c) => c.etat)).toEqual(['active', 'archivee', 'active', 'active', 'active', 'active']);
+    expect(m.cartes()[0]).toMatchObject({ etoiles: 3 });
+    expect(m.cartes()[2]).toMatchObject({ signe: 'douteuse', raison: 'trop vague' });
+    expect(m.cartes()[3]).toMatchObject({ verso: 'réponse corrigée', signe: null });
+    expect(couvertes(m.cartes())).toBe(6);
+    expect(m.g().manquantes).toEqual([]);
+  });
+  it('app fermée à n\'importe quel moment : la suite reprend, sans carte en double ni appel déjà enregistré refait', async () => {
+    const temoin = monde();
+    await finir(temoin.neuf(), temoin);
+    for (let coupe = 1; coupe < temoin.e.ecritures; coupe++) {
+      const m = monde();
+      m.e.coupe = coupe;
+      const g = m.neuf();
+      await g.demander('bca', 1);
+      for (let i = 0; i < 100; i++) await new Promise((ok) => setImmediate(ok));
+      const avant = m.appels.length;
+      m.e.coupe = null; // réouverture de l'app
+      const g2 = m.neuf();
+      await g2.reprendre(true);
+      expect(m.g().travail).toBeNull();
+      expect(couvertes(m.cartes())).toBe(6);
+      expect(sansDoublon(m.cartes())).toBe(true);
+      expect(m.appels.length - 2).toBeLessThanOrEqual(1); // au plus l'appel dont la réponse n'avait pas encore été écrite
+      expect(avant).toBeGreaterThan(0);
+    }
+  });
+  it('réponse coupée : le lot est redécoupé, jamais redemandé à l\'identique', async () => {
+    const m = monde({ pages: 4 });
+    m.repondre = (genre, _t, n) => (genre === 'cartes' && n === 1 ? new ErreurGemini('tronquee', 'coupée') : undefined);
+    await finir(m.neuf(), m);
+    expect(m.appels.map((a) => a.genre)).toEqual(['cartes', 'cartes', 'relecture', 'cartes', 'relecture']);
+    expect(m.appels[1]!.texte.match(/=== PAGE/g)).toHaveLength(2);
+    expect(couvertes(m.cartes())).toBe(8);
+    expect(m.appels[3]!.texte).toMatch(/c1 : Question sur/); // les cartes du premier morceau sont données au second
+  });
+  it('relecture coupée : refaite en deux moitiés ; relecture inutilisable : cartes montrées comme douteuses', async () => {
+    const m = monde();
+    m.repondre = (genre, _t, n) => (genre === 'relecture' && n === 2 ? new ErreurGemini('tronquee', 'coupée') : undefined);
+    await finir(m.neuf(), m);
+    expect(m.appels.map((a) => a.genre)).toEqual(['cartes', 'relecture', 'relecture', 'relecture']);
+    expect(m.cartes().every((c) => c.etat === 'active' && !c.signe)).toBe(true);
+    const n = monde();
+    n.repondre = (genre) => (genre === 'relecture' ? { cartes: [] } : undefined);
+    await finir(n.neuf(), n);
+    expect(n.cartes().every((c) => c.etat === 'active' && c.signe === 'douteuse')).toBe(true);
+    expect(n.g().travail).toBeNull();
+  });
+  it('quota du jour atteint : attend la remise à zéro sans perdre ce qui est fait, puis reprend seule', async () => {
+    const m = monde();
+    m.repondre = (genre, _t, n) => (genre === 'relecture' && n === 2 ? new ErreurGemini('attente', 'Quota Gemini atteint', 9_000_000) : undefined);
+    const g = m.neuf();
+    await finir(g, m);
+    expect(m.g().travail).toMatchObject({ etape: 'relecture', erreur: { code: 'attente', reprise: 9_000_000 } });
+    expect(m.cartes().every((c) => c.etat === 'en-relecture')).toBe(true); // jamais montrées avant la relecture
+    expect(m.e.journal).toEqual([]); // une attente n'est pas une erreur
+    await g.reprendre();
+    expect(m.appels).toHaveLength(2); // trop tôt : aucun appel
+    m.e.t = 9_000_001;
+    await g.reprendre();
+    expect(m.appels.map((a) => a.genre)).toEqual(['cartes', 'relecture', 'relecture']);
+    expect(m.g().travail).toBeNull();
+  });
+  it('erreur définitive (clé refusée) : pas de boucle, message gardé, « Réessayer » repart', async () => {
+    const m = monde();
+    m.repondre = (_g, _t, n) => (n === 1 ? new ErreurGemini('refus', 'Clé Gemini refusée par Google') : undefined);
+    const g = m.neuf();
+    await finir(g, m);
+    await g.reprendre();
+    expect(m.appels).toHaveLength(1);
+    expect(m.g().travail!.erreur).toMatchObject({ code: 'refus', message: 'Clé Gemini refusée par Google' });
+    await g.reprendre(true);
+    expect(m.g().travail).toBeNull();
+  });
+  it('relecture désactivée : un seul appel, cartes visibles aussitôt', async () => {
+    const m = monde({ relecture: false });
+    await finir(m.neuf(), m);
+    expect(m.appels.map((a) => a.genre)).toEqual(['cartes']);
+    expect(m.cartes().every((c) => c.etat === 'active')).toBe(true);
+  });
+  it('partie suivante : seules les pages nouvelles partent, avec les cartes déjà créées', async () => {
+    const m = monde({ pages: 2 });
+    const g = m.neuf();
+    await finir(g, m);
+    await g.demander('bca', 1);
+    expect(m.appels).toHaveLength(2); // rien de nouveau : aucun appel
+    m.f.pages!.push(page(3));
+    m.c.parties[0]!.fin = 4;
+    m.f.md5 = 'm2'; // fichier cumulatif : même fiche, une page de plus
+    await finir(g, m);
+    expect([...m.appels[2]!.texte.matchAll(/=== PAGE (\d+)/g)].map((x) => x[1])).toEqual(['4']);
+    expect(m.appels[2]!.texte).toMatch(/c4 : Question sur/);
+    expect(couvertes(m.cartes())).toBe(6);
+  });
+  it('fiche remplacée pendant l\'attente : les pages sont recalculées sur la nouvelle version', async () => {
+    const m = monde();
+    m.e.prets = false;
+    const g = m.neuf();
+    await g.demander('bca', 1);
+    m.f.md5 = 'm2';
+    m.f.pages!.pop();
+    m.c.parties[0]!.fin = 3;
+    m.e.prets = true;
+    await g.reprendre();
+    expect([...m.appels[0]!.texte.matchAll(/=== PAGE (\d+)/g)].map((x) => x[1])).toEqual(['2', '3']);
+    expect(m.g().travail).toBeNull();
+  });
+  it('carte supprimée pendant la génération suivante : elle ne revient pas', async () => {
+    const m = monde({ pages: 2 });
+    const g = m.neuf();
+    await finir(g, m);
+    m.f.pages!.push(page(3));
+    m.c.parties[0]!.fin = 4;
+    const visee = m.cartes()[0]!;
+    m.repondre = (genre, texte) => {
+      if (genre === 'cartes') { m.store.cartes.delete(visee.id); return { cartes: [1, 2].map((n) => carte(texte, n)), dejaCouvertes: [{ notion: 1, carte: 'c1' }] }; }
+      return undefined;
+    };
+    await finir(g, m);
+    expect(m.store.cartes.has(visee.id)).toBe(false);
+  });
+  it('profil Méthode : une image de page par appel (modèle rapide), gardée ; formule F sans carte ; seconde tentative au meilleur modèle', async () => {
+    const m = monde({ matiere: 'biostat', profil: 'methode', pages: 2 });
+    m.repondre = (genre, texte, n) => {
+      if (genre === 'page') return n === 1 ? { formules: 'illisible' } : { formules: [{ nom: 'Loi fictive', latex: 'a = b', formulaire: true, etoiles: 0 }, { nom: 'Autre', latex: 'c = \\frac{d}{e}', formulaire: false, etoiles: 0 }] };
+      if (genre === 'cartes') return { cartes: [...[1, 2, 3, 4].map((k) => carte(texte, k)), { paquet: 'formules', recto: 'Loi fictive', verso: '$a=b$', detail: 1, notions: [], page: 2, extrait: '' }, { paquet: 'formules', recto: 'Autre', verso: '$c=\\frac{d}{e}$', detail: 1, notions: [], page: 2, extrait: '' }] };
+      return undefined;
+    };
+    await finir(m.neuf(), m);
+    expect(m.appels.map((a) => a.genre)).toEqual(['page', 'page', 'page', 'cartes', 'relecture']);
+    expect(m.appels[1]!.dem.depart).toBe(1);
+    expect(m.appels[3]!.texte).toContain('[FORMULAIRE]');
+    expect(m.cartes().map((c) => c.recto)).toContain('Autre');
+    expect(m.cartes().map((c) => c.recto)).not.toContain('Loi fictive');
+    expect(m.g().bilans[0]!.appels).toEqual({ 1: 3, 2: 0, 3: 2 });
+  });
+  it('page scannée : lue par Gemini, étoiles et passages barrés compris', async () => {
+    const m = monde({ pages: 1, types: { 2: 'scannee' } });
+    m.repondre = (genre) => (genre === 'page' ? { lignes: [{ texte: 'Titre lu', etoiles: 0, retire: false }, { texte: 'notion lue sur image', etoiles: 2, retire: false }, { texte: 'passage barré', etoiles: 0, retire: true }] } : undefined);
+    await finir(m.neuf(), m);
+    expect(m.appels.map((a) => a.genre)).toEqual(['page', 'cartes', 'relecture']);
+    expect(m.appels[1]!.texte).toContain('notion lue sur image ⟦N1 ✪✪⟧');
+    expect(m.appels[1]!.texte).not.toContain('passage barré');
+    expect(m.cartes()).toHaveLength(1);
+  });
+});

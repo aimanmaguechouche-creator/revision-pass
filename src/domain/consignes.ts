@@ -60,3 +60,101 @@ export const SCHEMA_COUVERTURE = {
   },
   required: ['couverture', 'edition', 'numero', 'titre', 'partie', 'total', 'fin', 'plages'],
 } as const;
+
+// ---- lecture d'une page de fiche avant les flashcards (tâche « lecture-page ») --------------------------------------------
+// Page scannée : tout le texte. Page de biostatistique ou de biophysique : seulement les formules (en morceaux dans le texte du PDF)
+// et le repère F, qui est une image.
+export const CONSIGNE_PAGE_SCANNEE = [
+  'Tu recopies une page d\'une fiche de cours de PASS, donnée en image. Recopie seulement ce qui est écrit, sans rien deviner ni résumer.',
+  '- lignes : chaque ligne de la page, dans l\'ordre de lecture ; pour un tableau, « titre de la ligne | contenu ». Ignore le logo, l\'en-tête, le pied de page et le filigrane.',
+  '- Écris les formules en LaTeX entre $…$.',
+  '- etoiles : nombre d\'étoiles (✪) placées à la fin de cette ligne, 0 s\'il n\'y en a pas.',
+  '- retire : vrai si le passage est à la fois surligné en bleu ET barré ; si une ligne n\'est barrée qu\'en partie, fais deux lignes.',
+].join('\n');
+export const SCHEMA_PAGE_SCANNEE = {
+  type: 'OBJECT',
+  properties: { lignes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { texte: { type: 'STRING' }, etoiles: { type: 'INTEGER' }, retire: { type: 'BOOLEAN' } }, required: ['texte', 'etoiles', 'retire'] } } },
+  required: ['lignes'],
+} as const;
+export const CONSIGNE_FORMULES = [
+  'Tu relèves les formules écrites sur une page d\'une fiche de cours de PASS (biostatistique ou biophysique), donnée en image. Recopie seulement ce qui est écrit, sans rien deviner.',
+  '- formules : chaque formule, relation ou valeur de constante, une seule fois. Aucune formule sur la page : liste vide.',
+  '- nom : ce que la formule donne, d\'après la page (« Énergie d\'un photon »).',
+  '- latex : la formule complète en LaTeX, sans $.',
+  '- formulaire : vrai SEULEMENT si un repère F (lettre F blanche dans un rond noir) est placé à côté de cette formule. Une lettre F qui fait partie d\'une formule (force, constante de Faraday) n\'est jamais un repère.',
+  '- etoiles : nombre d\'étoiles (✪) placées à côté de la formule, 0 s\'il n\'y en a pas.',
+  'Ignore ce qui est barré.',
+].join('\n');
+export const SCHEMA_FORMULES = {
+  type: 'OBJECT',
+  properties: { formules: { type: 'ARRAY', items: { type: 'OBJECT', properties: { nom: { type: 'STRING' }, latex: { type: 'STRING' }, formulaire: { type: 'BOOLEAN' }, etoiles: { type: 'INTEGER' } }, required: ['nom', 'latex', 'formulaire', 'etoiles'] } } },
+  required: ['formules'],
+} as const;
+
+// ---- génération des flashcards (tâche « flashcards », sections 9.1 et 9.2) ---------------------------------------------------
+const PAQUETS_CONSIGNE = {
+  cours: 'Un seul paquet : « cours ».',
+  methode: [
+    'Deux paquets :',
+    '- « formules » : recto = le nom de la formule ; verso = la formule en LaTeX entre $…$, puis ses conditions d\'application et le sens des symboles. Prends les formules dans la liste « FORMULES LUES » (dans le texte, elles sortent en morceaux).',
+    '- « cours » : les notions à connaître (définitions, valeurs, ordres de grandeur, propriétés).',
+    'Une formule marquée [FORMULAIRE] est donnée le jour du concours : ne fais AUCUNE carte sur elle, sauf si elle porte aussi une étoile.',
+  ].join('\n'),
+  anatomie: [
+    'Deux paquets :',
+    '- « projections » : projections des structures (« Projection de l\'arc aortique ? » → « T4 »), insertions musculaires, situation, limites, rapports, composition.',
+    '- « fonctions » : rôle des structures (actions, innervation, mouvements).',
+  ].join('\n'),
+} as const;
+export const consigneCartes = (profil: keyof typeof PAQUETS_CONSIGNE): string => [
+  'Tu écris des flashcards de révision à partir d\'une fiche de cours de PASS. Utilise UNIQUEMENT ce qui est écrit dans les pages données : n\'ajoute aucune connaissance extérieure.',
+  '',
+  'Couverture : toutes les informations importantes des pages, jusqu\'aux détails. Chaque carte porte son niveau de détail : 1 = l\'essentiel, 2 = intermédiaire, 3 = détail.',
+  'Étoiles : une marque « ⟦N12 ✪✪⟧ » suit une notion déjà tombée au concours. CHAQUE marque a sa carte, sans aucune exception, et la carte porte sur ce qui précède la marque (aide-toi du titre du tableau et de la ligne). Mets le numéro (12) dans « notions » de la carte qui la couvre. Une carte peut couvrir plusieurs marques si elles forment une seule notion.',
+  '',
+  'Recto : une question assez précise pour qu\'une seule réponse soit possible, compréhensible sans voir la fiche (nomme la structure ou le sujet). Mauvais : « Quel nerf a une fonction régulatrice sur le cœur ? ». Bon : « Quel nerf assure l\'innervation parasympathique cardiomodératrice du cœur ? ».',
+  'Verso : simple et bref, une seule réponse. Si la réponse est une liste, elle tient en entier sur UNE seule carte (un élément par ligne).',
+  'Aucun doublon : une notion, une carte. La liste « CARTES DÉJÀ CRÉÉES » donne les questions qui existent : ne les refais pas. Si une marque est déjà couverte par l\'une d\'elles, mets-la dans « dejaCouvertes » avec l\'identifiant de cette carte.',
+  '',
+  PAQUETS_CONSIGNE[profil],
+  '',
+  'Le texte vient d\'un tableau : « | » sépare deux colonnes, et le titre d\'une ligne peut être au milieu de ses contenus. « ^{…} » est un exposant, « _{…} » un indice. Si une page dit qu\'elle remplace un tableau ou une page, ne garde que la nouvelle version quand les deux se contredisent.',
+  'Écris les formules et symboles mathématiques en LaTeX entre $…$ ; aucun autre code ni mise en forme. Jamais de marque « ⟦…⟧ » ni d\'étoile dans recto et verso.',
+  'page : le numéro écrit dans « === PAGE n === ». extrait : 8 à 12 mots recopiés tels quels de la page, là où se trouve la réponse.',
+].join('\n');
+export const CONSIGNE_CIBLEE = 'ATTENTION : cette demande porte SEULEMENT sur les marques suivantes, qui n\'ont pas encore de carte. Écris une carte pour chacune, et rien d\'autre : ';
+export const schemaCartes = (paquets: string[]) => ({
+  type: 'OBJECT',
+  properties: {
+    cartes: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          paquet: { type: 'STRING', enum: paquets }, recto: { type: 'STRING' }, verso: { type: 'STRING' }, detail: { type: 'INTEGER' },
+          notions: { type: 'ARRAY', items: { type: 'INTEGER' } }, page: { type: 'INTEGER' }, extrait: { type: 'STRING' },
+        },
+        required: ['paquet', 'recto', 'verso', 'detail', 'notions', 'page', 'extrait'],
+      },
+    },
+    dejaCouvertes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { notion: { type: 'INTEGER' }, carte: { type: 'STRING' } }, required: ['notion', 'carte'] } },
+  },
+  required: ['cartes', 'dejaCouvertes'],
+});
+
+// ---- relecture des flashcards ----------------------------------------------------------------------------------------------------
+export const CONSIGNE_RELECTURE = [
+  'Tu relis des flashcards écrites à partir d\'une fiche de cours de PASS. Compare CHAQUE carte aux pages données, qui seules font foi.',
+  'Pour chaque carte, vérifie : 1) la réponse est exacte par rapport au passage du cours ; 2) une seule réponse est possible ; 3) le recto est assez précis et se comprend sans la fiche ; 4) la carte est utile (ni évidente, ni hors sujet) ; 5) aucune autre carte ne dit la même chose ; 6) le verso est bref (une liste reste complète).',
+  'Réponds pour TOUTES les cartes, avec leur id :',
+  '- avis « bonne » : rien à changer.',
+  '- avis « a-corriger » : donne recto et verso corrigés, complets, en restant dans le cours. Formules en LaTeX entre $…$.',
+  '- avis « douteuse » : tu ne peux pas trancher ou la carte est peu utile ; explique en une phrase courte dans raison.',
+  '- doublonDe : si la carte dit la même chose qu\'une autre (de la liste ou des cartes déjà créées), l\'id de celle à garder ; sinon chaîne vide.',
+  'Une carte étoilée couvre une notion tombée au concours : ne la juge jamais inutile.',
+].join('\n');
+export const SCHEMA_RELECTURE = {
+  type: 'OBJECT',
+  properties: { cartes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, avis: { type: 'STRING', enum: ['bonne', 'a-corriger', 'douteuse'] }, recto: { type: 'STRING' }, verso: { type: 'STRING' }, raison: { type: 'STRING' }, doublonDe: { type: 'STRING' } }, required: ['id', 'avis'] } } },
+  required: ['cartes'],
+} as const;

@@ -8,6 +8,7 @@ import { installerCapture } from './services/journal';
 import { demarrerListe } from './services/fichiers';
 import { demarrerDonnees } from './services/donnees';
 import { demarrerCours } from './services/cours';
+import { demarrerFlashcards } from './services/flashcards';
 import { consigner } from './services/journal';
 import { installerRenouvellement, traiterRetourRedirection } from './services/google';
 import { demarrerMiseAJour } from './services/miseAJour';
@@ -15,6 +16,7 @@ import { cleLocale } from './services/espace';
 import { creerCoque } from './ui/coque';
 import { vider } from './ui/dom';
 import { ecranOnglet } from './ui/ecrans';
+import { ecranFlashcards } from './ui/flashcards';
 import { ecranCours } from './ui/ongletCours';
 import { ecranReglages } from './ui/reglages';
 
@@ -49,6 +51,10 @@ function afficher(): void {
     const { element, nettoyer: arret } = ecranCours(route.cours);
     nettoyer = arret;
     coque.centre.append(element);
+  } else if (route.page === 'flashcards') {
+    const { element, nettoyer: arret } = ecranFlashcards(route.filtre);
+    nettoyer = arret;
+    coque.centre.append(element);
   } else {
     coque.centre.append(ecranOnglet(route.page));
   }
@@ -62,4 +68,4 @@ window.addEventListener('hashchange', afficher);
 afficher();
 void demarrerMiseAJour();
 // Données du navigateur et sauvegarde : jamais bloquant pour l'affichage ; tout échec est consigné, jamais un écran blanc.
-demarrerDonnees().then(demarrerCours).catch((e) => consigner('démarrage des données', e));
+demarrerDonnees().then(demarrerCours).then(demarrerFlashcards).catch((e) => consigner('démarrage des données', e));

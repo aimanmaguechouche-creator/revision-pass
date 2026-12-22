@@ -88,6 +88,9 @@ export class Sauvegarde {
     this.ponctuelles.set(id, texte);
     this.notifier();
   }
+  retirerAlerte(id: string): void {
+    if (this.ponctuelles.delete(id)) this.notifier();
+  }
   surChangement(f: () => void): () => void {
     this.ecouteurs.add(f);
     return () => this.ecouteurs.delete(f);

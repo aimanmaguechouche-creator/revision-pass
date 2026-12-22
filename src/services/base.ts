@@ -5,7 +5,7 @@ import { definition, magasinsRecreables, magasinsSauvegardes, NOMS_MAGASINS } fr
 import { FORMAT_ACTUEL, type Tables } from '../domain/sauvegarde';
 import { suiviParDefaut, type SuiviSoirs } from '../domain/soir';
 
-export const VERSION_BASE = 2; // numéro de la base IndexedDB (schéma des magasins : on n'y ajoute que des magasins)
+export const VERSION_BASE = 3; // numéro de la base IndexedDB (schéma des magasins : on n'y ajoute que des magasins)
 export type CodeBase = 'lecture-seule' | 'base-trop-recente' | 'format-trop-recent' | 'place' | 'ouverture' | 'modifie';
 export class ErreurBase extends Error {
   constructor(public code: CodeBase, message: string) {
@@ -96,6 +96,18 @@ export class BaseLocale {
       r.onupgradeneeded = () => {
         const db = r.result;
         for (const n of NOMS_MAGASINS) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' });
+        // Une version plus ancienne a pu lire une sauvegarde plus récente et garder ses lignes dans « inconnus » : le magasin existe
+        // maintenant, elles y reviennent (sinon ces vieilles lignes remplaceraient les vraies à l'envoi suivant).
+        const inconnus = r.transaction!.objectStore('inconnus');
+        const lus = inconnus.getAll() as IDBRequest<{ id: string; fichier?: string; nom?: string; lignes?: unknown[] }[]>;
+        lus.onsuccess = () => {
+          for (const l of lus.result) {
+            const d = l.nom ? definition(l.nom) : undefined;
+            if (!d || d.classe !== 'sauvegarde' || d.fichier !== l.fichier || !Array.isArray(l.lignes)) continue;
+            for (const x of l.lignes) r.transaction!.objectStore(l.nom!).put(x);
+            inconnus.delete(l.id);
+          }
+        };
       };
       r.onblocked = () => this.emettre('bloquee'); // une ancienne version est encore ouverte : on attend, sans rien écrire
       r.onerror = () => {

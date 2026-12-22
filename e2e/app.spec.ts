@@ -45,6 +45,7 @@ test.describe('navigation', () => {
       await expect(page.locator('.nav-onglets a[aria-current="page"]')).toHaveText(nom);
       // L'onglet Cours a son contenu depuis l'étape 5 (liste des matières) ; les autres sont encore vides.
       if (nom === 'Cours') await expect(page.locator('[data-matiere]')).toHaveCount(8);
+      else if (nom === 'Flashcards') await expect(page.locator('.vide')).toContainText('Aucune flashcard pour l\'instant');
       else await expect(page.locator('.vide')).toContainText('vide pour l\'instant');
     }
   });

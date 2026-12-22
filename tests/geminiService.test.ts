@@ -2,7 +2,7 @@
 // « par minute », réponse vérifiée, réponse coupée, clé dans l'en-tête jamais dans l'adresse.
 import { describe, expect, it } from 'vitest';
 import type { UsageGemini } from '../src/domain/gemini';
-import { reglagesGeminiParDefaut } from '../src/domain/modeles';
+import { avecPlafondTest, reglagesGeminiParDefaut } from '../src/domain/modeles';
 import { ClientGemini, ErreurGemini, type DepsGemini } from '../src/services/gemini';
 
 const CLE = 'AIza' + 'x'.repeat(35);
@@ -83,6 +83,29 @@ describe('client Gemini', () => {
     await m.client.generer(demande);
     expect(corps[0]).toContain('thinkingConfig');
     expect(corps[1]).not.toContain('thinkingConfig');
+  });
+  it('flashcards : réflexion élevée et plafond de sortie haut ; chaque réponse est comptée, tentatives comprises', async () => {
+    const corps: string[] = [];
+    let n = 0;
+    const m = monde(() => (n++ === 0 ? ok({ a: 2 }) : ok({ a: 1 })));
+    const f = m.d.fetch;
+    m.d.fetch = (async (u: string, i?: RequestInit) => { corps.push(String(i?.body)); return f(u, i); }) as typeof fetch;
+    const niveaux: number[] = [];
+    await m.client.generer({ ...demande, tache: 'flashcards', priorite: 2, extraction: false, approfondie: true, surAppel: (x) => { niveaux.push(x); } });
+    expect(JSON.parse(corps[0]!).generationConfig).toMatchObject({ maxOutputTokens: 65_536, thinkingConfig: { thinkingLevel: 'high' } });
+    expect(niveaux).toEqual([1, 1]);
+  });
+  it('niveau de départ imposé : seconde lecture d\'une page par le meilleur modèle', async () => {
+    expect((await monde(() => ok({ a: 1 })).client.generer({ ...demande, priorite: 2, depart: 1 })).modele).toBe('haut');
+  });
+  it('version de test : 4 appels par jour et par modèle au plus, puis la tâche descend', async () => {
+    const m = monde(() => ok({ a: 1 }));
+    const r = m.d.reglages();
+    m.d.reglages = () => avecPlafondTest({ ...r, limites: { haut: r.limites.haut! } }); // les autres : aucune limite saisie
+    const l: string[] = [];
+    for (let i = 0; i < 9; i++) l.push((await m.client.generer({ ...demande, tache: 'flashcards', priorite: 2 })).modele);
+    expect(l).toEqual([...Array(4).fill('haut'), ...Array(4).fill('milieu'), 'bas']);
+    expect(avecPlafondTest({ ...r, limites: { haut: { parMinute: 1, jetonsMinute: null, parJour: 2 } } }).limites.haut).toEqual({ parMinute: 1, jetonsMinute: null, parJour: 2 });
   });
   it('clé refusée, ou aucune clé : message clair', async () => {
     expect(((await monde(() => ({ status: 400, corps: 'API key not valid' })).client.generer(demande).catch((x) => x)) as ErreurGemini).code).toBe('refus');

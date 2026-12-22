@@ -6,6 +6,7 @@ import { deplacer, genereDuContenu, type ModeleDispo } from '../domain/modeles';
 import { chargerModeles, enregistrerCle, etatCours, modifierReglagesGemini, seuilDuJour, surChangementCours } from '../services/cours';
 import { ErreurGemini } from '../services/gemini';
 import { consigner } from '../services/journal';
+import { EST_TEST } from '../services/version';
 import { h, vider } from './dom';
 import { ligneReglage } from './sauvegardes';
 
@@ -117,6 +118,7 @@ export function blocGemini(): { element: HTMLElement; nettoyer: () => void } {
     zone.append(ligneReglage('limites-gemini', h('div', {},
       h('p', { class: 'detail' }, `Prochaine remise à zéro du quota : ${heureParis(prochaineRemiseAZero(maintenant))} (minuit heure du Pacifique). Seuil réservé aujourd'hui : ${seuil.seuil} appels du modèle principal${seuil.parDefaut ? ' (6 par défaut : emploi du temps pas encore importé)' : ''}.`),
       h('label', {}, 'Marge de sécurité (appels) ', marge),
+      EST_TEST ? h('label', {}, ' Version de test : appels par jour et par modèle au plus ', nombre(r.plafondTest, 'Plafond de la version de test', (n) => enregistrerR((x) => { x.plafondTest = n ?? 4; }))) : null,
       tousModeles.length ? h('table', { class: 'tableau' },
         h('thead', {}, h('tr', {}, h('th', {}, 'Modèle'), h('th', {}, 'Par minute'), h('th', {}, 'Jetons / min'), h('th', {}, 'Par jour'), h('th', {}, 'Aujourd\'hui'), h('th', {}, 'Reste'))),
         h('tbody', {}, ...tousModeles.map((id) => {

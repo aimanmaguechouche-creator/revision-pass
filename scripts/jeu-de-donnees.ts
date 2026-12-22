@@ -13,7 +13,7 @@ function graine(n: number): () => number {
 export function creerJeu(v: VolumeJeu = VOLUME_AVRIL, n = 1): Record<string, Record<string, unknown>[]> {
   const alea = graine(n);
   const tables: Record<string, Record<string, unknown>[]> = {
-    questions: [], flashcards: [], lignes: [], jours: [], reponses: [], 'niveaux-cartes': [], traits: [], 'fichiers-drive': [], reglages: [{ id: 'google', valeur: { clientId: '', methode: 'fenetre', dossiers: [] } }],
+    questions: [], flashcards: [], generations: [], lignes: [], jours: [], reponses: [], 'niveaux-cartes': [], traits: [], 'fichiers-drive': [], reglages: [{ id: 'google', valeur: { clientId: '', methode: 'fenetre', dossiers: [] } }],
   };
   for (let i = 0; i < v.questions; i++) tables.questions!.push({ id: `q${i}`, m: i % 9, c: i % 120, t: `Question fictive ${i}`, i: [0, 1, 2, 3, 4].map((k) => ({ t: `Item fictif ${i}.${k}`, v: (i + k) % 2 === 0 })) });
   for (let i = 0; i < v.cartes; i++) tables.flashcards!.push({ id: `f${i}`, c: i % 120, r: `Recto fictif ${i}`, v: `Verso fictif ${i}`, n: 1 + (i % 3), s: 'a' });

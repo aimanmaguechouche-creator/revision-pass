@@ -15,11 +15,12 @@ export interface ReglagesGemini {
   dictee: { actif: boolean; modele: string | null };
   limites: Record<string, Limites>;
   marge: number; // marge de sécurité du budget du jour
+  plafondTest: number; // version de test : appels par jour et par modèle au plus (section 2.3 bis, point 9)
   secours: { plafondMensuel: number; tarifs: Record<string, { entree: number; sortie: number }> }; // € par million de jetons
 }
 export const reglagesGeminiParDefaut = (): ReglagesGemini => ({
   classement: [], depart: departParDefaut(), voix: [], conversation: [], verificateur: { actif: false, modeles: [] }, dictee: { actif: false, modele: null },
-  limites: {}, marge: 2, secours: { plafondMensuel: 2, tarifs: {} },
+  limites: {}, marge: 2, plafondTest: 4, secours: { plafondMensuel: 2, tarifs: {} },
 });
 
 const cle = (t: string): string => sansAccents(t).replace(/^models\//, '').replace(/[\s_]+/g, '-');
@@ -65,6 +66,7 @@ export function lireReglagesGemini(brut: unknown): ReglagesGemini {
     dictee: { actif: !!r.dictee?.actif, modele: typeof r.dictee?.modele === 'string' ? r.dictee.modele : null },
     limites: typeof r.limites === 'object' && r.limites ? r.limites : {},
     marge: typeof r.marge === 'number' && r.marge >= 0 ? r.marge : d.marge,
+    plafondTest: typeof r.plafondTest === 'number' && r.plafondTest >= 0 ? r.plafondTest : d.plafondTest,
     secours: { plafondMensuel: typeof r.secours?.plafondMensuel === 'number' ? r.secours.plafondMensuel : 2, tarifs: r.secours?.tarifs ?? {} },
   };
 }
@@ -77,3 +79,11 @@ export function deplacer<T>(liste: T[], i: number, sens: -1 | 1): T[] {
   [n[i], n[j]] = [n[j]!, n[i]!];
   return n;
 }
+
+// Version de test : la clé et son quota sont partagés avec la version stable, donc un plafond par modèle s'ajoute aux limites de Google.
+export const avecPlafondTest = (r: ReglagesGemini): ReglagesGemini => ({
+  ...r, limites: Object.fromEntries([...new Set([...Object.keys(r.limites), ...r.classement.map((m) => m.id)])].map((id) => {
+    const l = r.limites[id] ?? { parMinute: null, jetonsMinute: null, parJour: null };
+    return [id, { ...l, parJour: Math.min(l.parJour ?? Infinity, r.plafondTest) }];
+  })),
+});

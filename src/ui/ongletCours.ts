@@ -13,6 +13,7 @@ import { consigner } from '../services/journal';
 import { apercuDuFond, lecture } from '../services/lectureCours';
 import { ErreurLecture } from '../services/lecturePdf';
 import { h, vider } from './dom';
+import { blocFlashcards } from './flashcards';
 import { icone } from './icones';
 import { partager, preparerPdf } from './partage';
 
@@ -196,6 +197,10 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     if (c.incomplete === true) ecran.append(h('p', { class: 'detail' }, 'Cette fiche est incomplète : la dernière partie n\'est pas encore arrivée.'));
     for (const a of c.aVerifier) ecran.append(h('p', { class: 'detail alerte-texte' }, `À vérifier : ${a}`));
 
+    const flashcards = blocFlashcards(c);
+    arretsObservateurs.push(flashcards.nettoyer);
+    ecran.append(flashcards.element);
+
     const videos = videosDeMatiere(fichiers, m, chapitres).parChapitre.get(c.numero) ?? [];
     if (videos.length) ecran.append(h('h2', { class: 'groupe' }, 'Vidéos'), h('ul', { class: 'liste-videos', 'data-videos-chapitre': '' }, ...videos.map((f) => ligneVideo(f, [], true))));
 
@@ -257,7 +262,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     const debut = (): Node[] => ([
       h('a', { class: 'retour', href: ancreCours(retourRoute), 'data-retour': '' }, icone('ChevronLeft', 18), retourTexte),
       h('h1', { class: 'lecteur-titre' }, titre),
-      c && !pageChapitre ? h('a', { class: 'bouton petit', href: ancreCours(routeChapitre(c)), 'data-details-chapitre': '' }, 'Vidéos et raccourcis') : null,
+      c && !pageChapitre ? h('a', { class: 'bouton petit', href: ancreCours(routeChapitre(c)), 'data-details-chapitre': '' }, 'Flashcards, vidéos et raccourcis') : null,
     ] as (Node | null)[]).filter((x): x is Node => !!x);
     const zone = h('div', { class: 'lecteur-zone', 'data-zone-lecteur': '' });
     ecran.append(zone);

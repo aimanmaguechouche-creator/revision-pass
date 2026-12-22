@@ -13,6 +13,7 @@ import { icone } from './icones';
 import { blocCours } from './cours';
 import { blocLectureDiagnostic } from './diagnosticCours';
 import { blocGemini } from './gemini';
+import { blocCorbeille, blocFonctionsFlashcards, blocReglagesFlashcards, remettreParDefaut } from './flashcards';
 
 let requete = ''; // la recherche reste affichée quand on change de rubrique
 let textePret = '';
@@ -117,14 +118,19 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
     nettoyagesBlocs.push(lecture.nettoyer);
     corps.push(...blocDiagnostic(), lecture.element);
   } else if (id === 'sauvegardes') {
-    const { element, nettoyer } = blocSauvegardes();
-    nettoyagesBlocs.push(nettoyer);
-    corps.push(element);
+    for (const bloc of [blocSauvegardes(), blocCorbeille()]) {
+      nettoyagesBlocs.push(bloc.nettoyer);
+      corps.push(bloc.element);
+    }
   } else if (id === 'compte' || id === 'cours') {
     for (const bloc of id === 'compte' ? [blocConnexion(), blocGemini()] : [blocDossiers(), blocCours()]) {
       nettoyagesBlocs.push(bloc.nettoyer);
       corps.push(bloc.element);
     }
+  } else if (id === 'flashcards' || (id === 'fonctions' && (!onglet || onglet === 'flashcards'))) {
+    const bloc = id === 'flashcards' ? blocReglagesFlashcards() : blocFonctionsFlashcards();
+    nettoyagesBlocs.push(bloc.nettoyer);
+    corps.push(bloc.element);
   } else {
     if (id === 'fonctions' && onglet) {
       const titre = ONGLETS.find((o) => o.id === onglet)!.titre;
@@ -148,7 +154,9 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
     const non = h('button', { class: 'bouton', type: 'button' }, 'Annuler');
     oui.addEventListener('click', () => {
       afficherBouton();
-      etat.textContent = 'Aucun réglage modifié dans cette rubrique : rien à remettre. Tes données n\'ont pas été touchées.';
+      void remettreParDefaut(id).then((change) => {
+        etat.textContent = change ? 'Réglages remis à leur valeur par défaut. Tes données n\'ont pas été touchées.' : 'Aucun réglage modifié dans cette rubrique : rien à remettre. Tes données n\'ont pas été touchées.';
+      }).catch(() => { etat.textContent = 'Réglages non enregistrés : réessaie.'; });
     });
     non.addEventListener('click', () => {
       afficherBouton();

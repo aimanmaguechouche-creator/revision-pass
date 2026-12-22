@@ -5,7 +5,7 @@ import { CONSIGNE_COUVERTURE, SCHEMA_COUVERTURE } from '../domain/consignes';
 import { couvertureDepuisGemini, identifier, indicesDuNom, lireCouverture, type Couverture, type Identification } from '../domain/fiches';
 import { analyserPages, lecture, type InfoPage } from '../domain/pages';
 import { seuilReserve, type UsageGemini } from '../domain/gemini';
-import { lireReglagesGemini, preselectionner, reglagesGeminiParDefaut, type ModeleDispo, type ReglagesGemini } from '../domain/modeles';
+import { avecPlafondTest, lireReglagesGemini, preselectionner, reglagesGeminiParDefaut, type ModeleDispo, type ReglagesGemini } from '../domain/modeles';
 import { reglagesMatieresParDefaut, type ReglagesMatieres } from '../domain/rangement';
 import { apresTache, delaiAvantSoir, tachesAFaire } from '../domain/soir';
 import type { Proprietes } from '../domain/sauvegarde';
@@ -102,7 +102,7 @@ export const gemini = new ClientGemini({
   horloge: () => Date.now(),
   dormir: dormirVraiment,
   cles: async () => cles,
-  reglages: () => reglagesGemini,
+  reglages: () => (EDITION === 'test' ? avecPlafondTest(reglagesGemini) : reglagesGemini),
   lireUsage: async () => usage,
   ecrireUsage: async (u) => {
     usage = u;
