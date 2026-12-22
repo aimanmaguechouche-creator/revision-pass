@@ -219,6 +219,44 @@ test('import : le bouton de confirmation s\'appelle « Confirmer l\'import » et
   for (const t of titres) expect(t).toMatch(/ \d{2}h\d{2} — /);
 });
 
+// Audit du 22/12/2026, n° 4.
+test('export : prêt aussi quand l\'app est rouverte sur cette rubrique, et toujours avec mes dernières modifications', async ({ page }) => {
+  await demarrerPret(page, new FauxDrive());
+  await page.goto('/#/reglages/sauvegardes');
+  const lien = page.locator('a[download]');
+  await expect(lien).toBeVisible({ timeout: 10_000 });
+  await page.reload();
+  await expect(lien).toBeVisible({ timeout: 10_000 });
+  // Touché pendant que le fichier se refait : rien ne se télécharge, l'écran le dit, et je touche encore.
+  const exporter = async (): Promise<string> => {
+    let texte = '';
+    await expect(async () => {
+      const [d] = await Promise.all([page.waitForEvent('download', { timeout: 1_500 }), lien.click()]);
+      texte = readFileSync((await d.path())!, 'utf8');
+    }).toPass({ timeout: 10_000 });
+    return texte;
+  };
+  await page.goto('/#/reglages/cours');
+  await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
+  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await expect(page.locator('.fichier-nom')).toHaveCount(1);
+  // Une vérification du Drive lente : elle se termine quand la rubrique « Sauvegardes et données » est déjà affichée, fichier prêt.
+  let finir = (): void => undefined;
+  const lente = new Promise<void>((ok) => { finir = ok; });
+  await page.route((u) => (u.searchParams.get('q') ?? '').includes("'1AbCdEfGhIjKlMnOpQrStUv' in parents"), async (r) => { await lente; await r.fallback(); });
+  await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
+  await page.goto('/#/reglages/sauvegardes');
+  await expect(lien).toBeVisible();
+  const avant = await exporter();
+  expect(avant).not.toContain('FC actu chapitre 1.pdf');
+  await page.getByLabel('Nom de la copie').fill('je tape un nom'); // la rubrique ne se redessine pas pendant la frappe
+  finir();
+  const ancien = await lien.getAttribute('href');
+  await expect(lien).not.toHaveAttribute('href', ancien!, { timeout: 15_000 });
+  expect(await exporter()).toContain('FC actu chapitre 1.pdf');
+  await expect(page.getByLabel('Nom de la copie')).toHaveValue('je tape un nom');
+});
+
 test('restauration sans réseau : l\'écran dit que rien n\'a été changé, jamais « Copie restaurée »', async ({ page }) => {
   await simuler(page, new FauxDrive());
   await connecter(page);

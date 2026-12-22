@@ -1,8 +1,9 @@
 // Rubrique « Sauvegardes et données » : état, copie nommée, « Restaurer une sauvegarde », export et import.
 import { libelleGenre, nomCopieAffiche, type InfoCopie } from '../domain/sauvegarde';
 import { REGLAGES } from '../domain/reglages';
-import { sauvegarde } from '../services/donnees';
+import { base, sauvegarde } from '../services/donnees';
 import { h, vider } from './dom';
+import { ExportPret } from './exportPret';
 import { redessinPrudent } from './redessin';
 import { dateLongue, phraseEnvoi, texteApercu } from './indicateur';
 
@@ -19,6 +20,7 @@ const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false,
   return b;
 };
 
+const EXPORT_REFAIT = 'Tes données viennent de changer : le fichier se refait avec tes dernières modifications, encore un instant…';
 export function blocSauvegardes(): { element: HTMLElement; nettoyer: () => void } {
   const zone = h('div', { class: 'bloc-sauvegardes', 'data-bloc': 'sauvegardes' });
   let message = '';
@@ -28,23 +30,33 @@ export function blocSauvegardes(): { element: HTMLElement; nettoyer: () => void 
   let apercus = new Map<string, string>();
   let aRestaurer: string | null = null;
   let importEnAttente: { nom: string; texte: string } | null = null;
-  let lienExport: { url: string; nom: string } | null = null;
-  let exportEnPreparation = false;
-
-  const preparerExport = async (): Promise<void> => {
-    if (exportEnPreparation || sauvegarde.phase === 'lecture-seule' || !sauvegarde.meta) return;
-    exportEnPreparation = true;
-    try {
-      // Le fichier est prêt AVANT l'appui : Safari n'autorise le téléchargement que directement dans le geste.
-      const texte = await sauvegarde.exporterDonnees();
-      if (lienExport) URL.revokeObjectURL(lienExport.url);
-      lienExport = { url: URL.createObjectURL(new Blob([texte], { type: 'application/json' })), nom: `revision-pass-export-${new Date().toISOString().slice(0, 10)}.json` };
+  const exportPret = new ExportPret({
+    version: async () => {
+      if (sauvegarde.phase === 'lecture-seule' || !sauvegarde.meta) return null; // la base n'est pas encore lue
+      const m = await base.lireMeta();
+      return JSON.stringify([m.revisionLocale, m.versionContenu, m.versionTraits, sauvegarde.phase === 'conflit']); // conflit tranché : autres données, parfois sous le même numéro
+    },
+    exporter: () => sauvegarde.exporterDonnees(),
+    pret: () => {
+      if (message === EXPORT_REFAIT && exportPret.fichier) message = 'Le fichier est prêt, avec tes dernières modifications : touche « Télécharger le fichier ».';
+      majLien();
       prudent.redessiner();
-    } catch (e) {
-      message = e instanceof Error ? e.message : 'L\'export n\'a pas pu être préparé.';
-    } finally {
-      exportEnPreparation = false;
-    }
+    },
+  });
+  // Lien déjà affiché (rubrique pas redessinée : j'écris dans un champ) : il mène quand même au nouveau fichier.
+  const majLien = (): void => {
+    const a = zone.querySelector<HTMLAnchorElement>('a[download]');
+    if (a && exportPret.fichier) Object.assign(a, { href: exportPret.fichier.url, download: exportPret.fichier.nom });
+  };
+  const lienExport = (f: { url: string; nom: string }): HTMLElement => {
+    const a = h('a', { class: 'bouton accent', href: f.url, download: f.nom }, 'Télécharger le fichier');
+    a.addEventListener('click', (e) => {
+      if (exportPret.toucher()) return; // le téléchargement part directement du toucher
+      e.preventDefault();
+      message = EXPORT_REFAIT;
+      dessiner();
+    });
+    return a;
   };
 
   const chargerCopies = async (): Promise<void> => {
@@ -97,9 +109,8 @@ export function blocSauvegardes(): { element: HTMLElement; nettoyer: () => void 
     }
 
     // Export / import
-    zone.append(ligneReglage('exporter', lienExport
-      ? h('a', { class: 'bouton accent', href: lienExport.url, download: lienExport.nom }, 'Télécharger le fichier')
-      : h('span', { class: 'vide' }, sauvegarde.phase === 'lecture-seule' ? 'Indisponible' : 'Préparation du fichier…')));
+    zone.append(ligneReglage('exporter', exportPret.fichier ? lienExport(exportPret.fichier)
+      : h('span', { class: 'vide' }, sauvegarde.phase === 'lecture-seule' ? 'Indisponible' : exportPret.erreur || 'Préparation du fichier…')));
     const fichier = h('input', { type: 'file', accept: 'application/json,.json', 'aria-label': 'Fichier à importer', hidden: true });
     fichier.addEventListener('change', async () => {
       const f = fichier.files?.[0];
@@ -120,7 +131,7 @@ export function blocSauvegardes(): { element: HTMLElement; nettoyer: () => void 
   };
   dessiner();
   const prudent = redessinPrudent(zone, dessiner);
-  void preparerExport();
-  const arret = sauvegarde.surChangement(prudent.redessiner);
-  return { element: zone, nettoyer: () => { arret(); prudent.nettoyer(); if (lienExport) URL.revokeObjectURL(lienExport.url); } };
+  void exportPret.verifier();
+  const arret = sauvegarde.surChangement(() => { void exportPret.verifier(); prudent.redessiner(); });
+  return { element: zone, nettoyer: () => { arret(); prudent.nettoyer(); exportPret.arreter(); } };
 }
