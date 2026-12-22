@@ -24,13 +24,13 @@ class Monde {
 }
 
 // Charge le service worker d'une version donnée dans le monde simulé ; renvoie l'installation à lancer.
-function serviceWorker(m: Monde, build: string, essentiel: string[]): { installer: () => Promise<void>; activer: () => Promise<void> } {
+function serviceWorker(m: Monde, build: string, essentiel: string[], mode: 'stable' | 'preview' = 'preview'): { installer: () => Promise<void>; activer: () => Promise<void> } {
   const code = readFileSync('src/sw.template.js', 'utf8')
-    .replace('__CACHE__', `pass-preview-${build}`)
-    .replace('__PREFIXE_CACHE__', 'pass-preview-')
+    .replace('__CACHE__', `pass-${mode}-${build}`)
+    .replace('__PREFIXE_CACHE__', `pass-${mode}-`)
     .replace('__ESSENTIEL__', JSON.stringify(essentiel))
     .replace('__RESTE__', '[]')
-    .replace('__MODE__', 'preview');
+    .replace('__MODE__', mode);
   const ecouteurs: Record<string, (e: unknown) => void> = {};
   class Req { url: string; cache: string; constructor(u: string | Req, o: { cache?: string } = {}) { this.url = abs(typeof u === 'string' ? u : u.url); this.cache = o.cache ?? (typeof u === 'string' ? 'default' : u.cache); } }
   const cle = (r: string | Req): string => (typeof r === 'string' ? abs(r) : r.url);
@@ -122,6 +122,28 @@ describe('service worker : mise à jour sans écran noir', () => {
     await a.activer();
     const b = version(m, 'B', 'index-B.js');
     await b.installer();
+    expect(m.skipWaiting).toBe(0);
+  });
+
+  // Les deux versions du site partagent le même espace du navigateur : effacer le cache de l'autre la rendrait inutilisable hors ligne.
+  for (const [mode, autre] of [['preview', 'stable'], ['stable', 'preview']] as const) it(`mise à jour de la version « ${mode} » : ses anciens caches partent, ceux de la version « ${autre} » restent entiers`, async () => {
+    const m = new Monde();
+    const contenu = new Map([[abs('./'), page('index-Z.js')], [abs('./assets/index-Z.js'), '// programme Z']]);
+    m.caches.set(`pass-${autre}-Z`, new Map(contenu));
+    m.caches.set('ailleurs', new Map());
+    m.caches.set(`pass-${mode}-A`, new Map([[abs('./'), page('index-A.js')], [abs('./assets/index-A.js'), '// programme A']]));
+    m.publier({ './': page('index-B.js'), './index.html': page('index-B.js'), './assets/index-B.js': '// programme B' });
+    const b = serviceWorker(m, 'B', ['./', './index.html', './assets/index-B.js'], mode);
+    await b.installer();
+    await b.activer();
+    expect([...m.caches.keys()].sort()).toEqual(['ailleurs', `pass-${autre}-Z`, `pass-${mode}-B`].sort());
+    expect(m.caches.get(`pass-${autre}-Z`)).toEqual(contenu);
+  });
+  // Autre version cassée ou en cours d'installation : cela ne regarde pas celle-ci, qui attend toujours le bandeau.
+  it('autre version du site cassée : la mise à jour de celle-ci ne s\'active pas toute seule pour autant', async () => {
+    const m = new Monde();
+    m.caches.set('pass-stable-Z', new Map([[abs('./'), page('index-absent.js')]]));
+    await version(m, 'B', 'index-B.js').installer();
     expect(m.skipWaiting).toBe(0);
   });
 });

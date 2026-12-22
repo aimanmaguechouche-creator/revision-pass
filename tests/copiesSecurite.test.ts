@@ -130,3 +130,37 @@ describe('conflit : l\'écran promet une copie de sécurité des deux versions',
     expect(dansUneCopie(m, 'travailB')).toBe(true);
   });
 });
+
+// Réponse écrite pendant que la restauration se prépare (la copie de sécurité est déjà faite, sans elle) : rien n'est remplacé.
+describe('modification faite pendant la préparation d\'une restauration', () => {
+  const pendant = (a: Contexte): void => {
+    let fait = false;
+    a.fetchHook = async (url, i, suite) => {
+      const r = await suite();
+      if (!fait && i?.method === 'POST' && /copy|upload/.test(url)) { fait = true; await agir(a, reponse('pendant')); }
+      return r;
+    };
+  };
+  const actions: [string, (a: Contexte, depart: string, texte: string) => Promise<boolean>][] = [
+    ['restaurer une copie', (a, depart) => a.sauv.restaurerCopie(depart)],
+    ['importer un fichier', (a, _d, texte) => a.sauv.importerDonnees(texte)],
+  ];
+  for (const [nom, action] of actions) it(`${nom} : rien n'est remplacé, l'écran le dit ; la deuxième fois, la réponse est dans la copie de sécurité`, async () => {
+    const m = new Monde();
+    const a = m.contexte('A');
+    await agir(a, jeu(3));
+    await a.sauv.demarrer();
+    await a.sauv.creerCopieNommee('depart');
+    const depart = (await a.sauv.listerCopies()).find((x) => x.genre === 'nommee')!.id;
+    const texte = await a.sauv.exporterDonnees();
+    await agir(a, reponse('avant'));
+    pendant(a);
+    expect(await action(a, depart, texte)).toBe(false);
+    expect(await ids(a, 'reponses')).toEqual(expect.arrayContaining(['avant', 'pendant']));
+    expect(a.sauv.message).toMatch(/modifications ont été faites pendant la préparation.*rien n'a été remplacé/);
+    a.fetchHook = null;
+    expect(await action(a, depart, texte)).toBe(true);
+    expect(await ids(a, 'reponses')).not.toContain('pendant');
+    expect(dansUneCopie(m, 'pendant')).toBe(true);
+  });
+});
