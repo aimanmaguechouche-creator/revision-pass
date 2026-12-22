@@ -270,7 +270,7 @@ export type Decision = 'question-premiere' | 'creer' | 'proposer-restauration' |
 export function decider(e: EntreeDecision): Decision {
   if (e.revDrive === null) return e.vide && !e.premiereConfirmee ? 'question-premiere' : 'creer';
   if (e.serieIncomplete && !e.driveEstNotre) return 'attendre-serie';
-  if (e.jamaisSynchronise) return e.vide ? 'proposer-restauration' : 'conflit';
+  if (e.jamaisSynchronise) return e.vide ? 'proposer-restauration' : e.driveEstNotre ? 'rien' : 'conflit'; // le tout premier envoi de cet appareil, coupé : il reprend
   if (e.revDrive > e.revEnvoyee && !e.driveEstNotre) return e.enAttente ? 'conflit' : 'mettre-a-jour';
   return 'rien';
 }

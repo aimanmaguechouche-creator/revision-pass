@@ -165,3 +165,18 @@ it('image ajoutée déjà arrivée sur le Drive, envoi coupé ensuite : jamais u
   expect(a.sauv.meta!.revisionEnvoyee).toBe(a.sauv.meta!.revisionLocale);
   expect([...m.drive.fichiers.values()].filter((f) => f.appProperties.ty === 'image')).toHaveLength(1);
 });
+
+for (const apres of [1, 2, 3, 4]) it(`tout premier envoi de l'appareil coupé après ${apres} écriture(s) sur le Drive : il reprend tout seul, même app rouverte`, async () => {
+  for (const rouvrir of [false, true]) {
+    const m = new Monde();
+    let a = m.contexte('A');
+    await agir(a, jeu(3));
+    let n = 0;
+    a.fetchHook = async (_u, i, suite) => { if (i?.method && i.method !== 'GET' && ++n > apres) throw new TypeError('coupé'); return suite(); };
+    await a.sauv.demarrer();
+    a.fetchHook = null;
+    if (rouvrir) { a = m.recharger(a); await a.sauv.demarrer(); }
+    await a.sauv.reprendre();
+    expect({ rouvrir, phase: a.sauv.phase, blocage: a.sauv.blocage, attente: a.sauv.enAttente, fichiers: m.drive.courants().length }).toEqual({ rouvrir, phase: 'pret', blocage: null, attente: 0, fichiers: 3 });
+  }
+});
