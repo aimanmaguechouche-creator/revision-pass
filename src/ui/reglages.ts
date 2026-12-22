@@ -85,7 +85,7 @@ function blocDiagnostic(): HTMLElement[] {
   if (EST_TEST) {
     const etat = h('p', { class: 'message', role: 'status' });
     const copier = h('button', { class: 'bouton', type: 'button' }, 'Copier mes vraies données');
-    copier.addEventListener('click', async () => { etat.textContent = 'Copie en cours…'; await sauvegarde.copierDonneesStables(); etat.textContent = sauvegarde.message || 'Copie terminée : la version de test contient maintenant tes vraies données.'; });
+    copier.addEventListener('click', async () => { etat.textContent = 'Copie en cours…'; await sauvegarde.copierDonneesStables(); etat.textContent = sauvegarde.message; });
     const effacer = h('button', { class: 'bouton', type: 'button', 'data-effacer-local': '' }, 'Effacer les données locales de cette version');
     // La confirmation est une ligne à part (sous le réglage), pas dans la colonne de droite : la phrase passe à la ligne et ne cache aucun bouton.
     const confirmer = h('button', { class: 'bouton effacer-danger', type: 'button' }, 'Effacer');

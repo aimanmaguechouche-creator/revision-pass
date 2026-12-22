@@ -219,6 +219,25 @@ test('import : le bouton de confirmation s\'appelle « Confirmer l\'import » et
   for (const t of titres) expect(t).toMatch(/ \d{2}h\d{2} — /);
 });
 
+test('restauration sans réseau : l\'écran dit que rien n\'a été changé, jamais « Copie restaurée »', async ({ page }) => {
+  await simuler(page, new FauxDrive());
+  await connecter(page);
+  await ouvrirPanneau(page);
+  await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
+  await expect(etat(page)).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+  await page.goto('/#/reglages/sauvegardes');
+  await page.getByLabel('Nom de la copie').fill('essai');
+  await page.getByRole('button', { name: 'Créer la copie' }).click();
+  const message = page.locator('[data-message-sauvegardes]');
+  await expect(message).toHaveText('Copie « essai » créée sur ton Drive.', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Afficher mes copies' }).click();
+  const copie = page.locator('[data-copie]').filter({ hasText: 'essai' });
+  await copie.getByRole('button', { name: 'Restaurer', exact: true }).click();
+  await page.route('https://www.googleapis.com/**', (r) => r.abort());
+  await page.getByRole('button', { name: 'Restaurer cette copie' }).click();
+  await expect(message).toHaveText(/Google n'a pas répondu.*Rien n'a été changé\.$/, { timeout: 25_000 });
+});
+
 test('l\'app rouverte sans adresse de page revient à la dernière page ouverte, pas à l\'Accueil', async ({ page }) => {
   await page.goto('/#/cours');
   await expect(page.locator('h1')).toHaveText('Cours');

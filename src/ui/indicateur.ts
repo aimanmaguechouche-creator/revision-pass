@@ -11,6 +11,9 @@ const ICONES = { ok: 'CloudCheck', encours: 'CloudUpload', 'hors-ligne': 'CloudO
 export const texteApercu = (a: ApercuSauvegarde): string => texteComptes(a.comptes);
 export const dateLongue = (iso: string): string => (iso ? new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso)) : '—');
 
+// Après « Sauvegarder maintenant » : jamais « C'est fait » si le Drive n'a pas répondu.
+export const phraseEnvoi = (fait: boolean): string => (fait ? 'C\'est fait : ta sauvegarde est à jour sur le Drive.'
+  : sauvegarde.indicateur().etat === 'ok' ? 'Rien n\'est en attente, mais le Drive n\'a pas pu être vérifié (connexion coupée ou session expirée).' : '');
 const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false): HTMLButtonElement => {
   const b = h('button', { class: accent ? 'bouton accent' : 'bouton', type: 'button' }, texte);
   b.addEventListener('click', () => { void f(); });
@@ -30,7 +33,7 @@ export function creerIndicateur(): { bouton: HTMLElement; panneau: HTMLElement }
     if (demande !== null && sauvegarde.seriesReussies > demande) { demande = null; retour = 'C\'est fait : ta sauvegarde est à jour sur le Drive.'; }
     const ind = sauvegarde.indicateur();
     panneau.append(h('p', { class: `etat-sauvegarde etat-${ind.etat}`, role: 'status', 'data-etat-sauvegarde': ind.etat }, ind.libelle));
-    if (sauvegarde.message) panneau.append(h('p', { class: 'message' }, sauvegarde.message));
+    if (sauvegarde.message && sauvegarde.message !== sauvegarde.blocage?.message) panneau.append(h('p', { class: 'message' }, sauvegarde.message));
     if (retour) panneau.append(h('p', { class: 'message', role: 'status' }, retour));
 
     const p = sauvegarde.phase;
@@ -83,10 +86,10 @@ export function creerIndicateur(): { bouton: HTMLElement; panneau: HTMLElement }
         demande = sauvegarde.seriesReussies;
         retour = '';
         dessinerPanneau();
-        void sauvegarde.envoyerMaintenant().then(() => {
+        void sauvegarde.envoyerMaintenant().then((fait) => {
           if (demande !== null) { // aucune nouvelle série n'a été nécessaire ou n'a abouti : l'état affiché au-dessus dit où l'on en est
             demande = null;
-            if (sauvegarde.indicateur().etat === 'ok') retour = 'C\'est fait : ta sauvegarde est à jour sur le Drive.';
+            retour = phraseEnvoi(fait);
             if (ouvert) dessinerPanneau();
           }
         });

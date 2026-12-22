@@ -4,7 +4,7 @@ import { REGLAGES } from '../domain/reglages';
 import { sauvegarde } from '../services/donnees';
 import { h, vider } from './dom';
 import { redessinPrudent } from './redessin';
-import { dateLongue, texteApercu } from './indicateur';
+import { dateLongue, phraseEnvoi, texteApercu } from './indicateur';
 
 const par = (id: string) => REGLAGES.find((r) => r.id === id)!;
 export function ligneReglage(id: string, valeur: Node | string, ...actions: (Node | null)[]): HTMLElement {
@@ -66,7 +66,7 @@ export function blocSauvegardes(): { element: HTMLElement; nettoyer: () => void 
     const ind = sauvegarde.indicateur();
     const pret = sauvegarde.phase === 'pret';
     zone.append(ligneReglage('sauvegarde-etat', h('span', { class: `etat-sauvegarde etat-${ind.etat}`, role: 'status' }, ind.libelle),
-      pret ? bouton('Sauvegarder maintenant', async () => { await sauvegarde.envoyerMaintenant(); message = sauvegarde.indicateur().etat === 'ok' ? 'C\'est fait : ta sauvegarde est à jour sur le Drive.' : ''; dessiner(); }, true) : null));
+      pret ? bouton('Sauvegarder maintenant', async () => { message = phraseEnvoi(await sauvegarde.envoyerMaintenant()); dessiner(); }, true) : null));
     if (!pret) zone.append(h('p', { class: 'message' }, 'La sauvegarde n\'est pas encore prête. Ouvre l\'icône de nuage à droite de la barre du bas pour voir ce qui est attendu.'));
 
     const nom = h('input', { class: 'champ', type: 'text', placeholder: 'Avant import du semestre', 'aria-label': 'Nom de la copie', maxlength: '80', autocomplete: 'off' });
@@ -87,7 +87,7 @@ export function blocSauvegardes(): { element: HTMLElement; nettoyer: () => void 
             aRestaurer === c.id
               ? h('div', { class: 'confirmation', role: 'alertdialog' },
                   h('p', {}, 'Restaurer cette copie est définitif : une copie de sécurité de l\'état actuel est faite d\'abord, puis cette version devient la référence partout (onglet Safari et app installée). Continuer ?'),
-                  bouton('Restaurer cette copie', async () => { aRestaurer = null; message = 'Restauration en cours…'; dessiner(); await sauvegarde.restaurerCopie(c.id); message = sauvegarde.message || (sauvegarde.blocage ? '' : 'Copie restaurée.'); dessiner(); }, true),
+                  bouton('Restaurer cette copie', async () => { aRestaurer = null; message = 'Restauration en cours…'; dessiner(); await sauvegarde.restaurerCopie(c.id); message = sauvegarde.message; dessiner(); }, true),
                   bouton('Annuler', () => { aRestaurer = null; dessiner(); }))
               : h('div', { class: 'actions' },
                   bouton('Voir le contenu', async () => { const a = await sauvegarde.apercuCopie(c.id); apercus.set(c.id, a ? `Contient : ${texteApercu(a)} (${dateLongue(a.date)}).` : sauvegarde.message || 'Contenu illisible.'); dessiner(); }),
@@ -112,7 +112,7 @@ export function blocSauvegardes(): { element: HTMLElement; nettoyer: () => void 
       const imp = importEnAttente;
       zone.append(h('div', { class: 'confirmation', role: 'alertdialog' },
         h('p', {}, `Importer « ${imp.nom} » remplace tes données actuelles, comme une restauration : une copie de sécurité de l'état actuel est faite d'abord. Continuer ?`),
-        bouton('Confirmer l\'import', async () => { importEnAttente = null; message = 'Import en cours…'; dessiner(); const ok = await sauvegarde.importerDonnees(imp.texte); message = ok ? 'Import terminé : tes données ont été remplacées.' : sauvegarde.message || ''; dessiner(); }, true, 'confirmer-import'),
+        bouton('Confirmer l\'import', async () => { importEnAttente = null; message = 'Import en cours…'; dessiner(); await sauvegarde.importerDonnees(imp.texte); message = sauvegarde.message; dessiner(); }, true, 'confirmer-import'),
         bouton('Annuler', () => { importEnAttente = null; dessiner(); })));
     }
     if (message || sauvegarde.message) zone.append(h('p', { class: 'message', role: 'status', 'data-message-sauvegardes': '' }, message || sauvegarde.message));
