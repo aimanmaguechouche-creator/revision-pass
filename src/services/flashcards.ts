@@ -54,7 +54,7 @@ async function ecrire(ops: Op[]): Promise<void> {
 // Modifier : ce que j'enregistre est tranché par moi, la carte n'est plus « douteuse » ni « à vérifier ».
 export async function modifierCarte(id: string, recto: string, verso: string): Promise<void> {
   const c = cartes.get(id);
-  if (!c) return;
+  if (c?.etat !== 'active') throw new Error('Pas enregistré : cette carte a été supprimée ou remplacée depuis. Ton texte est gardé ici.'); // jamais un faux « enregistré »
   await ecrire([{ store: 'flashcards', put: { ...c, recto, verso, signe: null, raison: null, modifiee: Date.now() } }]);
 }
 export const supprimerCarte = (id: string): Promise<void> => ecrire([{ vers: 'corbeille', magasin: 'flashcards', id, date: Date.now() }]);

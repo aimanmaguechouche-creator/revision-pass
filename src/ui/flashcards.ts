@@ -14,6 +14,7 @@ import { etatCours, remettreGeminiParDefaut, remettreMatieresParDefaut, surChang
 import {
   cartesDe, cartesSupprimees, etatFlashcards, generateur, generationDe, modifierCarte, modifierReglagesFlashcards, pretAGenerer, reglerRelecture, restaurerCarte, supprimerCarte, surChangementFlashcards,
 } from '../services/flashcards';
+import { brouillons, garderBrouillon, type Brouillon } from '../services/brouillons';
 import { consigner } from '../services/journal';
 import { h, vider } from './dom';
 import { icone } from './icones';
@@ -221,7 +222,9 @@ export function blocFlashcards(c: Chapitre): Bloc {
 export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
   const ecran = h('section', { class: 'ecran', 'data-ecran': 'flashcards' });
   let masquees = false; // montrer aussi les cartes masquées par le curseur
-  let edition: string | null = null; // carte en cours de modification : l'écran n'est pas redessiné sous mes yeux
+  // Cartes ouvertes en modification, avec celles dont le texte n'a pas été enregistré la dernière fois. L'écran n'est jamais redessiné pendant
+  // que j'écris (`redessinPrudent`) ; quand il l'est, elles restent ouvertes et leur texte est remis (il est dans les brouillons).
+  const ouvertes = new Set(Object.keys(brouillons()));
   let message = '';
   let avant = '';
   const entete = (titre: string, retour: boolean): HTMLElement => h('header', { class: 'entete' },
@@ -269,17 +272,21 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
             ? h('a', { class: 'lien', href: ancreCours({ vue: 'lecteur', matiere: c.matiere, chapitre: c.chapitre, fichier: c.source.fichier, page }), 'data-voir-cours': '' }, `page ${page}, voir dans le cours`)
             : 'page à vérifier', c.modele ? h('span', { 'data-modele-carte': c.modele }, ` · écrite par ${nomDuModele(c.modele)}`) : null),
           h('span', { class: 'actions' }, bouton('Modifier', modifier, 'petit', { 'data-modifier': '' }),
-            bouton('Supprimer', async () => { message = 'Carte supprimée. Elle reste récupérable 30 jours dans Réglages > Sauvegardes et données.'; await supprimerCarte(c.id); }, 'petit', { 'data-supprimer': '' }))),
+            bouton('Supprimer', async () => { message = 'Carte supprimée. Elle reste récupérable 30 jours dans Réglages > Sauvegardes et données.'; await supprimerCarte(c.id); maj(); }, 'petit', { 'data-supprimer': '' }))),
       ]);
     };
     const modifier = (): void => {
-      edition = c.id;
+      const brouillon = brouillons()[c.id];
+      const deja = ouvertes.has(c.id);
+      ouvertes.add(c.id);
       const recto = h('textarea', { class: 'champ zone-carte', rows: '2', 'aria-label': 'Question', 'data-champ-recto': '' });
       const verso = h('textarea', { class: 'champ zone-carte', rows: '4', 'aria-label': 'Réponse', 'data-champ-verso': '' });
-      recto.value = c.recto;
-      verso.value = c.verso;
-      const etat = h('p', { class: 'message', role: 'status' });
-      const fin = (): void => { edition = null; avant = ''; maj(); };
+      recto.value = brouillon?.recto ?? c.recto;
+      verso.value = brouillon?.verso ?? c.verso;
+      const garder = (): void => garderBrouillon(c.id, recto.value === c.recto && verso.value === c.verso ? null : { matiere: c.matiere, chapitre: c.chapitre, recto: recto.value, verso: verso.value });
+      for (const x of [recto, verso]) x.addEventListener('input', garder);
+      const etat = h('p', { class: 'message', role: 'status' }, brouillon ? 'Texte pas encore enregistré.' : '');
+      const fin = (): void => { garderBrouillon(c.id, null); ouvertes.delete(c.id); avant = ''; maj(); };
       li.replaceChildren(h('label', { class: 'detail' }, 'Question', recto), h('label', { class: 'detail' }, 'Réponse', verso),
         h('p', { class: 'detail' }, `Une formule s'écrit entre deux signes $.${c.signe ? ' « Enregistrer », même sans rien changer, valide la carte.' : ''}`), etat,
         h('div', { class: 'actions' }, bouton('Enregistrer', async () => {
@@ -288,11 +295,16 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
           message = '';
           fin();
         }, 'accent petit', { 'data-enregistrer-carte': '' }), bouton('Annuler', fin, 'petit')));
-      recto.focus();
+      if (!deja) recto.focus();
     };
-    lire();
+    if (ouvertes.has(c.id)) modifier(); else lire();
     return li;
   }
+  // Ma carte a été supprimée ou remplacée (« Refaire les flashcards », autre appareil) avant que j'enregistre : mon texte reste lisible.
+  const vueOrpheline = (id: string, b: Brouillon): HTMLElement => h('div', { class: 'flashcard', 'data-brouillon-orphelin': '' },
+    h('p', { class: 'message alerte-texte' }, 'Tu modifiais une carte qui a été supprimée ou remplacée depuis. Ton texte n\'est pas perdu : copie-le ici, ou restaure la carte dans Réglages > Sauvegardes et données.'),
+    h('div', { class: 'flashcard-recto' }, b.recto), h('div', { class: 'flashcard-verso' }, b.verso),
+    h('div', { class: 'actions' }, bouton('Effacer ce texte', () => { garderBrouillon(id, null); ouvertes.delete(id); avant = ''; maj(); }, 'petit')));
 
   function vueChapitre(chapitres: Chapitre[], m: IdMatiere, n: number): void {
     const c = chapitres.find((x) => x.matiere === m && x.numero === n);
@@ -303,14 +315,15 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
     if (!charge) { ecran.append(h('p', { class: 'vide' }, 'Chargement…')); return; }
     const detail = detailAffiche(reglages, m, n);
     const actives = cartesDe(m, n).filter((x) => x.etat === 'active');
+    for (const [id, b] of Object.entries(brouillons())) if (b.matiere === m && b.chapitre === n && !actives.some((x) => x.id === id)) ecran.append(vueOrpheline(id, b));
     if (!actives.length) {
       ecran.append(h('p', { class: 'vide', 'data-aucune-carte': '' }, generationDe(m, n)?.travail ? 'Les cartes de ce chapitre sont en préparation : elles apparaissent ici après leur relecture.' : 'Aucune flashcard pour ce chapitre. Ouvre la page du chapitre et touche « Générer les flashcards ».'));
       return;
     }
-    const cachees = actives.filter((x) => !estVisible(x, detail)).length;
+    const cachees = actives.filter((x) => !estVisible(x, detail) && !ouvertes.has(x.id)).length;
     ecran.append(h('p', { class: 'detail', 'data-niveau-affiche': String(detail) }, `Niveau affiché : ${NOMS_DETAILS[detail]} (réglable dans la page du chapitre).`));
     if (cachees) ecran.append(h('div', { class: 'actions' }, bouton(masquees ? 'Cacher les cartes hors du niveau choisi' : `Voir aussi ${cachees > 1 ? `les ${cachees} cartes masquées` : 'la carte masquée'}`, () => { masquees = !masquees; avant = ''; maj(); }, 'petit', { 'data-voir-masquees': '' })));
-    const montrees = actives.filter((x) => masquees || estVisible(x, detail));
+    const montrees = actives.filter((x) => masquees || estVisible(x, detail) || ouvertes.has(x.id));
     const ordre: Paquet[] = ['formules', 'cours', 'projections', 'fonctions'];
     const prevus = paquetsDe(profilDe(reglages, m, n));
     for (const p of ordre) {
@@ -323,7 +336,6 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
   }
 
   function maj(): void {
-    if (edition) return;
     const e = etatFlashcards();
     const fichiers = etatCours().fichiersSuivis;
     const k = JSON.stringify([e.charge, e.reglages, filtre ? cartesDe(filtre.matiere, filtre.chapitre) : e.cartes.map((c) => [c.id, c.etat, c.signe]), message, etatCours().modelesDispo.length, fichiers.map((f) => [f.id, f.md5, f.identification?.titre]), filtre ? !!generationDe(filtre.matiere, filtre.chapitre)?.travail : 0]);
@@ -335,7 +347,8 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
     else vueListe(chapitres);
   }
   maj();
-  const arrets = [surChangementFlashcards(maj), surChangementCours(maj)];
+  const prudent = redessinPrudent(ecran, maj);
+  const arrets = [surChangementFlashcards(prudent.redessiner), surChangementCours(prudent.redessiner), prudent.nettoyer];
   return { element: ecran, nettoyer: () => arrets.forEach((f) => f()) };
 }
 

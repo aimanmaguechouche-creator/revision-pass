@@ -185,6 +185,93 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
   expect(erreurs).toEqual([]);
 });
 
+// Audit du 22/12/2026, n° 14 : jamais de texte tapé perdu sans me prévenir.
+test('texte tapé dans une carte : gardé si j\'en enregistre ou supprime une autre, si je quitte l\'onglet ou ferme l\'app', async ({ page }) => {
+  const { erreurs } = await preparer(page);
+  await aller(page, '#/cours/bca/3');
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
+  await aller(page, '#/flashcards/bca/3');
+  const cartes = page.locator('[data-carte]');
+  await expect(cartes).toHaveCount(4);
+  const ids = await cartes.evaluateAll((l) => l.map((x) => x.getAttribute('data-carte')!));
+  const carte = (k: number) => page.locator(`[data-carte="${ids[k]}"]`);
+  const verso = (k: number) => carte(k).locator('[data-champ-verso]');
+
+  await carte(0).locator('[data-modifier]').click();
+  await verso(0).fill('mon long texte');
+  await carte(1).locator('[data-modifier]').click();
+  await verso(1).fill('autre carte');
+  await carte(1).locator('[data-enregistrer-carte]').click();
+  await expect(carte(1).locator('.flashcard-verso')).toHaveText('autre carte');
+  await expect(verso(0)).toHaveValue('mon long texte');
+  await carte(2).locator('[data-supprimer]').click();
+  await expect(carte(2)).toHaveCount(0);
+  await expect(page.locator('[data-message-cartes]')).toContainText('30 jours');
+  await expect(verso(0)).toHaveValue('mon long texte');
+  await page.locator('[data-voir-masquees]').click();
+  await expect(cartes).toHaveCount(4);
+  await expect(verso(0)).toHaveValue('mon long texte');
+
+  // Autre onglet, puis app fermée et rouverte.
+  await aller(page, '#/cours/bca/3');
+  await aller(page, '#/flashcards/bca/3');
+  await expect(verso(0)).toHaveValue('mon long texte');
+  await aller(page, '#/cours/bca/3');
+  await recharger(page);
+  await aller(page, '#/flashcards/bca/3');
+  await expect(verso(0)).toHaveValue('mon long texte');
+  await expect(carte(0)).toContainText('Texte pas encore enregistré.');
+  await expect(page.locator('h1')).toContainText('Chapitre fictif');
+  await carte(0).locator('[data-enregistrer-carte]').click();
+  await expect(carte(0).locator('.flashcard-verso')).toHaveText('mon long texte');
+
+  // « Annuler » abandonne vraiment ; une carte ouverte sans rien taper ne laisse rien.
+  await carte(0).locator('[data-modifier]').click();
+  await verso(0).fill('à oublier');
+  await carte(0).getByRole('button', { name: 'Annuler' }).click();
+  await carte(1).locator('[data-modifier]').click();
+  await aller(page, '#/cours/bca/3');
+  await aller(page, '#/flashcards/bca/3');
+  await expect(carte(0).locator('.flashcard-verso')).toHaveText('mon long texte');
+  await expect(page.locator('[data-champ-verso]')).toHaveCount(0);
+  expect(erreurs).toEqual([]);
+});
+
+test('carte remplacée pendant que je la modifie : « Enregistrer » ne fait jamais semblant, mon texte reste lisible', async ({ page }) => {
+  const { g, erreurs } = await preparer(page, true, true);
+  await aller(page, '#/cours/bca/3');
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
+  const n = g.appels.length;
+  g.mode = 'relais'; // chaque réponse prend un moment
+  await page.getByRole('button', { name: 'Refaire les flashcards' }).click();
+  await page.locator('[data-refaire-oui]').click();
+  await aller(page, '#/flashcards/bca/3');
+  const premiere = page.locator('[data-carte]').first();
+  const id = await premiere.getAttribute('data-carte');
+  await premiere.locator('[data-modifier]').click();
+  await page.locator('[data-champ-verso]').fill('mon texte à moi');
+  await expect.poll(() => g.appels.length, { timeout: 20_000 }).toBeGreaterThan(n + 1);
+  await expect(page.locator('[data-nuage]')).toHaveAttribute('data-etat', 'ok', { timeout: 20_000 });
+  await expect(page.locator('[data-champ-verso]')).toHaveValue('mon texte à moi'); // jamais retiré pendant que j'écris
+  await page.locator('[data-enregistrer-carte]').click();
+  const garde = page.locator('[data-brouillon-orphelin]');
+  await expect(garde).toContainText('supprimée ou remplacée');
+  await expect(garde).toContainText('mon texte à moi');
+  await expect(page.locator(`[data-carte="${id}"]`)).toHaveCount(0);
+
+  // La carte restaurée depuis la corbeille retrouve mon texte.
+  await aller(page, '#/reglages/sauvegardes');
+  await page.locator(`[data-supprimee="${id}"]`).getByRole('button', { name: 'Restaurer' }).click();
+  await expect(page.locator(`[data-supprimee="${id}"]`)).toHaveCount(0);
+  await aller(page, '#/flashcards/bca/3');
+  await expect(garde).toHaveCount(0);
+  await page.locator('[data-enregistrer-carte]').click();
+  await expect(page.locator(`[data-carte="${id}"] .flashcard-verso`)).toHaveText('mon texte à moi');
+  expect(erreurs).toEqual([]);
+});
+
 test('« Refaire les flashcards » : confirmation, anciennes cartes en place jusqu\'à la fin puis dans la corbeille, carte modifiée gardée', async ({ page }, info) => {
   const { g, erreurs } = await preparer(page);
   await aller(page, '#/cours/bca/3');
