@@ -89,8 +89,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
   // ---- vidéos : nom lisible, rattachement ----------------------------------------------------------------------------------
   async function enregistrer(f: FichierSuivi, patch: Partial<FichierSuivi>): Promise<void> {
     try {
-      const courant = etatCours().fichiersSuivis.find((x) => x.id === f.id) ?? f; // l'état le plus récent, jamais une copie ancienne
-      await modifierFichier({ ...courant, ...patch });
+      await modifierFichier(f, patch);
     } catch (e) {
       consigner('onglet Cours', e);
       ecran.prepend(h('p', { class: 'message alerte-texte', role: 'alert' }, e instanceof Error ? e.message : 'Enregistrement impossible.'));

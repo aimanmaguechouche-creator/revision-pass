@@ -37,9 +37,9 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
   let place = '';
   let corrections = new Map<string, HTMLElement>(); // formulaires « Corriger » affichés : gardés tels quels d'un dessin à l'autre, avec ce que j'y ai tapé
   let autresOuvertes = false; // fiches sans rien à vérifier : repliées par défaut
-  const ecrireFichier = async (f: FichierSuivi, patch: Partial<FichierSuivi>, texte: string): Promise<void> => {
+  const ecrireFichier = async (f: FichierSuivi, patch: Partial<FichierSuivi>, texte: string, memeProposition = false): Promise<void> => {
     try {
-      await modifierFichier({ ...f, ...patch });
+      await modifierFichier(f, patch, memeProposition);
       message = texte;
     } catch (e) {
       consigner('fichiers du Drive', e);
@@ -136,11 +136,10 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
         h('div', { class: 'detail' }, 'En attendant, l\'ancienne version et son rangement sont gardés. Le site réessaie à chaque vérification du Drive.'));
       const id = f.identification;
       const actions: HTMLElement[] = [];
-      if (f.statut === 'a-confirmer' && (id || f.genre === 'fond')) actions.push(bouton('Confirmer', () => ecrireFichier(f, { statut: 'range', confirme: true, raison: null }, `« ${f.nom} » est rangé.`)));
+      if (f.statut === 'a-confirmer' && (id || f.genre === 'fond')) actions.push(bouton('Confirmer', () => ecrireFichier(f, { statut: 'range', confirme: true, raison: null }, `« ${f.nom} » est rangé.`, true)));
       if (f.statut === 'a-confirmer' && f.genre === 'fiche') {
         const cle = JSON.stringify([f.id, f.md5, f.identification]); // une autre proposition a un nouveau formulaire
-        const actuel = (): FichierSuivi => etatCours().fichiersSuivis.find((x) => x.id === f.id) ?? f;
-        corrections.set(cle, anciennes.get(cle) ?? formulaireCorrection(f, (patch) => ecrireFichier(actuel(), patch, `« ${f.nom} » est corrigé et rangé.`)));
+        corrections.set(cle, anciennes.get(cle) ?? formulaireCorrection(f, (patch) => ecrireFichier(f, patch, `« ${f.nom} » est corrigé et rangé.`)));
         actions.push(corrections.get(cle)!);
       }
       if (f.statut !== 'attente-gemini') actions.push(bouton('Ignorer ce fichier', () => ecrireFichier(f, { statut: 'autre', confirme: true, raison: 'ignoré par moi' }, `« ${f.nom} » est ignoré (rien n'est supprimé).`)));

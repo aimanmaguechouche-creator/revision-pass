@@ -170,3 +170,45 @@ test('« Mes cours et le Drive » pendant une vérification : bouton tenu et cor
   await expect(page.locator('[data-chapitre="bca:6"]')).toBeAttached();
   await expect(page.locator('[data-chapitre="bca:10"]')).toBeAttached();
 });
+
+// Relecture du lot : l'affichage attend la fin de ma saisie, donc il peut dater d'avant la lecture d'une nouvelle version.
+test('fiche relue pendant que j\'écris ailleurs : « Confirmer » ne remet pas l\'ancienne version', async ({ page }) => {
+  const drive = new FauxDrive();
+  const { bca, pdfDe } = coursFictifs(drive);
+  await simuler(page, drive, []);
+  await page.goto('/#/reglages/compte');
+  await page.getByLabel('Identifiant client Google').fill(CLIENT);
+  await page.getByLabel('Identifiant client Google').blur();
+  await page.getByRole('button', { name: 'Se connecter à Google' }).click();
+  await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
+  await page.locator('[data-nuage]').click();
+  await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
+  await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+  pdfDe('FC actu 5 partie 2 - Chapitre fictif.pdf', bca, pdf(fichier(5, 5, '1sur2')));
+  const six = pdfDe('FC actu 6 partie 2 - Chapitre fictif.pdf', bca, pdf(fichier(6, 5, '1sur2')));
+  await page.goto('/#/reglages/cours');
+  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${RACINE}`);
+  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await expect(page.locator('.fichier')).toHaveCount(4);
+  await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
+  const ligne = (n: number) => page.locator('[data-attente="a-confirmer"]').filter({ hasText: `FC actu ${n} partie 2` });
+  await expect(ligne(6)).toContainText('fiche 6', { timeout: 60_000 });
+  // Nouvelle version du fichier 6, lue pendant que j'écris dans la correction du fichier 5.
+  drive.fichiers.delete(six.id);
+  const neuf = pdf(fichier(16, 5, '1sur2'));
+  drive.ajouter({ ...six, contenu: neuf, modifiedTime: '2027-02-02T10:00:00Z' });
+  await ligne(5).getByText('Corriger', { exact: true }).click();
+  let lus = 0;
+  await page.route('https://www.googleapis.com/**alt=media**', async (r) => { await new Promise((ok) => setTimeout(ok, 800)); await r.fallback(); lus++; });
+  await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
+  await ligne(5).getByLabel('n° de fiche').click();
+  await expect.poll(() => lus, { timeout: 20_000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(3000);
+  await expect(ligne(6)).toContainText('· fiche 6 '); // l'affichage attend
+  await ligne(6).getByRole('button', { name: 'Confirmer' }).click();
+  await expect(page.getByText('vient d\'être relu')).toBeVisible();
+  await expect(ligne(6)).toContainText('· fiche 16 ');
+  await ligne(6).getByRole('button', { name: 'Confirmer' }).click();
+  await expect(page.locator('[data-chapitre="bca:16"]')).toBeAttached();
+  await expect(page.locator('[data-chapitre="bca:6"]')).toHaveCount(0);
+});

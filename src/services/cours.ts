@@ -74,7 +74,13 @@ async function ecrire(ops: Op[]): Promise<void> {
 }
 
 // Confirmation, correction ou « ignorer » d'un fichier par moi (écrit en un bloc, sauvegardé).
-export const modifierFichier = (f: FichierSuivi): Promise<void> => rangement.enFile(() => ecrire([{ store: 'fichiers-drive', put: f as unknown as Record<string, unknown> }]));
+// Ma décision s'ajoute à la fiche telle qu'elle est enregistrée à cet instant : l'écran peut dater d'avant la lecture d'une nouvelle version.
+// `memeProposition` : je confirme ce que je vois ; si la proposition a changé depuis, rien n'est écrit.
+export const modifierFichier = (f: FichierSuivi, patch: Partial<FichierSuivi>, memeProposition = false): Promise<void> => rangement.enFile(async () => {
+  const actuel = ((await base.lire('fichiers-drive', f.id)) as FichierSuivi | undefined) ?? f;
+  if (memeProposition && (actuel.md5 !== f.md5 || JSON.stringify(actuel.identification) !== JSON.stringify(f.identification))) throw new Error(`« ${f.nom} » vient d'être relu : regarde sa nouvelle proposition, puis confirme.`);
+  await ecrire([{ store: 'fichiers-drive', put: { ...actuel, ...patch } as unknown as Record<string, unknown> }]);
+});
 
 // ---- réglages ------------------------------------------------------------------------------------------------------
 // Chaque changement part de ce qui est dans la base (services/reglages.ts) et n'est montré qu'une fois enregistré.
