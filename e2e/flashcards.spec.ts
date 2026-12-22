@@ -100,6 +100,9 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
   await page.locator('[data-chapitre-cours="3"]').click();
   await page.locator('[data-details-chapitre]').click();
   await expect(page.locator('[data-flashcards-chapitre]')).toContainText('Pas encore de flashcards');
+  // Les flashcards sont en haut de la page du chapitre, et « Refaire » n'a pas de sens sans carte.
+  expect(await page.locator('[data-flashcards-chapitre]').evaluate((e) => !!(e.compareDocumentPosition(document.querySelector('[data-lire]')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  await expect(page.locator('[data-refaire]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Générer les flashcards' }).click();
   await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-bilan]')).toContainText('3 appels à Gemini');
@@ -111,7 +114,7 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
   await expect(page.locator('[data-tout-genere]')).toBeVisible();
 
   // Les cartes : la douteuse d'abord, étoiles, source avec sa page, texte de Gemini jamais interprété, formule dessinée.
-  await page.getByRole('link', { name: 'Voir les cartes' }).click();
+  await page.locator('a.bouton.accent', { hasText: 'Voir les cartes' }).click();
   await expect(page.locator('[data-carte]')).toHaveCount(4); // le détail (niveau 3) est masqué au niveau 2
   await expect(page.locator('[data-carte]').first().locator('[data-signe="douteuse"]')).toContainText('question trop vague');
   await expect(page.locator('[data-etoiles="3"]')).toHaveCount(2);
@@ -159,6 +162,46 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
   await lien.click();
   await expect(page.locator('[data-numero-page]')).toHaveValue(String(n), { timeout: 20_000 });
   expect(g.appels).toHaveLength(3); // rien n'a été redemandé
+  expect(erreurs).toEqual([]);
+});
+
+test('« Refaire les flashcards » : confirmation, anciennes cartes en place jusqu\'à la fin puis dans la corbeille, carte modifiée gardée', async ({ page }, info) => {
+  const { g, erreurs } = await preparer(page);
+  await aller(page, '#/cours/bca/3');
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
+  await page.locator('[data-voir-cartes]').click();
+  await page.locator('[data-carte]').first().locator('[data-modifier]').click();
+  await page.locator('[data-champ-verso]').fill('Réponse revue par moi');
+  await page.locator('[data-enregistrer-carte]').click();
+  await expect(page.locator('[data-carte]', { hasText: 'Réponse revue par moi' })).toHaveCount(1);
+  await aller(page, '#/cours/bca/3');
+
+  // Annuler ne fait rien.
+  await page.getByRole('button', { name: 'Refaire les flashcards' }).click();
+  await expect(page.locator('[data-confirmer-refaire]')).toContainText('environ 2 appels');
+  await page.screenshot({ path: info.outputPath('refaire.png') });
+  await page.locator('[data-refaire-non]').click();
+  await expect(page.locator('[data-confirmer-refaire]')).toHaveCount(0);
+  expect(g.appels).toHaveLength(3);
+
+  // Quota atteint en route : les cartes actuelles sont toujours là, même après un rechargement.
+  g.mode = 'quota';
+  await page.getByRole('button', { name: 'Refaire les flashcards' }).click();
+  await page.locator('[data-refaire-oui]').click();
+  await expect(page.locator('[data-erreur-generation="attente"]')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('[data-erreur-generation="attente"]')).toBeVisible();
+  await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', '5');
+  await expect(page.locator('[data-refaire]')).toHaveCount(0);
+
+  g.mode = 'normal';
+  await page.getByRole('button', { name: 'Réessayer' }).click();
+  await expect(page.locator('[data-bilan]')).toContainText('4 anciennes cartes sont dans la corbeille', { timeout: 30_000 });
+  await aller(page, '#/flashcards/bca/3');
+  await expect(page.locator('[data-carte]', { hasText: 'Réponse revue par moi' })).toHaveCount(1);
+  await aller(page, '#/reglages/sauvegardes');
+  await expect(page.locator('[data-supprimee]')).toHaveCount(4);
   expect(erreurs).toEqual([]);
 });
 

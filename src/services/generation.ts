@@ -71,6 +71,25 @@ export class Generateur {
     await this.d.ecrire([{ store: 'generations', put: ligne({ ...g, travail: t }) }]);
     void this.reprendre();
   }
+  // « Refaire les flashcards » : tout le chapitre est réécrit. Les anciennes cartes restent visibles jusqu'à la fin, puis vont dans la
+  // corbeille d'un seul bloc (voir `terminer`) ; celles que j'ai créées ou modifiées sont gardées.
+  lotsRefaire(c: Chapitre): Lot[] {
+    return lotsAFaire(c, this.d.fichiers(), null);
+  }
+  async refaire(m: IdMatiere, n: number): Promise<void> {
+    const c = this.d.chapitre(m, n);
+    const g = c && (this.lire(c.cle) ?? generationVide(m, n));
+    if (!g || g.travail) return;
+    const lots = this.lotsRefaire(c);
+    if (!lots.length) return;
+    const parties = new Set(lots.map((l) => l.partie));
+    const anciennes = this.cartesDuChapitre(g).filter((x) => x.modifiee === null && parties.has(x.partie)).map((x) => x.id);
+    await this.d.ecrire([{ store: 'generations', put: ligne({
+      ...g, faites: g.faites.map((x) => (parties.has(x.partie) ? { ...x, ancienne: true } : x)), manquantes: g.manquantes.filter((x) => !parties.has(x.lot.partie)),
+      travail: { lots, total: lots.length, etape: 'cartes', essais: 0, appels: { 1: 0, 2: 0, 3: 0 }, cartes: 0, pages: 0, parties: [], debut: this.d.horloge(), anciennes, erreur: null },
+    }) }]);
+    void this.reprendre();
+  }
   // Notions étoilées restées sans carte : une nouvelle génération ciblée, à ma demande.
   async demanderManquantes(id: string): Promise<void> {
     const g = this.lire(id);
@@ -150,7 +169,12 @@ export class Generateur {
         const c = this.d.chapitre(g.matiere, g.chapitre);
         const parties = new Set(t.lots.map((l) => l.partie));
         const lots = c ? this.lots(c).filter((l) => parties.has(l.partie)) : [];
-        await this.maj(id, (x) => ({ ...x, lots, etape: 'cartes', essais: 0 }));
+        // « Refaire » : la fiche d'une partie a disparu entre-temps. Ses anciennes cartes restent, ses nouvelles (incomplètes) sont écartées.
+        const lisible = (n: number): boolean => !!c?.parties.some((y) => y.n === n && this.d.fichiers().find((z) => z.id === y.document)?.pages);
+        const perdues = new Set(t.anciennes ? [...parties].filter((n) => !lisible(n)) : []);
+        await this.maj(id, (x) => ({ ...x, lots, etape: 'cartes', essais: 0 }),
+          this.cartesDuChapitre(g).filter((x) => perdues.has(x.partie) && x.etat !== 'active').map((x) => ({ store: 'flashcards', put: ligne({ ...x, etat: 'archivee', raison: 'fiche disparue' }) })),
+          (x) => ({ ...x, faites: x.faites.map((y) => (perdues.has(y.partie) ? { ...y, ancienne: undefined } : y)) }));
         continue;
       }
       const p = await this.preparer(id, lot);
@@ -236,8 +260,14 @@ export class Generateur {
   }
 
   // ---- étapes d'un lot ------------------------------------------------------------------------------------------------------
+  // Une carte sur le point d'être remplacée ne compte plus, sauf si je l'ai modifiée entre-temps : elle est alors gardée.
+  private aRemplacer(g: Generation): (c: Carte) => boolean {
+    const ids = new Set(g.travail?.anciennes);
+    return (c) => ids.has(c.id) && c.modifiee === null;
+  }
   private cartesDuChapitre(g: Generation): Carte[] {
-    return this.d.cartes().filter((c) => c.matiere === g.matiere && c.chapitre === g.chapitre && c.etat !== 'archivee');
+    const aRemplacer = this.aRemplacer(g);
+    return this.d.cartes().filter((c) => c.matiere === g.matiere && c.chapitre === g.chapitre && c.etat !== 'archivee' && !aRemplacer(c));
   }
   private texteDuCours(p: Prepare): string {
     const f = p.formules.map((x) => `- ${x.nom || 'formule'} : $${x.latex}$${x.etoiles ? ` ${'✪'.repeat(x.etoiles)}` : ''}${x.formulaire ? ' [FORMULAIRE]' : ''}`);
@@ -325,13 +355,15 @@ export class Generateur {
       }
       resultat = appliquerAvis(aRelire, this.cartesDuChapitre(g).filter(estAutre), r.avis, r.niveau);
     }
-    if (aRelire.length < attente.length) return this.maj(id, (t) => t, resultat.map((c) => ({ store: 'flashcards', put: ligne(c) })));
+    if (g.travail!.anciennes) resultat = resultat.map((c) => (c.etat === 'active' && !estAutre(c) ? { ...c, etat: 'prete' } : c)); // visibles seulement à la fin
+    const retirees = resultat.filter((c) => c.etat === 'archivee').length;
+    if (aRelire.length < attente.length) return this.maj(id, (t) => ({ ...t, cartes: t.cartes - retirees }), resultat.map((c) => ({ store: 'flashcards', put: ligne(c) })));
     // Le lot est fini : cartes visibles, pages notées comme traitées, notions encore sans carte signalées, tout dans le même bloc.
     const parId = new Map(resultat.map((c) => [c.id, c]));
     const manque = notionsSansCarte([...p.notions.values()], this.cartesDuChapitre(g).map((c) => parId.get(c.id) ?? c));
     const faites = p.lot.pages.map((n) => ({ partie: p.lot.partie, fichier: p.f.id, md5: p.f.md5, page: n, sig: p.f.pages?.[n - 1]?.sig ?? null }));
-    const dejaFaite = (l: Lot | undefined, n: number): boolean => !!l && g.faites.some((x) => x.fichier === l.fichier && x.md5 === l.md5 && x.page === n);
-    await this.maj(id, (t) => ({ ...t, lots: t.lots.slice(1), etape: t.lots[1]?.pages.every((n) => dejaFaite(t.lots[1], n)) ? 'ciblee' : 'cartes', essais: 0, parRelecture: undefined, pages: t.pages + p.lot.pages.filter((n) => !dejaFaite(p.lot, n)).length, parties: [...new Set([...t.parties, p.lot.partie])] }),
+    const dejaFaite = (l: Lot | undefined, n: number): boolean => !!l && g.faites.some((x) => !x.ancienne && x.fichier === l.fichier && x.md5 === l.md5 && x.page === n);
+    await this.maj(id, (t) => ({ ...t, lots: t.lots.slice(1), etape: t.lots[1]?.pages.every((n) => dejaFaite(t.lots[1], n)) ? 'ciblee' : 'cartes', essais: 0, parRelecture: undefined, cartes: t.cartes - retirees, pages: t.pages + p.lot.pages.filter((n) => !dejaFaite(p.lot, n)).length, parties: [...new Set([...t.parties, p.lot.partie])] }),
       resultat.map((c) => ({ store: 'flashcards', put: ligne(c) })),
       (x) => ({
         ...x, faites: [...x.faites.filter((y) => !faites.some((z) => z.fichier === y.fichier && z.md5 === y.md5 && z.page === y.page)), ...faites],
@@ -346,7 +378,7 @@ export class Generateur {
       tache: 'flashcards', approfondie: true, consigne: CONSIGNE_RELECTURE, schema: SCHEMA_RELECTURE,
       parties: [{ text: [
         this.texteDuCours(p),
-        `=== CARTES À RELIRE ===\n${JSON.stringify(cartes.map((c) => ({ id: courts.get(c.id), recto: c.recto, verso: c.verso, page: c.source.page, etoiles: c.etoiles })))}`,
+        `=== CARTES À RELIRE ===\n${JSON.stringify(cartes.map((c) => ({ id: courts.get(c.id), recto: c.recto, verso: c.verso, page: c.source.page, etoiles: c.etoiles, detail: c.detail })))}`,
         `=== CARTES DÉJÀ CRÉÉES ===\n${autres.length ? autres.map((c) => `${courts.get(c.id)} : ${c.recto}`).join('\n') : 'aucune'}`,
         ...(paires.length ? [`Paires qui se ressemblent, à comparer : ${paires.join(' ; ')}.`] : []),
       ].join('\n\n') }],
@@ -356,11 +388,24 @@ export class Generateur {
   }
   private async terminer(id: string): Promise<void> {
     // Cartes restées sans relecture (leurs pages ont disparu de la fiche entre-temps) : montrées comme douteuses, jamais cachées.
-    const restes = this.cartesDuChapitre(this.lire(id)!).filter((c) => c.etat === 'en-relecture');
-    await this.maj(id, () => null, appliquerAvis(restes, [], [], 1).map((c) => ({ store: 'flashcards', put: ligne(c) })), (g) => {
-      const t = this.lire(id)!.travail!;
-      return { ...g, bilans: [...g.bilans, { date: this.d.horloge(), pages: t.pages, cartes: t.cartes, appels: t.appels, parties: t.parties }] };
-    });
+    const g = this.lire(id)!;
+    const t = g.travail!;
+    const duChapitre = this.cartesDuChapitre(g);
+    const nouvelles = [...appliquerAvis(duChapitre.filter((c) => c.etat === 'en-relecture'), [], [], 1), ...duChapitre.filter((c) => c.etat === 'prete').map((c) => ({ ...c, etat: 'active' as const }))];
+    const ops: Op[] = nouvelles.map((c) => ({ store: 'flashcards', put: ligne(c) }));
+    // « Refaire » : les nouvelles cartes deviennent visibles et les anciennes partent dans la corbeille, dans le même bloc. Une ancienne
+    // carte reste si sa partie n'a reçu aucune nouvelle carte, ou si elle est la seule à couvrir une notion à étoiles.
+    const manque = new Set(g.manquantes.map((x) => x.cle));
+    const refaites = new Set(nouvelles.map((c) => c.partie));
+    let remplacees = 0;
+    for (const c of this.d.cartes().filter(this.aRemplacer(g))) {
+      if (!refaites.has(c.partie) || c.notions.some((n) => manque.has(n))) c.notions.forEach((n) => manque.delete(n));
+      else { ops.push({ vers: 'corbeille', magasin: 'flashcards', id: c.id, date: this.d.horloge() }); remplacees++; }
+    }
+    await this.maj(id, () => null, ops, (x) => ({
+      ...x, manquantes: x.manquantes.filter((y) => manque.has(y.cle)),
+      bilans: [...x.bilans, { date: this.d.horloge(), pages: t.pages, cartes: t.cartes, appels: t.appels, parties: t.parties, ...(t.anciennes ? { remplacees } : {}) }],
+    }));
   }
 
   // Temps restant estimé, d'après la durée des derniers appels (40 s au départ).

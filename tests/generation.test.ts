@@ -23,12 +23,13 @@ function monde(o: Options = {}) {
   const nb = o.pages ?? 3;
   const matiere = o.matiere ?? 'bca';
   const store = { cartes: new Map<string, Carte>(), generations: new Map<string, Generation>() };
+  const corbeille = new Map<string, Carte>();
   const f = { id: 'f1', drive: 'f1', md5: 'm1', modifie: 'd', couverture: true, pages: [page(0), ...Array.from({ length: nb }, (_, i) => page(i + 1, o.types?.[i + 2]))], identification: null } as unknown as FichierSuivi;
   const c = { cle: `${matiere}:1`, matiere, numero: 1, titre: 'Chapitre fictif', parties: [{ n: 1, etape: null, edition: '2026-2027', fichier: 'f1', document: 'f1', debut: 2, fin: nb + 1, nouvelles: nb }] } as unknown as Chapitre;
   const e = { t: 1_000_000, ids: 0, relecture: o.relecture ?? true, journal: [] as unknown[], coupe: null as null | number, ecritures: 0, prets: true };
   const appels: { genre: 'cartes' | 'ciblee' | 'relecture' | 'page'; texte: string; dem: Demande<unknown> }[] = [];
   const m = {
-    e, f, c, store, appels,
+    e, f, c, store, appels, corbeille,
     repondre: null as null | ((genre: string, texte: string, n: number) => Reponse | undefined),
     cartes: () => [...store.cartes.values()],
     g: () => store.generations.get(c.cle)!,
@@ -61,7 +62,7 @@ function monde(o: Options = {}) {
     ecrire: async (ops: Op[]) => {
       if (e.coupe !== null && e.ecritures >= e.coupe) throw new Error('app fermée');
       e.ecritures++;
-      for (const x of structuredClone(ops)) if ('put' in x) (x.store === 'flashcards' ? store.cartes : store.generations).set(x.put.id as string, x.put as never);
+      for (const x of structuredClone(ops)) if ('vers' in x) { const v = store.cartes.get(x.id as string); if (v) { corbeille.set(v.id, v); store.cartes.delete(v.id); } } else if ('put' in x) (x.store === 'flashcards' ? store.cartes : store.generations).set(x.put.id as string, x.put as never);
     },
     profil: () => o.profil ?? 'cours', relecture: () => e.relecture, peutTravailler: () => e.prets, horloge: () => e.t, nouvelId: () => `k${++e.ids}`,
     journal: (_c, x) => e.journal.push(x), notifier: () => undefined,
@@ -302,6 +303,128 @@ describe('génération des flashcards', () => {
     await finir(m.neuf(), m);
     expect(m.appels.map((a) => a.genre)).toEqual(['page', 'cartes']);
     expect(m.cartes()).toEqual([]);
+  });
+  it('aucune coupe sur un nombre : 120 cartes utiles pour 3 pages restent 120 cartes', async () => {
+    const m = monde();
+    m.repondre = (genre, texte) => (genre === 'cartes' ? { cartes: Array.from({ length: 120 }, (_, i) => carte(texte, (i % 6) + 1, { recto: `Question numéro ${i} ?`, verso: `réponse numéro ${i}`, notions: i < 6 ? [i + 1] : [] })) } : undefined);
+    await finir(m.neuf(), m);
+    expect(m.cartes().filter((c) => c.etat === 'active')).toHaveLength(120);
+    expect(m.g().bilans[0]!.cartes).toBe(120);
+  });
+  it('relecture : carte inutile retirée et pas comptée, niveau de détail corrigé, sans appel de plus', async () => {
+    const m = monde();
+    m.repondre = (genre, texte) => {
+      if (genre === 'cartes') return { cartes: [1, 2, 3, 4, 5, 6].map((n) => carte(texte, n)).concat(carte(texte, 1, { recto: 'Question évidente ?', verso: 'oui', notions: [] })) };
+      const l = JSON.parse(/=== CARTES À RELIRE ===\n(.*)/.exec(texte)![1]!) as { id: string; recto: string; detail: number }[];
+      expect(l.every((x) => x.detail === 3)).toBe(true);
+      return { cartes: l.map((x, i) => ({ id: x.id, avis: i === 0 || /évidente/.test(x.recto) ? 'inutile' : 'bonne', detail: i === 1 ? 1 : 3 })) };
+    };
+    await finir(m.neuf(), m);
+    expect(m.appels).toHaveLength(2);
+    expect(m.cartes().find((c) => /évidente/.test(c.recto))).toMatchObject({ etat: 'archivee', raison: 'peu utile', signe: null });
+    expect(m.cartes()[0]).toMatchObject({ etat: 'active', signe: null }); // la seule à couvrir sa notion à étoiles
+    expect(m.cartes()[1]!.detail).toBe(1);
+    expect(m.g()).toMatchObject({ manquantes: [], bilans: [{ cartes: 6 }] });
+  });
+
+  describe('« Refaire les flashcards »', () => {
+    const visibles = (m: ReturnType<typeof monde>): string[] => m.cartes().filter((c) => c.etat === 'active').map((c) => c.id).sort();
+    const refaire = async (g: Generateur): Promise<void> => { await g.refaire('bca', 1); await attendre(g); };
+    it('deux lots : les anciennes cartes restent seules visibles jusqu\'à la fin, puis partent toutes d\'un coup dans la corbeille', async () => {
+      const m = monde({ pages: 20 });
+      const g = m.neuf();
+      await finir(g, m);
+      const avant = visibles(m);
+      expect(avant).toHaveLength(40);
+      const debut = m.appels.length;
+      const vus: string[][] = [];
+      m.repondre = (genre, texte) => { vus.push(visibles(m)); if (genre === 'cartes' && vus.length === 1) expect(texte).toContain('=== CARTES DÉJÀ CRÉÉES ===\naucune'); return undefined; };
+      await refaire(g);
+      expect(m.appels.slice(debut).map((a) => a.genre)).toEqual(['cartes', 'relecture', 'cartes', 'relecture']); // comme la première fois
+      expect(vus.every((v) => v.join() === avant.join())).toBe(true);
+      expect([...m.corbeille.keys()].sort()).toEqual(avant);
+      expect(m.cartes()).toHaveLength(40);
+      expect(m.cartes().every((c) => c.etat === 'active' && !avant.includes(c.id))).toBe(true);
+      expect(couvertes(m.cartes())).toBe(40);
+      expect(m.g()).toMatchObject({ travail: null, manquantes: [] });
+      expect(m.g().bilans.at(-1)).toMatchObject({ cartes: 40, pages: 20, remplacees: 40 });
+      expect(g.lots(m.c)).toEqual([]);
+    });
+    it('carte modifiée avant ou pendant : gardée, jamais refaite en double', async () => {
+      const m = monde();
+      const g = m.neuf();
+      await finir(g, m);
+      const modifier = (id: string): void => { m.store.cartes.set(id, { ...m.store.cartes.get(id)!, modifiee: 5, verso: 'revue par moi' }); };
+      modifier('k1');
+      m.repondre = (genre) => { if (genre === 'relecture') modifier('k4'); return undefined; };
+      await refaire(g);
+      expect(m.cartes().filter((c) => c.verso === 'revue par moi').map((c) => [c.id, c.etat])).toEqual([['k1', 'active'], ['k4', 'active']]);
+      expect([...m.corbeille.keys()].sort()).toEqual(['k2', 'k3', 'k5', 'k6']);
+      expect(m.cartes().filter((c) => c.recto === m.store.cartes.get('k1')!.recto)).toHaveLength(1);
+      expect(couvertes(m.cartes())).toBe(6);
+    });
+    it('erreur ou app fermée à n\'importe quel moment : les anciennes cartes restent, puis la suite reprend sans mélange', async () => {
+      const ref = monde();
+      const gr = ref.neuf();
+      await finir(gr, ref);
+      const avant = ref.e.ecritures;
+      await refaire(gr);
+      for (let coupe = 1; coupe < ref.e.ecritures - avant; coupe++) {
+        const m = monde();
+        await finir(m.neuf(), m);
+        const anciennes = visibles(m);
+        m.e.coupe = m.e.ecritures + coupe;
+        const g = m.neuf();
+        await g.refaire('bca', 1).catch(() => undefined);
+        await attendre(g).catch(() => undefined);
+        expect(visibles(m)).toEqual(anciennes);
+        expect(m.corbeille.size).toBe(0);
+        m.e.coupe = null;
+        await m.neuf().reprendre(true);
+        expect(m.g().travail).toBeNull();
+        expect([...m.corbeille.keys()].sort()).toEqual(anciennes);
+        expect(m.cartes().filter((c) => c.etat === 'active')).toHaveLength(6);
+        expect(couvertes(m.cartes())).toBe(6);
+      }
+    });
+    it('notion à étoiles que Gemini ne couvre plus : son ancienne carte est gardée', async () => {
+      const m = monde();
+      const g = m.neuf();
+      await finir(g, m);
+      m.repondre = (genre, texte) => (genre === 'cartes' ? { cartes: [1, 3, 4, 5, 6].map((n) => carte(texte, n)) } : genre === 'ciblee' ? { cartes: [carte(texte, 2, { notions: [] })] } : undefined);
+      await refaire(g);
+      expect(m.corbeille.has('k2')).toBe(false);
+      expect(m.corbeille.size).toBe(5);
+      expect(couvertes(m.cartes())).toBe(6);
+      expect(m.g().manquantes).toEqual([]);
+    });
+    it('fiche disparue en cours de route, ou aucune nouvelle carte : rien ne part dans la corbeille', async () => {
+      const m = monde({ pages: 20 });
+      const g = m.neuf();
+      await finir(g, m);
+      const avant = visibles(m);
+      m.repondre = (_genre, _t, n) => (n === 7 ? new ErreurGemini('reseau', 'coupure') : undefined); // le premier lot est refait, pas le second
+      await refaire(g);
+      expect(m.cartes().some((c) => c.etat === 'prete')).toBe(true);
+      m.c.parties = [];
+      m.f.md5 = 'm2';
+      await g.reprendre();
+      expect(m.g().travail).toBeNull();
+      expect(visibles(m)).toEqual(avant);
+      expect(m.corbeille.size).toBe(0);
+      expect(m.g().faites.some((x) => x.ancienne)).toBe(false);
+    });
+    it('sans carte, ou pendant une génération : ne casse rien', async () => {
+      const m = monde();
+      const g = m.neuf();
+      await refaire(g);
+      expect(visibles(m)).toHaveLength(6);
+      m.e.prets = false;
+      await g.refaire('bca', 1);
+      const t = m.g().travail;
+      await g.refaire('bca', 1);
+      expect(m.g().travail).toEqual(t);
+    });
   });
   it('carte supprimée pendant la génération suivante : elle ne revient pas', async () => {
     const m = monde({ pages: 2 });

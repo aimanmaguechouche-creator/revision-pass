@@ -5,6 +5,7 @@ import {
   appliquerAvis, controler, couperLot, detailAffiche, estVisible, generationVide, lireReglagesFlashcards, lotsAFaire, morceauxLatex, pageDeLaSource, paquetsDe, profilDe, texteAppels, texteReprise, trierCartes,
   verifierAvis, verifierCartes, type Carte, type Contexte,
 } from '../src/domain/flashcards';
+import { consigneCartes } from '../src/domain/consignes';
 import type { InfoPage } from '../src/domain/pages';
 
 const carte = (o: Partial<Carte> = {}): Carte => ({
@@ -136,6 +137,27 @@ it('doublons en chaîne à la relecture : la dernière carte gardée prend toute
     const actives = appliquerAvis(l, [], ordre, 1).filter((c) => c.etat === 'active');
     expect(actives).toHaveLength(1);
     expect([...actives[0]!.notions].sort()).toEqual(['ka', 'kb', 'kc']);
+  }
+});
+
+it('cartes jugées inutiles : retirées, mais une notion à étoiles garde toujours une carte', () => {
+  const avis = (id: string, a: 'bonne' | 'inutile' | 'a-corriger', plus: object = {}) => ({ id, avis: a, recto: '', verso: '', raison: '', doublonDe: null, ...plus });
+  const l = [carte({ id: 'a', recto: 'a', notions: ['n1'], etoiles: 1 }), carte({ id: 'b', recto: 'b', notions: ['n1'], etoiles: 1 }), carte({ id: 'c', recto: 'c' })];
+  const r = appliquerAvis(l, [], [avis('a', 'inutile'), avis('b', 'inutile'), avis('c', 'inutile')], 1);
+  expect(r.map((c) => [c.etat, c.signe])).toEqual([['archivee', null], ['active', null], ['archivee', null]]);
+  // Couverte par une carte déjà créée : retirée.
+  expect(appliquerAvis([l[0]!], [carte({ id: 'z', notions: ['n1'] })], [avis('a', 'inutile')], 1)[0]!.etat).toBe('archivee');
+  // Deux cartes réunies en une : la carte gardée prend le texte complet, même si sa question devient celle de l'autre, et n'est pas retirée.
+  const [x, y] = appliquerAvis(l.slice(0, 2), [], [avis('a', 'a-corriger', { recto: 'b', verso: 'complet' }), avis('b', 'bonne', { doublonDe: 'a' })], 1);
+  expect([x, y]).toMatchObject([{ etat: 'active', recto: 'b', verso: 'complet', signe: null }, { etat: 'archivee' }]);
+  expect(appliquerAvis(l.slice(1), [], [avis('b', 'bonne', { doublonDe: 'c' }), avis('c', 'inutile')], 1).map((c) => c.etat)).toEqual(['archivee', 'active']);
+});
+it('consigne de génération : niveaux définis, aucun nombre de cartes visé', () => {
+  for (const p of ['cours', 'methode', 'anatomie'] as const) {
+    const t = consigneCartes(p);
+    expect(t).toMatch(/- 1, l'essentiel[\s\S]*- 2, intermédiaire[\s\S]*- 3, détail/);
+    expect(t).toContain('aucun nombre de cartes à atteindre ni à ne pas dépasser');
+    expect(t).not.toMatch(/\d+ (à \d+ )?cartes/);
   }
 });
 

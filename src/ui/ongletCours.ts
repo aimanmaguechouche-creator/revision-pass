@@ -184,6 +184,10 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     const retour = { route: routeMatiere(m), texte: matiere(m)!.court };
     const marques = [c.incomplete === true ? h('span', { class: 'mention', 'data-incomplete': '' }, 'incomplète') : null, libelleEdition(c) ? h('span', { class: 'mention' }, libelleEdition(c)!) : null];
     ecran.append(entete(titreChapitre(c), retour, marques));
+    // Les flashcards d'abord (demande de l'utilisateur, 22/12/2026).
+    const flashcards = blocFlashcards(c);
+    arretsObservateurs.push(flashcards.nettoyer);
+    ecran.append(flashcards.element);
     // Résultats (étape 12) : la ligne discrète existe déjà, avec ce qu'on sait aujourd'hui.
     ecran.append(h('p', { class: 'detail ligne-resultats', 'data-resultats': '' }, 'Pas encore de résultats pour ce chapitre.'));
     ecran.append(h('div', { class: 'actions' }, lien(premierePage(c), [icone('FileText', 18), 'Lire la fiche'], { class: 'bouton accent', 'data-lire': '' })));
@@ -196,10 +200,6 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     }
     if (c.incomplete === true) ecran.append(h('p', { class: 'detail' }, 'Cette fiche est incomplète : la dernière partie n\'est pas encore arrivée.'));
     for (const a of c.aVerifier) ecran.append(h('p', { class: 'detail alerte-texte' }, `À vérifier : ${a}`));
-
-    const flashcards = blocFlashcards(c);
-    arretsObservateurs.push(flashcards.nettoyer);
-    ecran.append(flashcards.element);
 
     const videos = videosDeMatiere(fichiers, m, chapitres).parChapitre.get(c.numero) ?? [];
     if (videos.length) ecran.append(h('h2', { class: 'groupe' }, 'Vidéos'), h('ul', { class: 'liste-videos', 'data-videos-chapitre': '' }, ...videos.map((f) => ligneVideo(f, [], true))));
@@ -262,7 +262,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     const debut = (): Node[] => ([
       h('a', { class: 'retour', href: ancreCours(retourRoute), 'data-retour': '' }, icone('ChevronLeft', 18), retourTexte),
       h('h1', { class: 'lecteur-titre' }, titre),
-      c && !pageChapitre ? h('a', { class: 'bouton petit', href: ancreCours(routeChapitre(c)), 'data-details-chapitre': '' }, 'Flashcards, vidéos et raccourcis') : null,
+      c && !pageChapitre ? h('a', { class: 'bouton accent lecteur-chapitre', href: ancreCours(routeChapitre(c)), 'data-details-chapitre': '' }, icone('Layers', 18), 'Flashcards, vidéos et raccourcis') : null,
     ] as (Node | null)[]).filter((x): x is Node => !!x);
     const zone = h('div', { class: 'lecteur-zone', 'data-zone-lecteur': '' });
     ecran.append(zone);

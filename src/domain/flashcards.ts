@@ -26,14 +26,15 @@ export interface Carte {
   etoiles: number; // 0 à 3
   notions: string[]; // clés des notions étoilées que cette carte couvre
   source: SourceCarte;
-  etat: 'en-relecture' | 'active' | 'archivee'; // en relecture : jamais montrée ; archivée : gardée, jamais effacée
+  // En relecture : jamais montrée. Prête : relue, mais attend la fin de « Refaire les flashcards » pour remplacer les anciennes. Archivée : gardée, jamais effacée.
+  etat: 'en-relecture' | 'prete' | 'active' | 'archivee';
   signe: 'douteuse' | 'a-verifier' | null; // passe en premier au J0
   raison: string | null;
   nouvelle: boolean; // pas encore vue en révision (étape 10)
   modele: string; // modèle Gemini qui l'a écrite
   niveauModele: Niveau;
   creee: number;
-  modifiee: number | null; // modifiée par moi
+  modifiee: number | null; // modifiée (ou créée) par moi : jamais remplacée par « Refaire les flashcards »
 }
 
 // ---- profil et paquets (section 9.2) ---------------------------------------------------------------------------------------
@@ -62,13 +63,14 @@ const urgence = (c: Carte): number => (c.signe === 'douteuse' ? 0 : c.signe === 
 export const trierCartes = (l: Carte[]): Carte[] => [...l].sort((a, b) => urgence(a) - urgence(b) || a.partie - b.partie || (a.etape ?? 0) - (b.etape ?? 0) || a.source.page - b.source.page || a.creee - b.creee || a.id.localeCompare(b.id, 'fr', { numeric: true }));
 
 // ---- génération d'un chapitre --------------------------------------------------------------------------------------------------
-export interface PageFaite { partie: number; fichier: string; md5: string | null; page: number; sig: string | null }
+// `ancienne` : page à refaire (« Refaire les flashcards ») ; gardée pour retrouver la source des cartes d'avant.
+export interface PageFaite { partie: number; fichier: string; md5: string | null; page: number; sig: string | null; ancienne?: boolean }
 export interface Lot { partie: number; etape: number | null; edition: string; fichier: string; md5: string | null; pages: number[] }
 export interface Formule { nom: string; latex: string; formulaire: boolean; etoiles: number }
 // Ce que Gemini a lu sur l'image d'une page, gardé pour ne jamais refaire l'appel.
 export interface LecturePage { lignes: { texte: string; etoiles: number; retire: boolean }[] | null; formules: Formule[] | null }
 export type Appels = Record<Niveau, number>;
-export interface Bilan { date: number; pages: number; cartes: number; appels: Appels; parties: number[] }
+export interface Bilan { date: number; pages: number; cartes: number; appels: Appels; parties: number[]; remplacees?: number }
 export interface NotionManquante { cle: string; texte: string; etoiles: number; page: number; lot: Lot }
 export type EtapeTravail = 'cartes' | 'ciblee' | 'relecture';
 export interface Travail {
@@ -82,6 +84,7 @@ export interface Travail {
   pages: number;
   parties: number[];
   debut: number;
+  anciennes?: string[]; // « Refaire les flashcards » : cartes à remplacer, gardées visibles jusqu'à la fin
   erreur: { code: string; message: string; reprise: number | null } | null;
 }
 export interface Generation { id: string; matiere: IdMatiere; chapitre: number; faites: PageFaite[]; lectures: Record<string, LecturePage>; bilans: Bilan[]; manquantes: NotionManquante[]; travail: Travail | null }
@@ -92,7 +95,7 @@ export const cleLecture = (f: Pick<FichierSuivi, 'id' | 'md5'>, page: number): s
 // reconnue par son contenu (fichiers cumulatifs) ; sans texte, par le même fichier, sinon par les pages qui l'entourent.
 export const TAILLE_LOT = 15;
 export function lotsAFaire(c: Chapitre, fichiers: FichierSuivi[], g: Generation | null, partie: number | null = null): Lot[] {
-  const faites = (g?.faites ?? []).map((x) => ({ ...x, set: x.sig ? new Set(x.sig.split(' ')) : null }));
+  const faites = (g?.faites ?? []).filter((x) => !x.ancienne).map((x) => ({ ...x, set: x.sig ? new Set(x.sig.split(' ')) : null }));
   const groupes = new Map<string, Omit<Lot, 'pages'> & { pages: number[] }>(); // étapes d'une même partie dans le même fichier : un seul lot (moins d'appels)
   for (const p of c.parties) {
     if (partie !== null && p.n !== partie) continue;
@@ -182,15 +185,15 @@ export function verifierCartes(json: unknown, pages: number[], paquets: Paquet[]
   return cartes.length || dejaCouvertes.length || !notions.size ? { cartes, dejaCouvertes } : null;
 }
 
-export interface Avis { id: string; avis: 'bonne' | 'a-corriger' | 'douteuse'; recto: string; verso: string; raison: string; doublonDe: string | null }
+export interface Avis { id: string; avis: 'bonne' | 'a-corriger' | 'douteuse' | 'inutile'; detail?: Detail | null; recto: string; verso: string; raison: string; doublonDe: string | null }
 export function verifierAvis(json: unknown, ids: string[]): Avis[] | null {
   const o = obj(json);
   if (!o || !Array.isArray(o.cartes)) return null;
   const vus = new Map<string, Avis>();
   for (const brut of o.cartes) {
     const a = obj(brut);
-    if (!a || typeof a.id !== 'string' || !ids.includes(a.id) || !['bonne', 'a-corriger', 'douteuse'].includes(a.avis as string)) continue;
-    vus.set(a.id, { id: a.id, avis: a.avis as Avis['avis'], recto: txt(a.recto), verso: txt(a.verso), raison: txt(a.raison).slice(0, 200), doublonDe: typeof a.doublonDe === 'string' && a.doublonDe !== a.id && a.doublonDe ? a.doublonDe : null });
+    if (!a || typeof a.id !== 'string' || !ids.includes(a.id) || !['bonne', 'a-corriger', 'douteuse', 'inutile'].includes(a.avis as string)) continue;
+    vus.set(a.id, { id: a.id, avis: a.avis as Avis['avis'], detail: estDetail(a.detail) ? a.detail : null, recto: txt(a.recto), verso: txt(a.verso), raison: txt(a.raison).slice(0, 200), doublonDe: typeof a.doublonDe === 'string' && a.doublonDe !== a.id && a.doublonDe ? a.doublonDe : null });
   }
   return vus.size >= ids.length * 0.9 ? [...vus.values()] : null; // une relecture incomplète est redemandée
 }
@@ -266,13 +269,15 @@ export function notionsSansCarte(notions: NotionEtoilee[], cartes: Carte[]): Not
   return notions.filter((n) => !couvertes.has(n.cle));
 }
 
-// Résultat de la relecture par Gemini, appliqué aux cartes du lot. Un doublon est archivé (jamais effacé) et la carte gardée prend ses notions.
+// Résultat de la relecture par Gemini, appliqué aux cartes du lot. Un doublon est archivé (jamais effacé) et la carte
+// gardée prend ses notions. Une carte peu utile est archivée aussi, sauf si elle est la seule à couvrir une notion à étoiles.
 export function appliquerAvis(cartes: Carte[], autres: Carte[], avis: Avis[], niveauRelecteur: Niveau): Carte[] {
   const par = new Map(avis.map((a) => [a.id, a]));
+  const absorbee = (id: string, par2: string): boolean => par.get(id)?.doublonDe === par2; // deux cartes réunies en une
   const r = new Map<string, Carte>();
   for (const c of cartes) {
     const a = par.get(c.id);
-    let n: Carte = { ...c, etat: 'active' };
+    let n: Carte = { ...c, etat: 'active', detail: a?.detail ?? c.detail };
     if (!a) n = { ...n, signe: 'douteuse', raison: c.raison ?? 'pas relue par Gemini' };
     else if (a.avis === 'douteuse') n = { ...n, signe: 'douteuse', raison: a.raison || 'jugée douteuse à la relecture' };
     else {
@@ -281,7 +286,7 @@ export function appliquerAvis(cartes: Carte[], autres: Carte[], avis: Avis[], ni
       if (garde) n = c.niveauModele > 1 ? { ...n, signe: 'a-verifier', raison: 'écrite par un modèle moins puissant' } : { ...n, signe: null, raison: null };
       if (a.avis === 'a-corriger') {
         const [recto, verso] = [a.recto || c.recto, a.verso || c.verso];
-        const pris = [...cartes, ...autres].some((o) => o.id !== c.id && o.etat !== 'archivee' && memeRecto((r.get(o.id) ?? o).recto, recto));
+        const pris = [...cartes, ...autres].some((o) => o.id !== c.id && !absorbee(o.id, c.id) && o.etat !== 'archivee' && memeRecto((r.get(o.id) ?? o).recto, recto));
         if (pris) n = { ...n, signe: 'douteuse', raison: 'correction identique à une autre carte' };
         else {
           n = { ...n, recto, verso };
@@ -304,6 +309,14 @@ export function appliquerAvis(cartes: Carte[], autres: Carte[], avis: Avis[], ni
     remplacee.set(a.id, gardee.id);
     changees.set(a.id, { ...c, etat: 'archivee', raison: 'doublon' });
     changees.set(gardee.id, { ...gardee, notions: [...new Set([...gardee.notions, ...c.notions])], etoiles: Math.max(gardee.etoiles, c.etoiles), detail: Math.min(gardee.detail, c.detail) as Detail });
+  }
+  // Cartes peu utiles, une par une : la dernière qui couvre une notion à étoiles reste. Une carte qui en a absorbé une autre reste aussi.
+  const reunies = new Set(remplacee.values());
+  for (const a of avis) {
+    const c = changees.get(a.id);
+    if (a.avis !== 'inutile' || !c || c.etat === 'archivee' || reunies.has(c.id)) continue;
+    const reste = [...changees.values(), ...autres.filter((o) => !changees.has(o.id))].filter((o) => o.id !== c.id && o.etat !== 'archivee');
+    if (c.notions.every((n) => reste.some((o) => o.notions.includes(n)))) changees.set(c.id, { ...c, etat: 'archivee', signe: null, raison: 'peu utile' });
   }
   return [...changees.values()];
 }

@@ -39,6 +39,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
   const zone = h('section', { class: 'bloc-flashcards', 'data-flashcards-chapitre': '' });
   let avant = '';
   let minuteur: ReturnType<typeof setInterval> | null = null;
+  let confirmer = false; // « Refaire les flashcards » demande une confirmation
 
   function avancement(g: Generation): Node[] {
     const t = g.travail!;
@@ -58,7 +59,19 @@ export function blocFlashcards(c: Chapitre): Bloc {
       h('p', { class: 'message', role: 'status', 'data-avancement': '' }, actif ? etatFlashcards().detail || 'Préparation…' : etatFlashcards().enCours ? 'En attente : un autre chapitre est en cours.' : pretAGenerer() ? 'En attente…' : 'En pause : la génération reprendra quand la sauvegarde sera prête (icône de nuage en bas à droite).'),
       h('p', { class: 'message' }, `Encore environ ${min} min, garde le site ouvert. ${pluriel(t.cartes, 'carte')} pour l'instant.`),
       h('p', { class: 'detail' }, 'Garde l\'écran allumé jusqu\'à la fin.'),
+      ...(t.anciennes ? [h('p', { class: 'detail', 'data-refaire-en-cours': '' }, 'Tes cartes actuelles restent en place jusque-là.')] : []),
     ];
+  }
+  function refaire(possible: boolean): Node[] {
+    const lots = generateur.lotsRefaire(c).length;
+    if (!lots) return []; // fiche pas encore lue, ou absente
+    if (!confirmer) return [h('div', { class: 'actions' }, bouton('Refaire les flashcards', () => { confirmer = true; dessiner(); }, '', { 'data-refaire': '', disabled: !possible }),
+      possible ? null : h('span', { class: 'detail' }, etatCours().aCle ? 'Possible quand la sauvegarde sera prête (icône de nuage en bas à droite).' : 'Il faut d\'abord ta clé Gemini (Réglages > Compte et Gemini).'))];
+    const fin = (): void => { confirmer = false; dessiner(); };
+    return [h('div', { class: 'confirmation', role: 'group', 'aria-label': 'Refaire les flashcards', 'data-confirmer-refaire': '' },
+      h('p', {}, h('strong', {}, 'Refaire toutes les flashcards de ce chapitre ?')),
+      h('p', { class: 'detail' }, `Gemini réécrit les cartes à partir de la fiche (environ ${lots * (etatFlashcards().relecture ? 2 : 1)} appels). Tes cartes actuelles restent en place jusqu'à ce que les nouvelles soient prêtes, puis vont dans la corbeille pendant 30 jours. Les cartes que tu as créées ou modifiées sont gardées.`),
+      h('div', { class: 'actions' }, bouton('Confirmer', async () => { confirmer = false; await generateur.refaire(c.matiere, c.numero); }, 'accent', { 'data-refaire-oui': '', disabled: !possible }), bouton('Annuler', fin, '', { 'data-refaire-non': '' })))];
   }
   function dessiner(): void {
     const g = generationDe(c.matiere, c.numero);
@@ -73,8 +86,8 @@ export function blocFlashcards(c: Chapitre): Bloc {
 
     if (actives.length) {
       const visibles = actives.filter((x) => estVisible(x, detail)).length;
-      contenu.push(h('p', { class: 'detail', 'data-nb-cartes': String(actives.length) }, `${pluriel(actives.length, 'carte')}, dont ${visibles} affichée${visibles > 1 ? 's' : ''} au niveau choisi. `,
-        h('a', { class: 'lien', href: ancreFiltre('flashcards', { matiere: c.matiere, chapitre: c.numero }) }, 'Voir les cartes')));
+      contenu.push(h('p', { class: 'detail', 'data-nb-cartes': String(actives.length) }, `${pluriel(actives.length, 'carte')}, dont ${visibles} affichée${visibles > 1 ? 's' : ''} au niveau choisi.`),
+        h('div', { class: 'actions' }, h('a', { class: 'bouton accent', href: ancreFiltre('flashcards', { matiere: c.matiere, chapitre: c.numero }), 'data-voir-cartes': '' }, icone('Layers', 18), 'Voir les cartes')));
     } else if (!g?.travail) contenu.push(h('p', { class: 'detail' }, 'Pas encore de flashcards pour ce chapitre.'));
 
     if (g?.travail) contenu.push(...avancement(g));
@@ -87,7 +100,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
       const lancer = (partie: number | null) => () => generateur.demander(c.matiere, c.numero, partie);
       const attente = parties.filter((p) => p.aFaire);
       contenu.push(h('div', { class: 'actions' },
-        bouton('Générer les flashcards', lancer(null), 'accent', { 'data-generer': '', disabled: !pret || !cle }),
+        bouton('Générer les flashcards', lancer(null), actives.length ? '' : 'accent', { 'data-generer': '', disabled: !pret || !cle }),
         ...(attente.length > 1 ? attente.map((p) => bouton(`Partie ${p.n} seulement`, lancer(p.n), '', { 'data-generer-partie': String(p.n), disabled: !pret || !cle })) : [])));
       if (!cle) contenu.push(h('p', { class: 'message' }, 'Il faut d\'abord ta clé Gemini : ', h('a', { class: 'lien', href: '#/reglages/compte' }, 'Réglages > Compte et Gemini'), '.'));
       else if (!pret) contenu.push(h('p', { class: 'message' }, 'La génération sera possible quand la sauvegarde sera prête : touche l\'icône de nuage en bas à droite pour voir ce qui est attendu.'));
@@ -99,9 +112,10 @@ export function blocFlashcards(c: Chapitre): Bloc {
         h('ul', { class: 'liste-manquantes' }, ...g.manquantes.map((m) => h('li', {}, `${etoiles(m.etoiles)} ${m.texte} (page ${m.page})`))),
         h('div', { class: 'actions' }, bouton('Réessayer', () => generateur.demanderManquantes(g.id), '', { 'data-reessayer-manquantes': '' })));
     }
+    if (actives.length && !g?.travail) contenu.push(...refaire(pretAGenerer() && etatCours().aCle));
     const bilan = g?.bilans.at(-1);
     if (bilan && !g?.travail) {
-      contenu.push(h('p', { class: 'detail', 'data-bilan': String(totalAppels(bilan.appels)) }, `Dernière génération : ${pluriel(bilan.cartes, 'carte')}, ${pluriel(bilan.pages, 'page')}, ${texteAppels(bilan.appels)}.`));
+      contenu.push(h('p', { class: 'detail', 'data-bilan': String(totalAppels(bilan.appels)) }, `Dernière génération : ${pluriel(bilan.cartes, 'carte')}, ${pluriel(bilan.pages, 'page')}, ${texteAppels(bilan.appels)}.${bilan.remplacees ? ` ${bilan.remplacees > 1 ? `Les ${bilan.remplacees} anciennes cartes sont` : 'L\'ancienne carte est'} dans la corbeille pendant 30 jours (Réglages > Sauvegardes et données).` : ''}`));
     }
 
     // Curseur du chapitre : choisit seulement les cartes affichées.

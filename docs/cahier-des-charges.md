@@ -1075,6 +1075,8 @@ Je n'ai pas accès aux corrigés des Séances SupMédical. Le site les génère,
   - le bouton du rappel « cours du jour » (section 10.6 ter) permet d'ajouter tous les cours de la matinée d'un coup, pour lancer leur préparation ensemble.
 - **Vérification sans étape en plus** : la vérification se fait **pendant le premier passage** des cartes au J0, avec les boutons « Modifier / Supprimer » sur chaque carte. Pas d'écran de validation séparé à parcourir avant de réviser.
 - **Couverture** : toutes les informations importantes du cours.
+- **Nombre de cartes** : c'est le contenu du cours qui décide. Aucun nombre n'est visé, ni comme limite ni comme objectif : le code ne coupe jamais des cartes sur un nombre, aucune notion utile n'est supprimée et aucune carte n'est ajoutée pour en atteindre un. Repère pour juger le résultat, à adapter à la longueur et à la densité du cours : pour un chapitre de 9 pages, environ 20 cartes en essentiel, 30 en intermédiaire (essentiel compris), 45 à 50 en tout.
+- **Pas de carte superflue** : les notions voisines qui vont ensemble (caractéristiques d'une structure, étapes d'un mécanisme, comparaison) sont regroupées sur une même carte ; pas de carte évidente (réponse dans la question, connaissance de lycée) ; pas de cartes qui se recoupent.
 - **Priorité absolue** : toutes les notions marquées d'étoiles (✪, ✪✪, ✪✪✪) ont leur carte, sans exception.
 - **Dit en cours** : chaque zone marquée « Tombe à l'examen » (section 7.5) est traitée comme une notion ✪✪✪. Gemini reçoit ces zones avec la fiche, chacune a sa carte, et ses cartes portent le badge « Dit en cours ». Une zone marquée après la génération déclenche une génération ciblée sur cette zone seulement.
 - **Réponse** : simple, brève, **une seule réponse possible**. La question doit être assez précise pour exclure les autres réponses plausibles.
@@ -1085,15 +1087,18 @@ Je n'ai pas accès aux corrigés des Séances SupMédical. Le site les génère,
 - **Cartes manquantes** : à la fin d'une séance de QCM, si des items ratés portent sur une notion qui n'a **aucune carte** dans le chapitre, le site me propose la liste de ces cartes (un seul appel à Gemini pour toute la séance). Je coche celles à ajouter d'un appui, elles rejoignent le paquet du chapitre. Désactivable (section 13.1).
 - **Relecture automatique** après chaque génération, avant que je voie les cartes :
   - **contrôles par le code** (sans IA) : chaque notion étoilée repérée dans la fiche (section 6.3) a au moins une carte ; pas de recto en double ; pas de verso vide ou trop long ; aucune carte sur un passage retiré ou sur une formule F ;
-  - **relecture par Gemini**, dans un second appel séparé, avec une grille précise : la réponse est-elle exacte par rapport au passage du cours cité ? une seule réponse possible ? recto assez précis ? carte utile (pas évidente, pas hors sujet) ? deux cartes qui disent la même chose ? Il renvoie pour chaque carte : « bonne », « à corriger » (avec la correction proposée, appliquée automatiquement) ou « douteuse » ;
-  - les cartes **douteuses** sont marquées d'un petit signe et passent en premier au J0, pour que je tranche ;
+  - **relecture par Gemini**, dans un second appel séparé, avec une grille précise : la réponse est-elle exacte par rapport au passage du cours cité ? une seule réponse possible ? recto assez précis ? carte utile (pas évidente, pas hors sujet) ? deux cartes qui disent la même chose ? Il renvoie pour chaque carte : « bonne », « à corriger » (avec la correction proposée, appliquée automatiquement) « inutile » ou « douteuse », et corrige au besoin son niveau de détail ;
+  - une carte **évidente ou peu utile** est retirée (archivée), pas marquée « douteuse », sauf si elle est la seule à couvrir une notion à étoiles ;
+  - les cartes **douteuses** (réponse incertaine ou ambiguë, seulement) sont marquées d'un petit signe et passent en premier au J0, pour que je tranche ;
   - une carte écrite par un modèle de niveau 2 ou 3 (quota du niveau 1 épuisé, section 2.2) est marquée « à vérifier » : elle passe en premier au J0, comme une carte douteuse ;
   - une notion étoilée sans carte relance une génération ciblée sur cette notion seulement.
 - Cette relecture double à peu près le nombre d'appels d'une génération, mais elle n'a lieu **qu'une fois par chapitre** (au J0) : elle est comprise dans le budget du jour (section 2.4, environ 3 appels du modèle principal par cours), qu'elle ait lieu au J0 ou d'avance (cartes préparées d'avance, ci-dessus). Elle est désactivable (section 13.1).
 - **Curseur de niveau de détail à 3 crans** :
-  1. l'essentiel, sans détail ;
-  2. intermédiaire ;
-  3. tout le cours.
+  1. l'essentiel, sans détail : la charpente du chapitre, sans laquelle il est incompréhensible (définitions centrales, mécanismes principaux, grandes classifications) ;
+  2. intermédiaire : ce qui précise l'essentiel et qu'une question courante demande (acteurs, propriétés, conditions, différences) ;
+  3. tout le cours : les détails sans lesquels le chapitre se comprend (exemples, valeurs isolées, noms secondaires, exceptions).
+
+  Le tri doit être réel : les cartes sont comparées entre elles et, en cas de doute, le niveau le moins important est choisi.
 
   Les notions à étoiles sont incluses à tous les niveaux.
   - **Génération toujours au niveau de détail 3 (tout le cours)** au J0 : Gemini crée d'un coup toutes les cartes, chacune étiquetée avec son niveau de détail (1, 2 ou 3). Rien n'est à régénérer ensuite.
@@ -1103,6 +1108,7 @@ Je n'ai pas accès aux corrigés des Séances SupMédical. Le site les génère,
   - La relecture automatique (ci-dessus) porte sur toutes les cartes, y compris celles du niveau de détail 3.
   - Coût : la génération au niveau 3 produit plus de cartes, donc un appel plus long, une seule fois par chapitre. C'est compatible avec la préparation pendant la fin du cours (qualité avant vitesse).
 - **Chaque carte affiche sa source** : chapitre, partie, page, étoiles, édition (« Radioactivité 2/4, édition 2025-2026 »), avec un lien vers la page du PDF.
+- Bouton **« Refaire les flashcards »** dans la page chapitre, avec confirmation : Gemini réécrit toutes les cartes du chapitre. Les anciennes restent en place pendant ce temps et ne vont dans la corbeille (30 jours) qu'une fois toutes les nouvelles prêtes. Les cartes que j'ai créées ou modifiées sont gardées, et une ancienne carte reste si elle est la seule à couvrir une notion à étoiles.
 - Bouton **« Modifier / Supprimer »** sur chaque carte, utilisable pendant les révisions (une carte supprimée reste récupérable 30 jours dans la corbeille, section 2.3 bis).
 - Les passages retirés (bleu barré) ne génèrent aucune carte.
 
