@@ -1,7 +1,7 @@
 // Vérification du Drive suivi et rangement des fiches (sections 6.1 à 6.5 bis). Une liste incomplète n'est jamais comparée,
 // rien n'est téléchargé si rien n'a changé, une disparition ne supprime jamais rien, chaque fichier traité est écrit en un
 // bloc : un import coupé (app mise en pause par iPadOS) reprend où il s'était arrêté à la vérification suivante.
-import type { FichierSuivi, VersionAncienne } from '../domain/chapitres';
+import { NOUVELLE_PAS_LUE, nouvellePasLue, type FichierSuivi, type VersionAncienne } from '../domain/chapitres';
 import { identifier, indicesDuNom, lireCouverture, sansLegende, type Couverture, type Identification } from '../domain/fiches';
 import type { FichierDrive } from '../domain/google';
 import { analyserPages, compterMots, lecture, type PageBrute } from '../domain/pages';
@@ -45,6 +45,11 @@ export interface DepsRangement {
 export interface Progres { phase: 'repos' | 'liste' | 'fichiers'; faits: number; total: number; nom: string }
 
 const versListe = (f: FichierDrive): FichierListe => ({ id: f.id, nom: f.nom, chemin: f.chemin, racine: f.racine, mime: f.mime, modifie: f.modifie, taille: f.taille, md5: f.md5, canCopy: f.canCopy });
+// Nouvelle version que le site n'a pas pu lire (panne, PDF abîmé, téléchargement refusé) : l'ancienne reste rangée telle quelle, avec ma
+// correction, et cette mention. Son empreinte n'est pas changée : la nouvelle est donc retentée à chaque vérification (audit du 22/12/2026, n° 1).
+const mentionNouvelle = (f: FichierDrive, motif: string): string =>
+  `${NOUVELLE_PAS_LUE} (déposée le ${new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' }).format(new Date(f.modifie))}) : ${motif}`;
+const PAGE_ILLISIBLE = 'première page illisible par Gemini';
 const MOTS_FOND = 80; // un fond de schéma : un dessin, peu de texte
 
 export class Rangement {
@@ -100,8 +105,12 @@ export class Rangement {
     }
     for (const l of ecart.deplaces) {
       const s = stockes.find((x) => x.drive === l.id)!;
-      ops.push({ store: 'fichiers-drive', put: { ...s, nom: l.nom, chemin: l.chemin, racine: l.racine, canCopy: l.canCopy, ...(ecart.reapparus.includes(s.id) ? { disparu: null } : {}) } as unknown as Record<string, unknown> });
+      ops.push({ store: 'fichiers-drive', put: { ...s, nom: l.nom, chemin: l.chemin, racine: l.racine, canCopy: l.canCopy, ...(nouvellePasLue(s) ? { raison: null } : {}), ...(ecart.reapparus.includes(s.id) ? { disparu: null } : {}) } as unknown as Record<string, unknown> });
     }
+    // L'ancien fichier est revenu à la place de la nouvelle version : plus rien n'attend d'être lu.
+    const changes = new Set([...ecart.modifies, ...ecart.deplaces].map((l) => l.id));
+    const listes = new Set(lu.fichiers.map((f) => f.id));
+    for (const s of stockes) if (nouvellePasLue(s) && listes.has(s.drive) && !changes.has(s.drive)) ops.push({ store: 'fichiers-drive', put: { ...s, raison: null } as unknown as Record<string, unknown> });
     if (ops.length) await this.d.ecrire(ops);
     if (nouveauxDisparus.length) {
       const noms = nouveauxDisparus.map((s) => `« ${s.nom} »`).join(', ');
@@ -207,13 +216,25 @@ export class Rangement {
       await this.d.ecrire([{ store: 'fichiers-drive', put: r as unknown as Record<string, unknown> }]);
       return 'fait';
     }
+    // Nouvelle version pas lue : l'ancienne reste en place jusqu'à ce qu'elle le soit.
+    const remplace = nouvelleVersion && ancien?.statut === 'range' && !!ancien.pages;
+    const garderVersion = async (motif: string): Promise<Resultat> => {
+      const garde: FichierSuivi = { ...ancien!, nom: f.nom, chemin: f.chemin, racine: f.racine, canCopy: f.canCopy, disparu: null, raison: mentionNouvelle(f, motif) };
+      if (JSON.stringify(garde) !== JSON.stringify(ancien)) await this.d.ecrire([{ store: 'fichiers-drive', put: garde as unknown as Record<string, unknown> }]);
+      return 'fait';
+    };
+    if (remplace && ancien.raison === mentionNouvelle(f, PAGE_ILLISIBLE)) return garderVersion(PAGE_ILLISIBLE); // cette version-là a déjà été lue par Gemini, sans résultat : pas de nouvel appel
     let octets: Uint8Array;
     try {
       octets = await this.d.telecharger(f.id);
     } catch (e) {
-      if (e instanceof ErreurGoogle && e.classe === 'definitive') return relectureSeule ? garderAncien() : this.ecrireSignale(r, `téléchargement refusé par Google (code ${e.statut})`);
+      if (e instanceof ErreurGoogle && e.classe === 'definitive') {
+        const motif = `téléchargement refusé par Google (code ${e.statut})`;
+        return relectureSeule ? garderAncien() : remplace ? garderVersion(motif) : this.ecrireSignale(r, motif);
+      }
       if (e instanceof ErreurGoogle && e.classe === 'session') this.d.sessionExpiree();
       else this.d.journal('téléchargement d\'une fiche', e);
+      if (remplace) await garderVersion('téléchargement interrompu');
       return 'passagere';
     }
     let pdf: PdfOuvert;
@@ -221,7 +242,7 @@ export class Rangement {
       pdf = await this.d.ouvrirPdf(octets);
     } catch (e) {
       this.d.journal('lecture d\'un PDF', e);
-      return relectureSeule ? garderAncien() : this.ecrireSignale(r, 'PDF illisible');
+      return relectureSeule ? garderAncien() : remplace ? garderVersion('PDF illisible') : this.ecrireSignale(r, 'PDF illisible');
     }
     try {
       const info = analyserPages(pdf.pages);
@@ -261,10 +282,12 @@ export class Rangement {
             r.couvGemini = g.couverture;
             r.lecture = r.lecture === 'texte' ? 'mixte' : r.lecture;
           } catch (e) {
-            if (e instanceof ErreurGemini && (e.code === 'invalide' || e.code === 'tronquee')) return this.ecrireSignale(r, 'première page illisible par Gemini');
+            if (e instanceof ErreurGemini && (e.code === 'invalide' || e.code === 'tronquee')) return remplace ? await garderVersion(PAGE_ILLISIBLE) : await this.ecrireSignale(r, PAGE_ILLISIBLE);
             if (!(e instanceof ErreurGemini)) this.d.journal('lecture de la première page', e);
+            const motif = e instanceof ErreurGemini ? e.message : 'lecture par Gemini impossible pour l\'instant';
+            if (remplace) return await garderVersion(motif);
             r.statut = 'attente-gemini';
-            r.raison = e instanceof ErreurGemini ? e.message : 'lecture par Gemini impossible pour l\'instant';
+            r.raison = motif;
             await this.d.ecrire([{ store: 'fichiers-drive', put: r as unknown as Record<string, unknown> }]);
             return 'fait';
           }

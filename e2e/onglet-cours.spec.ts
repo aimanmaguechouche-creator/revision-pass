@@ -373,3 +373,37 @@ test('lecteur : fiche gardée sur l\'iPad (lue sans réseau), message clair sans
   await expect(page.locator('[data-total-pages]')).toHaveText('/ 10', { timeout: 30_000 });
   expect(erreurs.filter((e) => !/favicon|Failed to load resource|net::ERR|googleapis/.test(e))).toEqual([]);
 });
+
+test('nouvelle version d\'une fiche pas encore lisible : le chapitre reste, avec la mention « nouvelle version pas encore lue », puis elle est lue', async ({ page }) => {
+  const drive = new FauxDrive();
+  coursFictifs(drive);
+  await simuler(page, drive, []);
+  await connecterEtActualiser(page, 8);
+  const f = drive.parNom('FC actu 4 - Chapitre fictif.pdf')[0]!;
+  const deposer = (contenu: Uint8Array, date: string): void => { f.contenu = contenu; f.modifiedTime = date; };
+  const actualiser = async (): Promise<void> => {
+    await aller(page, '#/reglages/cours');
+    await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Actualiser', exact: true })).toBeEnabled({ timeout: 30_000 });
+  };
+  await aller(page, '#/cours/bca/4'); // l'ancienne version est gardée sur l'iPad
+  await expect(page.locator('[data-telecharger-fichier]')).toBeEnabled({ timeout: 15_000 });
+
+  deposer(new TextEncoder().encode('pas un PDF'), '2027-01-10T09:00:00Z');
+  await actualiser();
+  await expect(page.locator('[data-attente="nouvelle-version"]')).toContainText('nouvelle version pas encore lue (déposée le 10/01/2027 10:00) : PDF illisible');
+  await aller(page, '#/cours/bca/4');
+  await expect(page.locator('[data-nouvelle-version]')).toHaveText('nouvelle version pas encore lue');
+  await expect(page.locator('[data-telecharger-fichier]')).toBeEnabled({ timeout: 15_000 }); // l'ancienne s'ouvre encore
+  await page.goto('/#/cours/bca');
+  await page.locator('[data-chapitre-cours="4"]').click();
+  await expect(page.locator('[data-total-pages]')).toHaveText('/ 61', { timeout: 20_000 });
+  await expect(page.locator('[data-note-lecteur]')).toContainText('tu lis l\'ancienne en attendant');
+
+  deposer(pdf(fichier(4, 6)), '2027-01-11T09:00:00Z');
+  await actualiser();
+  await expect(page.locator('[data-attente]')).toHaveCount(0);
+  await aller(page, '#/cours/bca/4');
+  await expect(page.locator('[data-telecharger-fichier]')).toBeEnabled({ timeout: 15_000 });
+  await expect(page.locator('[data-nouvelle-version]')).toHaveCount(0);
+});

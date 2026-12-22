@@ -1,7 +1,7 @@
 // Rubrique « Mes cours et le Drive » (suite de l'étape 2) : bouton « Actualiser », dossiers de matières, import de l'année
 // précédente, fiches rangées, fichiers en attente (à confirmer, signalés, Gemini), fichiers disparus, place de l'archive.
 // Tout texte venu du Drive ou de Gemini s'affiche comme du texte (textContent), jamais comme du HTML.
-import { construireChapitres, nombreDeFichiers, sommaire, type FichierSuivi } from '../domain/chapitres';
+import { construireChapitres, nombreDeFichiers, nouvellePasLue, sommaire, type FichierSuivi } from '../domain/chapitres';
 import { dossiersDe, matiere, MATIERES, situer, type IdMatiere } from '../domain/matieres';
 import { importDe, matiereDuDossier } from '../domain/rangement';
 import { lireListe, surChangementFichiers } from '../services/fichiers';
@@ -124,8 +124,10 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
       autres) : h('span', { class: 'vide' }, 'Aucune fiche rangée pour l\'instant.')));
 
     // 5. Fichiers en attente : à confirmer, signalés, en attente de Gemini
-    const attente = c.fichiersSuivis.filter((f) => f.disparu === null && (f.statut === 'a-confirmer' || f.statut === 'signale' || f.statut === 'attente-gemini'));
+    const attente = c.fichiersSuivis.filter((f) => f.disparu === null && (f.statut === 'a-confirmer' || f.statut === 'signale' || f.statut === 'attente-gemini' || nouvellePasLue(f)));
     zone.append(ligneReglage('fichiers-a-confirmer', attente.length ? h('ul', { class: 'liste-simple' }, ...attente.map((f) => {
+      if (nouvellePasLue(f)) return h('li', { 'data-attente': 'nouvelle-version' }, h('strong', {}, f.nom), h('span', { class: 'detail' }, ` ${f.raison}`),
+        h('div', { class: 'detail' }, 'En attendant, l\'ancienne version et son rangement sont gardés. Le site réessaie à chaque vérification du Drive.'));
       const id = f.identification;
       const actions: HTMLElement[] = [];
       if (f.statut === 'a-confirmer' && (id || f.genre === 'fond')) actions.push(bouton('Confirmer', () => ecrireFichier(f, { statut: 'range', confirme: true, raison: null }, `« ${f.nom} » est rangé.`)));

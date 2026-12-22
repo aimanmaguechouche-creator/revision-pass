@@ -41,6 +41,10 @@ export interface FichierSuivi {
   rattache?: number | null; // numéro du chapitre (de la même matière) auquel j'ai rattaché cette vidéo
 }
 
+// Fiche rangée dont le Drive a une nouvelle version que le site n'a pas encore pu lire : l'ancienne sert en attendant.
+export const NOUVELLE_PAS_LUE = 'nouvelle version pas encore lue';
+export const nouvellePasLue = (f: FichierSuivi): boolean => f.statut === 'range' && !!f.raison?.startsWith(NOUVELLE_PAS_LUE);
+
 // etape : 1, 2, 3… quand une même partie arrive en plusieurs fichiers cumulatifs (« partie 2 Pages 1 a 6 », « … Pages 1 a 15 », « … FIN »).
 // fichier : le fichier qui a apporté ces pages (sa version la plus récente) ; document : le fichier où elles sont lues, le plus
 // complet qui les contient (debut, fin : pages dans ce document) ; suite : autres morceaux de la partie (« pages 14 à 20 + 24 à 31 »).

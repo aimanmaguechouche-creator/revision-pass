@@ -1,7 +1,7 @@
 // Obtenir les octets d'une fiche à lire (section 2.3 bis, point 1 : le cache des PDF est « recréable », jamais sauvegardé).
 // Ordre : le cache de l'iPad s'il correspond à la version du fichier ; sinon le Drive ; sinon la copie d'archive ; en dernier
 // recours une ancienne version gardée dans le cache plutôt que rien. Un téléchargement incomplet n'est jamais gardé.
-import type { FichierSuivi } from '../domain/chapitres';
+import { nouvellePasLue, type FichierSuivi } from '../domain/chapitres';
 import { ErreurGoogle } from './drive';
 
 export interface EntreeCachePdf {
@@ -35,6 +35,7 @@ const MESSAGES: Record<CodeLecture, string> = {
   incomplet: 'Le téléchargement de la fiche est incomplet. Touche « Réessayer ».',
   reseau: 'Google ne répond pas pour l\'instant. Touche « Réessayer » dans un moment.',
 };
+const REMPLACEE = 'Une nouvelle version de cette fiche est sur le Drive, mais le site n\'a pas encore pu la lire, et l\'ancienne n\'est plus gardée sur l\'iPad. Ouvre-la dans le Drive, ou touche « Actualiser » dans Réglages > Mes cours et le Drive.';
 
 // Le cache vaut pour la version actuelle du fichier : même empreinte, sinon même date de modification.
 export function cacheValable(e: EntreeCachePdf | undefined, f: Pick<FichierSuivi, 'md5' | 'modifie' | 'taille'>): boolean {
@@ -67,15 +68,16 @@ export class LecturePdf {
     const ancienne = cache && cache.octets instanceof Uint8Array && cache.octets.length > 0 ? cache : undefined;
     const depuisCache = (): PdfObtenu | null => (ancienne ? { octets: ancienne.octets, source: 'cache', ancienne: true } : null);
 
-    // Le fichier du Drive d'abord (sauf s'il a disparu), puis sa copie d'archive.
+    // Le fichier du Drive d'abord (sauf s'il a disparu, ou s'il contient déjà une autre version, pas encore lue), puis sa copie d'archive.
+    const remplacee = nouvellePasLue(f);
     const sources: { id: string; source: SourcePdf }[] = [
-      ...(f.disparu === null ? [{ id: f.drive, source: 'drive' as const }] : []),
+      ...(f.disparu === null && !remplacee ? [{ id: f.drive, source: 'drive' as const }] : []),
       ...(f.archive ? [{ id: f.archive, source: 'archive' as const }] : []),
     ];
     if (!sources.length) {
       const c = depuisCache();
       if (c) return c;
-      throw new ErreurLecture('introuvable', MESSAGES.introuvable);
+      throw remplacee ? new ErreurLecture('incomplet', REMPLACEE) : new ErreurLecture('introuvable', MESSAGES.introuvable);
     }
     if (!this.d.enLigne()) {
       const c = depuisCache();

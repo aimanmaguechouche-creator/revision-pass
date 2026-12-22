@@ -296,6 +296,80 @@ describe('vérification du Drive et rangement des fiches', () => {
     await r.verifier();
     expect(m.store.get('p1')).toMatchObject({ statut: 'range', confirme: true, identification: { numero: 3, partie: { n: 1 } } });
   });
+  // Audit du 22/12/2026, n° 1 : la nouvelle version ne peut pas être lue sur le moment.
+  const corrige = { numero: 9, titre: 'Chapitre corrigé', edition: '2026-2027', partie: { n: 1, total: 2, fin: false }, plages: [] };
+  const luParGemini = (): Couverture => ({ reconnue: true, matiere: null, numero: 3, titre: 'Lu par Gemini', edition: '2026-2027', partie: { n: null, total: null, fin: false }, plages: [], actualisation: false });
+  const chapitres = (m: ReturnType<typeof mondeDrive>['m']): number[] => construireChapitres([...m.store.values()]).map((c) => c.numero);
+  for (const cas of ['Gemini en panne', 'PDF abîmé', 'téléchargement refusé', 'téléchargement interrompu'] as const) for (const confirmee of [true, false]) {
+    it(`nouvelle version pas encore lisible (${cas}), fiche ${confirmee ? 'corrigée par moi' : 'rangée toute seule'} : l'ancienne reste avec son rangement et une mention, puis la nouvelle est lue`, async () => {
+      const { m, r, d } = mondeDrive();
+      d.journal = () => undefined;
+      const scan = cas === 'Gemini en panne';
+      m.geminiRepond = luParGemini;
+      m.ajouter('x', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 3), { md5: 'A', scan });
+      await r.verifier();
+      if (confirmee) m.store.set('x', { ...m.store.get('x')!, confirme: true, identification: corrige });
+      const avant = m.store.get('x')!;
+      expect(chapitres(m)).toEqual([confirmee ? 9 : 3]);
+
+      m.ajouter('x', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 4), { md5: 'B', scan });
+      const [ouvrir, tel] = [d.ouvrirPdf, d.telecharger];
+      if (scan) m.geminiRepond = null;
+      if (cas === 'PDF abîmé') d.ouvrirPdf = async () => { throw new Error('abîmé'); };
+      if (cas === 'téléchargement refusé') d.telecharger = async () => { throw new ErreurGoogle('definitive', 403, 'x'); };
+      if (cas === 'téléchargement interrompu') d.telecharger = async () => { throw new ErreurGoogle('passagere', 0, 'x'); };
+      for (let k = 0; k < 2; k++) await r.verifier();
+      const pendant = m.store.get('x')!;
+      expect(pendant).toEqual({ ...avant, raison: expect.stringMatching(/^nouvelle version pas encore lue \(déposée le 01\/01\/2027 01:00\) : ./) });
+      expect(chapitres(m)).toEqual([confirmee ? 9 : 3]);
+      const n = m.ecritures;
+      await r.verifier();
+      expect(m.ecritures).toBe(n); // rien de neuf : rien n'est réécrit
+
+      m.geminiRepond = luParGemini; d.ouvrirPdf = ouvrir; d.telecharger = tel;
+      await r.verifier();
+      const apres = m.store.get('x')!;
+      expect(apres).toMatchObject({ md5: 'B', confirme: false, statut: confirmee ? 'a-confirmer' : 'range', identification: { numero: confirmee ? 9 : 3 } });
+      expect(apres.pages).toHaveLength(avant.pages!.length + 1);
+      expect(apres.anciennes.map((v) => v.md5)).toEqual(['A']); // l'ancienne version, une seule fois
+    });
+  }
+  it('nouvelle version dont Gemini a déjà dit que la première page est illisible : jamais redemandée, sauf si le fichier change encore', async () => {
+    const { m, r, d } = mondeDrive();
+    m.geminiRepond = luParGemini;
+    m.ajouter('x', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 3), { md5: 'A', scan: true });
+    await r.verifier();
+    m.ajouter('x', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 4), { md5: 'B', scan: true });
+    const lire = d.lireCouvertureGemini;
+    let appels = 0;
+    d.lireCouvertureGemini = async () => { appels++; throw new ErreurGemini('invalide', 'x'); };
+    for (let k = 0; k < 3; k++) await r.verifier();
+    expect(appels).toBe(1);
+    expect(chapitres(m)).toEqual([3]);
+    m.ajouter('x', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 5), { md5: 'C', scan: true });
+    m.fichiers.get('x')!.f.modifie = '2027-01-03T09:00:00Z';
+    d.lireCouvertureGemini = lire;
+    await r.verifier();
+    expect(m.store.get('x')).toMatchObject({ md5: 'C', statut: 'range', raison: null });
+  });
+  it('l\'ancien fichier revient à la place de la nouvelle version : la mention disparaît', async () => {
+    const { m, r, d } = mondeDrive();
+    d.journal = () => undefined;
+    m.ajouter('x', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 3), { md5: 'A' });
+    await r.verifier();
+    const avant = m.store.get('x')!;
+    const ancien = m.fichiers.get('x')!;
+    m.ajouter('x', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 4), { md5: 'B' });
+    const ouvrir = d.ouvrirPdf;
+    d.ouvrirPdf = async () => { throw new Error('abîmé'); };
+    await r.verifier();
+    expect(m.store.get('x')!.raison).toMatch(/pas encore lue/);
+    m.fichiers.set('x', ancien);
+    d.ouvrirPdf = ouvrir;
+    await r.verifier();
+    expect(m.store.get('x')).toEqual(avant);
+  });
+
   it('doublons (même contenu sous deux noms ou deux identifiants) : un seul fichier lu et rangé, l\'autre marqué « doublon »', async () => {
     const { m, r } = mondeDrive();
     m.ajouter('t1', 'FC actu 4 transports membranaires pages 1 a 7.pdf', fichier(4, 7), { md5: 'MEME' });

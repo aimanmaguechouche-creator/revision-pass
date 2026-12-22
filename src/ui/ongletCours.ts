@@ -1,7 +1,7 @@
 // Onglet Cours (étape 5, sections 7.1 à 7.4) : liste des matières, page d'une matière (chapitres, vidéos à classer, fonds de schéma
 // en anatomie), page d'un chapitre (sommaire des parties, vidéos rattachées, raccourcis, fichiers d'origine) et lecteur PDF.
 // Tout texte venu du Drive, d'un PDF ou de moi s'affiche avec textContent, jamais comme du HTML (section 2.4).
-import { construireChapitres, sommaire, type Chapitre, type FichierSuivi } from '../domain/chapitres';
+import { construireChapitres, NOUVELLE_PAS_LUE, nouvellePasLue, sommaire, type Chapitre, type FichierSuivi } from '../domain/chapitres';
 import {
   aDesFonds, chapitresDe, dateCourte, fichiersDuChapitre, fondsDeMatiere, fondsDuChapitre, lienDrive, libelleEdition, nombreDeFonds, nomLisible, nomTelechargement,
   ouvrirChapitre, pageDePartie, premierePage, sectionsDeMatiere, videosDeMatiere,
@@ -26,7 +26,7 @@ const routeChapitre = (c: Chapitre): RouteCours => ({ vue: 'chapitre', matiere: 
 
 // Ce qui change l'affichage : sans changement, rien n'est redessiné (une saisie en cours n'est jamais interrompue).
 function signature(f: FichierSuivi[]): string {
-  return f.map((x) => [x.id, x.statut, x.genre, x.matiere, x.disparu, x.nomAffiche, x.rattache, x.md5, x.modifie, x.nom, x.identification?.numero, x.identification?.titre, x.identification?.partie.n, x.identification?.edition, x.pages?.length, x.couverture].join('|')).join('\n');
+  return f.map((x) => [x.id, x.statut, x.genre, x.matiere, x.disparu, x.nomAffiche, x.rattache, x.md5, x.modifie, x.nom, x.identification?.numero, x.identification?.titre, x.identification?.partie.n, x.identification?.edition, x.pages?.length, x.couverture, nouvellePasLue(x)].join('|')).join('\n');
 }
 
 export function ecranCours(route: RouteCours | undefined): EcranCours {
@@ -222,7 +222,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
         const b = h('button', { class: 'bouton petit', type: 'button', disabled: true, 'data-telecharger-fichier': f.id, 'aria-label': `Télécharger « ${f.nom} »` }, icone('Download', 15), 'Préparation…');
         b.addEventListener('click', () => { const fichier = pret.get(f.id); if (fichier) void partager(fichier); });
         const d = h('a', { class: 'bouton petit', href: lienDrive(f.drive), target: '_blank', rel: 'noopener noreferrer', 'data-ouvrir-drive-fichier': f.id }, icone('ExternalLink', 15), 'Ouvrir dans le Drive');
-        liste.append(h('li', {}, h('span', { class: 'fichier-nom' }, f.nom), b, d));
+        liste.append(h('li', {}, h('span', { class: 'fichier-nom' }, f.nom), nouvellePasLue(f) ? h('span', { class: 'mention', 'data-nouvelle-version': f.id }, NOUVELLE_PAS_LUE) : null, b, d));
         return b;
       });
       void (async () => {
@@ -282,8 +282,10 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
         lect = l;
         await l.ouvrir();
         if (!vivant) return;
-        if (pdf.ancienne || pdf.source === 'archive') {
-          l.element.prepend(h('p', { class: 'lecteur-note', 'data-note-lecteur': '' }, pdf.source === 'archive'
+        if (nouvellePasLue(f) || pdf.ancienne || pdf.source === 'archive') {
+          l.element.prepend(h('p', { class: 'lecteur-note', 'data-note-lecteur': '' }, nouvellePasLue(f)
+            ? 'Une nouvelle version est sur le Drive, pas encore lue par le site : tu lis l\'ancienne en attendant.'
+            : pdf.source === 'archive'
             ? 'Ce fichier n\'est plus sur le Drive : tu lis sa copie d\'archive.'
             : 'Hors ligne : tu lis la version gardée sur l\'iPad, elle a peut-être été mise à jour depuis.'));
         }
