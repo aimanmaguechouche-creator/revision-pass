@@ -85,6 +85,7 @@ export interface Travail {
   parties: number[];
   debut: number;
   anciennes?: string[]; // « Refaire les flashcards » : cartes à remplacer, gardées visibles jusqu'à la fin
+  manquantesAvant?: NotionManquante[]; // rendues si la réécriture est abandonnée
   erreur: { code: string; message: string; reprise: number | null } | null;
 }
 export interface Generation { id: string; matiere: IdMatiere; chapitre: number; faites: PageFaite[]; lectures: Record<string, LecturePage>; bilans: Bilan[]; manquantes: NotionManquante[]; travail: Travail | null }

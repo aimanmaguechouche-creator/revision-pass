@@ -74,7 +74,19 @@ export class Generateur {
   // « Refaire les flashcards » : tout le chapitre est réécrit. Les anciennes cartes restent visibles jusqu'à la fin, puis vont dans la
   // corbeille d'un seul bloc (voir `terminer`) ; celles que j'ai créées ou modifiées sont gardées.
   lotsRefaire(c: Chapitre): Lot[] {
-    return lotsAFaire(c, this.d.fichiers(), null);
+    return lotsAFaire(c, this.d.fichiers(), null).filter((l) => this.lisible(c, l.partie));
+  }
+  // Tous les fichiers d'une partie sont là et lus : sinon ses anciennes cartes partiraient sans être toutes réécrites.
+  private lisible(c: Chapitre | undefined, partie: number): boolean {
+    const l = c?.parties.filter((p) => p.n === partie) ?? [];
+    return l.length > 0 && l.every((p) => !!this.d.fichiers().find((f) => f.id === p.document)?.pages);
+  }
+  // « Refaire » arrêté par une erreur qui persiste : les nouvelles cartes incomplètes sont écartées, les actuelles restent.
+  async abandonner(id: string): Promise<void> {
+    const g = this.lire(id);
+    if (!g?.travail?.anciennes || this.enCours === id) return;
+    await this.maj(id, () => null, this.cartesDuChapitre(g).filter((c) => c.etat !== 'active').map((c) => ({ store: 'flashcards', put: ligne({ ...c, etat: 'archivee', raison: 'refaite puis abandonnée' }) })),
+      (x) => ({ ...x, faites: x.faites.map((y) => ({ ...y, ancienne: undefined })), manquantes: g.travail!.manquantesAvant ?? [] }));
   }
   async refaire(m: IdMatiere, n: number): Promise<void> {
     const c = this.d.chapitre(m, n);
@@ -86,7 +98,7 @@ export class Generateur {
     const anciennes = this.cartesDuChapitre(g).filter((x) => x.modifiee === null && parties.has(x.partie)).map((x) => x.id);
     await this.d.ecrire([{ store: 'generations', put: ligne({
       ...g, faites: g.faites.map((x) => (parties.has(x.partie) ? { ...x, ancienne: true } : x)), manquantes: g.manquantes.filter((x) => !parties.has(x.lot.partie)),
-      travail: { lots, total: lots.length, etape: 'cartes', essais: 0, appels: { 1: 0, 2: 0, 3: 0 }, cartes: 0, pages: 0, parties: [], debut: this.d.horloge(), anciennes, erreur: null },
+      travail: { lots, total: lots.length, etape: 'cartes', essais: 0, appels: { 1: 0, 2: 0, 3: 0 }, cartes: 0, pages: 0, parties: [], debut: this.d.horloge(), anciennes, manquantesAvant: g.manquantes, erreur: null },
     }) }]);
     void this.reprendre();
   }
@@ -168,10 +180,9 @@ export class Generateur {
       if (this.d.fichiers().find((x) => x.id === lot.fichier)?.md5 !== lot.md5) {
         const c = this.d.chapitre(g.matiere, g.chapitre);
         const parties = new Set(t.lots.map((l) => l.partie));
-        const lots = c ? this.lots(c).filter((l) => parties.has(l.partie)) : [];
+        const lots = c ? this.lots(c).filter((l) => parties.has(l.partie) && (!t.anciennes || this.lisible(c, l.partie))) : [];
         // « Refaire » : la fiche d'une partie a disparu entre-temps. Ses anciennes cartes restent, ses nouvelles (incomplètes) sont écartées.
-        const lisible = (n: number): boolean => !!c?.parties.some((y) => y.n === n && this.d.fichiers().find((z) => z.id === y.document)?.pages);
-        const perdues = new Set(t.anciennes ? [...parties].filter((n) => !lisible(n)) : []);
+        const perdues = new Set(t.anciennes ? [...parties].filter((n) => !this.lisible(c, n)) : []);
         await this.maj(id, (x) => ({ ...x, lots, etape: 'cartes', essais: 0 }),
           this.cartesDuChapitre(g).filter((x) => perdues.has(x.partie) && x.etat !== 'active').map((x) => ({ store: 'flashcards', put: ligne({ ...x, etat: 'archivee', raison: 'fiche disparue' }) })),
           (x) => ({ ...x, faites: x.faites.map((y) => (perdues.has(y.partie) ? { ...y, ancienne: undefined } : y)) }));
@@ -396,6 +407,11 @@ export class Generateur {
     // « Refaire » : les nouvelles cartes deviennent visibles et les anciennes partent dans la corbeille, dans le même bloc. Une ancienne
     // carte reste si sa partie n'a reçu aucune nouvelle carte, ou si elle est la seule à couvrir une notion à étoiles.
     const manque = new Set(g.manquantes.map((x) => x.cle));
+    if (t.anciennes) {
+      // Notion portée seulement par une nouvelle carte écartée (fiche disparue en route) : plus couverte non plus.
+      const couvertes = new Set([...nouvelles, ...duChapitre].flatMap((c) => c.notions));
+      for (const c of this.d.cartes()) if (c.etat === 'archivee' && c.matiere === g.matiere && c.chapitre === g.chapitre && c.creee >= t.debut) c.notions.filter((n) => !couvertes.has(n)).forEach((n) => manque.add(n));
+    }
     const refaites = new Set(nouvelles.map((c) => c.partie));
     let remplacees = 0;
     for (const c of this.d.cartes().filter(this.aRemplacer(g))) {

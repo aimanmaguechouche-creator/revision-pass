@@ -238,9 +238,9 @@ a.bouton { display: inline-block; text-decoration: none; }
 /* Flashcards (étape 9) */
 .bloc-flashcards { margin: 14px 0 18px; }
 .bloc-flashcards progress { width: 100%; max-width: 480px; accent-color: var(--accent); }
-.lecteur-chapitre { display: inline-flex; align-items: center; gap: 8px; flex: none; }
-.confirmation { background: var(--bloc); border: 1px solid var(--bordure); border-radius: 12px; padding: 12px 16px; margin: 10px 0; }
-.confirmation p { margin: 0 0 8px; }
+a.lecteur-chapitre { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.refaire { background: var(--bloc); border: 1px solid var(--bordure); border-radius: 12px; padding: 12px 16px; margin: 10px 0; }
+.refaire p { margin: 0 0 8px; }
 .lien { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 .liste-manquantes { margin: 6px 0; padding-left: 18px; font-size: 14px; }
 .curseur-ligne { display: inline-flex; align-items: center; gap: 12px; }

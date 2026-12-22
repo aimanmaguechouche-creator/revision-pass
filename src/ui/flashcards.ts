@@ -48,7 +48,9 @@ export function blocFlashcards(c: Chapitre): Bloc {
       return [
         h('p', { class: `message${attente ? '' : ' alerte-texte'}`, role: 'status', 'data-erreur-generation': t.erreur.code }, attente && /^Quota/.test(t.erreur.message)
           ? `Quota Gemini du jour atteint, reprise ${texteReprise(t.erreur.reprise!, Date.now())}. Ce qui est déjà fait est gardé.` : t.erreur.message),
-        h('div', { class: 'actions' }, bouton('Réessayer', () => generateur.reprendre(true), '', { 'data-reessayer-generation': '' })),
+        h('div', { class: 'actions' }, bouton('Réessayer', () => generateur.reprendre(true), '', { 'data-reessayer-generation': '' }),
+          t.anciennes ? bouton('Garder les cartes actuelles', () => generateur.abandonner(g.id), '', { 'data-abandonner': '' }) : null),
+        ...(t.anciennes ? [h('p', { class: 'detail' }, 'Tes cartes actuelles sont toujours là. « Garder les cartes actuelles » arrête la réécriture.')] : []),
       ];
     }
     const fait = t.total - t.lots.length;
@@ -68,7 +70,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
     if (!confirmer) return [h('div', { class: 'actions' }, bouton('Refaire les flashcards', () => { confirmer = true; dessiner(); }, '', { 'data-refaire': '', disabled: !possible }),
       possible ? null : h('span', { class: 'detail' }, etatCours().aCle ? 'Possible quand la sauvegarde sera prête (icône de nuage en bas à droite).' : 'Il faut d\'abord ta clé Gemini (Réglages > Compte et Gemini).'))];
     const fin = (): void => { confirmer = false; dessiner(); };
-    return [h('div', { class: 'confirmation', role: 'group', 'aria-label': 'Refaire les flashcards', 'data-confirmer-refaire': '' },
+    return [h('div', { class: 'refaire', role: 'group', 'aria-label': 'Refaire les flashcards', 'data-confirmer-refaire': '' },
       h('p', {}, h('strong', {}, 'Refaire toutes les flashcards de ce chapitre ?')),
       h('p', { class: 'detail' }, `Gemini réécrit les cartes à partir de la fiche (environ ${lots * (etatFlashcards().relecture ? 2 : 1)} appels). Tes cartes actuelles restent en place jusqu'à ce que les nouvelles soient prêtes, puis vont dans la corbeille pendant 30 jours. Les cartes que tu as créées ou modifiées sont gardées.`),
       h('div', { class: 'actions' }, bouton('Confirmer', async () => { confirmer = false; await generateur.refaire(c.matiere, c.numero); }, 'accent', { 'data-refaire-oui': '', disabled: !possible }), bouton('Annuler', fin, '', { 'data-refaire-non': '' })))];
