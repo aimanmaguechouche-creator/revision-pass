@@ -86,3 +86,47 @@ describe('restaurer une copie sur un appareil en retard', () => {
     expect(dansUneCopie(m, 'travailA')).toBe(true);
   });
 });
+
+describe('conflit : l\'écran promet une copie de sécurité des deux versions', () => {
+  // B a envoyé « travailB », puis son envoi suivant est coupé après « contenu » : la série du Drive est incomplète.
+  async function coupe(): Promise<Awaited<ReturnType<typeof deux>>> {
+    const x = await deux();
+    await agir(x.b, [{ store: 'flashcards', put: { id: 'carteB' } }]);
+    let n = 0;
+    x.b.fetchHook = async (_u, i, suite) => { if (i?.method && i.method !== 'GET' && ++n > 1) throw new TypeError('coupé'); return suite(); };
+    await x.b.sauv.envoyerMaintenant();
+    await agir(x.a, reponse('travailA'));
+    return x;
+  }
+  const jusquAuConflit = async (c: Contexte): Promise<void> => { for (let k = 0; k < 5 && c.sauv.phase !== 'conflit' && !/pas encore pu être faite/.test(c.sauv.message); k++) await c.sauv.reprendre(); };
+  it('envoi de l\'autre appareil coupé en route : la version du Drive a bien sa copie, et garder cet appareil n\'efface rien pour de bon', async () => {
+    const { m, a } = await coupe();
+    await jusquAuConflit(a);
+    expect(a.sauv.phase).toBe('conflit');
+    expect((await securites(a)).map((x) => /Version Drive/.test(x)).sort()).toEqual([false, true]);
+    expect(dansUneCopie(m, 'travailB')).toBe(true);
+    expect(dansUneCopie(m, 'travailA')).toBe(true);
+    await a.sauv.resoudreConflit('local');
+    for (let k = 0; k < 4 && a.sauv.enAttente; k++) await a.sauv.reprendre(); // l'autre appareil a encore le temps de finir son envoi
+    expect(surLeDrive(m, 'travailA')).toBe(true);
+    const drive = (await a.sauv.listerCopies()).find((x) => /Version Drive/.test(x.nom))!;
+    expect((await a.sauv.apercuCopie(drive.id))?.comptes.reponses).toBe(10); // relue : elle contient « travailB »
+  });
+  for (const panne of ['refus', 'réseau'] as const) it(`copie impossible (${panne}) : pas de choix proposé, rien d'écrasé, l'écran le dit ; le choix vient ensuite`, async () => {
+    const { m, a } = await coupe();
+    if (panne === 'refus') refuserCopies(m, (nom) => /résolution du conflit/.test(nom));
+    else m.drive.avant.push((r) => (r.methode === 'POST' ? 'reseau' : undefined));
+    await jusquAuConflit(a);
+    expect(a.sauv.phase).not.toBe('conflit');
+    expect(a.sauv.message).toMatch(/copie de sécurité n'a pas encore pu être faite.*rien n'est écrasé/);
+    expect(await ids(a, 'reponses')).toContain('travailA');
+    expect(surLeDrive(m, 'travailB')).toBe(true);
+    m.drive.avant = [];
+    if (a.sauv.blocage) await a.sauv.reessayer();
+    a.sauv.message = '';
+    await jusquAuConflit(a);
+    expect(a.sauv.phase).toBe('conflit');
+    expect(a.sauv.message).toBe('');
+    expect(dansUneCopie(m, 'travailB')).toBe(true);
+  });
+});

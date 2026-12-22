@@ -501,10 +501,19 @@ export class Sauvegarde {
 
   private async signalerConflit(t: Trouve): Promise<void> {
     // Jamais de fusion silencieuse : d'abord une copie de sécurité des DEUX versions sur Drive, puis le choix.
-    const donnees = await this.lireSauvegardeDrive(t);
+    // Même si l'envoi de l'autre appareil a été coupé en route : les fichiers présents sont copiés tels quels (audit du 22/12/2026, n° 6).
     const snap = await this.d.base.instantane();
-    if (t.serie.complete) await this.copieCoteDrive('securite', t, 'Version Drive avant résolution du conflit');
-    await this.copieDepuisLocal('securite', snap, 'Version de cet appareil avant résolution du conflit');
+    let donnees: DonneesLues;
+    try {
+      donnees = await this.lireSauvegardeDrive(t);
+      await this.copieCoteDrive('securite', t, 'Version Drive avant résolution du conflit');
+      await this.copieDepuisLocal('securite', snap, 'Version de cet appareil avant résolution du conflit');
+    } catch (e) {
+      this.message = 'Deux versions de tes données existent (cet appareil et le Drive), mais leur copie de sécurité n\'a pas encore pu être faite : tant qu\'elle n\'est pas faite, rien n\'est écrasé, ni ici ni sur le Drive.';
+      this.planifierRelance();
+      throw e;
+    }
+    this.message = '';
     this.conflit = { local: await this.apercuLocal(), drive: this.apercu(donnees, t), donnees, trouve: t, revLocale: snap.meta.revisionLocale };
     this.phase = 'conflit';
   }
