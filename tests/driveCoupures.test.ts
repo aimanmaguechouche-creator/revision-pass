@@ -66,6 +66,12 @@ describe('client Drive seul', () => {
     return { d, c: new ClientDrive({ jeton: () => 'j', dormir, fetch: (u, i) => crochet(String(u), i, () => d.fetch(u, i)) }, 'stable') };
   }
 
+  it('quota : celui d\'un seul fichier (trop téléchargé) est distingué de la limite de demandes, qui touche tout le monde', async () => {
+    for (const [raison, seul] of [['downloadQuotaExceeded', true], ['userRateLimitExceeded', false], ['rateLimitExceeded', false]] as const) {
+      const { c } = client(async () => new Response(JSON.stringify({ error: { code: 403, errors: [{ reason: raison }] } }), { status: 403 }));
+      await expect(c.telecharger('x')).rejects.toMatchObject({ classe: 'passagere', statut: 403, fichierSeul: seul });
+    }
+  });
   it('réponse figée en route : coupée par le délai, puis réessayée', async () => {
     vi.useFakeTimers();
     let n = 0;

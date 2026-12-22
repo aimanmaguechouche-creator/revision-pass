@@ -37,7 +37,7 @@ let noteModeles = ''; // ce que le site a fait tout seul pour retrouver les mod√
 const ecouteurs = new Set<() => void>();
 const notifier = (): void => ecouteurs.forEach((f) => f());
 export const surChangementCours = (f: () => void): (() => void) => { ecouteurs.add(f); return () => ecouteurs.delete(f); };
-export const etatCours = () => ({ reglagesGemini, reglagesMatieres, usage, aCle: !!cles.normale, aSecours: !!cles.secours, modelesDispo, fichiersSuivis, derniereVerification, charge, erreurCharge, noteModeles, progres: rangement.progres, disparusEnMasse: rangement.disparusEnMasse.length, fileGemini: gemini.enAttente });
+export const etatCours = () => ({ reglagesGemini, reglagesMatieres, usage, aCle: !!cles.normale, aSecours: !!cles.secours, modelesDispo, fichiersSuivis, derniereVerification, charge, erreurCharge, noteModeles, progres: rangement.progres, disparusEnMasse: rangement.disparusEnMasse.length, laisses: rangement.laisses, fileGemini: gemini.enAttente });
 
 const valeur = async (id: string): Promise<unknown> => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur;
 const lireMatieres = (v: unknown): ReglagesMatieres => { const m = v as Partial<ReglagesMatieres> | undefined; return { associations: m?.associations ?? {}, imports: m?.imports ?? {} }; };
@@ -280,6 +280,7 @@ export async function placeArchive(): Promise<{ fichiers: number; octets: number
 export const rangement = new Rangement({
   lister: lireLeDrive,
   telecharger: (id) => driveClient.telecharger(id, 60_000),
+  sonder: (id) => driveClient.lireMeta(id),
   ouvrirPdf: ouvrirPdfPourLecture,
   lireCouvertureGemini: (j, n) => lireCouvertureParGemini(j, n),
   lireTout: async () => fichiersSuivis.map((f) => structuredClone(f)),

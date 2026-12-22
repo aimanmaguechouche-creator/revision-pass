@@ -97,6 +97,7 @@ function mondeDrive() {
   const m = {
     fichiers, store, telecharges: [] as string[], ecritures: 0, alertes: [] as string[], archives: [] as string[], gemini: [] as number[],
     listeEnPanne: null as null | Error,
+    sondes: 0, sondeEnPanne: null as null | Error,
     geminiRepond: null as null | ((n: number) => Couverture),
     ajouter(id: string, nom: string, pages: { lignes: string[]; images: number }[], o: { chemin?: string; md5?: string; filigrane?: boolean; scan?: boolean } = {}) {
       const octets = creerPdf(pages.map((p, i) => ({ lignes: o.scan && i === 0 ? [] : p.lignes, image: o.filigrane || p.images > 1 || (o.scan && i === 0) })));
@@ -106,6 +107,7 @@ function mondeDrive() {
   const d: DepsRangement = {
     lister: async () => { if (m.listeEnPanne) throw m.listeEnPanne; return { fichiers: [...fichiers.values()].map((x) => x.f), noms: { R: 'Drive PASS 2026/2027' } }; },
     telecharger: async (id) => { m.telecharges.push(id); return fichiers.get(id)!.octets; },
+    sonder: async () => { m.sondes++; if (m.sondeEnPanne) throw m.sondeEnPanne; },
     ouvrirPdf: async (octets) => {
       const tache = getDocument({ data: octets.slice(), standardFontDataUrl: polices });
       const doc = await tache.promise;
@@ -683,5 +685,82 @@ describe('vérification du Drive et rangement des fiches', () => {
     (r as unknown as { d: DepsRangement }).d.journal = (s) => j.push(s);
     await r.verifier();
     expect(m.store.get('b')).toMatchObject({ statut: 'signale', raison: 'PDF illisible' });
+  });
+});
+
+// Audit du 22/12/2026, n° 12 : un fichier que Google ne donne pas ne bloque plus les suivants ; une panne qui touche tout le monde arrête tout.
+describe('un fichier en panne', () => {
+  const PANNE = (statut = 500) => new ErreurGoogle('passagere', statut, 'x');
+  const NOMS = ['a', 'b', 'c', 'd', 'e', 'f'];
+  function monde(enPanne: Record<string, Error>, apres?: (id: string) => void) {
+    const x = mondeDrive();
+    NOMS.forEach((id, i) => x.m.ajouter(id, `FC actu ${i + 1} - Chapitre fictif.pdf`, fichier(i + 1, 2)));
+    const donner = x.d.telecharger;
+    x.d.journal = () => undefined;
+    x.d.telecharger = async (id) => { const o = await donner(id); apres?.(id); if (enPanne[id]) throw enPanne[id]; return o; };
+    return { ...x, enPanne, ranges: () => NOMS.filter((id) => x.m.store.get(id)?.statut === 'range') };
+  }
+  it('les suivants sont lus, il est repris à la fin, et l\'écran dit lequel reste', async () => {
+    const { m, r, ranges, enPanne } = monde({ b: PANNE() });
+    expect(await r.verifier()).toBe('passagere'); // la vérification sera refaite pour lui
+    expect(ranges()).toEqual(['a', 'c', 'd', 'e', 'f']);
+    expect(m.telecharges).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'b']);
+    expect(r.laisses).toEqual(['FC actu 2 - Chapitre fictif.pdf']);
+    // Vérification suivante : lui seul, jamais les autres.
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect(m.telecharges).toEqual(['b']);
+    delete enPanne.b;
+    expect(await r.verifier()).toBe('fait');
+    expect([ranges(), r.laisses]).toEqual([NOMS, []]);
+  });
+  it('panne de courte durée : le fichier est lu dès la reprise, à la fin de la même vérification', async () => {
+    const pannes: Record<string, Error> = { b: PANNE(0) };
+    const { r, ranges } = monde(pannes, (id) => { if (id === 'f') delete pannes.b; });
+    expect(await r.verifier()).toBe('fait');
+    expect([ranges(), r.laisses]).toEqual([NOMS, []]);
+  });
+  for (const [nom, panne, sonde] of [
+    ['réseau coupé', PANNE(0), PANNE(0)], ['Google en panne', PANNE(503), PANNE(503)],
+    ['session expirée', new ErreurGoogle('session', 401, 'x'), null], ['limite de demandes (429)', PANNE(429), null], ['limite de demandes (403)', PANNE(403), null],
+    ['session expirée pendant l\'essai', PANNE(0), new ErreurGoogle('session', 401, 'x')],
+  ] as const) it(`${nom} : tout s'arrête au premier fichier`, async () => {
+    const x = monde(Object.fromEntries(NOMS.slice(1).map((id) => [id, panne])));
+    x.m.sondeEnPanne = sonde;
+    let expirees = 0;
+    x.d.sessionExpiree = () => { expirees++; };
+    expect(await x.r.verifier()).toBe('passagere');
+    expect(x.m.telecharges).toEqual(['a', 'b']);
+    expect([x.ranges(), x.r.laisses, expirees]).toEqual([['a'], [], nom.startsWith('session') ? 1 : 0]);
+  });
+  it('fichier trop téléchargé (quota de ce fichier seul) : les suivants sont lus', async () => {
+    const { r, ranges } = monde({ b: Object.assign(PANNE(403), { fichierSeul: true }) });
+    await r.verifier();
+    expect(ranges()).toEqual(['a', 'c', 'd', 'e', 'f']);
+  });
+  it('aucun téléchargement ne passe alors que Google répond : arrêt après trois, et ceux-là passent en dernier la fois suivante', async () => {
+    const { m, r, ranges } = monde({ a: PANNE(), b: PANNE(), c: PANNE() });
+    expect(await r.verifier()).toBe('passagere');
+    expect(m.telecharges).toEqual(['a', 'b', 'c']);
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect(m.telecharges.slice(0, 3)).toEqual(['d', 'e', 'f']);
+    expect(ranges()).toEqual(['d', 'e', 'f']);
+  });
+  it('copies d\'archive en attente : panne générale, arrêt à la première ; fichier seul en panne, les suivantes sont faites', async () => {
+    const { m, d, r, enPanne } = monde({});
+    const archiver = d.archiver!;
+    d.archiver = async () => { throw PANNE(); };
+    await r.verifier();
+    d.archiver = archiver;
+    Object.assign(enPanne, Object.fromEntries(NOMS.map((id) => [id, PANNE(0)])));
+    m.sondeEnPanne = PANNE(0);
+    m.telecharges.length = 0;
+    expect(await r.verifier()).toBe('passagere');
+    expect(m.telecharges).toEqual(['a']);
+    for (const id of NOMS.slice(1)) delete enPanne[id];
+    m.sondeEnPanne = null;
+    await r.verifier();
+    expect(m.archives).toEqual(['b', 'c', 'd', 'e', 'f']);
   });
 });

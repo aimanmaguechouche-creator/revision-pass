@@ -101,7 +101,7 @@ export class ClientDrive {
       const classe = classerErreur(statut, raison);
       if (classe === 'session') throw new ErreurGoogle('session', statut, 'Session Google expirée.');
       if (classe === 'definitive') throw Object.assign(new ErreurGoogle('definitive', statut, `Google a refusé la demande (code ${statut}).`), { introuvable: statut === 404 });
-      if (essai + 1 >= essais) throw new ErreurGoogle('passagere', statut, 'Google ne répond pas pour l\'instant.');
+      if (essai + 1 >= essais) throw Object.assign(new ErreurGoogle('passagere', statut, 'Google ne répond pas pour l\'instant.'), { fichierSeul: /downloadQuotaExceeded/i.test(raison) }); // trop téléchargé : ce fichier seulement
       await this.d.dormir(attenteAvantEssai(essai));
     }
   }

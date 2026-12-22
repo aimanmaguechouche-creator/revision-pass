@@ -25,12 +25,14 @@ export const REGLES = 5;
 const aTitreAvecLegende = (s: FichierSuivi): boolean => !!s.identification?.titre && sansLegende(s.identification.titre) !== s.identification.titre;
 const aRelire = (s: FichierSuivi): boolean => (s.regles ?? 1) < (s.statut === 'a-confirmer' ? 4 : 3) || ((s.regles ?? 1) < 5 && aTitreAvecLegende(s));
 export type Resultat = 'fait' | 'passagere'; // « passagère » : réseau, jeton expiré… la vérification sera refaite
+type ResultatFichier = Resultat | 'panne'; // « panne » : ce fichier seulement ; « passagère » : tout le monde, la vérification s'arrête
 // Fichiers lus par Gemini avant le 20/12/2026 : sa réponse n'était gardée que sous forme d'identification.
 const couvDepuisIdentification = (i: Identification | null): Couverture | null => i && { reconnue: true, matiere: null, numero: i.numero, titre: i.titre, edition: i.edition, partie: { ...i.partie }, plages: [...i.plages], actualisation: false };
 export interface PdfOuvert { pages: PageBrute[]; jpeg: (n: number) => Promise<Uint8Array>; fermer: () => Promise<void> }
 export interface DepsRangement {
   lister: () => Promise<{ fichiers: FichierDrive[]; noms: Record<string, string> }>;
   telecharger: (idDrive: string) => Promise<Uint8Array>;
+  sonder: (idDrive: string) => Promise<unknown>; // petite demande sur un fichier : Google répond-il ?
   ouvrirPdf: (octets: Uint8Array) => Promise<PdfOuvert>;
   lireCouvertureGemini: (jpeg: Uint8Array, nbPages: number) => Promise<{ couverture: Couverture; modele: string }>;
   lireTout: () => Promise<FichierSuivi[]>;
@@ -61,6 +63,10 @@ export class Rangement {
   // Plus de 10 fichiers disparus d'un coup : la vérification s'arrête et attend ma réponse (section 6.4 ; audit du 22/12/2026, n° 9).
   disparusEnMasse: string[] = [];
   private acceptes = new Set<string>();
+  // Un fichier que Google ne donne pas alors qu'il répond pour le reste est laissé de côté, repris à la fin, puis en dernier à la vérification
+  // suivante : il ne bloque jamais les autres (audit du 22/12/2026, n° 12). `laisses` : les noms de ceux qui restent, pour l'écran.
+  laisses: string[] = [];
+  private enPanne = new Set<string>();
   private enCours: Promise<Resultat> | null = null;
   constructor(private d: DepsRangement, private surProgres: () => void = () => undefined) {}
 
@@ -108,7 +114,23 @@ export class Rangement {
     this.surProgres();
   }
 
+  // La panne touche-t-elle tout le monde (réseau, session, limite de demandes) ? Dans le doute, une petite demande à Google le dit.
+  private async panneGenerale(e: unknown, id: string): Promise<boolean> {
+    if (e instanceof ErreurGoogle) {
+      if (e.classe !== 'passagere') return e.classe === 'session';
+      if (e.statut === 429 || (e.statut === 403 && !(e as { fichierSeul?: boolean }).fichierSeul)) return true;
+    }
+    try {
+      await this.d.sonder(id);
+      return false;
+    } catch (e2) {
+      if (e2 instanceof ErreurGoogle && e2.classe === 'session') this.d.sessionExpiree();
+      return !(e2 instanceof ErreurGoogle && e2.classe === 'definitive'); // un refus est une réponse : Google est là
+    }
+  }
+
   private async verifierVraiment(): Promise<Resultat> {
+    this.laisses = [];
     this.etape({ phase: 'liste', faits: 0, total: 0, nom: '' });
     let lu: { fichiers: FichierDrive[]; noms: Record<string, string> };
     try {
@@ -170,10 +192,32 @@ export class Rangement {
     const sansArchive = this.d.archiver ? stockes.filter((s) => s.disparu === null && vus.has(s.drive) && !s.archive && (s.statut === 'range' || s.statut === 'a-confirmer')
       && !candidats.some((c) => c.ancien?.id === s.id)) : [];
     this.etape({ phase: 'fichiers', faits: 0, total: candidats.length + sansArchive.length });
-    for (const [i, c] of candidats.entries()) {
-      this.etape({ faits: i, nom: c.f.nom });
+    const lire = async (c: (typeof candidats)[number]): Promise<ResultatFichier> => {
+      this.etape({ nom: c.f.nom });
       const r = await this.unFichier(c.f, c.ancien, nomRacine(c.f.racine));
+      if (r === 'fait') this.enPanne.delete(c.f.id);
+      if (r === 'panne') this.enPanne.add(c.f.id);
+      return r;
+    };
+    const ordre = [...candidats.filter((c) => !this.enPanne.has(c.f.id)), ...candidats.filter((c) => this.enPanne.has(c.f.id))];
+    let rates: typeof candidats = [];
+    let deSuite = 0;
+    for (const [i, c] of ordre.entries()) {
+      this.etape({ faits: i });
+      const r = await lire(c);
       if (r === 'passagere') return 'passagere';
+      if (r === 'fait') { deSuite = 0; continue; }
+      rates.push(c);
+      if (++deSuite === 3) return 'passagere'; // plus rien ne se télécharge, même si Google répond : inutile d'essayer chaque fichier
+    }
+    if (rates.length < ordre.length) {
+      const restent: typeof candidats = [];
+      for (const c of rates) {
+        const r = await lire(c);
+        if (r === 'passagere') return 'passagere';
+        if (r === 'panne') restent.push(c);
+      }
+      rates = restent;
     }
     for (const [i, s] of sansArchive.entries()) {
       this.etape({ faits: candidats.length + i, nom: s.nom });
@@ -187,9 +231,11 @@ export class Rangement {
       } catch (e) {
         if (e instanceof ErreurGoogle && e.classe === 'session') { this.d.sessionExpiree(); return 'passagere'; }
         this.d.journal('archive des cours', e);
+        if (await this.panneGenerale(e, f.id)) return 'passagere';
       }
     }
-    return 'fait';
+    this.laisses = rates.map((c) => c.f.nom);
+    return rates.length ? 'passagere' : 'fait';
   }
 
   // Compare la liste du Drive à celle du site, et enregistre les disparitions, les retours et les déplacements. `null` : rien n'est modifié.
@@ -242,7 +288,7 @@ export class Rangement {
 
   // Un fichier de la liste, à partir de ce qui est enregistré maintenant (`vu` : au début de la vérification). Si je décide quelque chose
   // pendant sa lecture, il est repris une fois avec ma décision.
-  private async unFichier(f: FichierDrive, vu: FichierSuivi | null, nomRacine: string): Promise<Resultat> {
+  private async unFichier(f: FichierDrive, vu: FichierSuivi | null, nomRacine: string): Promise<ResultatFichier> {
     let depart = vu;
     for (let essai = 0; essai < 3; essai++) {
       const a = await this.actuel(f, vu);
@@ -266,7 +312,7 @@ export class Rangement {
   }
 
   // Un fichier : classé, lu si besoin, identifié, archivé, puis écrit en un bloc.
-  private async traiter(f: FichierDrive, ancien: FichierSuivi | null, nomRacine: string): Promise<Resultat | 'change'> {
+  private async traiter(f: FichierDrive, ancien: FichierSuivi | null, nomRacine: string): Promise<ResultatFichier | 'change'> {
     const cls = classer(f, nomRacine, this.d.reglages());
     const nouvelleVersion = !!ancien && !memeContenu(ancien, f);
     const r = this.base(f, ancien);
@@ -307,7 +353,7 @@ export class Rangement {
       if (e instanceof ErreurGoogle && e.classe === 'session') this.d.sessionExpiree();
       else this.d.journal('téléchargement d\'une fiche', e);
       if (remplace) await garderVersion('téléchargement interrompu');
-      return 'passagere';
+      return (await this.panneGenerale(e, f.id)) ? 'passagere' : 'panne';
     }
     let pdf: PdfOuvert;
     try {
