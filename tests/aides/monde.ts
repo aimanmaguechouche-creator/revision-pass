@@ -79,3 +79,13 @@ export async function ids(c: Contexte, magasin: string): Promise<string[]> {
   return (await c.base.lireTout(magasin)).map((x) => String(x.id)).sort();
 }
 export const nonGet = (d: FauxDrive, depuis = 0): { methode: string; chemin: string }[] => d.journal.slice(depuis).filter((j) => j.methode !== 'GET');
+// Réponse dont la lecture s'arrête en route : coupée (`'coupe'`), ou figée sans jamais finir (`'fige'`, seul le délai du site peut la couper).
+export function reponseCoupee(genre: 'coupe' | 'fige' = 'coupe', init?: RequestInit): Response {
+  return new Response(new ReadableStream({
+    start(c) {
+      c.enqueue(new TextEncoder().encode('{"files":['));
+      if (genre === 'fige') init?.signal?.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')));
+    },
+    pull(c) { if (genre === 'coupe') c.error(new TypeError('Load failed')); },
+  }, { highWaterMark: 0 }), { status: 200 });
+}

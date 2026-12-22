@@ -236,6 +236,8 @@ async function archiver(f: FichierSuivi, octets: Uint8Array, canCopy: boolean | 
   const dossier = await dossierArchive('stable');
   if (!dossier) return null;
   const props: Proprietes = { ed: 'stable', type: 'archive', source: f.drive, ...(f.md5 ? { md5: f.md5 } : {}) };
+  const deja = f.md5 ? await driveClient.retrouver(nomArchive(f), dossier, props) : null; // copie faite, mais sa réponse avait été perdue
+  if (deja) return deja.id;
   if (canCopy !== false) {
     try {
       return (await driveClient.copier(f.drive, nomArchive(f), dossier, props)).id;

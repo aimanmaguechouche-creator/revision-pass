@@ -817,7 +817,10 @@ export class Sauvegarde {
       if (envoyees.has(sha) || !l.octets) continue;
       const octets = l.octets instanceof Blob ? new Uint8Array(await l.octets.arrayBuffer()) : new Uint8Array(l.octets as ArrayBuffer);
       const dossier = await this.dossierSousDossier('images', 'Images', 'dossier', ids, parent);
-      const recu = await this.d.drive.envoyer({ id: null, nom: `Révision PASS — image ${sha}.jpg`, parent: dossier, octets, mime: 'image/jpeg', props: { ed: this.d.espace.edition, type: 'image', empreinte: sha } });
+      const props: Proprietes = { ed: this.d.espace.edition, type: 'image', empreinte: sha };
+      const nom = `Révision PASS — image ${sha}.jpg`;
+      // Déjà arrivée lors d'un envoi coupé ensuite : jamais une seconde fois.
+      const recu = (await this.d.drive.retrouver(nom, dossier, props)) ?? (await this.d.drive.envoyer({ id: null, nom, parent: dossier, octets, mime: 'image/jpeg', props }));
       if (!(await this.verifier(octets, recu))) throw new ErreurSauvegarde('verification', 'Une image ajoutée n\'a pas été gardée telle quelle par Drive.');
       envoyees.add(sha);
     }
