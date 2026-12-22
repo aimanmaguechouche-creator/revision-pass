@@ -55,7 +55,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
       return laisses.length > 1 ? `Vérification faite, sauf ${laisses.length} fichiers que Google n'a pas donnés : ${noms}. Ils seront réessayés à la prochaine vérification.`
         : `Vérification faite, sauf un fichier que Google n'a pas donné : ${noms}. Il sera réessayé à la prochaine vérification.`;
     }
-    if (r === 'passagere') return jetonActuel() ? 'La vérification n\'a pas pu aller au bout (réseau ou Google) : rien n\'a été modifié, elle sera refaite.' : message;
+    if (r === 'passagere') return jetonActuel() ? 'La vérification n\'a pas pu aller au bout (réseau ou Google) : ce qui a déjà été lu est gardé, la suite sera refaite.' : message;
     return etatCours().disparusEnMasse ? 'Vérification arrêtée : beaucoup de fichiers ont disparu d\'un coup. Réponds plus bas, dans « Fichiers disparus du Drive suivi ».' : 'Vérification terminée.';
   };
   const dessiner = (): void => {

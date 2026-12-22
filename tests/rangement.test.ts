@@ -747,6 +747,17 @@ describe('un fichier en panne', () => {
     expect(m.telecharges.slice(0, 3)).toEqual(['d', 'e', 'f']);
     expect(ranges()).toEqual(['d', 'e', 'f']);
   });
+  it('trois fichiers en panne, seuls à vérifier : ils sont nommés à l\'écran, et le reste de la vérification se fait', async () => {
+    const { m, d, r, enPanne } = monde({});
+    const archiver = d.archiver!;
+    d.archiver = async (f, o, c) => { if (f.id === 'a') throw PANNE(); return archiver(f, o, c); };
+    await r.verifier();
+    d.archiver = archiver;
+    for (const id of ['x', 'y', 'z']) { m.ajouter(id, `FC actu ${id}.pdf`, fichier(9, 2)); enPanne[id] = PANNE(); }
+    expect(await r.verifier()).toBe('passagere');
+    expect(r.laisses).toEqual(['FC actu x.pdf', 'FC actu y.pdf', 'FC actu z.pdf']);
+    expect(m.archives).toContain('a');
+  });
   it('copies d\'archive en attente : panne générale, arrêt à la première ; fichier seul en panne, les suivantes sont faites', async () => {
     const { m, d, r, enPanne } = monde({});
     const archiver = d.archiver!;

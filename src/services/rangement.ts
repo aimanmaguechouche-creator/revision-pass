@@ -208,7 +208,7 @@ export class Rangement {
       if (r === 'passagere') return 'passagere';
       if (r === 'fait') { deSuite = 0; continue; }
       rates.push(c);
-      if (++deSuite === 3) return 'passagere'; // plus rien ne se télécharge, même si Google répond : inutile d'essayer chaque fichier
+      if (++deSuite >= 3 && i < ordre.length - 1) return 'passagere'; // plus rien ne se télécharge, même si Google répond : inutile d'essayer chaque fichier
     }
     if (rates.length < ordre.length) {
       const restent: typeof candidats = [];
