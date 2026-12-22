@@ -67,3 +67,28 @@ describe('lecture du Drive pendant l\'envoi de l\'autre appareil', () => {
     expect(await ids(b, 'reponses')).toContain('derniere');
   });
 });
+
+it('envoi lent mais toujours en cours : jamais pris pour celui d\'un appareil disparu', async () => {
+  const m = new Monde();
+  const a = m.contexte('A');
+  await agir(a, jeu(3));
+  await a.sauv.demarrer();
+  const b = m.contexte('B');
+  await b.sauv.demarrer();
+  await b.sauv.restaurerProposition();
+  await agir(a, [carte('c1'), reponse('derniere')]);
+  // Entre chaque fichier envoyé par A, B regarde deux fois le Drive.
+  a.fetchHook = async (_u, i, suite) => {
+    const r = await suite();
+    if (i?.method === 'PATCH' && a.sauv.meta!.revisionEnvoyee < a.sauv.meta!.revisionLocale) for (let k = 0; k < 2; k++) await b.sauv.reprendre();
+    return r;
+  };
+  await a.sauv.envoyerMaintenant();
+  a.fetchHook = null;
+  await b.sauv.reprendre();
+  expect(await ids(b, 'reponses')).toContain('derniere');
+  await agir(b, [reponse('deB')]);
+  await b.sauv.envoyerMaintenant();
+  await a.sauv.reprendre();
+  for (const c of [a, b]) expect(await ids(c, 'reponses')).toEqual(expect.arrayContaining(['derniere', 'deB']));
+});

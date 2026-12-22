@@ -249,10 +249,12 @@ export class Sauvegarde {
   }
 
   private attentesSerie = 0; // lectures de suite qui ont trouvé la même série incomplète d'un autre contexte
+  private serieAttendue = ''; // elle avance encore : l'autre appareil envoie lentement, il n'a pas disparu, et le compte repart de zéro
   private decision(t: Trouve, tables: Tables, m: Meta): Decision {
     // Un envoi coupé d'un contexte disparu (Safari a tout effacé) ne bloque pas pour toujours : après quelques essais, la série
     // coupée est lue telle quelle (contenu ou traits plus récents que la progression : sans danger, section 2.3), sauf si une
     // restauration a été coupée (marque `rst`), où seules les fichiers de la même restauration sont cohérents.
+    if (signature(t) !== this.serieAttendue) { this.serieAttendue = signature(t); this.attentesSerie = 0; }
     const abandonnee = this.attentesSerie >= 3 && FICHIERS.every((f) => !t.courants.choisis[f]?.props?.rst);
     const dec = this.decisionBrute(t, tables, m, abandonnee);
     this.attentesSerie = dec === 'attendre-serie' ? this.attentesSerie + 1 : 0;
