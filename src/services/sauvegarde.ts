@@ -60,6 +60,8 @@ interface Trouve {
   corbeille: boolean; // toutes les sauvegardes trouvées sont dans la corbeille de Drive
 }
 
+const BLOCAGE_CORBEILLE: Blocage = { code: 'dossier-corbeille', message: 'Le dossier de sauvegardes est dans la corbeille de Google Drive (Google l\'y garde 30 jours).', action: 'sortir-corbeille' };
+
 export class Sauvegarde {
   phase: Phase = 'demarrage';
   blocage: Blocage | null = null;
@@ -534,14 +536,11 @@ export class Sauvegarde {
     await this.enCours?.catch(() => undefined);
     const snap = await this.d.base.instantane();
     const trouve = await this.chercher(true);
-    if (!estVide(snap.tables)) {
-      const sansNouveaute = snap.meta.revisionLocale <= snap.meta.revisionEnvoyee;
-      if (sansNouveaute && trouve.serie.complete && !trouve.corbeille) await this.copieCoteDrive('securite', trouve, libelleSecurite);
-      else await this.copieDepuisLocal('securite', snap, libelleSecurite);
-    } else if (trouve.serie.complete && !trouve.corbeille) {
-      // Navigateur vide mais Drive plein : la restauration écrasera les fichiers du Drive, donc l'état du Drive est copié d'abord.
-      await this.copieCoteDrive('securite', trouve, libelleSecurite);
+    if (trouve.corbeille) {
+      if (this.phase === 'pret') this.fixerBlocage(BLOCAGE_CORBEILLE);
+      throw new ErreurSauvegarde('copie', 'Le dossier de sauvegardes est dans la corbeille de Google Drive : la copie de sécurité y serait aussi. Touche le nuage pour le sortir de la corbeille, puis recommence. Rien n\'a été changé.');
     }
+    await this.copierCeQuiSeraEcrase(snap, trouve, libelleSecurite);
     const rev = revisionApresRestauration(trouve.serie.revMax, snap.meta.revisionLocale, snap.meta.revisionEnvoyee);
     const vc = Math.max(snap.meta.versionContenu, d.contenu.version) + 1;
     const vt = Math.max(snap.meta.versionTraits, d.traits.version) + 1;
@@ -561,6 +560,16 @@ export class Sauvegarde {
     if (this.phase !== 'pret') { this.phase = 'pret'; this.notifier(); }
     this.d.apresRestauration?.();
     await this.envoyer({ forcer: true });
+  }
+  // La restauration écrase cet appareil ET le Drive : chacun est copié d'abord, sauf s'il est déjà tout entier dans l'autre copie. Une copie
+  // impossible lève une erreur : rien n'est alors écrasé (audit du 22/12/2026, n° 5).
+  private async copierCeQuiSeraEcrase(snap: { tables: Tables; meta: Meta }, t: Trouve, libelle: string): Promise<void> {
+    const { revisionLocale, revisionEnvoyee, ctx } = snap.meta;
+    const localEnAttente = !estVide(snap.tables) && (revisionLocale > revisionEnvoyee || !t.serie.complete); // pas (ou plus) entier sur le Drive
+    const driveDejaVu = t.serie.complete && t.serie.revMax === revisionEnvoyee; // le Drive n'a rien que cet appareil n'ait déjà
+    const debutDeCetAppareil = t.serie.contexteDeLaRevMax === ctx && FICHIERS.some((f) => !t.courants.choisis[f]); // son tout premier envoi, coupé
+    if (localEnAttente) await this.copieDepuisLocal('securite', snap, libelle);
+    if (t.serie.presents && !debutDeCetAppareil && !(localEnAttente && driveDejaVu)) await this.copieCoteDrive('securite', t, localEnAttente ? `${libelle} (version du Drive)` : libelle);
   }
   // Restauration, import ou copie des données stables : vrai, et la phrase `reussite`, seulement si les données ont été remplacées.
   private remplace = false;
@@ -694,7 +703,7 @@ export class Sauvegarde {
         // La sauvegarde Drive a disparu ou n'est plus lisible alors que ce navigateur est vide : jamais d'envoi, on repasse par le verrou.
         this.phase = 'attente-connexion'; this.notifier(); void this.ouverture(); return;
       }
-      if (trouve.corbeille) { this.fixerBlocage({ code: 'dossier-corbeille', message: 'Le dossier de sauvegardes est dans la corbeille de Google Drive (Google l\'y garde 30 jours).', action: 'sortir-corbeille' }); return; }
+      if (trouve.corbeille) { this.fixerBlocage(BLOCAGE_CORBEILLE); return; }
       if (m.revisionLocale <= m.revisionEnvoyee && !forcer) return; // rien en attente : on a seulement relu Drive
       // 3. instantané, contrôles, envoi
       const { tables, meta } = snap0;

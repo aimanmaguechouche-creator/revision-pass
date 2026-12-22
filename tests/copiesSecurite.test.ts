@@ -1,0 +1,88 @@
+// Copie de sécurité avant d'écraser quoi que ce soit (audit du 22/12/2026, n° 5 et 6) : ce que le Drive contient et que cet appareil n'a pas
+// est copié aussi. Si une copie promise ne peut pas être faite, rien n'est écrasé et l'écran le dit.
+import { gunzipSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { agir, ids, jeu, Monde, type Contexte } from './aides/monde';
+
+const dansUneCopie = (m: Monde, id: string): boolean => [...m.drive.fichiers.values()].some((f) => f.appProperties.ty === 'copie-fichier' && gunzipSync(f.contenu!).toString().includes(`"${id}"`));
+const surLeDrive = (m: Monde, id: string): boolean => m.drive.courants().some((f) => gunzipSync(f.contenu!).toString().includes(`"${id}"`));
+const reponse = (id: string) => [{ store: 'reponses', put: { id, question: 'q0' } }];
+const securites = async (c: Contexte): Promise<string[]> => (await c.sauv.listerCopies()).filter((x) => x.genre === 'securite').map((x) => x.nom);
+// Deux appareils à jour, une copie nommée « depart », puis l'autre appareil (B) envoie « travailB ».
+async function deux(): Promise<{ m: Monde; a: Contexte; b: Contexte; depart: string }> {
+  const m = new Monde();
+  const a = m.contexte('A');
+  await agir(a, jeu(3));
+  await a.sauv.demarrer();
+  const b = m.contexte('B');
+  await b.sauv.demarrer();
+  await b.sauv.restaurerProposition();
+  await a.sauv.creerCopieNommee('depart');
+  const depart = (await a.sauv.listerCopies()).find((x) => x.genre === 'nommee')!.id;
+  await agir(b, reponse('travailB'));
+  await b.sauv.envoyerMaintenant();
+  return { m, a, b, depart };
+}
+const refuserCopies = (m: Monde, quand: (nom: string) => boolean): void => void m.drive.avant.push((r) => (r.url.pathname.endsWith('/copy') || r.methode === 'POST') && r.corps.length && quand(new TextDecoder().decode(r.corps.slice(0, 400)))
+  ? new Response(JSON.stringify({ error: { code: 403, errors: [{ reason: 'cannotCopyFile' }] } }), { status: 403 }) : undefined);
+
+describe('restaurer une copie sur un appareil en retard', () => {
+  it('modifications non envoyées ici, envoi plus récent de l\'autre appareil : une copie de chacun', async () => {
+    const { m, a, b, depart } = await deux();
+    await agir(a, reponse('travailA')); // pas encore envoyée
+    expect(await a.sauv.restaurerCopie(depart)).toBe(true);
+    expect(dansUneCopie(m, 'travailA')).toBe(true);
+    expect(dansUneCopie(m, 'travailB')).toBe(true);
+    expect(await securites(a)).toHaveLength(2);
+    // Les deux copies se restaurent vraiment.
+    await b.sauv.reprendre();
+    const duDrive = (await b.sauv.listerCopies()).find((x) => /version du Drive/.test(x.nom))!;
+    expect(await b.sauv.restaurerCopie(duDrive.id)).toBe(true);
+    expect(await ids(b, 'reponses')).toContain('travailB');
+  });
+  it('envoi de l\'autre appareil coupé en route : ce qui est arrivé sur le Drive est copié aussi', async () => {
+    const { m, a, b, depart } = await deux();
+    await agir(b, [{ store: 'flashcards', put: { id: 'carteB' } }]);
+    let n = 0;
+    b.fetchHook = async (_u, i, suite) => { if (i?.method && i.method !== 'GET' && ++n > 1) throw new TypeError('coupé'); return suite(); }; // seul « contenu » arrive
+    await b.sauv.envoyerMaintenant();
+    expect(await a.sauv.restaurerCopie(depart)).toBe(true);
+    expect(dansUneCopie(m, 'travailB')).toBe(true);
+    expect(dansUneCopie(m, 'carteB')).toBe(true);
+  });
+  it('appareil seul, modifications non envoyées : une seule copie, celle de cet appareil', async () => {
+    const m = new Monde();
+    const a = m.contexte('A');
+    await agir(a, jeu(3));
+    await a.sauv.demarrer();
+    await a.sauv.creerCopieNommee('depart');
+    const depart = (await a.sauv.listerCopies()).find((x) => x.genre === 'nommee')!.id;
+    await agir(a, reponse('travailA'));
+    await a.sauv.restaurerCopie(depart);
+    expect(await securites(a)).toHaveLength(1);
+    expect(dansUneCopie(m, 'travailA')).toBe(true);
+  });
+  for (const laquelle of ['de cet appareil', 'du Drive'] as const) it(`copie ${laquelle} refusée par Google : rien n'est écrasé, ni ici ni sur le Drive, et l'écran le dit`, async () => {
+    const { m, a, depart } = await deux();
+    await agir(a, reponse('travailA'));
+    refuserCopies(m, (nom) => /Avant restauration/.test(nom) && /version du Drive/.test(nom) === (laquelle === 'du Drive'));
+    expect(await a.sauv.restaurerCopie(depart)).toBe(false);
+    expect(await ids(a, 'reponses')).toContain('travailA');
+    expect(surLeDrive(m, 'travailB')).toBe(true);
+    expect(a.sauv.message).toMatch(/Rien n'a été changé\.$/);
+  });
+  it('dossier de sauvegardes dans la corbeille de Drive : refusé (la copie y serait aussi), avec le bouton pour l\'en sortir', async () => {
+    const { m, a } = await deux();
+    await a.sauv.reprendre();
+    const texte = await a.sauv.exporterDonnees();
+    await agir(a, reponse('travailA'));
+    m.drive.parNom('Révision PASS — Sauvegardes')[0]!.trashed = true;
+    expect(await a.sauv.importerDonnees(texte)).toBe(false);
+    expect(await ids(a, 'reponses')).toContain('travailA');
+    expect(a.sauv.message).toMatch(/corbeille.*Rien n'a été changé\.$/);
+    expect(a.sauv.blocage?.action).toBe('sortir-corbeille');
+    await a.sauv.sortirDeLaCorbeille();
+    expect(await a.sauv.importerDonnees(texte)).toBe(true);
+    expect(dansUneCopie(m, 'travailA')).toBe(true);
+  });
+});
