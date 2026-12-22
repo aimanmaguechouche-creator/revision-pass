@@ -18,19 +18,20 @@ export const surChangementFichiers = (f: () => void): (() => void) => {
 };
 export const lireListe = () => ({ fichiers, etat, dossiersLus, derniere, erreur });
 
-export function ajouterDossier(lien: string): { ok: boolean; message: string } {
+export function ajouterDossier(lien: string): { ok: boolean; garde?: boolean; message: string } {
   const id = idDossierDepuisLien(lien);
   if (!id) return { ok: false, message: 'Ce lien n\'est pas celui d\'un dossier Google Drive. Ouvre le dossier dans Drive, touche « Partager » puis « Copier le lien », et colle-le ici.' };
   if (getReglagesGoogle().dossiers.some((d) => d.id === id)) return { ok: false, message: 'Ce dossier est déjà suivi.' };
-  modifierReglagesGoogle((r) => r.dossiers.push({ id, nom: null }));
+  const garde = modifierReglagesGoogle((r) => r.dossiers.push({ id, nom: null }));
   void actualiserListe();
-  return { ok: true, message: 'Dossier ajouté. La liste de ses fichiers se charge.' };
+  return { ok: true, garde, message: 'Dossier ajouté. La liste de ses fichiers se charge.' };
 }
-export function retirerDossier(id: string): void {
+export function retirerDossier(id: string): boolean {
   // Ne touche ni au Drive ni à rien d'enregistré : le dossier n'est simplement plus suivi.
-  modifierReglagesGoogle((r) => { r.dossiers = r.dossiers.filter((d) => d.id !== id); });
+  const garde = modifierReglagesGoogle((r) => { r.dossiers = r.dossiers.filter((d) => d.id !== id); });
   fichiers = fichiers.filter((f) => f.racine !== id);
   notifier();
+  return garde;
 }
 
 // Lecture complète du Drive suivi pour la vérification (section 6.4) : met aussi à jour la liste affichée. Lève une erreur si la

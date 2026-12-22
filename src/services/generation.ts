@@ -8,6 +8,7 @@ import {
 import {
   appliquerAvis, cleLecture, controler, couperLot, generationVide, lotsAFaire, notionsSansCarte, pageDeLaSource, paquetsDe, seRessemblent, verifierAvis, verifierCartes, verifierLecture,
   type Appels, type Avis, type Carte, type Formule, type Generation, type LecturePage, type Lot, type Profil, type Travail,
+  sansModele,
 } from '../domain/flashcards';
 import type { Niveau } from '../domain/gemini';
 import { matiere, type IdMatiere } from '../domain/matieres';
@@ -27,6 +28,7 @@ export interface DepsGeneration {
   profil: (m: IdMatiere, n: number) => Profil;
   relecture: () => boolean; // fonction facultative (section 13.1)
   peutTravailler: () => boolean;
+  modelesChoisis: () => boolean;
   horloge: () => number;
   nouvelId: () => string;
   journal: (contexte: string, e: unknown) => void;
@@ -128,7 +130,7 @@ export class Generateur {
       for (;;) {
         const pret = (g: Generation): boolean => {
           const e = g.travail?.erreur;
-          return !!g.travail && !passes.has(g.id) && (!e || forcer || e.code === 'reseau' || (e.code === 'attente' && (e.reprise ?? 0) <= this.d.horloge()));
+          return !!g.travail && !passes.has(g.id) && (!e || forcer || e.code === 'reseau' || (sansModele(e) && this.d.modelesChoisis()) || (e.code === 'attente' && (e.reprise ?? 0) <= this.d.horloge()));
         };
         const g = this.d.generations().filter(pret).sort((a, b) => a.travail!.debut - b.travail!.debut)[0];
         if (!g) break;
@@ -155,7 +157,7 @@ export class Generateur {
     if (!g?.travail) return;
     const code = e instanceof ErreurGemini ? e.code : (e as { code?: string } | null)?.code ?? 'interne';
     const passagere = ['hors-ligne', 'session', 'reseau', 'incomplet'].includes(code);
-    if (!passagere && code !== 'attente') this.d.journal('génération des flashcards', e);
+    if (!passagere && code !== 'attente' && code !== 'sans-modele') this.d.journal('génération des flashcards', e);
     const message = (e instanceof ErreurGemini ? MESSAGES[code] : undefined) ?? (code !== 'interne' && e instanceof Error ? e.message : 'La génération s\'est arrêtée sur une erreur. Ce qui est déjà fait est gardé : touche « Réessayer ».');
     const travail: Travail = { ...g.travail, erreur: { code: passagere ? 'reseau' : code, message, reprise: e instanceof ErreurGemini ? e.reprise : null } };
     await this.d.ecrire([{ store: 'generations', put: ligne({ ...g, travail }) }]).catch((x) => this.d.journal('génération des flashcards', x));

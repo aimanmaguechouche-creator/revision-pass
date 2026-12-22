@@ -5,12 +5,12 @@ import { CONSIGNE_COUVERTURE, SCHEMA_COUVERTURE } from '../domain/consignes';
 import { couvertureDepuisGemini, identifier, indicesDuNom, lireCouverture, type Couverture, type Identification } from '../domain/fiches';
 import { analyserPages, lecture, type InfoPage } from '../domain/pages';
 import { seuilReserve, type UsageGemini } from '../domain/gemini';
-import { avecPlafondTest, lireReglagesGemini, preselectionner, reglagesGeminiParDefaut, type ModeleDispo, type ReglagesGemini } from '../domain/modeles';
+import { avecPlafondTest, completer, lireReglagesGemini, preselectionner, reglagesGeminiParDefaut, type ModeleDispo, type ReglagesGemini } from '../domain/modeles';
 import { reglagesMatieresParDefaut, type ReglagesMatieres } from '../domain/rangement';
 import { apresTache, delaiAvantSoir, tachesAFaire } from '../domain/soir';
 import type { Proprietes } from '../domain/sauvegarde';
 import type { Op } from './base';
-import { base, enregistrer, sauvegarde, surRestauration } from './donnees';
+import { base, enregistrer, reglagesBase, sauvegarde, surRestauration } from './donnees';
 import { dormirVraiment, ErreurGoogle } from './drive';
 import { ClientDrive } from './driveSauvegarde';
 import { EDITION } from './espace';
@@ -30,24 +30,38 @@ let cles: { normale: string | null; secours: string | null } = { normale: null, 
 let modelesDispo: ModeleDispo[] = [];
 let fichiersSuivis: FichierSuivi[] = [];
 let derniereVerification: number | null = null;
-let charge = false;
+let charge = false; // tant que c'est faux, les réglages ci-dessus ne sont PAS les vrais : rien ne doit les montrer ni les enregistrer
+let erreurCharge = false;
+let modelesPerdus = false; // aucun modèle au moment de la lecture (si je les retire moi-même ensuite, le site n'y touche pas)
+let noteModeles = ''; // ce que le site a fait tout seul pour retrouver les modèles, dit dans la rubrique « Compte et Gemini »
 const ecouteurs = new Set<() => void>();
 const notifier = (): void => ecouteurs.forEach((f) => f());
 export const surChangementCours = (f: () => void): (() => void) => { ecouteurs.add(f); return () => ecouteurs.delete(f); };
-export const etatCours = () => ({ reglagesGemini, reglagesMatieres, usage, aCle: !!cles.normale, aSecours: !!cles.secours, modelesDispo, fichiersSuivis, derniereVerification, charge, progres: rangement.progres, fileGemini: gemini.enAttente });
+export const etatCours = () => ({ reglagesGemini, reglagesMatieres, usage, aCle: !!cles.normale, aSecours: !!cles.secours, modelesDispo, fichiersSuivis, derniereVerification, charge, erreurCharge, noteModeles, progres: rangement.progres, fileGemini: gemini.enAttente });
 
 const valeur = async (id: string): Promise<unknown> => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur;
-async function recharger(): Promise<void> {
-  reglagesGemini = lireReglagesGemini(await valeur('gemini'));
-  const m = (await valeur('matieres')) as Partial<ReglagesMatieres> | undefined;
-  reglagesMatieres = { associations: m?.associations ?? {}, imports: m?.imports ?? {} };
-  usage = ((await valeur('usage-gemini')) as UsageGemini | undefined) ?? null;
+const lireMatieres = (v: unknown): ReglagesMatieres => { const m = v as Partial<ReglagesMatieres> | undefined; return { associations: m?.associations ?? {}, imports: m?.imports ?? {} }; };
+const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
+  try {
+    reglagesGemini = lireReglagesGemini(await valeur('gemini'));
+    modelesPerdus = !reglagesGemini.classement.length;
+    reglagesMatieres = lireMatieres(await valeur('matieres'));
+    usage = ((await valeur('usage-gemini')) as UsageGemini | undefined) ?? null;
+    cles = await lireCles();
+    fichiersSuivis = (await base.lireTout('fichiers-drive')) as unknown as FichierSuivi[];
+    derniereVerification = (await base.lireMeta()).derniereVerification;
+    charge = true;
+    erreurCharge = false;
+  } catch (e) {
+    erreurCharge = true;
+    throw e;
+  } finally {
+    notifier();
+  }
+});
+async function lireCles(): Promise<typeof cles> {
   const s = (await base.lire('secrets', 'gemini')) as { normale?: string | null; secours?: string | null } | undefined;
-  cles = { normale: s?.normale ?? null, secours: s?.secours ?? null };
-  fichiersSuivis = (await base.lireTout('fichiers-drive')) as unknown as FichierSuivi[];
-  derniereVerification = (await base.lireMeta()).derniereVerification;
-  charge = true;
-  notifier();
+  return { normale: s?.normale ?? null, secours: s?.secours ?? null };
 }
 async function ecrire(ops: Op[]): Promise<void> {
   await enregistrer(ops);
@@ -63,35 +77,70 @@ async function ecrire(ops: Op[]): Promise<void> {
 export const modifierFichier = (f: FichierSuivi): Promise<void> => ecrire([{ store: 'fichiers-drive', put: f as unknown as Record<string, unknown> }]);
 
 // ---- réglages ------------------------------------------------------------------------------------------------------
-export async function modifierReglagesGemini(f: (r: ReglagesGemini) => void): Promise<void> {
-  const n = structuredClone(reglagesGemini);
-  f(n);
-  reglagesGemini = n;
-  notifier();
-  await enregistrer([{ store: 'reglages', put: { id: 'gemini', valeur: n } }]);
-}
-export async function modifierReglagesMatieres(f: (r: ReglagesMatieres) => void): Promise<void> {
-  const n = structuredClone(reglagesMatieres);
-  f(n);
-  reglagesMatieres = n;
-  notifier();
-  await enregistrer([{ store: 'reglages', put: { id: 'matieres', valeur: n } }]);
-}
+// Chaque changement part de ce qui est dans la base (services/reglages.ts) et n'est montré qu'une fois enregistré.
+export const modifierReglagesGemini = (f: (r: ReglagesGemini) => void): Promise<boolean> =>
+  reglagesBase.changer('gemini', lireReglagesGemini, f, (n) => {
+    reglagesGemini = n;
+    if (n.classement.length) modelesPerdus = false; // choisis ou retrouvés : si je les retire ensuite, le site ne les remet pas
+    notifier();
+  });
+export const modifierReglagesMatieres = (f: (r: ReglagesMatieres) => void): Promise<boolean> =>
+  reglagesBase.changer('matieres', lireMatieres, f, (n) => { reglagesMatieres = n; notifier(); });
 // Clé Gemini (et clé de secours) : dans ce navigateur seulement (magasin « secrets », jamais sauvegardé ni exporté).
-export async function enregistrerCle(genre: 'normale' | 'secours', cle: string | null): Promise<void> {
-  const n = { ...cles, [genre]: cle?.trim() || null };
+export const enregistrerCle = (genre: 'normale' | 'secours', cle: string | null): Promise<void> => reglagesBase.enFile(async () => {
+  const n = { ...(await lireCles()), [genre]: cle?.trim() || null };
   await base.ecrire([{ store: 'secrets', put: { id: 'gemini', ...n } }]);
   cles = n;
   notifier();
-}
+});
 // Liste des modèles disponibles avec la clé ; dès la saisie de la clé, les modèles par défaut sont préselectionnés.
+let chargementModeles = false;
 export async function chargerModeles(): Promise<void> {
   if (!cles.normale) throw new ErreurGemini('sans-cle', 'Saisis d\'abord ta clé Gemini.');
-  modelesDispo = await gemini.listerModeles(cles.normale);
+  chargementModeles = true;
+  try { modelesDispo = await gemini.listerModeles(cles.normale); } finally { chargementModeles = false; }
   notifier();
-  const avant = JSON.stringify(reglagesGemini);
-  const n = preselectionner(reglagesGemini, modelesDispo);
-  if (JSON.stringify(n) !== avant) await modifierReglagesGemini((r) => Object.assign(r, n));
+  await modifierReglagesGemini((r) => void Object.assign(r, preselectionner(r, modelesDispo)));
+}
+// « Valeurs par défaut » : modèles présélectionnés à nouveau si leur liste est connue, sinon gardés (une liste vide bloquerait tout).
+// Jamais touchés : les clés, la connexion Google, les dossiers suivis.
+export async function remettreGeminiParDefaut(): Promise<boolean> {
+  if (!modelesDispo.length && cles.normale) await chargerModeles().catch((e) => consigner('liste des modèles', e));
+  return modifierReglagesGemini((r) => {
+    const d = reglagesGeminiParDefaut();
+    const p = preselectionner(d, modelesDispo);
+    const l = p.classement.length ? p : r;
+    Object.assign(r, { ...d, classement: l.classement, voix: l.voix, conversation: l.conversation, limites: l.limites, verificateur: { actif: false, modeles: l.verificateur.modeles }, dictee: { actif: false, modele: l.dictee.modele } });
+  });
+}
+export const remettreMatieresParDefaut = (): Promise<boolean> => modifierReglagesMatieres((r) => void Object.assign(r, reglagesMatieresParDefaut()));
+
+// Clé présente mais aucun modèle choisi (réglages effacés par le défaut du 22/12/2026) : le site cherche mon ancien choix dans les
+// copies de la sauvegarde ; s'il n'y est pas, il présélectionne les modèles par défaut, comme à la saisie de la clé.
+let rechercheModeles = false;
+let essaisModeles = 0;
+let dernierEssai = 0;
+async function retrouverModeles(): Promise<void> {
+  if (!modelesPerdus || rechercheModeles || chargementModeles || !charge || !cles.normale || reglagesGemini.classement.length || base.lectureSeule || sauvegarde.phase !== 'pret' || !jetonActuel() || !navigator.onLine) return;
+  if (essaisModeles >= 5 || Date.now() - dernierEssai < 30_000) return;
+  rechercheModeles = true;
+  essaisModeles++;
+  dernierEssai = Date.now();
+  try {
+    const trouve = await sauvegarde.chercherReglage('gemini', (v) => lireReglagesGemini(v).classement.length > 0);
+    if (trouve) {
+      await modifierReglagesGemini((r) => void Object.assign(r, completer(r, lireReglagesGemini(trouve.valeur))));
+      noteModeles = `Ton choix de modèles a été retrouvé dans ta sauvegarde du ${trouve.date.split('-').reverse().join('/')}.`;
+    } else {
+      await chargerModeles();
+      if (reglagesGemini.classement.length) noteModeles = 'Aucun modèle n\'était choisi : les modèles par défaut ont été présélectionnés. Vérifie le classement ci-dessous.';
+    }
+  } catch (e) {
+    consigner('modèles Gemini', e);
+  } finally {
+    rechercheModeles = false;
+    notifier();
+  }
 }
 
 // ---- Gemini ----------------------------------------------------------------------------------------------------------
@@ -276,18 +325,26 @@ function programmerSoir(): void {
 }
 
 export async function demarrerCours(): Promise<void> {
-  try {
-    await recharger();
-  } catch (e) {
-    consigner('démarrage des cours', e);
-    return;
-  }
-  // Après une restauration ou un import de données : tout se relit depuis la base.
-  surRestauration(() => void recharger().catch((e) => consigner('cours', e)));
-  sauvegarde.surChangement(() => { if (attendPret && sauvegarde.phase === 'pret') { attendPret = false; void tachesDuSoir(); } });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { void tachesDuSoir(); programmerSoir(); } });
-  window.addEventListener('online', () => void tachesDuSoir());
-  surChangementGoogle(() => { if (lireEtatGoogle().etat === 'connecte') void tachesDuSoir(); });
+  const relire = async (): Promise<void> => {
+    await recharger().catch((e) => consigner('lecture des cours et des réglages', e));
+    if (attendPret && sauvegarde.phase === 'pret') { attendPret = false; void tachesDuSoir(); }
+    void retrouverModeles();
+  };
+  // Après une restauration ou un import de données : tout se relit depuis la base (et rien ne se fait avec les anciennes données).
+  surRestauration(() => { charge = false; void relire(); });
+  sauvegarde.surChangement(() => {
+    if (attendPret && charge && sauvegarde.phase === 'pret') { attendPret = false; void tachesDuSoir(); }
+    void retrouverModeles();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (charge) void tachesDuSoir(); else void relire();
+    void retrouverModeles();
+    programmerSoir();
+  });
+  window.addEventListener('online', () => { void tachesDuSoir(); void retrouverModeles(); });
+  surChangementGoogle(() => { if (lireEtatGoogle().etat === 'connecte') { void tachesDuSoir(); void retrouverModeles(); } });
+  await relire();
   programmerSoir();
   void tachesDuSoir();
 }

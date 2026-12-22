@@ -98,14 +98,21 @@ describe('client Gemini', () => {
   it('niveau de départ imposé : seconde lecture d\'une page par le meilleur modèle', async () => {
     expect((await monde(() => ok({ a: 1 })).client.generer({ ...demande, priorite: 2, depart: 1 })).modele).toBe('haut');
   });
-  it('version de test : 4 appels par jour et par modèle au plus, puis la tâche descend', async () => {
+  it('version de test : plafond d\'appels par jour et par modèle (ici 4), puis la tâche descend', async () => {
     const m = monde(() => ok({ a: 1 }));
     const r = m.d.reglages();
-    m.d.reglages = () => avecPlafondTest({ ...r, limites: { haut: r.limites.haut! } }); // les autres : aucune limite saisie
+    m.d.reglages = () => avecPlafondTest({ ...r, plafondTest: 4, limites: { haut: r.limites.haut! } }); // les autres : aucune limite saisie
     const l: string[] = [];
     for (let i = 0; i < 9; i++) l.push((await m.client.generer({ ...demande, tache: 'flashcards', priorite: 2 })).modele);
     expect(l).toEqual([...Array(4).fill('haut'), ...Array(4).fill('milieu'), 'bas']);
     expect(avecPlafondTest({ ...r, limites: { haut: { parMinute: 1, jetonsMinute: null, parJour: 2 } } }).limites.haut).toEqual({ parMinute: 1, jetonsMinute: null, parJour: 2 });
+  });
+  it('aucun modèle choisi : erreur à part, sans fausse date de reprise', async () => {
+    const m = monde(() => ok({ a: 1 }));
+    const r = m.d.reglages();
+    m.d.reglages = () => ({ ...r, classement: [] });
+    const e = (await m.client.generer(demande).catch((x) => x)) as ErreurGemini;
+    expect([e.code, e.reprise]).toEqual(['sans-modele', null]);
   });
   it('clé refusée, ou aucune clé : message clair', async () => {
     expect(((await monde(() => ({ status: 400, corps: 'API key not valid' })).client.generer(demande).catch((x) => x)) as ErreurGemini).code).toBe('refus');

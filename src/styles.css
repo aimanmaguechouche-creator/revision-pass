@@ -147,6 +147,9 @@ button.nav-lien { border: 0; background: transparent; font: inherit; cursor: poi
 .nav-nuage[data-etat='bloquee'] { color: var(--faux); }
 .nuage-nombre { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--sur-accent); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; }
 .nuage-nombre[hidden] { display: none; }
+.signe-enregistre { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + var(--haut-visible, 0px) + 34px); max-width: calc(100vw - 32px); z-index: 30; background: var(--bloc); color: var(--titre); border: 1px solid var(--accent); border-radius: 999px; padding: 8px 18px; font-size: 15px; box-shadow: 0 6px 20px #0008; pointer-events: none; }
+.signe-enregistre[hidden] { display: none; }
+.signe-enregistre.erreur { border-color: var(--erreur, #b3261e); border-radius: 14px; }
 .panneau-sauvegarde { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(66px + env(safe-area-inset-bottom)); width: min(440px, calc(100vw - 24px)); max-height: 70vh; overflow: auto; z-index: 20; background: var(--bloc); border: 1px solid var(--bordure); border-radius: 14px; padding: 14px 16px; box-shadow: 0 8px 30px #0008; }
 .panneau-sauvegarde[hidden] { display: none; }
 .panneau-sauvegarde p { margin: 8px 0; }

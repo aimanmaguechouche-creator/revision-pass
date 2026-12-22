@@ -3,6 +3,7 @@ import { libelleGenre, nomCopieAffiche, type InfoCopie } from '../domain/sauvega
 import { REGLAGES } from '../domain/reglages';
 import { sauvegarde } from '../services/donnees';
 import { h, vider } from './dom';
+import { redessinPrudent } from './redessin';
 import { dateLongue, texteApercu } from './indicateur';
 
 const par = (id: string) => REGLAGES.find((r) => r.id === id)!;
@@ -21,6 +22,7 @@ const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false,
 export function blocSauvegardes(): { element: HTMLElement; nettoyer: () => void } {
   const zone = h('div', { class: 'bloc-sauvegardes', 'data-bloc': 'sauvegardes' });
   let message = '';
+  let nomCopie = ''; // nom tapé, gardé quand la rubrique se redessine (fin d'une sauvegarde)
   let copies: InfoCopie[] | null = null;
   let chargement = false;
   let apercus = new Map<string, string>();
@@ -37,7 +39,7 @@ export function blocSauvegardes(): { element: HTMLElement; nettoyer: () => void 
       const texte = await sauvegarde.exporterDonnees();
       if (lienExport) URL.revokeObjectURL(lienExport.url);
       lienExport = { url: URL.createObjectURL(new Blob([texte], { type: 'application/json' })), nom: `revision-pass-export-${new Date().toISOString().slice(0, 10)}.json` };
-      if (zone.isConnected) dessiner();
+      prudent.redessiner();
     } catch (e) {
       message = e instanceof Error ? e.message : 'L\'export n\'a pas pu être préparé.';
     } finally {
@@ -68,7 +70,9 @@ export function blocSauvegardes(): { element: HTMLElement; nettoyer: () => void 
     if (!pret) zone.append(h('p', { class: 'message' }, 'La sauvegarde n\'est pas encore prête. Ouvre l\'icône de nuage à droite de la barre du bas pour voir ce qui est attendu.'));
 
     const nom = h('input', { class: 'champ', type: 'text', placeholder: 'Avant import du semestre', 'aria-label': 'Nom de la copie', maxlength: '80', autocomplete: 'off' });
-    zone.append(ligneReglage('copie-nommee', nom, bouton('Créer la copie', async () => { await sauvegarde.creerCopieNommee(nom.value); message = sauvegarde.message; copies = null; dessiner(); }, true)));
+    nom.value = nomCopie;
+    nom.addEventListener('input', () => { nomCopie = nom.value; });
+    zone.append(ligneReglage('copie-nommee', nom, bouton('Créer la copie', async () => { const n = nomCopie; nomCopie = ''; await sauvegarde.creerCopieNommee(n); message = sauvegarde.message; copies = null; dessiner(); }, true)));
 
     // Restaurer une sauvegarde
     zone.append(ligneReglage('restaurer', h('span', {}, copies ? `${copies.length} copie${copies.length > 1 ? 's' : ''}` : ''), bouton(chargement ? 'Lecture…' : 'Afficher mes copies', chargerCopies)));
@@ -115,7 +119,8 @@ export function blocSauvegardes(): { element: HTMLElement; nettoyer: () => void 
     if (sauvegarde.doublons.length) zone.append(h('p', { class: 'message alerte' }, `Doublon : ${sauvegarde.doublons.length} autre(s) fichier(s) de sauvegarde portent le même nom. Le site utilise celui de la révision la plus élevée et n'efface rien.`));
   };
   dessiner();
+  const prudent = redessinPrudent(zone, dessiner);
   void preparerExport();
-  const arret = sauvegarde.surChangement(() => { if (zone.isConnected && document.activeElement?.tagName !== 'INPUT') dessiner(); });
-  return { element: zone, nettoyer: () => { arret(); if (lienExport) URL.revokeObjectURL(lienExport.url); } };
+  const arret = sauvegarde.surChangement(prudent.redessiner);
+  return { element: zone, nettoyer: () => { arret(); prudent.nettoyer(); if (lienExport) URL.revokeObjectURL(lienExport.url); } };
 }

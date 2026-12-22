@@ -27,7 +27,7 @@ function monde(o: Options = {}) {
   const autres: FichierSuivi[] = [];
   const f = { id: 'f1', drive: 'f1', md5: 'm1', modifie: 'd', couverture: true, pages: [page(0), ...Array.from({ length: nb }, (_, i) => page(i + 1, o.types?.[i + 2]))], identification: null } as unknown as FichierSuivi;
   const c = { cle: `${matiere}:1`, matiere, numero: 1, titre: 'Chapitre fictif', parties: [{ n: 1, etape: null, edition: '2026-2027', fichier: 'f1', document: 'f1', debut: 2, fin: nb + 1, nouvelles: nb }] } as unknown as Chapitre;
-  const e = { t: 1_000_000, ids: 0, relecture: o.relecture ?? true, journal: [] as unknown[], coupe: null as null | number, ecritures: 0, prets: true };
+  const e = { t: 1_000_000, ids: 0, relecture: o.relecture ?? true, journal: [] as unknown[], coupe: null as null | number, ecritures: 0, prets: true, modeles: true };
   const appels: { genre: 'cartes' | 'ciblee' | 'relecture' | 'page'; texte: string; dem: Demande<unknown> }[] = [];
   const m = {
     e, f, c, store, appels, corbeille, autres,
@@ -65,7 +65,7 @@ function monde(o: Options = {}) {
       e.ecritures++;
       for (const x of structuredClone(ops)) if ('vers' in x) { const v = store.cartes.get(x.id as string); if (v) { corbeille.set(v.id, v); store.cartes.delete(v.id); } } else if ('put' in x) (x.store === 'flashcards' ? store.cartes : store.generations).set(x.put.id as string, x.put as never);
     },
-    profil: () => o.profil ?? 'cours', relecture: () => e.relecture, peutTravailler: () => e.prets, horloge: () => e.t, nouvelId: () => `k${++e.ids}`,
+    profil: () => o.profil ?? 'cours', relecture: () => e.relecture, peutTravailler: () => e.prets, modelesChoisis: () => e.modeles, horloge: () => e.t, nouvelId: () => `k${++e.ids}`,
     journal: (_c, x) => e.journal.push(x), notifier: () => undefined,
   };
   return m;
@@ -180,6 +180,23 @@ describe('génération des flashcards', () => {
     await finir(n.neuf(), n);
     expect(n.cartes().every((c) => c.etat === 'active' && c.signe === 'douteuse')).toBe(true);
     expect(n.g().travail).toBeNull();
+  });
+  it('aucun modèle choisi : dit comme tel (pas une attente de quota), et repart dès qu\'un modèle est choisi', async () => {
+    const m = monde();
+    m.repondre = () => (m.e.modeles ? undefined : new ErreurGemini('sans-modele', 'Aucun modèle Gemini choisi.'));
+    m.e.modeles = false;
+    const g = m.neuf();
+    await finir(g, m);
+    expect(m.g().travail).toMatchObject({ erreur: { code: 'sans-modele', reprise: null } });
+    expect(m.e.journal).toEqual([]);
+    await g.reprendre();
+    expect(m.appels).toHaveLength(1); // toujours aucun modèle : aucun appel
+    // Travail arrêté par l'ancienne version, qui l'avait noté comme une attente jusqu'au lendemain.
+    m.g().travail!.erreur = { code: 'attente', message: 'Aucun modèle Gemini choisi : ouvre Réglages > Compte et Gemini.', reprise: 9_000_000 };
+    m.e.modeles = true;
+    await g.reprendre();
+    expect(m.g().travail).toBeNull();
+    expect(m.cartes().some((c) => c.etat === 'active')).toBe(true);
   });
   it('quota du jour atteint : attend la remise à zéro sans perdre ce qui est fait, puis reprend seule', async () => {
     const m = monde();

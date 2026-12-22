@@ -88,6 +88,8 @@ export interface Travail {
   manquantesAvant?: NotionManquante[]; // rendues si la réécriture est abandonnée
   erreur: { code: string; message: string; reprise: number | null } | null;
 }
+// Arrêt parce qu'aucun modèle n'était choisi (avant le 22/12/2026, noté à tort comme une attente de quota jusqu'au lendemain).
+export const sansModele = (e: Travail['erreur'] | undefined): boolean => e?.code === 'sans-modele' || (e?.code === 'attente' && e.message.startsWith('Aucun modèle'));
 export interface Generation { id: string; matiere: IdMatiere; chapitre: number; faites: PageFaite[]; lectures: Record<string, LecturePage>; bilans: Bilan[]; manquantes: NotionManquante[]; travail: Travail | null }
 export const generationVide = (m: IdMatiere, n: number): Generation => ({ id: cleChapitre(m, n), matiere: m, chapitre: n, faites: [], lectures: {}, bilans: [], manquantes: [], travail: null });
 export const cleLecture = (f: Pick<FichierSuivi, 'id' | 'md5'>, page: number): string => `${f.id}:${f.md5 ?? ''}:${page}`;

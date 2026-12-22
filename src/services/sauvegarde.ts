@@ -148,7 +148,8 @@ export class Sauvegarde {
   }
 
   // ---- démarrage et verrou ------------------------------------------------------------------------------------
-  async demarrer(): Promise<void> {
+  // `lireLocal` : ce que le site relit dans la base avant tout échange avec le Drive.
+  async demarrer(lireLocal: () => Promise<void> = async () => undefined): Promise<void> {
     try {
       await this.d.base.ouvrir();
       this.meta = await this.d.base.lireMeta();
@@ -156,16 +157,18 @@ export class Sauvegarde {
       if (e instanceof ErreurBase && e.code === 'base-trop-recente') this.fixerBlocage({ code: 'base-recente', message: e.message });
       else { this.d.journal('base du navigateur', e); this.fixerBlocage({ code: 'inattendu', message: e instanceof Error ? e.message : 'La base du navigateur ne s\'ouvre pas.' }); }
       this.phase = 'lecture-seule';
-      return this.notifier();
+      this.notifier();
+      return lireLocal();
     }
     if (formatPlusRecent(this.meta)) {
       this.d.base.lectureSeule = 'Les données de ce navigateur sont dans un format plus récent que cette version du site. Mets à jour le site.';
       this.phase = 'lecture-seule';
       this.fixerBlocage({ code: 'format-recent', message: this.d.base.lectureSeule });
-      return;
+      return lireLocal();
     }
     this.phase = 'attente-connexion';
     this.notifier();
+    await lireLocal();
     await this.ouverture();
   }
   private fixerBlocage(b: Blocage | null): void {
@@ -925,6 +928,21 @@ export class Sauvegarde {
     return l.filter((f) => f.props?.type === 'copie' && f.props.rev !== undefined && f.props.genre && f.props.date && !f.corbeille)
       .map((f) => ({ id: f.id, nom: f.nom, genre: f.props!.genre!, date: f.props!.date!, rev: f.props!.rev!, corbeille: f.corbeille }))
       .sort((a, b) => (a.nom < b.nom ? 1 : -1));
+  }
+  // Cherche un réglage perdu dans les copies datées, de la plus récente à la plus ancienne (lecture seule : rien n'est restauré ici).
+  async chercherReglage(id: string, convient: (valeur: unknown) => boolean): Promise<{ valeur: unknown; date: string } | null> {
+    const dans = (tables: Tables | undefined): unknown => (tables?.reglages?.find((l) => l.id === id) as { valeur?: unknown } | undefined)?.valeur;
+    for (const c of (await this.listerCopies()).sort((a, b) => b.rev - a.rev)) {
+      const x = (await this.d.drive.chercher(`'${echapper(c.id)}' in parents and trashed = false`)).find((f) => f.props?.fichier === 'progression');
+      if (!x) continue;
+      try {
+        const v = dans((await this.lireEtVerifier(x.id, 'progression')).tables);
+        if (convient(v)) return { valeur: v, date: c.date };
+      } catch (e) {
+        if (!(e instanceof ErreurSauvegarde)) throw e; // copie abîmée : on regarde la précédente ; réseau ou session : réessayé plus tard
+      }
+    }
+    return null;
   }
   private async copiesApresEnvoi(rev: number): Promise<void> {
     if ((await this.rafraichirMeta()).revisionLocale !== rev) return; // des modifications attendent : la copie se fera après le prochain envoi réussi

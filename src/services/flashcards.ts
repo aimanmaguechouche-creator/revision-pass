@@ -1,12 +1,12 @@
 // Branchement des flashcards sur le site (étape 9) : cartes et générations relues depuis la base, réglages (niveau de détail,
 // profil, relecture automatique), modifier / supprimer, reprise d'une génération interrompue, écran gardé allumé.
 import { construireChapitres, type FichierSuivi } from '../domain/chapitres';
-import { cleChapitre, detailAffiche, lireReglagesFlashcards, profilDe, reglagesFlashcardsParDefaut, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
+import { cleChapitre, detailAffiche, lireReglagesFlashcards, profilDe, reglagesFlashcardsParDefaut, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import type { PageElements } from '../domain/texteFiche';
 import type { Op } from './base';
 import { etatCours, gemini, surChangementCours } from './cours';
-import { base, enregistrer, sauvegarde, surRestauration } from './donnees';
+import { base, enregistrer, reglagesBase, sauvegarde, surRestauration } from './donnees';
 import { Generateur, type DocumentOuvert } from './generation';
 import { lireEtatGoogle, surChangementGoogle } from './google';
 import { consigner } from './journal';
@@ -29,7 +29,7 @@ export const cartesDe = (m: IdMatiere, n: number): Carte[] => [...cartes.values(
 export const generationDe = (m: IdMatiere, n: number): Generation | null => generations.get(cleChapitre(m, n)) ?? null;
 export const pretAGenerer = (): boolean => charge && !base.lectureSeule && sauvegarde.phase === 'pret';
 
-async function recharger(): Promise<void> {
+const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   const valeur = async (id: string): Promise<unknown> => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur;
   cartes = new Map((await base.lireTout('flashcards')).map((c) => [c.id as string, c as unknown as Carte]));
   generations = new Map((await base.lireTout('generations')).map((g) => [g.id as string, g as unknown as Generation]));
@@ -37,7 +37,7 @@ async function recharger(): Promise<void> {
   relecture = ((await valeur('fonctions')) as { relectureCartes?: boolean } | undefined)?.relectureCartes !== false;
   charge = true;
   notifier();
-}
+});
 async function ecrire(ops: Op[]): Promise<void> {
   await enregistrer(ops);
   for (const o of ops) {
@@ -71,22 +71,10 @@ export async function restaurerCarte(cle: string): Promise<void> {
 }
 
 // ---- réglages -----------------------------------------------------------------------------------------------------------------
-// Un réglage à la fois, relu dans la base juste avant d'écrire : deux changements rapprochés ne s'écrasent pas.
-let file: Promise<unknown> = Promise.resolve();
-function changerReglage(id: 'flashcards' | 'fonctions', f: (valeur: unknown) => unknown): Promise<void> {
-  const suite = file.then(async () => {
-    const valeur = f(((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur);
-    await ecrire([{ store: 'reglages', put: { id, valeur } }]);
-    if (id === 'flashcards') reglages = valeur as ReglagesFlashcards;
-    else relecture = (valeur as { relectureCartes: boolean }).relectureCartes;
-    notifier();
-  });
-  file = suite.catch(() => undefined);
-  return suite;
-}
-export const modifierReglagesFlashcards = (f: (r: ReglagesFlashcards) => void): Promise<void> =>
-  changerReglage('flashcards', (v) => { const n = structuredClone(lireReglagesFlashcards(v)); f(n); return n; });
-export const reglerRelecture = (oui: boolean): Promise<void> => changerReglage('fonctions', (v) => ({ ...((v as object | undefined) ?? {}), relectureCartes: oui }));
+export const modifierReglagesFlashcards = (f: (r: ReglagesFlashcards) => void): Promise<boolean> =>
+  reglagesBase.changer('flashcards', lireReglagesFlashcards, f, (n) => { reglages = n; notifier(); });
+export const reglerRelecture = (oui: boolean): Promise<boolean> =>
+  reglagesBase.changer('fonctions', (v) => ({ ...((v as object | undefined) ?? {}) }) as { relectureCartes?: boolean }, (v) => { v.relectureCartes = oui; }, (v) => { relecture = v.relectureCartes !== false; notifier(); });
 export const detailDuChapitre = (m: IdMatiere, n: number): Detail => detailAffiche(reglages, m, n);
 
 // ---- génération -----------------------------------------------------------------------------------------------------------------
@@ -114,6 +102,7 @@ export const generateur = new Generateur({
   profil: (m, n) => profilDe(reglages, m, n),
   relecture: () => relecture,
   peutTravailler: pretAGenerer,
+  modelesChoisis: () => etatCours().reglagesGemini.classement.length > 0,
   horloge: () => Date.now(),
   nouvelId: () => crypto.randomUUID(),
   journal: consigner,
@@ -144,7 +133,7 @@ function suivreTravail(): void {
   for (const g of generations.values()) {
     const e = g.travail?.erreur;
     const id = `flashcards-${g.id}`;
-    if (e?.code === 'attente' && e.reprise) {
+    if (e?.code === 'attente' && e.reprise && !sansModele(e)) {
       prochaine = Math.min(prochaine, e.reprise);
       if (generateur.enCours === g.id) continue;
       const c = construireChapitres(etatCours().fichiersSuivis).find((x) => x.matiere === g.matiere && x.numero === g.chapitre);
@@ -157,13 +146,9 @@ function suivreTravail(): void {
 const reprendre = (): void => { if (navigator.onLine !== false) void generateur.reprendre().catch((e) => consigner('génération des flashcards', e)); };
 
 export async function demarrerFlashcards(): Promise<void> {
-  try {
-    await recharger();
-  } catch (e) {
-    consigner('démarrage des flashcards', e);
-    return;
-  }
-  surRestauration(() => void recharger().then(() => { suivreTravail(); reprendre(); }).catch((e) => consigner('flashcards', e)));
+  const relire = (): Promise<void> => recharger().then(() => { suivreTravail(); reprendre(); }).catch((e) => consigner('lecture des flashcards', e));
+  // Données remplacées (restauration, mise à jour depuis le Drive) : aucune génération ne repart avant de les avoir relues.
+  surRestauration(() => { charge = false; void relire(); });
   let pret = sauvegarde.phase === 'pret';
   sauvegarde.surChangement(() => {
     const p = sauvegarde.phase === 'pret';
@@ -172,16 +157,21 @@ export async function demarrerFlashcards(): Promise<void> {
     notifier(); // le bouton « Générer » dépend de cet état
     if (p) reprendre();
   });
-  let cle = etatCours().aCle;
+  const gemini = (): string => `${etatCours().aCle} ${etatCours().reglagesGemini.classement.length > 0}`;
+  let avant = gemini();
   surChangementCours(() => {
-    const c = etatCours().aCle;
-    if (c === cle) return;
-    cle = c;
+    const g = gemini();
+    if (g === avant) return;
+    avant = g;
     notifier();
+    reprendre(); // un modèle vient d'être choisi ou retrouvé : ce qui l'attendait repart
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (generateur.enCours) void garderAllume(); reprendre(); } });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (generateur.enCours) void garderAllume();
+    if (charge) reprendre(); else void relire();
+  });
   window.addEventListener('online', reprendre);
   surChangementGoogle(() => { if (lireEtatGoogle().etat === 'connecte') reprendre(); });
-  suivreTravail();
-  reprendre();
+  await relire();
 }

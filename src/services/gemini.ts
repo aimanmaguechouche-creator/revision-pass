@@ -8,7 +8,7 @@ import {
 import type { ModeleDispo, ReglagesGemini } from '../domain/modeles';
 
 export const API_GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
-export type CodeErreurGemini = 'sans-cle' | 'attente' | 'refus' | 'invalide' | 'tronquee' | 'reseau';
+export type CodeErreurGemini = 'sans-cle' | 'sans-modele' | 'attente' | 'refus' | 'invalide' | 'tronquee' | 'reseau';
 export class ErreurGemini extends Error {
   constructor(public code: CodeErreurGemini, message: string, public reprise: number | null = null) {
     super(message);
@@ -127,8 +127,8 @@ export class ClientGemini {
         secours: { disponible: !!cles.secours, resteBudget: u.secours.depense < plafond },
       });
       if ('attendre' in choix) {
-        const reprise = prochaineRemiseAZero(this.d.horloge());
-        throw new ErreurGemini('attente', r.classement.length ? 'Quota Gemini atteint, reprise après la remise à zéro du quota.' : 'Aucun modèle Gemini choisi : ouvre Réglages > Compte et Gemini.', reprise);
+        if (!r.classement.length) throw new ErreurGemini('sans-modele', 'Aucun modèle Gemini choisi.'); // attendre demain n'y changerait rien
+        throw new ErreurGemini('attente', 'Quota Gemini atteint, reprise après la remise à zéro du quota.', prochaineRemiseAZero(this.d.horloge()));
       }
       const cle = choix.cle === 'secours' ? cles.secours! : cles.normale;
       await this.attendreDebit(choix.modele);

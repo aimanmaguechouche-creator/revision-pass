@@ -176,9 +176,6 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
 
 test('« Refaire les flashcards » : confirmation, anciennes cartes en place jusqu\'à la fin puis dans la corbeille, carte modifiée gardée', async ({ page }, info) => {
   const { g, erreurs } = await preparer(page);
-  await aller(page, '#/reglages/compte'); // plafond de la version de test relevé : ce test fait plus de 4 appels
-  await page.getByLabel('Plafond de la version de test').fill('20');
-  await page.getByLabel('Plafond de la version de test').blur();
   await aller(page, '#/cours/bca/3');
   await page.getByRole('button', { name: 'Générer les flashcards' }).click();
   await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
@@ -243,6 +240,46 @@ test('flashcards : sans clé, refus de Gemini, quota atteint, app fermée puis r
   await page.reload(); // le travail en attente est gardé
   await expect(page.locator('[data-erreur-generation="attente"]')).toBeVisible();
   expect(g.appels).toHaveLength(0);
+});
+
+test('aucun modèle choisi : dit clairement avec un lien ; les modèles retrouvés, la génération arrêtée repart toute seule', async ({ page }) => {
+  const { g } = await preparer(page);
+  await page.getByRole('button', { name: 'Retirer' }).click();
+  await expect(page.locator('[data-modele]')).toHaveCount(0);
+  await expect(page.locator('[data-sans-modele]')).toContainText('Aucun modèle choisi');
+  await page.waitForTimeout(4500); // le temps d'une sauvegarde : retiré par moi, le modèle n'est pas remis tout seul
+  await expect(page.locator('[data-modele]')).toHaveCount(0);
+  await aller(page, '#/cours/bca/3');
+  await expect(page.locator('[data-manque-gemini="modele"]')).toContainText('Aucun modèle Gemini n\'est choisi');
+  await expect(page.getByRole('button', { name: 'Générer les flashcards' })).toBeDisabled();
+  await page.locator('[data-manque-gemini="modele"] a').click();
+  await expect(page.locator('[data-rubrique="compte"]')).toBeVisible();
+  // Les modèles retrouvés pendant que la page du chapitre est ouverte : le bouton se débloque sans quitter la page.
+  await expect(page.locator('[data-nuage]')).toHaveAttribute('data-etat', 'ok', { timeout: 15_000 });
+  await aller(page, '#/cours/bca/3');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Générer les flashcards' })).toBeEnabled({ timeout: 15_000 });
+  await expect(page.locator('[data-manque-gemini]')).toHaveCount(0);
+  g.mode = 'quota';
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-erreur-generation="attente"]')).toBeVisible();
+  await expect(page.locator('[data-nuage]')).toHaveAttribute('data-etat', 'ok', { timeout: 15_000 });
+  // État laissé sur l'iPad par le défaut du 22/12 : modèles effacés, travail noté « en attente » jusqu'au lendemain.
+  await page.evaluate(() => new Promise<void>((ok) => {
+    const r = indexedDB.open('revision-pass-preview');
+    r.onsuccess = () => {
+      const t = r.result.transaction(['reglages', 'generations'], 'readwrite');
+      t.objectStore('reglages').put({ id: 'gemini', valeur: { classement: [], limites: {}, voix: [], conversation: [], marge: 2, plafondTest: 4 } });
+      t.objectStore('reglages').delete('usage-gemini');
+      const l = t.objectStore('generations').getAll();
+      l.onsuccess = () => { for (const x of l.result) { x.travail.erreur.message = 'Aucun modèle Gemini choisi : ouvre Réglages > Compte et Gemini.'; t.objectStore('generations').put(x); } };
+      t.oncomplete = () => { r.result.close(); ok(); };
+    };
+  }));
+  g.mode = 'normal';
+  await page.reload();
+  await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-erreur-generation]')).toHaveCount(0);
 });
 
 test('réglages des flashcards : niveaux, relecture automatique, valeurs par défaut', async ({ page }) => {

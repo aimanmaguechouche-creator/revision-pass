@@ -9,6 +9,7 @@ import { etatCours, modifierFichier, modifierReglagesMatieres, placeArchive, sur
 import { getReglagesGoogle, jetonActuel } from '../services/google';
 import { consigner } from '../services/journal';
 import { h, vider } from './dom';
+import { enregistrement } from './enregistre';
 import { ligneReglage } from './sauvegardes';
 
 const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false): HTMLButtonElement => {
@@ -49,6 +50,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
     vider(zone);
     const c = etatCours();
     const suivis = getReglagesGoogle().dossiers;
+    if (!c.charge) return void zone.append(h('p', { class: 'vide' }, 'Lecture de tes réglages…')); // jamais les valeurs par défaut à la place des vraies
     if (!suivis.length) return; // sans dossier suivi, rien à afficher ici (le bloc « Dossiers suivis » le dit)
 
     // 1. Actualiser
@@ -79,7 +81,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
     const listeDossiers = [...dossiers].sort((a, b) => a[1].source.localeCompare(b[1].source) || a[1].nom.localeCompare(b[1].nom));
     zone.append(ligneReglage('association-matieres', listeDossiers.length ? h('ul', { class: 'liste-simple' }, ...listeDossiers.map(([cle, d]) =>
       h('li', { 'data-dossier-matiere': cle }, h('span', {}, `${d.source} · ${d.nom}`), selectMatiere(matiereDuDossier(r, cle, d.nom), (v) => {
-        void modifierReglagesMatieres((x) => { x.associations[cle] = v; }).then(() => { message = 'Association enregistrée : elle sert dès la prochaine vérification.'; dessiner(); });
+        void enregistrement(modifierReglagesMatieres((x) => { x.associations[cle] = v; })).then((ok) => { message = ok ? 'Association enregistrée : elle sert dès la prochaine vérification.' : ''; dessiner(); });
       }, `Matière du dossier ${d.nom}`)))) : h('span', { class: 'vide' }, 'Les dossiers de matières apparaissent après la lecture du Drive.')));
 
     // 3. Import de l'année précédente
@@ -89,7 +91,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
         const val = importDe(r, m.id);
         const caseA = (cle: 'cours' | 'qcm' | 'annales') => {
           const x = h('input', { type: 'checkbox', checked: val[cle], disabled: m.anatomie && cle !== 'annales', 'aria-label': `${m.court} : ${cle}` });
-          x.addEventListener('change', () => void modifierReglagesMatieres((y) => { y.imports[m.id] = { ...importDe(y, m.id), [cle]: x.checked }; }));
+          x.addEventListener('change', () => { void enregistrement(modifierReglagesMatieres((y) => { y.imports[m.id] = { ...importDe(y, m.id), [cle]: x.checked }; })).then((ok) => { if (!ok) x.checked = !x.checked; }); });
           return h('td', {}, x);
         };
         return h('tr', {}, h('td', {}, m.court), caseA('cours'), caseA('qcm'), caseA('annales'));

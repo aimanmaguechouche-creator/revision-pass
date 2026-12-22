@@ -65,13 +65,14 @@ export function rechargerReglagesGoogle(): void {
   if (reglages.clientId !== clientPour) preparerClient();
   notifier();
 }
-export function modifierReglagesGoogle(f: (r: ReglagesGoogle) => void): void {
+export function modifierReglagesGoogle(f: (r: ReglagesGoogle) => void): boolean {
   const avant = reglages.clientId;
   f(reglages);
   if (reglages.clientId !== avant) effacerJeton(); // un jeton n'est valable que pour l'identifiant client qui l'a obtenu
-  ecrireReglagesGoogle(reglages);
+  const garde = ecrireReglagesGoogle(reglages);
   if (reglages.clientId !== clientPour) preparerClient();
   notifier();
+  return garde;
 }
 
 // Activités pendant lesquelles on ne renouvelle jamais (examen blanc, trait d'Apple Pencil).

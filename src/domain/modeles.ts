@@ -16,11 +16,13 @@ export interface ReglagesGemini {
   limites: Record<string, Limites>;
   marge: number; // marge de sécurité du budget du jour
   plafondTest: number; // version de test : appels par jour et par modèle au plus (section 2.3 bis, point 9)
+  plafondRegle: 2; // réglages écrits depuis que le plafond par défaut est de 20 (avant : 4, enregistré même sans l'avoir choisi)
   secours: { plafondMensuel: number; tarifs: Record<string, { entree: number; sortie: number }> }; // € par million de jetons
 }
+export const PLAFOND_TEST = 20; // choix de l'utilisateur, 22/12/2026
 export const reglagesGeminiParDefaut = (): ReglagesGemini => ({
   classement: [], depart: departParDefaut(), voix: [], conversation: [], verificateur: { actif: false, modeles: [] }, dictee: { actif: false, modele: null },
-  limites: {}, marge: 2, plafondTest: 4, secours: { plafondMensuel: 2, tarifs: {} },
+  limites: {}, marge: 2, plafondTest: PLAFOND_TEST, plafondRegle: 2, secours: { plafondMensuel: 2, tarifs: {} },
 });
 
 const cle = (t: string): string => sansAccents(t).replace(/^models\//, '').replace(/[\s_]+/g, '-');
@@ -52,6 +54,19 @@ export function preselectionner(r: ReglagesGemini, dispo: ModeleDispo[]): Reglag
   return n;
 }
 
+// Réglages perdus puis retrouvés dans une copie : seul ce qui est vide ou encore à sa valeur par défaut est repris, jamais ce que j'ai réglé depuis.
+export function completer(r: ReglagesGemini, ancien: ReglagesGemini): ReglagesGemini {
+  const d = reglagesGeminiParDefaut();
+  const garder = <T>(actuel: T, defaut: T, vieux: T): T => (JSON.stringify(actuel) === JSON.stringify(defaut) ? vieux : actuel);
+  return {
+    classement: garder(r.classement, d.classement, ancien.classement), depart: garder(r.depart, d.depart, ancien.depart),
+    voix: garder(r.voix, d.voix, ancien.voix), conversation: garder(r.conversation, d.conversation, ancien.conversation),
+    verificateur: garder(r.verificateur, d.verificateur, ancien.verificateur), dictee: garder(r.dictee, d.dictee, ancien.dictee),
+    limites: { ...ancien.limites, ...r.limites }, marge: garder(r.marge, d.marge, ancien.marge), plafondTest: garder(r.plafondTest, d.plafondTest, ancien.plafondTest), plafondRegle: 2,
+    secours: garder(r.secours, d.secours, ancien.secours),
+  };
+}
+
 // Lecture prudente d'un réglage enregistré (donnée d'une version plus ancienne ou abîmée : valeurs par défaut).
 export function lireReglagesGemini(brut: unknown): ReglagesGemini {
   const d = reglagesGeminiParDefaut();
@@ -66,7 +81,8 @@ export function lireReglagesGemini(brut: unknown): ReglagesGemini {
     dictee: { actif: !!r.dictee?.actif, modele: typeof r.dictee?.modele === 'string' ? r.dictee.modele : null },
     limites: typeof r.limites === 'object' && r.limites ? r.limites : {},
     marge: typeof r.marge === 'number' && r.marge >= 0 ? r.marge : d.marge,
-    plafondTest: typeof r.plafondTest === 'number' && r.plafondTest >= 0 ? r.plafondTest : d.plafondTest,
+    plafondTest: typeof r.plafondTest === 'number' && r.plafondTest >= 0 && !(r.plafondTest === 4 && r.plafondRegle !== 2) ? r.plafondTest : d.plafondTest,
+    plafondRegle: 2,
     secours: { plafondMensuel: typeof r.secours?.plafondMensuel === 'number' ? r.secours.plafondMensuel : 2, tarifs: r.secours?.tarifs ?? {} },
   };
 }

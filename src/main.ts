@@ -68,4 +68,4 @@ window.addEventListener('hashchange', afficher);
 afficher();
 void demarrerMiseAJour();
 // Données du navigateur et sauvegarde : jamais bloquant pour l'affichage ; tout échec est consigné, jamais un écran blanc.
-demarrerDonnees().then(demarrerCours).then(demarrerFlashcards).catch((e) => consigner('démarrage des données', e));
+demarrerDonnees(async () => { await demarrerCours(); await demarrerFlashcards(); }).catch((e) => consigner('démarrage des données', e));

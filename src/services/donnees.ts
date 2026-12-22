@@ -7,6 +7,7 @@ import { cleLocale, EDITION, ESPACE } from './espace';
 import { depsDrive, lireEtatGoogle, mettreEnFile, jetonActuel, rechargerReglagesGoogle, signalerSessionExpiree, surChangementGoogle, getReglagesGoogle } from './google';
 import { actualiserListe } from './fichiers';
 import { consigner } from './journal';
+import { MagasinReglages } from './reglages';
 import { Sauvegarde } from './sauvegarde';
 import { MESSAGE_DEJA_OUVERT, prendreVerrou } from './verrou';
 
@@ -43,6 +44,15 @@ export async function enregistrer(ops: Op[], opts: { seulementTraits?: boolean }
   sauvegarde.apresModification(opts);
 }
 
+// Résolue quand la base de l'iPad est ouverte et que l'on sait si ce site peut y écrire : c'est rapide et ne dépend JAMAIS de Google.
+let signalerLocal: () => void = () => undefined;
+const localPret = new Promise<void>((ok) => { signalerLocal = ok; });
+export const reglagesBase = new MagasinReglages({
+  pret: localPret,
+  lire: async (id) => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur,
+  ecrire: (id, valeur) => enregistrer([{ store: 'reglages', put: { id, valeur } }]),
+});
+
 // ---- réglages Google : copie dans la base (partie sauvegardée) ----------------------------------------------------
 // Le stockage local reste la vue de travail instantanée ; la base garde la copie qui part dans la sauvegarde. Le compte lié
 // est propre à l'appareil et n'est jamais sauvegardé.
@@ -55,7 +65,9 @@ export async function recopierReglagesDansLaBase(): Promise<void> {
   if (texte === dernierMiroir || base.lectureSeule) return;
   dernierMiroir = texte;
   try {
-    await enregistrer([{ store: 'reglages', put: { id: 'google', valeur: r } }]);
+    // Identique à ce que la base contient déjà (cas normal à chaque ouverture) : rien n'est écrit. Sinon chaque ouverture créait une
+    // fausse modification en attente, et un faux conflit si un autre appareil avait avancé entre-temps.
+    await reglagesBase.changer<ReglagesSauvegardes | undefined>('google', (v) => v as ReglagesSauvegardes | undefined, () => r, () => undefined);
   } catch (e) {
     dernierMiroir = '';
     consigner('réglages', e);
@@ -85,7 +97,10 @@ async function reglagesAuDemarrage(): Promise<void> {
 }
 
 // ---- démarrage ---------------------------------------------------------------------------------------------------
-export async function demarrerDonnees(): Promise<void> {
+// `lireLocal` relit les réglages, les cours et les cartes depuis la base : appelé AVANT les échanges avec Google, qui peuvent durer
+// (sinon l'écran montre des réglages par défaut pendant tout ce temps).
+export async function demarrerDonnees(lireLocal: () => Promise<void>): Promise<void> {
+  const local = async (): Promise<void> => { signalerLocal(); await lireLocal().catch((e) => consigner('lecture des données', e)); };
   const ecrivain = await prendreVerrou(ESPACE.nomVerrou);
   if (!ecrivain) {
     base.lectureSeule = MESSAGE_DEJA_OUVERT;
@@ -94,7 +109,7 @@ export async function demarrerDonnees(): Promise<void> {
     notifierBase();
     // Le second onglet retente quand il revient au premier plan (l'autre a pu être fermé).
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && etatBase.lectureSeule) location.reload(); });
-    return;
+    return local();
   }
   base.surEvenement((e) => {
     if (e === 'versionchange') etatBase.nouvelleVersion = true; // une version plus récente veut ouvrir la base : on la ferme
@@ -111,7 +126,7 @@ export async function demarrerDonnees(): Promise<void> {
   });
   window.addEventListener('online', reprendre);
   window.addEventListener('pagehide', envoyer);
-  await sauvegarde.demarrer();
+  await sauvegarde.demarrer(local);
   if (!base.lectureSeule) {
     await reglagesAuDemarrage();
     if (navigator.storage?.persist) void navigator.storage.persist().catch(() => undefined); // réduit le risque d'effacement par Safari
