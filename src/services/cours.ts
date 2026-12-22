@@ -74,7 +74,7 @@ async function ecrire(ops: Op[]): Promise<void> {
 }
 
 // Confirmation, correction ou « ignorer » d'un fichier par moi (écrit en un bloc, sauvegardé).
-export const modifierFichier = (f: FichierSuivi): Promise<void> => ecrire([{ store: 'fichiers-drive', put: f as unknown as Record<string, unknown> }]);
+export const modifierFichier = (f: FichierSuivi): Promise<void> => rangement.enFile(() => ecrire([{ store: 'fichiers-drive', put: f as unknown as Record<string, unknown> }]));
 
 // ---- réglages ------------------------------------------------------------------------------------------------------
 // Chaque changement part de ce qui est dans la base (services/reglages.ts) et n'est montré qu'une fois enregistré.

@@ -334,6 +334,90 @@ describe('vérification du Drive et rangement des fiches', () => {
       expect(apres.anciennes.map((v) => v.md5)).toEqual(['A']); // l'ancienne version, une seule fois
     });
   }
+  // Audit du 22/12/2026, n° 2 : ce que je fais pendant une vérification n'est jamais écrasé par la copie lue à son début.
+  describe('décision prise pendant une vérification', () => {
+    const decider = (m: ReturnType<typeof mondeDrive>['m'], id: string, patch: Partial<FichierSuivi>): void => void m.store.set(id, { ...m.store.get(id)!, ...patch });
+    const CORRECTION: Partial<FichierSuivi> = { statut: 'range', confirme: true, raison: null, identification: corrige };
+    const IGNORE: Partial<FichierSuivi> = { statut: 'autre', confirme: true, raison: 'ignoré par moi' };
+    // Une fiche rangée, puis sa nouvelle version ; `pendant` s'exécute une fois, au milieu de la lecture.
+    async function nouvelle(quand: 'téléchargement' | 'archive', pendant: (m: ReturnType<typeof mondeDrive>['m']) => void) {
+      const x = mondeDrive();
+      x.m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 5), { md5: 'A' });
+      await x.r.verifier();
+      x.m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 6), { md5: 'B' });
+      let fait = false;
+      const une = (): void => { if (!fait) { fait = true; pendant(x.m); } };
+      const [tel, arch] = [x.d.telecharger, x.d.archiver!];
+      if (quand === 'téléchargement') x.d.telecharger = async (id) => { une(); return tel(id); };
+      else x.d.archiver = async (f, o, c) => { une(); return arch(f, o, c); };
+      await x.r.verifier();
+      expect(fait).toBe(true);
+      return x;
+    }
+    for (const quand of ['téléchargement', 'archive'] as const) {
+      it(`corrigée pendant l'étape « ${quand} » de sa nouvelle version : ma correction est gardée, et la nouvelle version est bien lue`, async () => {
+        const { m } = await nouvelle(quand, (x) => decider(x, 'p1', CORRECTION));
+        expect(m.store.get('p1')).toMatchObject({ md5: 'B', statut: 'a-confirmer', identification: { numero: 9 }, raison: 'nouvelle version : ta correction précédente est gardée, à confirmer' });
+        expect(m.store.get('p1')!.anciennes.map((v) => v.md5)).toEqual(['A']);
+      });
+      it(`ignorée pendant l'étape « ${quand} » de sa nouvelle version : elle reste ignorée, aux vérifications suivantes aussi`, async () => {
+        const { m, r } = await nouvelle(quand, (x) => decider(x, 'p1', IGNORE));
+        await r.verifier();
+        expect(m.store.get('p1')).toMatchObject({ md5: 'B', ...IGNORE });
+        expect(m.store.get('p1')!.anciennes.map((v) => v.md5)).toEqual(['A']);
+      });
+    }
+    it('corrigée pendant la copie d\'archive en attente : gardée, avec l\'archive', async () => {
+      const { m, r, d } = mondeDrive();
+      const arch = d.archiver!;
+      d.archiver = async () => null;
+      m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 5));
+      await r.verifier();
+      d.archiver = async (f, o, c) => { decider(m, 'p1', CORRECTION); return arch(f, o, c); };
+      await r.verifier();
+      expect(m.store.get('p1')).toMatchObject({ ...CORRECTION, archive: 'archive-p1' });
+    });
+    it('corrigée pendant qu\'une autre fiche est lue avant elle : gardée, sans la relire', async () => {
+      const { m, r, d } = mondeDrive();
+      m.ajouter('a', 'FC actu 4 - Chapitre fictif.pdf', fichier(4, 3), { md5: 'A4' });
+      m.ajouter('b', 'FC actu 3 partie 2 - Chapitre fictif.pdf', fichier(3, 5, '1sur2'));
+      await r.verifier();
+      expect(m.store.get('b')!.statut).toBe('a-confirmer');
+      decider(m, 'b', { regles: 1 }); // à relire, comme après une correction des règles de lecture
+      m.ajouter('a', 'FC actu 4 - Chapitre fictif.pdf', fichier(4, 4), { md5: 'A4bis' });
+      const tel = d.telecharger;
+      m.telecharges.length = 0;
+      d.telecharger = async (id) => { if (id === 'a') decider(m, 'b', CORRECTION); return tel(id); };
+      await r.verifier();
+      expect(m.store.get('b')).toMatchObject(CORRECTION);
+      expect(m.telecharges).toEqual(['a']);
+    });
+    it('nom lisible donné à un fond de schéma pendant sa relecture : gardé', async () => {
+      const { m, r, d } = mondeDrive();
+      const chemin = `${COUR} / Anatomie par module / Tête et cou / Schémas`;
+      m.ajouter('s', 'Fonds de schéma crâne.pdf', [{ lignes: ['Fond fictif'], images: 2 }], { chemin, md5: 'A' });
+      await r.verifier();
+      m.ajouter('s', 'Fonds de schéma crâne.pdf', [{ lignes: ['Fond fictif bis'], images: 2 }], { chemin, md5: 'B' });
+      const tel = d.telecharger;
+      d.telecharger = async (id) => { decider(m, 's', { nomAffiche: 'Crâne' }); return tel(id); };
+      await r.verifier();
+      expect(m.store.get('s')).toMatchObject({ md5: 'B', nomAffiche: 'Crâne' });
+    });
+    it('écriture lente : ma décision et celle de la vérification passent l\'une après l\'autre', async () => {
+      const { m, r, d } = mondeDrive();
+      const ecrire = d.ecrire;
+      d.ecrire = async (ops) => { await new Promise((f) => setTimeout(f, 5)); return ecrire(ops); }; // la base du navigateur prend du temps
+      m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 5), { md5: 'A' });
+      await r.verifier();
+      m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 6), { md5: 'B' });
+      const arch = d.archiver!;
+      let moi: Promise<void> | null = null;
+      d.archiver = async (f, o, c) => { const a = await arch(f, o, c); moi ??= r.enFile(() => d.ecrire([{ store: 'fichiers-drive', put: { ...m.store.get('p1')!, ...CORRECTION } as unknown as Record<string, unknown> }])); return a; };
+      await r.verifier();
+      await moi;
+      expect(m.store.get('p1')).toMatchObject({ md5: 'B', identification: { numero: 9 } });
+    });
+  });
   it('nouvelle version dont Gemini a déjà dit que la première page est illisible : jamais redemandée, sauf si le fichier change encore', async () => {
     const { m, r, d } = mondeDrive();
     m.geminiRepond = luParGemini;
