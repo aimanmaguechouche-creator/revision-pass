@@ -715,7 +715,11 @@ export class Sauvegarde {
       if (trouve.corbeille) { this.fixerBlocage(BLOCAGE_CORBEILLE); return; }
       if (m.revisionLocale <= m.revisionEnvoyee && !forcer) return; // rien en attente : on a seulement relu Drive
       // 3. instantané, contrôles, envoi
-      const { tables, meta } = snap0;
+      // Envoi précédent de cet appareil coupé en route : l'autre a pu lire ce qui était arrivé. La suite prend un nouveau numéro, sinon il la
+      // croirait déjà lue et l'écraserait sans copie ni question.
+      const coupe = !trouve.serie.complete && trouve.serie.contexteDeLaRevMax === m.ctx && trouve.serie.revMax === m.revisionLocale;
+      if (coupe) await this.d.base.ecrireMeta({ revisionLocale: m.revisionLocale + 1 });
+      const { tables, meta } = coupe ? await this.d.base.instantane() : snap0;
       const problemes = controleIntegrite(tables, { locale: meta.revisionLocale, envoyee: meta.revisionEnvoyee }, new Set(meta.misDeCote));
       if (problemes.length) {
         for (const p of problemes) this.d.journal('contrôle d\'intégrité', new Error(p.message));

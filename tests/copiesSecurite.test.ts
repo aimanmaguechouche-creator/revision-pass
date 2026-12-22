@@ -164,3 +164,44 @@ describe('modification faite pendant la préparation d\'une restauration', () =>
     expect(dansUneCopie(m, 'pendant')).toBe(true);
   });
 });
+
+// Trouvé par les parties au hasard à deux appareils (graine 1015) : B envoie, son envoi est coupé avant son dernier fichier, A lit ce qui est arrivé,
+// puis B finit. La fin de B portait le même numéro : A la croyait déjà lue et l'écrasait, sans copie ni question.
+describe('envoi coupé, lu par l\'autre appareil, puis terminé', () => {
+  async function coupeAvantLaFin(): Promise<Awaited<ReturnType<typeof deux>>> {
+    const x = await deux();
+    await x.a.sauv.reprendre();
+    await agir(x.b, [{ store: 'flashcards', put: { id: 'carteB' } }, ...reponse('finB')]); // « finB » est dans le dernier fichier
+    let n = 0;
+    x.b.fetchHook = async (_u, i, suite) => { if (i?.method && i.method !== 'GET' && ++n > 1) throw new TypeError('coupé'); return suite(); };
+    await x.b.sauv.envoyerMaintenant();
+    x.b.fetchHook = null;
+    expect([surLeDrive(x.m, 'carteB'), surLeDrive(x.m, 'finB')]).toEqual([true, false]);
+    return x;
+  }
+  const chacunSonTour = async (...l: Contexte[]): Promise<void> => { for (let k = 0; k < 4; k++) for (const c of l) { await c.sauv.reprendre(); if (c.sauv.phase === 'conflit') await c.sauv.resoudreConflit('local'); } };
+  const quelquePart = async (m: Monde, id: string, ...l: Contexte[]): Promise<boolean> => dansUneCopie(m, id) || surLeDrive(m, id) || (await Promise.all(l.map((c) => ids(c, 'reponses')))).flat().includes(id);
+  it('A sans rien en attente : il lit aussi la fin, et l\'a encore après son propre envoi', async () => {
+    const { m, a, b } = await coupeAvantLaFin();
+    for (let k = 0; k < 5; k++) await a.sauv.reprendre(); // attend, puis lit ce qui est arrivé
+    expect(await ids(a, 'flashcards')).toContain('carteB');
+    await b.sauv.reprendre(); // B finit son envoi
+    expect(surLeDrive(m, 'finB')).toBe(true);
+    await a.sauv.reprendre();
+    expect(await ids(a, 'reponses')).toContain('finB');
+    await agir(a, reponse('travailA'));
+    await a.sauv.envoyerMaintenant();
+    await b.sauv.reprendre();
+    for (const id of ['finB', 'travailA', 'travailB']) for (const c of [a, b]) expect(await ids(c, 'reponses')).toContain(id);
+  });
+  it('conflit tranché par « garder cet appareil » avant la fin de l\'envoi de B : la fin de B n\'est pas écrasée sans copie', async () => {
+    const { m, a, b } = await coupeAvantLaFin();
+    await agir(a, reponse('travailA'));
+    for (let k = 0; k < 6 && a.sauv.phase !== 'conflit'; k++) await a.sauv.reprendre();
+    await a.sauv.resoudreConflit('local');
+    await b.sauv.reprendre(); // B finit son envoi avant que A ait envoyé le sien
+    await chacunSonTour(a, b);
+    for (const id of ['finB', 'travailA']) expect(await quelquePart(m, id, a, b)).toBe(true);
+    for (const c of [a, b]) expect([c.sauv.phase, c.sauv.enAttente, c.sauv.blocage]).toEqual(['pret', 0, null]);
+  });
+});
