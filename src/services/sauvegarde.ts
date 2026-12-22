@@ -60,6 +60,9 @@ interface Trouve {
   corbeille: boolean; // toutes les sauvegardes trouvées sont dans la corbeille de Drive
 }
 
+// Pour reconnaître une version du Drive déjà copiée.
+const signature = (t: Trouve): string => FICHIERS.map((f) => { const x = t.courants.choisis[f]; return `${x?.id}/${x?.props?.rev}/${x?.props?.ctx}`; }).join(' ');
+
 const BLOCAGE_CORBEILLE: Blocage = { code: 'dossier-corbeille', message: 'Le dossier de sauvegardes est dans la corbeille de Google Drive (Google l\'y garde 30 jours).', action: 'sortir-corbeille' };
 
 export class Sauvegarde {
@@ -449,7 +452,9 @@ export class Sauvegarde {
     try {
       await this.d.base.remplacerSauvegarde(tables, inconnues, {
         revisionLocale: rev, revisionEnvoyee: rev, versionContenu: d.contenu.version, versionTraits: d.traits.version, contenuEnvoye: d.contenu.version, traitsEnvoyes: d.traits.version,
-        comptesDernierDrive: compter(tables), idsDrive: ids, premiereConfirmee: true, derniereSauvegarde: this.d.horloge(), misDeCote: orphelines, ...patch,
+        comptesDernierDrive: compter(tables), idsDrive: ids, premiereConfirmee: true, derniereSauvegarde: this.d.horloge(), misDeCote: orphelines,
+        restaurationEnCours: null, // une restauration coupée est remplacée par ces données : elle ne repart plus avec son ancien numéro
+        ...patch,
       }, revAttendue);
     } catch (e) {
       if (!(e instanceof ErreurBase) || e.code !== 'modifie') throw e;
@@ -526,7 +531,7 @@ export class Sauvegarde {
       } else {
         const rev = revisionApresRestauration(c.drive.rev, this.meta?.revisionLocale);
         // Contenu et traits repartent en entier : la série du Drive doit être celle de cet appareil, jamais un mélange avec l'autre contexte.
-        await this.d.base.ecrireMeta({ contenuEnvoye: -1, traitsEnvoyes: -1, revisionEnvoyee: c.drive.rev, revisionLocale: rev, idsDrive: { ...(this.meta?.idsDrive ?? {}), ...Object.fromEntries(FICHIERS.flatMap((f) => (c.trouve.courants.choisis[f] ? [[f, c.trouve.courants.choisis[f]!.id]] : []))), ...(c.trouve.dossierId ? { dossier: c.trouve.dossierId } : {}) } });
+        await this.d.base.ecrireMeta({ restaurationEnCours: null, contenuEnvoye: -1, traitsEnvoyes: -1, revisionEnvoyee: c.drive.rev, revisionLocale: rev, idsDrive: { ...(this.meta?.idsDrive ?? {}), ...Object.fromEntries(FICHIERS.flatMap((f) => (c.trouve.courants.choisis[f] ? [[f, c.trouve.courants.choisis[f]!.id]] : []))), ...(c.trouve.dossierId ? { dossier: c.trouve.dossierId } : {}) } });
         await this.rafraichirMeta();
         this.forcerGarde = true;
       }
@@ -550,6 +555,7 @@ export class Sauvegarde {
       throw new ErreurSauvegarde('copie', 'Le dossier de sauvegardes est dans la corbeille de Google Drive : la copie de sécurité y serait aussi. Touche le nuage pour le sortir de la corbeille, puis recommence. Rien n\'a été changé.');
     }
     await this.copierCeQuiSeraEcrase(snap, trouve, libelleSecurite);
+    this.dejaCopie = signature(trouve);
     const rev = revisionApresRestauration(trouve.serie.revMax, snap.meta.revisionLocale, snap.meta.revisionEnvoyee);
     const vc = Math.max(snap.meta.versionContenu, d.contenu.version) + 1;
     const vt = Math.max(snap.meta.versionTraits, d.traits.version) + 1;
@@ -889,11 +895,31 @@ export class Sauvegarde {
   }
 
   // ---- restauration coupée : les fichiers manquants repartent AVANT tout autre envoi, dans l'ordre habituel ----------
+  private dejaCopie = ''; // dernière version du Drive copiée avant une restauration : pas de copie en double à chaque essai
   private async finirRestauration(): Promise<void> {
     let m = await this.rafraichirMeta();
-    const r = m.restaurationEnCours;
+    let r = m.restaurationEnCours;
     if (!r) return;
     const t = await this.chercher(true);
+    if (t.serie.presents && t.serie.contexteDeLaRevMax !== m.ctx) {
+      // La version du Drive vient d'un autre appareil : copiée avant d'être écrasée, sauf si elle l'a déjà été (audit du 22/12/2026, n° 7).
+      if (signature(t) !== this.dejaCopie) {
+        try {
+          await this.copieCoteDrive('securite', t, 'Avant la restauration en attente (version du Drive)', true);
+          this.dejaCopie = signature(t);
+        } catch (e) {
+          this.message = 'Ta restauration n\'est pas encore sur ton Drive : une autre version y est arrivée entre-temps, et sa copie de sécurité n\'a pas encore pu être faite. Tant qu\'elle n\'est pas faite, rien n\'est écrasé.';
+          this.planifierRelance();
+          throw e;
+        }
+      }
+      // Toujours au-dessus de son numéro, sinon l'autre appareil ne verrait jamais la restauration.
+      if ((t.serie.revMax ?? 0) >= r.rev) {
+        const rev = revisionApresRestauration(t.serie.revMax, m.revisionLocale);
+        r = { ...r, rev, restants: [...FICHIERS] };
+        await this.d.base.ecrireMeta({ restaurationEnCours: r, revisionLocale: rev });
+      }
+    }
     const { tables } = await this.d.base.instantane();
     for (const f of [...r.restants]) {
       m = await this.rafraichirMeta();
@@ -904,6 +930,8 @@ export class Sauvegarde {
     // Tous les fichiers sont partis : la restauration est terminée.
     await this.d.base.ecrireMeta({ restaurationEnCours: null, revisionEnvoyee: r.rev, contenuEnvoye: (await this.rafraichirMeta()).versionContenu, traitsEnvoyes: this.meta!.versionTraits });
     await this.rafraichirMeta();
+    this.message = '';
+    this.erreurReseau = false;
   }
 
   // ---- copies datées, copie nommée, copie de sécurité ---------------------------------------------------------
