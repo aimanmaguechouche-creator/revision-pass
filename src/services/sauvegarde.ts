@@ -60,6 +60,8 @@ interface Trouve {
   corbeille: boolean; // toutes les sauvegardes trouvées sont dans la corbeille de Drive
 }
 
+// Drive plein : minutes avant le nouvel essai automatique, puis toutes les heures (audit du 22/12/2026, n° 15).
+const PLEIN_MIN = [5, 15, 30, 60];
 // Pour reconnaître une version du Drive déjà copiée.
 const signature = (t: Trouve): string => FICHIERS.map((f) => { const x = t.courants.choisis[f]; return `${x?.id}/${x?.props?.rev}/${x?.props?.ctx}`; }).join(' ');
 
@@ -189,7 +191,8 @@ export class Sauvegarde {
   // Appelé au retour au premier plan, au retour du réseau, à la reconnexion : reprend là où le site s'était arrêté.
   async reprendre(): Promise<void> {
     if (this.phase === 'lecture-seule' || this.phase === 'demarrage') return;
-    if (this.phase === 'pret') return void (await this.envoyer({ relireSeulement: true }));
+    if (this.attentePlein()) return this.planifierRelance();
+    if (this.phase === 'pret') return void (await this.envoyer({ relireSeulement: true, forcer: this.blocage?.code === 'plein' }));
     if (this.phase === 'attente-connexion' || this.phase === 'recherche-echec' || this.phase === 'attente-serie') await this.ouverture();
   }
 
@@ -519,6 +522,7 @@ export class Sauvegarde {
       throw e;
     }
     this.message = '';
+    this.finPlein(); // les deux copies ont trouvé leur place
     this.conflit = { local: await this.apercuLocal(), drive: this.apercu(donnees, t), donnees, trouve: t, revLocale: snap.meta.revisionLocale };
     this.phase = 'conflit';
   }
@@ -638,9 +642,18 @@ export class Sauvegarde {
     if (this.minuteur) clearTimeout(this.minuteur);
     if (!this.enCours) this.minuteur = setTimeout(() => void this.envoyer({}), attente);
   }
+  // Drive plein : temps restant avant le prochain essai automatique (0 : maintenant). Le message, lui, reste jusqu'à un envoi réussi.
+  private plein = { essais: 0, reprise: 0 };
+  private attentePlein(): number {
+    return this.blocage?.code === 'plein' ? Math.max(0, this.plein.reprise - this.d.horloge()) : 0;
+  }
+  private finPlein(): void {
+    this.plein = { essais: 0, reprise: 0 };
+    if (this.blocage?.code === 'plein') this.fixerBlocage(null);
+  }
   private planifierRelance(): void {
     if (this.relance) clearTimeout(this.relance);
-    this.relance = setTimeout(() => { this.relance = null; void this.reprendre(); }, this.d.relancerMs ?? 60_000);
+    this.relance = setTimeout(() => { this.relance = null; void this.reprendre(); }, this.attentePlein() || (this.d.relancerMs ?? 60_000));
   }
   // « Sauvegarder maintenant », passage en arrière-plan, fin d'un trait : envoi immédiat.
   // Passage en arrière-plan : tout ce qui est en attente part sans attendre ; sans modification, rien n'est renvoyé.
@@ -678,6 +691,7 @@ export class Sauvegarde {
     } finally {
       this.enCours = null;
       this.enEnvoi = false;
+      if (this.blocage?.code === 'plein' && !this.relance && this.d.enLigne() && this.d.jetonUtilisable()) this.planifierRelance(); // toujours un essai prévu tant que le message est là
       this.notifier();
     }
   }
@@ -688,7 +702,8 @@ export class Sauvegarde {
       this.fixerBlocage({ code: 'mauvais-compte', message: c ? messageMauvaisCompte(c) : 'Mauvais compte Google.' });
       return false;
     }
-    if (this.blocage && this.blocage.code !== 'garde-fou' && this.blocage.code !== 'mauvais-compte' && this.blocage.code !== 'dossier-corbeille') return false;
+    if (this.blocage && this.blocage.code !== 'garde-fou' && this.blocage.code !== 'mauvais-compte' && this.blocage.code !== 'dossier-corbeille' && this.blocage.code !== 'plein') return false;
+    if (!forcer && this.attentePlein()) { this.planifierRelance(); return false; } // une modification ou un retour dans l'app n'avance pas l'essai
     let m = await this.rafraichirMeta();
     const enAttente = m.revisionLocale > m.revisionEnvoyee;
     if (!enAttente && !forcer && !m.restaurationEnCours && !m.copieVersionEnAttente && !relireSeulement) return false;
@@ -760,6 +775,7 @@ export class Sauvegarde {
     await this.envoyer({ forcer: true });
   }
   async reessayer(): Promise<void> {
+    if (this.blocage?.code === 'plein') { this.plein.reprise = 0; return this.reprendre(); }
     this.fixerBlocage(null);
     await this.envoyer({ forcer: true });
   }
@@ -845,6 +861,7 @@ export class Sauvegarde {
       comptesDernierDrive: compter(tables), derniereSauvegarde: this.d.horloge(), idsDrive: ids, imagesEnvoyees: [...imagesEnvoyees],
     });
     await this.rafraichirMeta();
+    this.finPlein();
   }
 
   // ---- images ajoutées : un fichier chacune, nommé d'après son empreinte, envoyé une seule fois ---------------------
@@ -1134,7 +1151,8 @@ export class Sauvegarde {
         return false;
       }
       if ((e as { plein?: boolean }).plein) {
-        this.fixerBlocage({ code: 'plein', message: 'Ton Google Drive est plein : libère de la place (drive.google.com, « Stockage »). Tes données restent en sécurité sur cet appareil et l\'envoi sera retenté.', action: 'reessayer' });
+        this.plein.reprise = this.d.horloge() + PLEIN_MIN[Math.min(this.plein.essais++, PLEIN_MIN.length - 1)]! * 60_000;
+        this.fixerBlocage({ code: 'plein', message: 'Ton Google Drive est plein : libère de la place (drive.google.com, « Stockage »). Tes données restent en sécurité sur cet appareil. Le site réessaie tout seul, au moins une fois par heure tant qu\'il est ouvert ; pour ne pas attendre, touche « Réessayer ».', action: 'reessayer' });
         this.planifierRelance();
         return true;
       }
