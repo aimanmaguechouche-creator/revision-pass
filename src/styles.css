@@ -140,6 +140,8 @@ button, input, textarea { font: inherit; color: inherit; }
 /* Sauvegarde (étape 3) : nuage de la barre du bas, panneau, rubrique « Sauvegardes et données » */
 button.nav-lien { border: 0; background: transparent; font: inherit; cursor: pointer; }
 .nav-nuage { position: relative; padding: 9px 11px; }
+/* L'icône est redessinée à chaque changement d'état : si l'appui portait sur elle, Safari perdrait le toucher. */
+.nav-nuage > * { pointer-events: none; }
 .nav-nuage[data-etat='ok'] { color: var(--juste); }
 .nav-nuage[data-etat='encours'], .nav-nuage[data-etat='attente'], .nav-nuage[data-etat='hors-ligne'] { color: var(--accent); }
 .nav-nuage[data-etat='bloquee'] { color: var(--faux); }
@@ -251,4 +253,5 @@ a.bouton { display: inline-block; text-decoration: none; }
 .flashcard-pied { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; margin-top: 8px; }
 .flashcard-pied .actions { margin: 0; }
 .formule { display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: middle; font-size: 1.1em; padding: 0 2px; }
+.formule mfrac > * { padding: .14em .1em; }
 .zone-carte { display: block; width: 100%; margin: 4px 0 10px; color: var(--texte); resize: vertical; }

@@ -16,7 +16,15 @@ export function creerJeu(v: VolumeJeu = VOLUME_AVRIL, n = 1): Record<string, Rec
     questions: [], flashcards: [], generations: [], lignes: [], jours: [], reponses: [], 'niveaux-cartes': [], traits: [], 'fichiers-drive': [], reglages: [{ id: 'google', valeur: { clientId: '', methode: 'fenetre', dossiers: [] } }],
   };
   for (let i = 0; i < v.questions; i++) tables.questions!.push({ id: `q${i}`, m: i % 9, c: i % 120, t: `Question fictive ${i}`, i: [0, 1, 2, 3, 4].map((k) => ({ t: `Item fictif ${i}.${k}`, v: (i + k) % 2 === 0 })) });
-  for (let i = 0; i < v.cartes; i++) tables.flashcards!.push({ id: `f${i}`, c: i % 120, r: `Recto fictif ${i}`, v: `Verso fictif ${i}`, n: 1 + (i % 3), s: 'a' });
+  for (let i = 0; i < v.cartes; i++) tables.flashcards!.push({
+    id: `f${i}`, matiere: 'bca', chapitre: 1 + (i % 120), partie: 1 + (i % 4), etape: null, paquet: 'cours', recto: `Recto fictif de la carte numéro ${i}, assez précis ?`, verso: `Verso fictif ${i}`, detail: 1 + (i % 3), etoiles: i % 4, notions: i % 4 ? [`${(i * 131).toString(16)}-60`] : [],
+    source: { fichier: `d${i % 400}`, md5: (i * 7919).toString(16), page: 2 + (i % 20), edition: '2026-2027', extrait: `extrait fictif de la page pour la carte ${i}` }, etat: 'active', signe: null, raison: null, nouvelle: false, modele: 'modele-fictif', niveauModele: 1, creee: 1_790_000_000_000, modifiee: null,
+  });
+  // Génération de chaque chapitre (étape 9) : pages traitées, avec leur empreinte.
+  for (let i = 0; i < 120; i++) tables.generations!.push({
+    id: `bca:${1 + i}`, matiere: 'bca', chapitre: 1 + i, lectures: {}, manquantes: [], travail: null, bilans: [{ date: 1_790_000_000_000, pages: 20, cartes: 50, appels: { 1: 3, 2: 0, 3: 0 }, parties: [1] }],
+    faites: Array.from({ length: 20 }, (_, p) => ({ partie: 1, fichier: `d${i}`, md5: (i * 7919).toString(16), page: p + 2, sig: Array.from({ length: 24 }, () => Math.floor(alea() * 2 ** 32).toString(36)).join(' ') })),
+  });
   for (let i = 0; i < v.lignes; i++) tables.lignes!.push({ id: `l${i}`, c: i % 120, p: [1, 1 + (i % 7)], d: 1 + (i % 3), j0: Math.floor(alea() * 200) });
   for (let i = 0; i < v.jours; i++) tables.jours!.push({ id: `j${i}`, ligne: `l${i % v.lignes}`, r: i % 31, d: Math.floor(alea() * 300), s: i % 4 });
   for (let i = 0; i < v.reponses; i++) tables.reponses!.push({ id: `r${i}`, question: `q${i % v.questions}`, d: Math.floor(alea() * 300), x: (i * 7) % 32, n: Math.round(alea() * 4) / 4 });

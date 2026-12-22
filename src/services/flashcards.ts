@@ -71,19 +71,22 @@ export async function restaurerCarte(cle: string): Promise<void> {
 }
 
 // ---- réglages -----------------------------------------------------------------------------------------------------------------
-export async function modifierReglagesFlashcards(f: (r: ReglagesFlashcards) => void): Promise<void> {
-  const n = structuredClone(reglages);
-  f(n);
-  await ecrire([{ store: 'reglages', put: { id: 'flashcards', valeur: n } }]);
-  reglages = n;
-  notifier();
+// Un réglage à la fois, relu dans la base juste avant d'écrire : deux changements rapprochés ne s'écrasent pas.
+let file: Promise<unknown> = Promise.resolve();
+function changerReglage(id: 'flashcards' | 'fonctions', f: (valeur: unknown) => unknown): Promise<void> {
+  const suite = file.then(async () => {
+    const valeur = f(((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur);
+    await ecrire([{ store: 'reglages', put: { id, valeur } }]);
+    if (id === 'flashcards') reglages = valeur as ReglagesFlashcards;
+    else relecture = (valeur as { relectureCartes: boolean }).relectureCartes;
+    notifier();
+  });
+  file = suite.catch(() => undefined);
+  return suite;
 }
-export async function reglerRelecture(oui: boolean): Promise<void> {
-  const v = ((await base.lire('reglages', 'fonctions')) as { valeur?: Record<string, unknown> } | undefined)?.valeur ?? {};
-  await ecrire([{ store: 'reglages', put: { id: 'fonctions', valeur: { ...v, relectureCartes: oui } } }]);
-  relecture = oui;
-  notifier();
-}
+export const modifierReglagesFlashcards = (f: (r: ReglagesFlashcards) => void): Promise<void> =>
+  changerReglage('flashcards', (v) => { const n = structuredClone(lireReglagesFlashcards(v)); f(n); return n; });
+export const reglerRelecture = (oui: boolean): Promise<void> => changerReglage('fonctions', (v) => ({ ...((v as object | undefined) ?? {}), relectureCartes: oui }));
 export const detailDuChapitre = (m: IdMatiere, n: number): Detail => detailAffiche(reglages, m, n);
 
 // ---- génération -----------------------------------------------------------------------------------------------------------------

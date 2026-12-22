@@ -28,6 +28,17 @@ describe('étoiles', () => {
     const r = lire(page([el('vitesse v =', 50, 700), el('=', 200, 700), el('\uf0b5', 210, 700, W), el('nombre fictif', 50, 660), el('12, 2', 50, 640), el('\uf0b5', 80, 640, W)]));
     expect(r.notions.map((n) => n.texte)).toEqual(['vitesse v = | =', 'nombre fictif']);
   });
+  it('même notion étoilée sur deux pages de même titre : deux clés, aucune des deux n\'est oubliée', () => {
+    const p = (reste: string) => page([el('même', 50, 700), el('\uf0b5', 90, 700, W), el(reste, 50, 600)]);
+    const r = preparerPages([p('contenu un'), p('contenu deux')], [1, 2], LEGENDE);
+    expect(r.map((x) => x.notions.map((n) => n.texte))).toEqual([['même'], ['même']]); // ligne commune aux deux pages, mais étoilée : gardée
+    expect(r[0]!.notions[0]!.cle).not.toBe(r[1]!.notions[0]!.cle);
+    const lignes = (reste: string) => [{ texte: 'Titre', etoiles: 0, retire: false }, { texte: 'même', etoiles: 1, retire: false }, { texte: reste, etoiles: 0, retire: false }];
+    expect(pageDepuisLecture(1, lignes('un'), 1).notions[0]!.cle).not.toBe(pageDepuisLecture(2, lignes('deux'), 2).notions[0]!.cle);
+  });
+  it('police Symbol (lettres grecques, « proportionnel à ») : jamais une étoile', () => {
+    expect(lire(page([el('moyenne', 50, 700), el('\u03bc', 100, 700, { police: 'AAAAAB+SymbolMT' }), el('\uf0b5', 120, 700, { police: 'AAAAAB+SymbolMT' })])).notions).toEqual([]);
+  });
   it('légende qui donne une écriture du signe : ses autres écritures connues comptent aussi', () => {
     const l = lireLegende([el('\u03bc', 50, 300, W), el('Notion tombée 1 fois au concours', 80, 300)]);
     expect(preparerPages([page([el('notion', 50, 700), el('\uf0b5', 90, 700, W)])], [1], l)[0]!.notions).toHaveLength(1);

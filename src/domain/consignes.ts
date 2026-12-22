@@ -70,11 +70,13 @@ export const CONSIGNE_PAGE_SCANNEE = [
   '- Écris les formules en LaTeX entre $…$.',
   '- etoiles : nombre d\'étoiles (✪) placées à la fin de cette ligne, 0 s\'il n\'y en a pas.',
   '- retire : vrai si le passage est à la fois surligné en bleu ET barré ; si une ligne n\'est barrée qu\'en partie, fais deux lignes.',
+  '- formules : chaque formule de la page, une seule fois (nom, latex sans $, etoiles). formulaire : vrai SEULEMENT si un repère F (lettre F blanche dans un rond noir) est placé à côté ; une lettre F dans une formule n\'est jamais un repère. Aucune formule : liste vide.',
 ].join('\n');
+const LISTE_FORMULES = { type: 'ARRAY', items: { type: 'OBJECT', properties: { nom: { type: 'STRING' }, latex: { type: 'STRING' }, formulaire: { type: 'BOOLEAN' }, etoiles: { type: 'INTEGER' } }, required: ['nom', 'latex', 'formulaire', 'etoiles'] } } as const;
 export const SCHEMA_PAGE_SCANNEE = {
   type: 'OBJECT',
-  properties: { lignes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { texte: { type: 'STRING' }, etoiles: { type: 'INTEGER' }, retire: { type: 'BOOLEAN' } }, required: ['texte', 'etoiles', 'retire'] } } },
-  required: ['lignes'],
+  properties: { lignes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { texte: { type: 'STRING' }, etoiles: { type: 'INTEGER' }, retire: { type: 'BOOLEAN' } }, required: ['texte', 'etoiles', 'retire'] } }, formules: LISTE_FORMULES },
+  required: ['lignes', 'formules'],
 } as const;
 export const CONSIGNE_FORMULES = [
   'Tu relèves les formules écrites sur une page d\'une fiche de cours de PASS (biostatistique ou biophysique), donnée en image. Recopie seulement ce qui est écrit, sans rien deviner.',
@@ -87,7 +89,7 @@ export const CONSIGNE_FORMULES = [
 ].join('\n');
 export const SCHEMA_FORMULES = {
   type: 'OBJECT',
-  properties: { formules: { type: 'ARRAY', items: { type: 'OBJECT', properties: { nom: { type: 'STRING' }, latex: { type: 'STRING' }, formulaire: { type: 'BOOLEAN' }, etoiles: { type: 'INTEGER' } }, required: ['nom', 'latex', 'formulaire', 'etoiles'] } } },
+  properties: { formules: LISTE_FORMULES },
   required: ['formules'],
 } as const;
 

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Chapitre, FichierSuivi } from '../src/domain/chapitres';
 import {
-  controler, couperLot, detailAffiche, estVisible, generationVide, lireReglagesFlashcards, lotsAFaire, morceauxLatex, pageDeLaSource, paquetsDe, profilDe, texteAppels, texteReprise, trierCartes,
+  appliquerAvis, controler, couperLot, detailAffiche, estVisible, generationVide, lireReglagesFlashcards, lotsAFaire, morceauxLatex, pageDeLaSource, paquetsDe, profilDe, texteAppels, texteReprise, trierCartes,
   verifierAvis, verifierCartes, type Carte, type Contexte,
 } from '../src/domain/flashcards';
 import type { InfoPage } from '../src/domain/pages';
@@ -83,6 +83,7 @@ describe('réponses de Gemini vérifiées', () => {
     expect(lire([recue(), recue(), recue(), recue(), recue({ verso: ' ' })])!.cartes).toHaveLength(4);
     expect(lire([recue(), recue({ recto: '' })])).toBeNull();
     expect(lire([])).toBeNull();
+    expect(verifierCartes({ cartes: [] }, [2], ['cours'], new Set(), new Set())).toEqual({ cartes: [], dejaCouvertes: [] }); // rien de nouveau ni d'étoilé : réponse valable
     expect(verifierCartes('texte', [2], ['cours'], new Set(), new Set())).toBeNull();
   });
   it('notion, page ou carte inconnues : ignorées', () => {
@@ -126,6 +127,16 @@ describe('contrôles par le code', () => {
     expect(k.nouvelles).toEqual([]);
     expect(k.modifiees).toMatchObject([{ id: 'a', notions: ['k1'], etoiles: 2 }]);
   });
+});
+
+it('doublons en chaîne à la relecture : la dernière carte gardée prend toutes les notions', () => {
+  const l = ['a', 'b', 'c'].map((id) => carte({ id, recto: id, etat: 'en-relecture', notions: [`k${id}`] }));
+  const avis = (id: string, doublonDe: string | null) => ({ id, avis: 'bonne' as const, recto: '', verso: '', raison: '', doublonDe });
+  for (const ordre of [[avis('a', 'b'), avis('b', 'c'), avis('c', null)], [avis('b', 'c'), avis('a', 'b'), avis('c', null)], [avis('a', 'b'), avis('b', 'a'), avis('c', 'a')]]) {
+    const actives = appliquerAvis(l, [], ordre, 1).filter((c) => c.etat === 'active');
+    expect(actives).toHaveLength(1);
+    expect([...actives[0]!.notions].sort()).toEqual(['ka', 'kb', 'kc']);
+  }
 });
 
 it('textes affichés : appels, reprise, formules', () => {

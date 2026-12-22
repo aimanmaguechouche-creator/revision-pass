@@ -190,12 +190,18 @@ test('réglages des flashcards : niveaux, relecture automatique, valeurs par dé
   await expect(page.locator('[data-detail-matiere="anat-tete"]')).toContainText('Tout le cours');
   await page.reload();
   await expect(page.locator('[data-detail-matiere="anat-tete"]')).toContainText('Tout le cours');
+  // Deux curseurs réglés coup sur coup : aucun n'écrase l'autre.
+  await page.evaluate(() => { for (const id of ['bca', 'biostat']) { const c = document.querySelector<HTMLInputElement>(`[data-curseur="${id}"]`)!; c.value = '3'; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); } });
+  await expect(page.locator('[data-detail-matiere="biostat"]')).toContainText('Tout le cours');
+  await expect(page.locator('[data-detail-matiere="bca"]')).toContainText('Tout le cours');
   await page.getByRole('button', { name: 'Valeurs par défaut' }).click();
   await page.getByRole('button', { name: 'Confirmer' }).click();
   await expect(page.locator('.rubrique-pied .message')).toContainText('remis à leur valeur par défaut');
   await expect(page.locator('[data-detail-matiere="anat-tete"]')).toContainText('Intermédiaire');
   await page.goto('/#/reglages/fonctions/flashcards');
+  const interrupteur = await page.locator('[data-relecture]').elementHandle();
   await page.locator('[data-relecture]').click();
+  await expect.poll(() => interrupteur!.evaluate((e) => e.isConnected)).toBe(false); // redessiné une fois le réglage enregistré
   await page.reload();
   await expect(page.locator('[data-relecture]')).not.toBeChecked();
 });

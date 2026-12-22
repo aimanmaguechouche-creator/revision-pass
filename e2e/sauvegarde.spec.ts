@@ -91,6 +91,25 @@ test('première utilisation, sauvegarde, effacement des données locales de la v
   await expect(page.locator('ul.dossiers')).toContainText('Biologie cellulaire');
 });
 
+test('nuage redessiné entre l\'appui et le relâchement du doigt : le toucher n\'est pas perdu', async ({ page }) => {
+  const drive = new FauxDrive();
+  await simuler(page, drive);
+  // Le Drive ne répond qu'une fois le doigt posé sur le nuage.
+  let repondre = (): void => undefined;
+  const doigtPose = new Promise<void>((ok) => { repondre = ok; });
+  await page.route('https://www.googleapis.com/drive/v3/files?**', async (r) => { await doigtPose; await r.fallback(); });
+  await connecter(page);
+  await expect(nuage(page)).not.toHaveAttribute('aria-label', /en attente de ta réponse/);
+  const b = (await nuage(page).locator('svg').boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  repondre();
+  await expect(nuage(page)).toHaveAttribute('aria-label', /en attente de ta réponse/);
+  await page.mouse.up();
+  await expect(nuage(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText('c\'est bien ta première utilisation ?')).toBeVisible();
+});
+
 test('un second onglet est en lecture seule : il n\'écrit rien et le dit', async ({ page, context }) => {
   const drive = new FauxDrive();
   await simuler(page, drive);

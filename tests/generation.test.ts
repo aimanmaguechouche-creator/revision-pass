@@ -238,6 +238,71 @@ describe('génération des flashcards', () => {
     expect([...m.appels[0]!.texte.matchAll(/=== PAGE (\d+)/g)].map((x) => x[1])).toEqual(['2', '3']);
     expect(m.g().travail).toBeNull();
   });
+  it('fiche remplacée en plein travail (notion ciblée ou relecture) : les pages jamais traitées sont générées, aucune carte ne reste cachée', async () => {
+    for (const moment of ['ciblee', 'relecture']) {
+      const m = monde();
+      m.repondre = (genre, texte, n) => {
+        if (genre === 'cartes' && n === 1) return { cartes: [1, 3, 4, 5, 6].map((k) => carte(texte, k)) };
+        return genre === moment && n < 4 ? new ErreurGemini('reseau', 'coupure') : undefined;
+      };
+      const g = m.neuf();
+      await finir(g, m);
+      expect(m.g().travail!.etape).toBe(moment);
+      m.f.md5 = 'm2'; // nouvelle version : une page de plus, insérée au début
+      m.f.pages!.splice(1, 0, page(9));
+      m.c.parties[0]!.fin = 5;
+      m.repondre = null;
+      await g.reprendre();
+      expect(m.g().travail).toBeNull();
+      expect(m.g().faites.filter((x) => x.md5 === 'm2').map((x) => x.page)).toEqual([2, 3, 4, 5]);
+      expect(m.cartes().every((c) => c.etat !== 'en-relecture')).toBe(true);
+      expect(sansDoublon(m.cartes().filter((c) => c.etat === 'active'))).toBe(true);
+    }
+  });
+  it('« Réessayer » une notion sans carte après une nouvelle version : la page est retrouvée par son contenu, sinon la notion reste signalée', async () => {
+    const m = monde();
+    m.repondre = (genre, texte) => (genre === 'cartes' ? { cartes: [1, 3, 4, 5, 6].map((n) => carte(texte, n)) } : genre === 'ciblee' ? { cartes: [carte(texte, 2, { notions: [] })] } : undefined);
+    const g = m.neuf();
+    await finir(g, m);
+    m.repondre = null;
+    m.f.md5 = 'm2';
+    const anciennes = m.f.pages!;
+    m.f.pages = [page(0), page(9), page(8), page(7)];
+    await expect(g.demanderManquantes(m.g().id)).rejects.toThrow(/fiche a changé/);
+    expect(m.g()).toMatchObject({ travail: null, manquantes: [{ page: 2 }] });
+    m.f.pages = [anciennes[0]!, page(9), ...anciennes.slice(1)];
+    await g.demanderManquantes(m.g().id);
+    await attendre(g);
+    expect(m.appels.filter((a) => a.genre === 'ciblee').at(-1)!.texte).toContain('=== PAGE 3');
+    expect(m.g().faites.some((x) => x.md5 === 'm2' && x.page === 2)).toBe(false); // la page ajoutée reste à générer
+  });
+  it('relecture coupée puis quota atteint : la moitié déjà relue n\'est pas redemandée', async () => {
+    const m = monde();
+    m.repondre = (genre, _t, n) => (genre !== 'relecture' ? undefined : n === 2 ? new ErreurGemini('tronquee', 'coupée') : n === 4 ? new ErreurGemini('attente', 'Quota', 9_000_000) : undefined);
+    const g = m.neuf();
+    await finir(g, m);
+    expect(m.cartes().filter((c) => c.etat === 'active')).toHaveLength(3);
+    m.e.t = 9_000_001;
+    await g.reprendre();
+    expect(m.appels).toHaveLength(5);
+    expect(m.appels[4]!.texte.split('=== CARTES À RELIRE')[1]!.match(/"id"/g)).toHaveLength(3);
+    expect(m.g().travail).toBeNull();
+  });
+  it('génération ciblée coupée : les notions sont redemandées par moitiés', async () => {
+    const m = monde();
+    m.repondre = (genre, texte, n) => (genre === 'cartes' ? { cartes: [carte(texte, 1)] } : genre === 'ciblee' && n === 2 ? new ErreurGemini('tronquee', 'coupée') : undefined);
+    await finir(m.neuf(), m);
+    expect(m.appels.map((a) => a.genre)).toEqual(['cartes', 'ciblee', 'ciblee', 'ciblee', 'relecture']);
+    expect(m.g().manquantes).toEqual([]);
+  });
+  it('page scannée d\'un chapitre de méthode : la formule du formulaire (F) y est lue aussi, sans carte ni appel de plus', async () => {
+    const m = monde({ matiere: 'biostat', profil: 'methode', pages: 1, types: { 2: 'scannee' } });
+    m.repondre = (genre) => (genre === 'page' ? { lignes: [{ texte: 'Titre lu', etoiles: 0, retire: false }], formules: [{ nom: 'Loi fictive', latex: 'a=b', formulaire: true, etoiles: 0 }] }
+      : genre === 'cartes' ? { cartes: [{ paquet: 'formules', recto: 'Loi fictive', verso: '$a=b$', detail: 1, notions: [], page: 2, extrait: '' }] } : undefined);
+    await finir(m.neuf(), m);
+    expect(m.appels.map((a) => a.genre)).toEqual(['page', 'cartes']);
+    expect(m.cartes()).toEqual([]);
+  });
   it('carte supprimée pendant la génération suivante : elle ne revient pas', async () => {
     const m = monde({ pages: 2 });
     const g = m.neuf();

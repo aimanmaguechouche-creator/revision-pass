@@ -133,7 +133,7 @@ export function creerLecteur(o: OptionsLecteur): Lecteur {
       d.texte = null;
       boite.setAttribute('data-etat', 'dessinee');
     } catch (e) {
-      if ((e as { name?: string } | null)?.name === 'RenderingCancelledException') return; // page libérée pendant son dessin
+      if (dessinees.get(n) !== d || (e as { name?: string } | null)?.name === 'RenderingCancelledException') return; // page libérée pendant son dessin (image ou texte)
       liberer(n);
       boite.setAttribute('data-etat', 'erreur');
       boite.textContent = `La page ${n} n'a pas pu être dessinée.`;

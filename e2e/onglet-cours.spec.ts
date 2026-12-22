@@ -150,7 +150,12 @@ test('onglet Cours : matières, chapitres, lecteur (pages à la demande, texte, 
     maxi = Math.max(maxi, await dessinees(page).count());
   }
   expect(maxi).toBeLessThanOrEqual(5);
-  const num = Number(await champ.inputValue());
+  // Page quittée pendant son dessin : simplement libérée, jamais notée « n'a pas pu être dessinée ».
+  await expect(page.locator('.lecteur-page[data-etat="erreur"]')).toHaveCount(0);
+  // Le numéro suit le défilement à l'image suivante : on attend qu'il ne bouge plus avant de le lire.
+  let lu = '';
+  await expect.poll(async () => { const v = await champ.inputValue(); const stable = v === lu; lu = v; return stable; }, { intervals: [250] }).toBe(true);
+  const num = Number(lu);
   expect(num).toBeGreaterThan(30);
 
   // Zoom : la page courante reste à l'écran, le pourcentage change, les pages sont redessinées à la nouvelle taille.

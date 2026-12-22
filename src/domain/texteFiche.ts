@@ -11,9 +11,8 @@ export interface NotionEtoilee { cle: string; texte: string; etoiles: number; pa
 export interface PagePreparee { page: number; lignes: string[]; notions: NotionEtoilee[]; retires: string[] }
 
 // ---- étoiles -------------------------------------------------------------------------------------------------------------
-// Le nom de police intégré a un préfixe aléatoire (« AAAAAM+Wingdings-Regular »). « SymbolMT » (lettres grecques) n'est pas une police d'étoiles
-// en pratique, mais seul le caractère donné par la légende compte.
-export const policeDeSymboles = (nom: string | null): boolean => /wingdings|symbol|dingbat/i.test((nom ?? '').replace(/^[^+]*\+/, ''));
+// Le nom de police intégré a un préfixe aléatoire (« AAAAAM+Wingdings-Regular »). La police « Symbol » (lettres grecques, µ, ∝) n'en fait pas partie.
+export const policeDeSymboles = (nom: string | null): boolean => /wingdings|dingbat/i.test((nom ?? '').replace(/^[^+]*\+/, ''));
 const ETOILES_CONNUES = ['\uf0b5', '\u00b5', '\u03bc', '\u272a']; // le même signe Wingdings, selon la façon dont le PDF a été créé
 const LEGENDE = /notion\s+tomb[ée]e\s+\d+\s+fois/i;
 export interface Legende { signes: Set<string>; illisible: boolean }
@@ -90,6 +89,17 @@ const PUCES = /^(?:[\s▪•○►➢§\-–·|]|o\s)+/;
 export const nettoyerNotion = (t: string): string => normaliser(t).replace(PUCES, '').trim();
 export const marque = (n: number, etoiles: number): string => `⟦N${n} ${'✪'.repeat(etoiles)}⟧`;
 
+// Clé d'une notion : son texte et le contenu de sa page (pas le numéro, qui change quand une page est ajoutée avant). Deux notions
+// écrites pareil sur deux pages, ou deux fois sur la même, gardent donc deux clés : aucune ne passe pour déjà couverte.
+function donnerCles(notions: NotionEtoilee[], lignes: string[]): void {
+  const contenu = lignes.join(' ').replace(/⟦N\d+ ✪+⟧/g, ' ');
+  notions.forEach((n, i) => {
+    const base = empreinte(cleTexte(`${n.texte}|${contenu}`));
+    const memes = notions.slice(0, i).filter((x) => x.cle === base || x.cle.startsWith(`${base}~`)).length;
+    n.cle = memes ? `${base}~${memes + 1}` : base;
+  });
+}
+
 // Prépare les pages demandées (numéros à partir de 1) d'un document. L'en-tête, le pied de page et le filigrane sont retirés en
 // comparant toutes les pages du document. Les notions sont numérotées à la suite : « ⟦N3 ✪✪⟧ » juste après le passage étoilé.
 export function preparerPages(doc: PageElements[], voulues: number[], legende: Legende, premier = 1): PagePreparee[] {
@@ -108,7 +118,7 @@ export function preparerPages(doc: PageElements[], voulues: number[], legende: L
     lignes.forEach((l, i) => {
       const brut = texteLigne(l);
       const auBord = i < 3 || i >= lignes.length - 3;
-      if ((auBord && bords.has(gabarit(brut))) || (/^\d{1,3}$/.test(brut) && !l.m.some((m) => m.etoiles))) return;
+      if (!l.m.some((m) => m.etoiles) && ((auBord && bords.has(gabarit(brut))) || /^\d{1,3}$/.test(brut))) return; // une ligne étoilée n'est jamais un en-tête
       if (!titre && brut) titre = brut;
       let t = '';
       let cellule = ''; // texte de la colonne en cours, depuis la dernière étoile
@@ -125,9 +135,7 @@ export function preparerPages(doc: PageElements[], voulues: number[], legende: L
           // Une formule coupée en morceaux ne laisse parfois qu'un signe (« = ») : la ligne entière, sinon la ligne du dessus, la nomme.
           const candidats = [cellule, t.split('⟧').at(-1)!, auDessus(lignes.slice(0, i), m.e.x), i ? texteLigne(lignes[i - 1]!) : '', titre].map(nettoyerNotion);
           const texte = candidats.find((x) => /\p{L}/u.test(x)) ?? titre;
-          const base = empreinte(cleTexte(`${texte}|${titre}`));
-          const memes = notions.filter((x) => x.cle.startsWith(base)).length;
-          notions.push({ cle: memes ? `${base}~${memes + 1}` : base, texte: texte.slice(0, 200), etoiles, page });
+          notions.push({ cle: '', texte: texte.slice(0, 200), etoiles, page });
           t += ` ${marque(n++, etoiles)}`;
           cellule = '';
           continue;
@@ -142,22 +150,21 @@ export function preparerPages(doc: PageElements[], voulues: number[], legende: L
       t = normaliser(t);
       if (t) sortie.push(t);
     });
+    donnerCles(notions, sortie);
     return { page, lignes: sortie, notions, retires: retires.map(normaliser).filter(Boolean) };
   });
 }
 // Page scannée lue par Gemini : même forme qu'une page lue par son texte (notions numérotées, passages retirés à part).
 export function pageDepuisLecture(page: number, lignes: { texte: string; etoiles: number; retire: boolean }[], premier: number): PagePreparee {
   const notions: NotionEtoilee[] = [];
-  const titre = lignes[0]?.texte ?? '';
   const sortie = lignes.filter((l) => !l.retire).map((l) => {
     if (!l.etoiles) return l.texte;
     const nu = l.texte.replace(/\s*✪+/g, ''); // étoiles recopiées dans le texte par Gemini
     const texte = nettoyerNotion(nu.split('|').at(-1)!) || nettoyerNotion(nu);
-    const base = empreinte(cleTexte(`${texte}|${titre}`));
-    const memes = notions.filter((x) => x.cle.startsWith(base)).length;
-    notions.push({ cle: memes ? `${base}~${memes + 1}` : base, texte: texte.slice(0, 200), etoiles: l.etoiles, page });
+    notions.push({ cle: '', texte: texte.slice(0, 200), etoiles: l.etoiles, page });
     return `${nu} ${marque(premier + notions.length - 1, l.etoiles)}`;
   });
+  donnerCles(notions, sortie);
   return { page, lignes: sortie, notions, retires: lignes.filter((l) => l.retire).map((l) => l.texte) };
 }
 function auDessus(lignes: Ligne[], x: number): string {

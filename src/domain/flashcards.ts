@@ -76,6 +76,7 @@ export interface Travail {
   total: number; // lots au départ (redécoupages compris)
   etape: EtapeTravail;
   essais: number; // générations ciblées déjà faites pour ce lot
+  parRelecture?: number; // cartes relues par appel, après une réponse coupée
   appels: Appels;
   cartes: number;
   pages: number;
@@ -145,17 +146,20 @@ const nbEtoiles = (x: unknown): number => (typeof x === 'number' ? Math.max(0, M
 export function verifierLecture(json: unknown, mode: 'texte' | 'formules'): LecturePage | null {
   const o = obj(json);
   if (!o) return null;
+  const formules = Array.isArray(o.formules) ? lireFormules(o.formules) : null;
   if (mode === 'texte') {
     if (!Array.isArray(o.lignes)) return null;
-    return { formules: null, lignes: o.lignes.map(obj).filter((l): l is Obj => !!l && !!txt(l.texte)).map((l) => ({ texte: txt(l.texte), etoiles: nbEtoiles(l.etoiles), retire: l.retire === true })) };
+    return { formules: formules ?? [], lignes: o.lignes.map(obj).filter((l): l is Obj => !!l && !!txt(l.texte)).map((l) => ({ texte: txt(l.texte), etoiles: nbEtoiles(l.etoiles), retire: l.retire === true })) };
   }
-  if (!Array.isArray(o.formules)) return null;
-  return { lignes: null, formules: o.formules.map(obj).filter((f): f is Obj => !!f && !!txt(f.latex)).map((f) => ({ nom: txt(f.nom), latex: txt(f.latex).replace(/^\$+|\$+$/g, ''), formulaire: f.formulaire === true, etoiles: nbEtoiles(f.etoiles) })) };
+  return formules && { lignes: null, formules };
+}
+function lireFormules(l: unknown[]): Formule[] {
+  return l.map(obj).filter((f): f is Obj => !!f && !!txt(f.latex)).map((f) => ({ nom: txt(f.nom), latex: txt(f.latex).replace(/^\$+|\$+$/g, ''), formulaire: f.formulaire === true, etoiles: nbEtoiles(f.etoiles) }));
 }
 
 export interface CarteRecue { paquet: Paquet; recto: string; verso: string; detail: Detail; notions: number[]; page: number; extrait: string }
 export interface CartesRecues { cartes: CarteRecue[]; dejaCouvertes: { notion: number; carte: string }[] }
-// null (réponse refusée, nouvelle tentative) si elle est vide ou si plus d'une carte sur cinq est inutilisable.
+// null (réponse refusée, nouvelle tentative) si elle est vide malgré des notions à étoiles, ou si plus d'une carte sur cinq est inutilisable.
 export function verifierCartes(json: unknown, pages: number[], paquets: Paquet[], notions: ReadonlySet<number>, existantes: ReadonlySet<string>): CartesRecues | null {
   const o = obj(json);
   if (!o || !Array.isArray(o.cartes)) return null;
@@ -174,7 +178,8 @@ export function verifierCartes(json: unknown, pages: number[], paquets: Paquet[]
     const [notion] = numeros([d?.notion]);
     return notion !== undefined && typeof d?.carte === 'string' && existantes.has(d.carte) ? [{ notion, carte: d.carte }] : [];
   });
-  return cartes.length || dejaCouvertes.length ? { cartes, dejaCouvertes } : null;
+  // Vide : normal s'il n'y a aucune notion à étoiles (page sans rien de nouveau), refusé sinon.
+  return cartes.length || dejaCouvertes.length || !notions.size ? { cartes, dejaCouvertes } : null;
 }
 
 export interface Avis { id: string; avis: 'bonne' | 'a-corriger' | 'douteuse'; recto: string; verso: string; raison: string; doublonDe: string | null }
@@ -288,11 +293,15 @@ export function appliquerAvis(cartes: Carte[], autres: Carte[], avis: Avis[], ni
     r.set(c.id, n);
   }
   const changees = new Map(r);
+  const remplacee = new Map<string, string>();
   for (const a of avis) {
-    const c = r.get(a.id);
-    if (!c || !a.doublonDe) continue;
-    const gardee = changees.get(a.doublonDe) ?? autres.find((o) => o.id === a.doublonDe);
-    if (!gardee || gardee.etat === 'archivee' || changees.get(a.id)!.etat === 'archivee') continue; // deux cartes doublons l'une de l'autre : une seule part
+    const c = changees.get(a.id); // avec les notions déjà reçues d'un autre doublon
+    if (!c || !r.has(a.id) || !a.doublonDe || c.etat === 'archivee') continue;
+    let vers = a.doublonDe;
+    while (remplacee.has(vers)) vers = remplacee.get(vers)!; // doublons en chaîne : la carte finalement gardée
+    const gardee = changees.get(vers) ?? autres.find((o) => o.id === vers);
+    if (!gardee || gardee.id === a.id || gardee.etat === 'archivee') continue; // deux cartes doublons l'une de l'autre : une seule part
+    remplacee.set(a.id, gardee.id);
     changees.set(a.id, { ...c, etat: 'archivee', raison: 'doublon' });
     changees.set(gardee.id, { ...gardee, notions: [...new Set([...gardee.notions, ...c.notions])], etoiles: Math.max(gardee.etoiles, c.etoiles), detail: Math.min(gardee.detail, c.detail) as Detail });
   }
