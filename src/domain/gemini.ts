@@ -111,9 +111,9 @@ export function choisirModele(d: DemandeModele): Choix {
 // Format (google/rpc/error_details.proto, et vraies erreurs publiées) : error.details contient « google.rpc.QuotaFailure »
 // (violations[].quotaId, ex. « GenerateRequestsPerDayPerProjectPerModel-FreeTier », et quotaValue) et « google.rpc.RetryInfo »
 // (retryDelay, ex. « 37s »). Une limite du jour est souvent accompagnée d'un court retryDelay : il ne compte pas. Google renvoie
-// aussi des 429 sans aucun détail : la limite est alors inconnue (quelques essais, puis le modèle suivant).
+// aussi (API « Interactions », documentation lue le 22/12/2026) un code en toutes lettres, « quota_exceeded » pour le jour, et des 429 sans aucun détail : la limite est alors inconnue (quelques essais, puis le modèle suivant).
 export interface Erreur429 { limite: 'jour' | 'minute'; attenteMs: number | null }
-interface ErreurGoogle { code?: number; status?: string; message?: string; details?: { '@type'?: string; violations?: { quotaId?: string; quotaMetric?: string; quotaValue?: string }[]; retryDelay?: string }[] }
+interface ErreurGoogle { code?: number | string; status?: string; message?: string; details?: { '@type'?: string; violations?: { quotaId?: string; quotaMetric?: string; quotaValue?: string }[]; retryDelay?: string }[] }
 function corpsErreur(corps: string): ErreurGoogle {
   try {
     const o = JSON.parse(corps) as { error?: ErreurGoogle } | { error?: ErreurGoogle }[];
@@ -126,7 +126,7 @@ export function analyser429(corps: string): Erreur429 {
   const ids = details.flatMap((x) => x.violations ?? []).map((v) => `${v.quotaId ?? ''} ${v.quotaMetric ?? ''}`).join(' ');
   const retry = details.find((x) => /RetryInfo/.test(x['@type'] ?? ''))?.retryDelay;
   const s = retry ? Number(/^([\d.]+)s$/.exec(retry)?.[1]) : NaN;
-  return { limite: /PerDay/i.test(ids) ? 'jour' : 'minute', attenteMs: Number.isFinite(s) ? Math.ceil(s * 1000) : null };
+  return { limite: /PerDay/i.test(ids) || corpsErreur(corps).code === 'quota_exceeded' ? 'jour' : 'minute', attenteMs: Number.isFinite(s) ? Math.ceil(s * 1000) : null };
 }
 // Ce qui peut aller au journal : jamais le corps brut (il pourrait reprendre la demande). Le message n'est gardé que pour 429 et 5xx.
 export interface DetailErreur { code: number | null; statut: string; message: string; quotas: string[] }
@@ -135,7 +135,7 @@ export function detailErreur(corps: string, http: number): DetailErreur {
   const code = typeof e.code === 'number' ? e.code : null;
   const h = http >= 400 ? http : code ?? http;
   return {
-    code, statut: String(e.status ?? '').slice(0, 40), message: h === 429 || h >= 500 ? String(e.message ?? '').replace(/\s+/g, ' ').slice(0, 200) : '',
+    code, statut: String(e.status ?? (typeof e.code === 'string' ? e.code : '')).slice(0, 40), message: h === 429 || h >= 500 ? String(e.message ?? '').replace(/\s+/g, ' ').slice(0, 200) : '',
     quotas: (Array.isArray(e.details) ? e.details : []).flatMap((x) => x.violations ?? []).map((v) => `${v.quotaId ?? '?'}${v.quotaValue ? ` (${v.quotaValue})` : ''}`).slice(0, 4),
   };
 }

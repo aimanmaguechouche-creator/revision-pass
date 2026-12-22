@@ -328,7 +328,7 @@ export class ClientGemini {
       const echec = (raison: string): void => {
         noter({ raison, http: 200, corps: '', attenteMs: null, note: `fin donnée par Google : ${lue.fin || 'aucune'}, ${lue.sortie} jetons écrits` });
       };
-      if (lue.fin === 'MAX_TOKENS') {
+      if (lue.fin === 'MAX_TOKENS' || lue.fin === 'CONTINUATION') {
         echec('réponse coupée (trop longue)');
         throw new ErreurGemini('tronquee', 'Réponse de Gemini coupée (trop longue) : la demande doit être redécoupée.');
       }

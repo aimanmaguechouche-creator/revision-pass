@@ -89,6 +89,12 @@ describe('quota du jour', () => {
     await m.client.generer(dem());
     expect(m.modeles()).toEqual(['haut', 'second']);
   });
+  it('nouvelle forme d\'erreur de Google (« quota_exceeded ») : comprise aussi', async () => {
+    const m = monde((id) => (id === 'haut' ? new Response(JSON.stringify({ error: { code: 'quota_exceeded', message: 'daily quota' } }), { status: 429 }) : bon()));
+    await m.client.generer(dem());
+    expect(m.modeles()).toEqual(['haut', 'second']);
+    expect(m.journal[0]).toMatch(/quota_exceeded.*par jour/);
+  });
   it('clé de secours invalide : les modèles gratuits prennent le relais', async () => {
     const m = monde((id, n) => (id === 'milieu' ? bon() : n <= 2 ? quota(JOUR) : erreur(403)));
     m.d.cles = async () => ({ normale: CLE, secours: `${CLE}s` });
@@ -213,9 +219,11 @@ describe('délai dépassé', () => {
 
 describe('réponse trop longue ou coupée', () => {
   it('arrêt sur la limite de longueur : « tronquée », sans nouvel essai à l\'identique', async () => {
-    const m = monde(() => flux(morceau('{"a"', 'MAX_TOKENS')));
-    expect((await echoue(m.client.generer(dem()))).code).toBe('tronquee');
-    expect(m.appels).toHaveLength(1);
+    for (const fin of ['MAX_TOKENS', 'CONTINUATION']) {
+      const m = monde(() => flux(morceau('{"a"', fin)));
+      expect((await echoue(m.client.generer(dem()))).code).toBe('tronquee');
+      expect(m.appels).toHaveLength(1);
+    }
   });
   it('connexion coupée au milieu de la réponse : nouvel essai, jamais une erreur interne', async () => {
     const m = monde((_id, n) => (n === 1 ? flux(morceau('{"a"')) : bon()));
