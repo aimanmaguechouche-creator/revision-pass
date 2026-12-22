@@ -920,15 +920,16 @@ export class Sauvegarde {
         await this.d.base.ecrireMeta({ restaurationEnCours: r, revisionLocale: rev });
       }
     }
-    const { tables } = await this.d.base.instantane();
+    // Versions lues avec les données : une carte modifiée ensuite, ou depuis le début de la restauration, n'est pas notée « déjà envoyée ».
+    const { tables, meta: { versionContenu, versionTraits } } = await this.d.base.instantane();
     for (const f of [...r.restants]) {
       m = await this.rafraichirMeta();
-      await this.envoyerSerie(tables, { ...m, revisionLocale: r.rev }, t, { rev: r.rev, rst: r.id, seulement: [f] });
+      await this.envoyerSerie(tables, { ...m, versionContenu, versionTraits, revisionLocale: r.rev }, t, { rev: r.rev, rst: r.id, seulement: [f] });
       await this.d.base.ecrireMeta({ restaurationEnCours: { ...r, restants: (await this.rafraichirMeta()).restaurationEnCours?.restants.filter((x) => x !== f) ?? [] } });
       await this.rafraichirMeta();
     }
     // Tous les fichiers sont partis : la restauration est terminée.
-    await this.d.base.ecrireMeta({ restaurationEnCours: null, revisionEnvoyee: r.rev, contenuEnvoye: (await this.rafraichirMeta()).versionContenu, traitsEnvoyes: this.meta!.versionTraits });
+    await this.d.base.ecrireMeta({ restaurationEnCours: null, revisionEnvoyee: r.rev });
     await this.rafraichirMeta();
     this.message = '';
     this.erreurReseau = false;

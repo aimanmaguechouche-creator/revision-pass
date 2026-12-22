@@ -81,6 +81,25 @@ describe('l\'autre appareil a envoyé entre-temps', () => {
   });
 });
 
+// Trouvé en relisant `finirRestauration` : les cartes changées après une restauration à moitié envoyée étaient notées « déjà envoyées ».
+for (const quand of ['avant la reprise', 'pendant la reprise'] as const) it(`restauration coupée après son premier fichier, carte ajoutée ${quand} : elle arrive bien sur le Drive`, async () => {
+  const { m, a, b } = await coupee(0);
+  couperApres(m, a, 1);
+  await a.sauv.reprendre();
+  expect(a.sauv.meta!.restaurationEnCours!.restants).toEqual(['traits', 'progression']);
+  a.fetchHook = null;
+  const carte = [{ store: 'flashcards', put: { id: 'carteApres', r: 'x', v: 'y' } }];
+  if (quand === 'avant la reprise') await agir(a, carte);
+  else {
+    let fait = false;
+    a.fetchHook = async (_u, i, suite) => { const r = await suite(); if (!fait && i?.method === 'PATCH') { fait = true; await agir(a, carte); } return r; };
+  }
+  for (let k = 0; k < 2; k++) await a.sauv.reprendre();
+  expect([surLeDrive(m, 'carteApres'), etat(a)]).toEqual([true, TRANQUILLE]);
+  await b.sauv.reprendre();
+  expect([(await ids(b, 'flashcards')).includes('carteApres'), etat(b)]).toEqual([true, TRANQUILLE]);
+});
+
 it('personne n\'a envoyé entre-temps : pas de copie en double à la reprise', async () => {
   const { a } = await coupee(0);
   const avant = await securites(a);
