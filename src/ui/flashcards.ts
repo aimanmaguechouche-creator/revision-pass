@@ -7,6 +7,7 @@ import {
   sansModele,
 } from '../domain/flashcards';
 import { heureParis } from '../domain/gemini';
+import { estLeger, modelesPourCartes } from '../domain/modeles';
 import { MATIERES, matiere, type IdMatiere } from '../domain/matieres';
 import { ancreCours, ancreFiltre, type FiltreChapitre } from '../domain/routes';
 import { etatCours, remettreGeminiParDefaut, remettreMatieresParDefaut, surChangementCours } from '../services/cours';
@@ -35,6 +36,7 @@ function manqueGemini(): HTMLElement | null {
   if (!c.charge) return null;
   if (!c.aCle) return h('p', { class: 'message', 'data-manque-gemini': 'cle' }, 'Il faut d\'abord ta clé Gemini : ', lienGemini(), '.');
   if (!c.reglagesGemini.classement.length) return h('p', { class: 'message alerte-texte', 'data-manque-gemini': 'modele' }, 'Aucun modèle Gemini n\'est choisi : la génération ne peut pas partir. Choisis-en un dans ', lienGemini(), '.');
+  if (!modelesPourCartes(c.reglagesGemini).length) return h('p', { class: 'message alerte-texte', 'data-manque-gemini': 'modele' }, 'Seuls des modèles Flash-Lite sont choisis, et ils n\'écrivent jamais tes cartes. Ajoute un meilleur modèle dans ', lienGemini(), '.');
   return null;
 }
 // Curseur à 3 crans (section 9.1).
@@ -60,7 +62,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
   function avancement(g: Generation): Node[] {
     const t = g.travail!;
     if (t.erreur && sansModele(t.erreur)) {
-      const pret = etatCours().reglagesGemini.classement.length > 0;
+      const pret = modelesPourCartes(etatCours().reglagesGemini).length > 0;
       return [
         h('div', { 'data-erreur-generation': 'sans-modele' }, pret ? h('p', { class: 'message' }, 'Un modèle Gemini est maintenant choisi : touche « Réessayer ».') : manqueGemini()),
         h('p', { class: 'detail' }, 'Ce qui est déjà fait est gardé.'),
@@ -72,7 +74,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
       const attente = t.erreur.code === 'attente' && t.erreur.reprise;
       return [
         h('p', { class: `message${attente ? '' : ' alerte-texte'}`, role: 'status', 'data-erreur-generation': t.erreur.code }, attente && /^Quota/.test(t.erreur.message)
-          ? `Quota Gemini du jour atteint, reprise ${texteReprise(t.erreur.reprise!, Date.now())}. Ce qui est déjà fait est gardé.`
+          ? `Quota Gemini du jour atteint, reprise ${texteReprise(t.erreur.reprise!, Date.now())}. Ce qui est déjà fait est gardé.${etatCours().reglagesGemini.classement.some((m) => estLeger(m.id)) ? ' Les modèles Flash-Lite ne servent jamais à écrire tes cartes.' : ''}`
           : estPassagere(t.erreur.code) ? `${t.erreur.message} ${suiteArret(t.erreur.reprise)}` : t.erreur.message),
         h('div', { class: 'actions' }, bouton('Réessayer', () => generateur.reprendre(true), '', { 'data-reessayer-generation': '' }),
           t.anciennes ? bouton('Garder les cartes actuelles', () => generateur.abandonner(g.id), '', { 'data-abandonner': '' }) : null),
@@ -86,8 +88,8 @@ export function blocFlashcards(c: Chapitre): Bloc {
       h('progress', { max: String(t.total), value: String(fait + (t.etape === 'relecture' ? 0.6 : t.etape === 'ciblee' ? 0.5 : 0)), 'aria-label': 'Avancement de la génération' }),
       h('p', { class: 'message', role: 'status', 'data-avancement': '' }, actif ? etatFlashcards().detail || 'Préparation…' : etatFlashcards().enCours ? 'En attente : un autre chapitre est en cours.' : pretAGenerer() ? 'En attente…' : 'En pause : la génération reprendra quand la sauvegarde sera prête (icône de nuage en bas à droite).'),
       actif && etatFlashcards().relais ? h('p', { class: 'message', role: 'status', 'data-relais': '' }, etatFlashcards().relais) : h('span', { hidden: true }),
-      h('p', { class: 'message' }, `Encore environ ${min} min, garde le site ouvert. ${pluriel(t.cartes, 'carte')} pour l'instant.`),
-      h('p', { class: 'detail' }, 'Garde l\'écran allumé jusqu\'à la fin.'),
+      h('p', { class: 'message', 'data-duree': '' }, `${actif && etatFlashcards().surcharge ? 'Durée impossible à prévoir tant que Google est surchargé.' : `Encore environ ${min} min.`} ${pluriel(t.cartes, 'carte')} pour l'instant.`),
+      h('p', { class: 'detail', 'data-rester': '' }, 'Reste dans l\'app, écran allumé : la quitter interrompt la génération. Elle reprend à ton retour, mais la demande coupée est perdue et compte dans ton quota.'),
       ...(t.anciennes ? [h('p', { class: 'detail', 'data-refaire-en-cours': '' }, 'Tes cartes actuelles restent en place jusque-là.')] : []),
     ];
   }
@@ -167,7 +169,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
   const cleAffichage = (): string => {
     const e = etatFlashcards();
     const g = generationDe(c.matiere, c.numero);
-    return JSON.stringify([e.charge, e.enCours, e.detail, e.relais, e.reglages, g?.travail, g?.manquantes, g?.bilans.length, g?.faites.length, cartesDe(c.matiere, c.numero).map((x) => x.etat + x.detail + x.etoiles), etatCours().aCle, etatCours().charge, etatCours().reglagesGemini.classement.length > 0, pretAGenerer()]);
+    return JSON.stringify([e.charge, e.enCours, e.detail, e.relais, e.surcharge, e.reglages, g?.travail, g?.manquantes, g?.bilans.length, g?.faites.length, cartesDe(c.matiere, c.numero).map((x) => x.etat + x.detail + x.etoiles), etatCours().aCle, etatCours().charge, modelesPourCartes(etatCours().reglagesGemini).length > 0, pretAGenerer()]);
   };
   const maj = (): void => { const k = cleAffichage(); if (k !== avant) { avant = k; dessiner(); } };
   maj();

@@ -14,7 +14,7 @@ window.google = { accounts: { oauth2: { initTokenClient(cfg) {
 const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
 const PIEGE = '<img src=x onerror="window.__xss=1">';
 
-interface Gemini { deux?: boolean; appels: { genre: string; texte: string }[]; mode: 'normal' | 'quota' | 'panne' | 'relais' | 'surcharge' }
+interface Gemini { deux?: boolean; appels: { genre: string; texte: string }[]; mode: 'normal' | 'quota' | 'panne' | 'relais' | 'surcharge' | 'lente'; modeles?: string[]; couper?: () => Promise<void> }
 // Gemini simulé : une carte par notion étoilée, sauf la première fois où il en oublie une ; il ajoute un doublon et une carte sans étoile.
 function repondre(g: Gemini, corps: { contents: { parts: { text?: string }[] }[] }): unknown {
   const texte = corps.contents[0]!.parts.map((p) => p.text ?? '').join('\n');
@@ -47,7 +47,9 @@ async function simuler(page: Page, drive: FauxDrive, g: Gemini, erreurs: string[
     const req = r.request();
     if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
     const json = (o: unknown, status = 200) => r.fulfill({ status, headers: CORS, contentType: 'application/json', body: JSON.stringify(o) });
-    if (!/:(streamG|g)enerateContent/.test(req.url())) return json({ models: [['gemini-helium', 'Gemini Helium'], ...(g.deux ? [['gemini-4-hydrogen', 'Gemini 4 Hydrogen']] : [])].map(([id, nom]) => ({ name: `models/${id}`, displayName: nom, supportedGenerationMethods: ['generateContent'] })) });
+    if (!/:(streamG|g)enerateContent/.test(req.url())) return json({ models: [['gemini-helium', 'Gemini Helium'], ...(g.deux ? [['gemini-4-hydrogen', 'Gemini 4 Hydrogen'], ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite']] : [])].map(([id, nom]) => ({ name: `models/${id}`, displayName: nom, supportedGenerationMethods: ['generateContent'] })) });
+    (g.modeles ??= []).push(/models\/([^:]+):/.exec(req.url())![1]!);
+    if (g.mode === 'lente') return new Promise<void>((ok) => { g.couper = async () => { await r.abort().catch(() => undefined); ok(); }; });
     if (g.mode === 'surcharge') return json({ error: { code: 503, status: 'UNAVAILABLE', message: 'The model is overloaded. Please try again later.' } }, 503);
     if (g.mode === 'relais' && req.url().includes('gemini-helium')) return json({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', quotaValue: '20' }] }, { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '31s' }] } }, 429);
     if (g.mode === 'relais') await new Promise((ok) => setTimeout(ok, 1500));
@@ -316,7 +318,7 @@ test('réglages des flashcards : niveaux, relecture automatique, valeurs par dé
 });
 
 test('flashcards : quota du jour de Helium, puis surcharge de tous les modèles : relais, vraie raison, compteur et journal', async ({ page }) => {
-  test.setTimeout(90_000); // vraies attentes entre deux essais (5 s, puis 10 s)
+  test.setTimeout(150_000); // vraies attentes entre deux essais (10 s, puis 30 s)
   const { g, erreurs } = await preparer(page, true, true);
   await page.getByLabel('Par minute gemini-4-hydrogen', { exact: true }).fill('60'); // sans l'attente du débit par minute
   await expect(page.locator('[data-enregistre]')).toBeVisible();
@@ -330,9 +332,12 @@ test('flashcards : quota du jour de Helium, puis surcharge de tous les modèles 
   g.mode = 'surcharge';
   await page.getByRole('button', { name: 'Refaire les flashcards' }).click();
   await page.locator('[data-refaire-oui]').click();
-  await expect(page.locator('[data-avancement]')).toContainText('Gemini 4 Hydrogen : surchargé chez Google. Nouvel essai dans 5 s (2 sur 3)…');
+  await expect(page.locator('[data-avancement]')).toContainText('Google est surchargé, ce n\'est pas ton quota. Gemini 4 Hydrogen : nouvel essai dans 10 s (2 sur 3)…');
+  await expect(page.locator('[data-duree]')).toContainText('Durée impossible à prévoir tant que Google est surchargé.');
+  await expect(page.locator('[data-rester]')).toContainText('la quitter interrompt la génération');
   const arret = page.locator('[data-erreur-generation="surcharge"]');
-  await expect(arret).toContainText('Gemini Helium : quota du jour atteint ; Gemini 4 Hydrogen : surchargé chez Google', { timeout: 30_000 });
+  await expect(arret).toContainText('Gemini Helium : quota du jour atteint. Google est surchargé sur Gemini 4 Hydrogen (ce n\'est pas ton quota). Aucun modèle n\'est libre', { timeout: 60_000 });
+  expect(g.modeles!.filter((m) => m.includes('lite'))).toEqual([]); // jamais Flash-Lite pour les cartes
   await expect(arret).toContainText(/La génération reprendra toute seule à \d+ h \d+\. Ce qui est déjà fait est gardé/);
 
   await aller(page, '#/reglages/compte');
@@ -348,4 +353,24 @@ test('flashcards : quota du jour de Helium, puis surcharge de tous les modèles 
   await page.getByRole('button', { name: 'Réessayer' }).click(); // sans attendre l'heure
   await expect(page.locator('[data-bilan]')).toContainText('dans la corbeille', { timeout: 30_000 });
   expect(erreurs).toEqual([]);
+});
+
+test('flashcards : app quittée pendant une demande : reprise au retour, sans accuser le modèle', async ({ page }) => {
+  const { g } = await preparer(page);
+  await aller(page, '#/cours/bca/3');
+  g.mode = 'lente';
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-relais]')).toHaveText('Modèle utilisé : Gemini Helium.');
+  await expect.poll(() => !!g.couper).toBe(true);
+  const visible = (etat: string) => page.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, etat);
+  await visible('hidden');
+  g.mode = 'normal';
+  await g.couper!(); // iPadOS coupe la demande en cours
+  await expect(page.locator('[data-erreur-generation="interrompue"]')).toContainText('Tu as quitté l\'app : la demande en cours a été coupée. Ce n\'est pas une panne de Gemini.');
+  await page.waitForTimeout(6500);
+  expect(g.modeles).toHaveLength(1); // rien ne part tant que l'app est cachée
+  await visible('visible');
+  await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 15_000 });
+  await aller(page, '#/reglages/compte');
+  await expect(page.locator('[data-usage="gemini-helium"]')).not.toContainText(/en échec|mis de côté/);
 });

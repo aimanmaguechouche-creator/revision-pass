@@ -259,9 +259,27 @@ describe('génération des flashcards', () => {
       for (let i = 0; i < 6; i++) { m.e.t += 2 * MIN; await g.reprendre(); }
       expect(m.g().travail).toBeNull();
     });
+    it('app quittée pendant la demande : reprise dès le retour, sans rapprocher les reprises d\'une vraie panne', async () => {
+      const m = monde();
+      m.repondre = (_g, _t, n) => { if (n > 2) return undefined; m.appels.at(-1)!.dem.surAppel?.(1); return new ErreurGemini('interrompue', 'arrière-plan'); };
+      const g = m.neuf();
+      await finir(g, m);
+      expect(m.g().travail!.erreur!.reprise).toBeLessThanOrEqual(m.e.t);
+      expect(m.g().travail!.echecs ?? 0).toBe(0);
+      await g.reprendre();
+      await g.reprendre();
+      expect(m.g().travail).toBeNull();
+    });
+    it('écriture, notions oubliées et relecture refusent Flash-Lite ; la lecture d\'une page scannée l\'accepte', async () => {
+      const m = monde({ types: { 2: 'scannee' } });
+      m.repondre = (genre, texte, n) => (genre === 'cartes' && n === 2 ? { cartes: [carte(texte, 1)] } : undefined);
+      await finir(m.neuf(), m);
+      expect(m.appels.map((a) => a.genre)).toEqual(expect.arrayContaining(['page', 'cartes', 'ciblee', 'relecture']));
+      for (const a of m.appels) expect([a.genre, !!a.dem.sansLeger]).toEqual([a.genre, a.genre !== 'page']);
+    });
     it('app quittée sans cesse pendant la demande : au plus un essai par demi-heure, jamais bloqué jusqu\'au lendemain', async () => {
       const m = monde();
-      m.repondre = () => new ErreurGemini('interrompue', 'arrière-plan');
+      m.repondre = () => { m.appels.at(-1)!.dem.surAppel?.(1); return new ErreurGemini('interrompue', 'arrière-plan'); }; // partie, puis coupée
       const g = m.neuf();
       await finir(g, m);
       const debut = m.e.t;
@@ -307,7 +325,7 @@ describe('génération des flashcards', () => {
       const m = monde({ pages: 20 });
       const vus: string[] = [];
       const g = m.neuf();
-      m.repondre = () => { m.appels.at(-1)!.dem.surEtat?.('Helium : quota du jour atteint. Hydrogen prend le relais.', true); vus.push(g.detail, g.relais); return undefined; };
+      m.repondre = () => { m.appels.at(-1)!.dem.surEtat?.('Helium : quota du jour atteint. Hydrogen prend le relais.', true, false); vus.push(g.detail, g.relais); return undefined; };
       await finir(g, m);
       expect(m.appels.map((a) => a.dem.contexte)).toEqual(['chapitre bca:1, morceau 1 sur 2 (10 pages), cartes', 'chapitre bca:1, morceau 1 sur 2 (10 pages), relecture', 'chapitre bca:1, morceau 2 sur 2 (10 pages), cartes', 'chapitre bca:1, morceau 2 sur 2 (10 pages), relecture']);
       expect(vus.filter((x) => /Hydrogen prend le relais/.test(x)).length).toBeGreaterThan(0);

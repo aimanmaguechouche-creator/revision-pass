@@ -88,6 +88,7 @@ export interface Travail {
   anciennes?: string[]; // « Refaire les flashcards » : cartes à remplacer, gardées visibles jusqu'à la fin
   manquantesAvant?: NotionManquante[]; // rendues si la réécriture est abandonnée
   echecs?: number; // arrêts de suite sans avancer : les reprises automatiques s'espacent
+  coupures?: number; // demandes de suite coupées parce que l'app a été quittée
   erreur: { code: string; message: string; reprise: number | null } | null;
 }
 // Arrêt passager : la génération repart toute seule (à l'heure notée dans « reprise », sinon dès que possible).

@@ -2,6 +2,7 @@
 // profil, relecture automatique), modifier / supprimer, reprise d'une génération interrompue, écran gardé allumé.
 import { construireChapitres, type FichierSuivi } from '../domain/chapitres';
 import { cleChapitre, detailAffiche, estPassagere, lireReglagesFlashcards, profilDe, reglagesFlashcardsParDefaut, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
+import { modelesPourCartes } from '../domain/modeles';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import type { PageElements } from '../domain/texteFiche';
 import type { Op } from './base';
@@ -24,7 +25,7 @@ let charge = false;
 const ecouteurs = new Set<() => void>();
 const notifier = (): void => ecouteurs.forEach((f) => f());
 export const surChangementFlashcards = (f: () => void): (() => void) => { ecouteurs.add(f); return () => ecouteurs.delete(f); };
-export const etatFlashcards = () => ({ cartes: [...cartes.values()], generations, reglages, relecture, charge, enCours: generateur.enCours, detail: generateur.detail, relais: generateur.relais });
+export const etatFlashcards = () => ({ cartes: [...cartes.values()], generations, reglages, relecture, charge, enCours: generateur.enCours, detail: generateur.detail, relais: generateur.relais, surcharge: generateur.surcharge });
 export const cartesDe = (m: IdMatiere, n: number): Carte[] => [...cartes.values()].filter((c) => c.matiere === m && c.chapitre === n);
 export const generationDe = (m: IdMatiere, n: number): Generation | null => generations.get(cleChapitre(m, n)) ?? null;
 export const pretAGenerer = (): boolean => charge && !base.lectureSeule && sauvegarde.phase === 'pret';
@@ -103,7 +104,7 @@ export const generateur = new Generateur({
   relecture: () => relecture,
   peutTravailler: pretAGenerer,
   oublierPauses: () => gemini.oublierPauses(),
-  modelesChoisis: () => etatCours().reglagesGemini.classement.length > 0,
+  modelesChoisis: () => modelesPourCartes(etatCours().reglagesGemini).length > 0,
   horloge: () => Date.now(),
   nouvelId: () => crypto.randomUUID(),
   journal: consigner,
@@ -117,7 +118,7 @@ async function garderAllume(): Promise<void> {
   const w = (navigator as unknown as { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void>; released: boolean }> } }).wakeLock;
   if (!w || demandeVeille || (veille && !veille.released) || document.visibilityState !== 'visible') return;
   demandeVeille = true;
-  try { veille = await w.request('screen'); } catch { /* refusé : le rappel « Garde l'écran allumé » suffit */ } finally { demandeVeille = false; }
+  try { veille = await w.request('screen'); } catch { /* refusé : le rappel « Reste dans l'app, écran allumé » suffit */ } finally { demandeVeille = false; }
   if (!generateur.enCours) void relacher();
 }
 async function relacher(): Promise<void> {
@@ -147,7 +148,10 @@ function suivreTravail(): void {
   if (minuteur) clearTimeout(minuteur);
   minuteur = prochaine < Infinity ? setTimeout(reprendre, Math.max(1000, prochaine - Date.now() + 5000)) : null;
 }
-const reprendre = (): void => { if (navigator.onLine !== false) void generateur.reprendre().catch((e) => consigner('génération des flashcards', e)); };
+const reprendre = (): void => {
+  if (navigator.onLine === false || document.visibilityState === 'hidden') return; // en arrière-plan, la demande serait coupée : repris au retour
+  void generateur.reprendre().catch((e) => consigner('génération des flashcards', e));
+};
 
 export async function demarrerFlashcards(): Promise<void> {
   const relire = (): Promise<void> => recharger().then(() => { suivreTravail(); reprendre(); }).catch((e) => consigner('lecture des flashcards', e));
@@ -161,7 +165,7 @@ export async function demarrerFlashcards(): Promise<void> {
     notifier(); // le bouton « Générer » dépend de cet état
     if (p) reprendre();
   });
-  const gemini = (): string => `${etatCours().aCle} ${etatCours().reglagesGemini.classement.length > 0}`;
+  const gemini = (): string => `${etatCours().aCle} ${modelesPourCartes(etatCours().reglagesGemini).length > 0}`;
   let avant = gemini();
   surChangementCours(() => {
     const g = gemini();

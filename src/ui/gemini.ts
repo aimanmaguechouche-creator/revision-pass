@@ -1,7 +1,7 @@
 // Rubrique « Compte et Gemini » (section 13.2, clé et modèles Gemini) : clé, liste des modèles disponibles avec la clé,
 // classement de qualité, niveau de départ des tâches, voix, conversation, vérificateur et dictée (désactivés par défaut),
 // limites par modèle, compteur d'usage, seuil réservé, clé de secours.
-import { enPause, estCleGemini, heureParis, jourQuota, NOMS_NIVEAUX, prochaineRemiseAZero, reponsesRecues, TACHES, TEXTES_PANNE, usageDuJour, type Limites, type Niveau } from '../domain/gemini';
+import { appelsComptes, enPause, estCleGemini, heureParis, jourQuota, NOMS_NIVEAUX, prochaineRemiseAZero, TACHES, TEXTES_PANNE, usageDuJour, type Limites, type Niveau } from '../domain/gemini';
 import { deplacer, genereDuContenu, PLAFOND_TEST, type ModeleDispo } from '../domain/modeles';
 import { chargerModeles, enregistrerCle, etatCours, modifierReglagesGemini, seuilDuJour, surChangementCours } from '../services/cours';
 import { ErreurGemini } from '../services/gemini';
@@ -138,7 +138,7 @@ export function blocGemini(): { element: HTMLElement; nettoyer: () => void } {
           const l = lim(id);
           const m = u.parModele[id];
           const epuise = u.epuises.includes(id);
-          const reste = epuise ? 0 : l.parJour === null ? null : Math.max(0, l.parJour - reponsesRecues(m));
+          const reste = epuise ? 0 : l.parJour === null ? null : Math.max(0, l.parJour - appelsComptes(m));
           const maj = (champ: keyof Limites) => (n: number | null) => enregistrerR((x) => { x.limites[id] = { parMinute: null, jetonsMinute: null, parJour: null, ...x.limites[id], [champ]: n }; });
           return h('tr', { 'data-usage': id },
             h('td', {}, nomModele(id, dispo)),

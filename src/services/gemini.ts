@@ -4,10 +4,10 @@
 // dépassé ou réseau → quelques essais espacés, puis le modèle est mis de côté un moment et la tâche descend. Chaque appel envoyé est
 // compté, chaque échec va au journal (jamais la clé, ni la demande, ni la réponse).
 import {
-  analyser429, attenteCroissante, choisirModele, detailErreur, enPause, ESSAIS_PANNE, etatQuota, jourQuota, leverPause, mettreEnPause, noterAppel, noterEchec, noterEpuise, noterJetons,
+  analyser429, appelsComptes, attenteAvantEssai, choisirModele, detailErreur, enPause, essaisPermis, etatQuota, jourQuota, leverPause, mettreEnPause, noterAppel, noterEchec, noterEpuise, noterJetons,
   prochaineRemiseAZero, TEXTES_PANNE, usageDuJour, type Niveau, type Priorite, type RaisonPanne, type TypeTache, type UsageGemini,
 } from '../domain/gemini';
-import type { ModeleDispo, ReglagesGemini } from '../domain/modeles';
+import { modelesPourCartes, type ModeleDispo, type ReglagesGemini } from '../domain/modeles';
 
 export const API_GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 export type CodeErreurGemini = 'sans-cle' | 'sans-modele' | 'attente' | 'refus' | 'invalide' | 'tronquee' | 'hors-ligne' | 'interrompue' | RaisonPanne;
@@ -28,7 +28,9 @@ export interface Demande<T> {
   approfondie?: boolean; // réflexion élevée et plafond de sortie plus haut (flashcards : la qualité passe avant la vitesse, section 2.2)
   depart?: Niveau; // niveau de départ imposé (seconde tentative d'une lecture de page, section 2.4)
   surAppel?: (niveau: Niveau) => void; // chaque appel envoyé, échecs et nouveaux essais compris (relevé du nombre réel d'appels)
-  surEtat?: (texte: string, relais: boolean) => void; // montré à l'écran : attente avant un nouvel essai ('' : elle est finie), ou relais par un autre modèle
+  sansLeger?: boolean; // écriture et relecture des cartes : jamais un modèle Flash-Lite, mieux vaut attendre
+  // Montré à l'écran : modèle utilisé (et pourquoi pas un meilleur), ou attente avant un nouvel essai ('' : elle est finie).
+  surEtat?: (texte: string, modele: boolean, surcharge: boolean) => void;
   contexte?: string; // pour le journal : chapitre et morceau, jamais de texte du cours
 }
 export interface Reponse<T> { resultat: T; modele: string; niveau: Niveau }
@@ -45,6 +47,7 @@ export interface DepsGemini {
   minuterie?: (ms: number, f: () => void) => () => void; // rend de quoi l'annuler
   enLigne?: () => boolean;
   derniereMiseEnVeille?: () => number | null; // dernier passage de l'app en arrière-plan : iPadOS coupe alors les demandes en cours
+  cachee?: () => boolean; // app en arrière-plan en ce moment
   journal?: (message: string) => void;
   nom?: (modele: string) => string;
 }
@@ -55,6 +58,7 @@ const SILENCE_MS = 180_000;
 const DUREE_MS = 900_000;
 const DUREE_COURTE_MS = 180_000;
 const LONGUE_ATTENTE_MS = 45_000; // coupée après une si longue attente : délai dépassé, pas une panne de réseau
+const APP_QUITTEE = 'Tu as quitté l\'app : la demande en cours a été coupée. Ce n\'est pas une panne de Gemini.';
 const ATTENTE_MAX_MS = 90_000; // limite par minute : au-delà, le modèle suivant va plus vite
 
 interface Candidat { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }
@@ -145,9 +149,9 @@ export class ClientGemini {
       this.recents.set(modele, l);
       if (l.length < lim) return;
       const attente = 60_000 - (t - l[0]!) + 50;
-      dem.surEtat?.(`${this.nom(modele)} accepte ${lim} demande${lim > 1 ? 's' : ''} par minute : la suite part dans ${Math.ceil(attente / 1000)} s…`, false);
+      dem.surEtat?.(`${this.nom(modele)} accepte ${lim} demande${lim > 1 ? 's' : ''} par minute : la suite part dans ${Math.ceil(attente / 1000)} s…`, false, false);
       await this.d.dormir(attente);
-      dem.surEtat?.('', false);
+      dem.surEtat?.('', false, false);
     }
   }
 
@@ -190,7 +194,7 @@ export class ClientGemini {
     } catch (e) {
       const nom = e instanceof Error ? e.name : 'inconnue';
       const veille = this.d.derniereMiseEnVeille?.() ?? null;
-      if (veille !== null && veille >= debut) return panne('interrompue', 'app passée en arrière-plan'); // avant les minuteries : elles tirent en retard au retour
+      if (veille !== null && veille >= debut) return panne('interrompue', 'app passée en arrière-plan, pas une panne du modèle'); // avant les minuteries : elles tirent en retard au retour
       if (trop) return panne('delai', `coupée par le site (${trop})`);
       if (this.d.enLigne?.() === false) return panne('hors-ligne');
       return panne(this.d.horloge() - debut >= LONGUE_ATTENTE_MS ? 'delai' : 'reseau', `coupée par le navigateur (${nom})${http ? ' pendant la réponse' : ''}`);
@@ -215,7 +219,7 @@ export class ClientGemini {
   // Une ligne au journal par échec : elle doit suffire à trouver la cause.
   private consigner(dem: Demande<unknown>, modele: string, cle: 'normale' | 'secours', p: { raison: string; http: number | null; corps: string; attenteMs: number | null; note: string }, essai: number, octets: number, dureeMs: number): void {
     const d = detailErreur(p.corps, p.http ?? 0);
-    const limite = p.raison === 'jour' ? 'limite par jour' : p.raison === 'debit' ? (d.quotas.length ? 'limite par minute' : 'limite non précisée par Google') : p.raison === 'delai' ? 'délai dépassé' : p.raison;
+    const limite = p.raison === 'jour' ? 'limite par jour' : p.raison === 'debit' ? (d.quotas.length ? 'limite par minute' : 'limite non précisée par Google') : p.raison === 'delai' ? 'délai dépassé' : p.raison === 'interrompue' ? 'demande interrompue' : p.raison;
     this.d.journal?.([
       `${modele}${cle === 'secours' ? ' (clé de secours)' : ''} : ${p.http !== null ? `code ${p.http}${d.statut ? ` ${d.statut}` : ''}` : 'aucune réponse'}, ${limite}`,
       ...(d.quotas.length ? [`quota ${d.quotas.join(', ')}`] : []),
@@ -226,27 +230,46 @@ export class ClientGemini {
     ].join(' · '));
   }
 
+  // Pourquoi ces modèles ne servent pas en ce moment. Une surcharge vient de Google : le dire, et ne pas la confondre avec le quota.
+  private raisons(r: ReglagesGemini, u: UsageGemini, ids: string[]): { texte: string; surcharge: boolean; quota: boolean } {
+    const pauses = enPause(u, this.d.horloge());
+    const lim = (id: string): number => r.limites[id]?.parJour ?? Infinity;
+    const autres: string[] = [];
+    const charges: string[] = [];
+    let quota = false;
+    for (const id of ids) {
+      const jour = u.epuises.includes(id) || appelsComptes(u.parModele[id]) >= lim(id);
+      if (jour) { quota = true; autres.push(`${this.nom(id)} : ${u.epuises.includes(id) ? TEXTES_PANNE.jour : 'limite du jour atteinte d\'après le compteur du site'}`); }
+      else if (pauses[id]?.raison === 'surcharge') charges.push(this.nom(id));
+      else if (pauses[id]) autres.push(`${this.nom(id)} : ${TEXTES_PANNE[pauses[id].raison]}`);
+    }
+    const l = autres.map((x) => `${x}.`);
+    if (charges.length) l.push(quota ? `Google est surchargé sur ${charges.join(' et ')} (ce n'est pas ton quota).` : `Google est surchargé, ton quota n'est pas épuisé (${charges.join(', ')}).`);
+    return { texte: l.join(' '), surcharge: charges.length > 0, quota };
+  }
+
   // Plus aucun modèle libre : la vraie raison, et l'heure du prochain essai.
   private aucunModele(r: ReglagesGemini, u: UsageGemini): ErreurGemini {
     if (!r.classement.length) return new ErreurGemini('sans-modele', 'Aucun modèle Gemini choisi.'); // attendre demain n'y changerait rien
     const pauses = enPause(u, this.d.horloge());
     const l = r.classement.filter((m) => pauses[m.id] && !u.epuises.includes(m.id)).sort((a, b) => pauses[a.id]!.jusqua - pauses[b.id]!.jusqua);
     if (!l.length) return new ErreurGemini('attente', 'Quota Gemini atteint, reprise après la remise à zéro du quota.', prochaineRemiseAZero(this.d.horloge()));
-    const raisons = r.classement.map((m) => `${this.nom(m.id)} : ${pauses[m.id] && !u.epuises.includes(m.id) ? TEXTES_PANNE[pauses[m.id]!.raison] : u.epuises.includes(m.id) ? TEXTES_PANNE.jour : 'limite du jour atteinte d\'après le compteur du site'}`);
-    return new ErreurGemini(pauses[l[0]!.id]!.raison, `Aucun modèle Gemini n'est libre pour l'instant (${raisons.join(' ; ')}).`, pauses[l[0]!.id]!.jusqua);
+    const p = pauses[l[0]!.id]!;
+    return new ErreurGemini(p.raison, `${this.raisons(r, u, r.classement.map((m) => m.id)).texte} Aucun modèle n'est libre pour l'instant.`, p.jusqua);
   }
 
   private async executer<T>(dem: Demande<T>): Promise<Reponse<T>> {
     const cles = await this.d.cles();
     if (!cles.normale) throw new ErreurGemini('sans-cle', 'Aucune clé Gemini : saisis-la dans Réglages > Compte et Gemini.');
     let invalides = 0;
-    let quitte: { modele: string; raison: string } | null = null; // modèle en panne qu'un autre va remplacer
     let injoignables = 0; // modèles abandonnés à cause du réseau
+    let nouvelEssai = null as { modele: string; texte: string } | null; // après une surcharge : dit jusqu'à la réponse
     let lents = 0; // modèles abandonnés parce que trop longs à répondre
     const secoursEpuise = new Set<string>();
     const essais = new Map<string, number>();
     for (;;) {
-      const r = this.d.reglages();
+      const tous = this.d.reglages();
+      const r = dem.sansLeger ? { ...tous, classement: modelesPourCartes(tous) } : tous;
       const u = await this.usage();
       const choix = choisirModele({
         classement: r.classement, limites: r.limites, quota: etatQuota(u), depart: dem.depart ?? r.depart[dem.tache], tache: dem.tache, cout: 1, seuil: this.d.seuil(), priorite: dem.priorite,
@@ -255,8 +278,10 @@ export class ClientGemini {
       });
       if ('attendre' in choix) throw this.aucunModele(r, u);
       const { modele } = choix;
-      if (quitte && quitte.modele !== modele) dem.surEtat?.(`${this.nom(quitte.modele)} : ${quitte.raison}. ${this.nom(modele)} prend le relais.`, true);
-      quitte = null;
+      const rang = r.classement.findIndex((m) => m.id === modele);
+      const pourquoi = this.raisons(r, u, r.classement.slice(0, rang).map((m) => m.id));
+      if (nouvelEssai?.modele === modele) dem.surEtat?.(nouvelEssai.texte, true, true);
+      else dem.surEtat?.(pourquoi.texte ? `${pourquoi.texte} ${this.nom(modele)} prend le relais.` : `Modèle utilisé : ${this.nom(modele)}.`, true, pourquoi.surcharge);
       await this.attendreDebit(modele, dem);
       this.recents.set(modele, [...(this.recents.get(modele) ?? []), this.d.horloge()]);
       const reflexion = (dem.extraction || dem.approfondie) && !this.sansReflexion.has(modele);
@@ -271,7 +296,8 @@ export class ClientGemini {
           ...(reflexion ? { thinkingConfig: dem.approfondie ? { thinkingLevel: 'high', includeThoughts: true } : { thinkingLevel: 'low' } } : {}), // includeThoughts : des nouvelles pendant la réflexion (jamais gardées)
         },
       });
-      const essai = (essais.get(modele) ?? 0) + 1;
+      if ((dem.approfondie || dem.contexte) && this.d.cachee?.()) throw new ErreurGemini('interrompue', APP_QUITTEE); // elle serait coupée : ni envoyée ni comptée
+      const essai: number = (essais.get(modele) ?? 0) + 1;
       essais.set(modele, essai);
       const horsLigne = this.d.enLigne?.() === false; // rien ne partira : pas compté
       if (!horsLigne) {
@@ -287,8 +313,8 @@ export class ClientGemini {
         const { raison } = p;
         if (raison === 'hors-ligne') throw new ErreurGemini('hors-ligne', 'Pas de réseau sur l\'iPad.');
         noter(p);
-        await this.changerUsage((x) => noterEchec(x, modele, p.http === 429));
-        if (raison === 'interrompue') throw new ErreurGemini('interrompue', 'La demande à Gemini a été coupée : l\'app est passée en arrière-plan.');
+        if (raison === 'interrompue') throw new ErreurGemini('interrompue', APP_QUITTEE); // pas un échec du modèle
+        await this.changerUsage((x) => noterEchec(x, modele, p.http === 429, raison === 'reseau' && p.http === null));
         if (raison === 'refus') {
           if (p.http === 400 && /thinking/i.test(p.corps) && reflexion) { this.sansReflexion.add(modele); continue; } // modèle sans réglage de réflexion
           if (choix.cle === 'secours') { secoursEpuise.add(modele); continue; } // clé de secours refusée : les modèles gratuits restent possibles
@@ -297,28 +323,30 @@ export class ClientGemini {
         if (raison === 'jour') { // le compteur n'est qu'une estimation : l'erreur de Google fait foi
           if (choix.cle === 'secours') secoursEpuise.add(modele);
           else await this.changerUsage((x) => noterEpuise(x, modele));
-          quitte = { modele, raison: TEXTES_PANNE.jour };
           continue; // la tâche descend le classement
         }
         // Panne passagère : quelques essais de plus en plus espacés, puis le modèle suivant.
-        const max = (await this.usage()).pauses?.[modele] ? 1 : ESSAIS_PANNE[raison];
-        const attente = p.attenteMs ?? attenteCroissante(essai - 1);
+        const max = essaisPermis(await this.usage(), modele, raison, this.d.horloge());
+        const attente = p.attenteMs ?? attenteAvantEssai(raison, essai);
         if (raison === 'reseau' && injoignables) {
           // Deux modèles injoignables de suite : c'est la connexion, pas le modèle.
           await this.changerUsage((x) => Object.entries(x.pauses ?? {}).filter(([, y]) => y.raison === 'reseau').reduce((y, [k]) => leverPause(y, k), x));
           throw new ErreurGemini('reseau', 'Gemini est injoignable : la connexion est coupée ou trop faible.');
         }
         if (essai < max && !(raison === 'delai' && lents) && attente <= ATTENTE_MAX_MS) {
-          dem.surEtat?.(`${this.nom(modele)} : ${TEXTES_PANNE[raison]}. Nouvel essai dans ${Math.ceil(attente / 1000)} s (${essai + 1} sur ${max})…`, false);
+          const suite = `ouvel essai dans ${Math.ceil(attente / 1000)} s (${essai + 1} sur ${max})…`;
+          const charge = raison === 'surcharge';
+          const debutTexte = `Google est surchargé, ${this.raisons(r, u, r.classement.map((m) => m.id)).quota ? 'ce n\'est pas ton quota' : 'ton quota n\'est pas épuisé'}.`;
+          nouvelEssai = charge ? { modele, texte: `${debutTexte} Modèle utilisé : ${this.nom(modele)} (essai ${essai + 1} sur ${max}).` } : null;
+          dem.surEtat?.(charge ? `${debutTexte} ${this.nom(modele)} : n${suite}` : `${this.nom(modele)} : ${TEXTES_PANNE[raison]}. N${suite}`, false, charge);
           await this.d.dormir(attente);
-          dem.surEtat?.('', false);
+          dem.surEtat?.('', false, charge);
           continue;
         }
         if (raison === 'reseau') injoignables++;
         await this.changerUsage((x) => mettreEnPause(x, modele, raison, this.d.horloge(), p.attenteMs));
         // Deux modèles trop lents de suite : c'est la demande qui est trop grosse. Elle est rendue, pour être redécoupée.
         if (raison === 'delai' && ++lents >= 2) throw new ErreurGemini('delai', 'Gemini met trop de temps à répondre : la suite sera demandée en plus petits morceaux.');
-        quitte = { modele, raison: TEXTES_PANNE[raison] };
         continue;
       }
 

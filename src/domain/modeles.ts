@@ -25,6 +25,10 @@ export const reglagesGeminiParDefaut = (): ReglagesGemini => ({
   limites: {}, marge: 2, plafondTest: PLAFOND_TEST, plafondRegle: 2, secours: { plafondMensuel: 2, tarifs: {} },
 });
 
+// Modèles légers (« Flash-Lite ») : jamais pour écrire ou relire mes cartes (décision du 22/12/2026), seulement pour la lecture des pages.
+export const estLeger = (id: string): boolean => /(^|[-_\s])lite\b/i.test(id);
+export const modelesPourCartes = (r: ReglagesGemini): ModeleClasse[] => r.classement.filter((m) => !estLeger(m.id));
+
 const cle = (t: string): string => sansAccents(t).replace(/^models\//, '').replace(/[\s_]+/g, '-');
 export const trouver = (p: ModelePrefere, dispo: ModeleDispo[]): ModeleDispo | undefined =>
   dispo.find((m) => p.noms.some((n) => cle(n) === cle(m.id) || cle(n) === cle(m.nom)));

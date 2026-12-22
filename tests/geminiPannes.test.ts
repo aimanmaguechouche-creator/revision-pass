@@ -27,7 +27,7 @@ function monde(repondre: (modele: string, n: number) => Rep) {
   const journal: string[] = [];
   const etats: string[] = [];
   let minuteries: { ms: number; f: () => void }[] = [];
-  const e = { usage: null as UsageGemini | null, t: Date.parse('2027-01-12T12:00:00Z'), enLigne: true, masquee: null as number | null };
+  const e = { cachee: false, usage: null as UsageGemini | null, t: Date.parse('2027-01-12T12:00:00Z'), enLigne: true, masquee: null as number | null };
   const r = reglagesGeminiParDefaut();
   r.classement = [{ id: 'haut', niveau: 1 }, { id: 'second', niveau: 1 }, { id: 'milieu', niveau: 2 }];
   for (const m of ['haut', 'second', 'milieu']) r.limites[m] = { parMinute: null, jetonsMinute: null, parJour: 20 };
@@ -49,7 +49,7 @@ function monde(repondre: (modele: string, n: number) => Rep) {
     horloge: () => e.t,
     dormir: async (ms) => { attentes.push(ms); e.t += ms; },
     minuterie: (ms, f) => { const x = { ms, f }; minuteries.push(x); return () => { minuteries = minuteries.filter((y) => y !== x); }; },
-    enLigne: () => e.enLigne, derniereMiseEnVeille: () => e.masquee,
+    enLigne: () => e.enLigne, derniereMiseEnVeille: () => e.masquee, cachee: () => e.cachee,
     journal: (x) => { journal.push(x); },
     cles: async () => ({ normale: CLE, secours: null }),
     reglages: () => r,
@@ -132,7 +132,7 @@ describe('surcharge', () => {
     expect(m.modeles()).toEqual(['haut', 'haut', 'haut', 'second']);
     expect(m.attentes).toHaveLength(2);
     expect(m.attentes[1]!).toBeGreaterThan(m.attentes[0]!);
-    expect(m.etats.join(' | ')).toMatch(/haut : surchargé.*second prend le relais/);
+    expect(m.etats.join(' | ')).toMatch(/Google est surchargé, ton quota n'est pas épuisé\. haut : nouvel essai dans 10 s \(2 sur 3\)….*Google est surchargé, ton quota n'est pas épuisé \(haut\)\. second prend le relais/);
   });
   it('les demandes suivantes évitent un moment le modèle surchargé (même après fermeture), puis l\'essaient une seule fois', async () => {
     const m = monde((id) => (id === 'haut' ? surcharge() : bon()));
@@ -141,6 +141,43 @@ describe('surcharge', () => {
     expect(m.modeles().slice(4)).toEqual(['second']);
     m.e.t += 11 * 60_000;
     await m.client.generer(dem());
+    expect(m.modeles().slice(5)).toEqual(['haut', 'second']);
+  });
+  it('le modèle utilisé et la surcharge sont dits à chaque demande, même longtemps après le changement de modèle', async () => {
+    const m = monde((id) => (id === 'haut' ? surcharge() : bon()));
+    await m.client.generer(dem());
+    await m.neuf().generer(dem(m)); // app rouverte : « haut » est déjà mis de côté
+    expect(m.etats).toEqual(['Google est surchargé, ton quota n\'est pas épuisé (haut). second prend le relais.']);
+    const n = monde(() => bon());
+    await n.client.generer(dem(n));
+    expect(n.etats).toEqual(['Modèle utilisé : haut.']);
+  });
+  it('quota épuisé sur un modèle et surcharge sur un autre : les deux sont dits, sans prétendre que le quota est intact', async () => {
+    const m = monde((id) => (id === 'haut' ? quota(JOUR) : id === 'second' ? surcharge() : bon()));
+    await m.client.generer(dem(m));
+    expect(m.etats.at(-1)).toBe('haut : quota du jour atteint. Google est surchargé sur second (ce n\'est pas ton quota). milieu prend le relais.');
+    expect(m.etats.join()).not.toContain('n\'est pas épuisé');
+  });
+  it('plusieurs modèles surchargés : un seul essai sur les suivants, puis des pauses plus longues, pour ne pas vider le quota', async () => {
+    const m = monde(() => surcharge());
+    const debut = m.e.t;
+    const e = await echoue(m.client.generer(dem()));
+    expect(m.modeles()).toEqual(['haut', 'haut', 'haut', 'second', 'milieu']);
+    expect(e.message).toMatch(/^Google est surchargé, ton quota n'est pas épuisé \(haut, second, milieu\)\./);
+    expect(e.reprise! - debut).toBeGreaterThanOrEqual(30 * 60_000); // le premier modèle attend aussi : pas de reprise pour lui seul
+    const reprises = [e.reprise!];
+    for (let i = 0; i < 3; i++) { m.e.t = reprises.at(-1)! + 1; reprises.push((await echoue(m.client.generer(dem()))).reprise!); }
+    expect(m.appels).toHaveLength(5 + 3 * 3); // un seul essai par modèle à chaque reprise
+    const ecarts = reprises.slice(1).map((x, i) => x - reprises[i]!);
+    expect(ecarts[0]!).toBeGreaterThanOrEqual(60 * 60_000);
+    expect(ecarts[2]!).toBeGreaterThan(ecarts[0]!);
+  });
+  it('à la reprise, le deuxième modèle est essayé même si le premier est encore surchargé', async () => {
+    let libre = false;
+    const m = monde((id) => (id === 'second' && libre ? bon() : surcharge()));
+    m.e.t = (await echoue(m.client.generer(dem()))).reprise! + 1;
+    libre = true;
+    expect((await m.client.generer(dem())).modele).toBe('second');
     expect(m.modeles().slice(5)).toEqual(['haut', 'second']);
   });
   it('surcharge passée : le meilleur modèle est repris', async () => {
@@ -170,6 +207,24 @@ describe('surcharge', () => {
     m.d.fetch = (async (u: string, i?: RequestInit) => { cles.push(new Headers(i?.headers).get('x-goog-api-key')); return f(u, i); }) as typeof fetch;
     await m.client.generer(dem());
     expect(new Set(cles)).toEqual(new Set([CLE]));
+  });
+  it('quota entamé par des surcharges, sans erreur de quota de Google : la clé payante reste fermée', async () => {
+    const m = monde(() => bon());
+    m.d.cles = async () => ({ normale: CLE, secours: `${CLE}s` });
+    const x = { appels: 20, echecs: 17, nonComptes: 0, entree: 0, sortie: 0, erreursQuota: 0, taches: {} };
+    m.e.usage = { jour: '2027-01-12', parModele: { haut: x, second: x }, epuises: [], historique: [], secours: { mois: '2027-01', depense: 0 } };
+    const cles: (string | null)[] = [];
+    const f = m.d.fetch;
+    m.d.fetch = (async (u: string, i?: RequestInit) => { cles.push(new Headers(i?.headers).get('x-goog-api-key')); return f(u, i); }) as typeof fetch;
+    expect((await m.client.generer(dem())).modele).toBe('milieu');
+    expect(cles).toEqual([CLE]);
+  });
+  it('nouvel essai en cours après une surcharge : l\'écran le dit encore, tant que Google n\'a pas répondu', async () => {
+    const vus: [string, boolean][] = [];
+    const m = monde((_id, n) => (n === 1 ? surcharge() : (): Response => { vus.push(dernier); return bon(); }));
+    let dernier: [string, boolean] = ['', false];
+    await m.client.generer({ ...dem(), surEtat: (t, modele, charge) => { if (modele) dernier = [t, charge]; } });
+    expect(vus).toEqual([['Google est surchargé, ton quota n\'est pas épuisé. Modèle utilisé : haut (essai 2 sur 3).', true]]);
   });
   it('surcharge annoncée au milieu de la réponse : traitée comme une surcharge', async () => {
     const m = monde((id) => (id === 'haut' ? flux(morceau('{"a"'), `data: ${JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE', message: 'overloaded' } })}\r\n\r\n`) : bon()));
@@ -251,11 +306,49 @@ describe('réseau et arrière-plan', () => {
     expect(m.appels.length).toBeLessThanOrEqual(1);
     expect(m.e.usage?.parModele ?? {}).toEqual({});
   });
+  it('app déjà en arrière-plan : rien n\'est envoyé ni compté', async () => {
+    const m = monde(() => bon());
+    m.e.cachee = true;
+    expect((await echoue(m.client.generer(dem()))).code).toBe('interrompue');
+    expect((await echoue(m.client.generer({ ...dem(), tache: 'lecture-page', approfondie: false }))).code).toBe('interrompue');
+    expect(m.appels).toHaveLength(0);
+    expect(m.e.usage?.parModele ?? {}).toEqual({});
+  });
+  it('coupure par l\'arrière-plan : comptée comme appel envoyé, jamais comme un échec du modèle ; le journal le dit', async () => {
+    const m = monde(() => () => { m.e.masquee = m.e.t; m.e.t += 5000; return 'reseau'; });
+    expect((await echoue(m.client.generer(dem()))).message).toMatch(/Tu as quitté l'app/);
+    expect(m.e.usage!.parModele.haut!.appels).toBe(1);
+    expect(m.e.usage!.parModele.haut!.echecs ?? 0).toBe(0);
+    expect(m.journal[0]).toMatch(/app passée en arrière-plan, pas une panne du modèle/);
+  });
   it('app mise en arrière-plan pendant la demande : le modèle n\'est pas accusé, aucun essai en boucle', async () => {
     const m = monde(() => () => { m.e.masquee = m.e.t; m.e.t += 5000; return 'reseau'; });
     expect((await echoue(m.client.generer(dem()))).code).toBe('interrompue');
     expect(m.appels).toHaveLength(1);
     expect(m.e.usage!.pauses ?? {}).toEqual({});
+  });
+});
+
+describe('Flash-Lite n\'écrit jamais les cartes', () => {
+  const avecLite = (repondre: (id: string, n: number) => Rep, seul = false): ReturnType<typeof monde> => {
+    const m = monde(repondre);
+    const r = m.d.reglages();
+    r.classement = [...(seul ? [] : r.classement), { id: 'gemini-3.5-flash-lite', niveau: seul ? 1 : 3 }];
+    return m;
+  };
+  it('tous les autres surchargés ou épuisés : la demande attend, Flash-Lite n\'est pas appelé', async () => {
+    const m = avecLite((id) => (id === 'haut' ? quota(JOUR) : id.includes('lite') ? bon() : surcharge()));
+    const e = await echoue(m.client.generer({ ...dem(), sansLeger: true }));
+    expect(e.code).toBe('surcharge');
+    expect(m.modeles().some((x) => x.includes('lite'))).toBe(false);
+    const q = avecLite((id) => (id.includes('lite') ? bon() : quota(JOUR)));
+    expect(await echoue(q.client.generer({ ...dem(), sansLeger: true }))).toMatchObject({ code: 'attente', reprise: Date.parse('2027-01-13T08:00:00Z') });
+    expect(q.modeles()).toEqual(['haut', 'second', 'milieu']);
+  });
+  it('lecture d\'une page : Flash-Lite sert toujours ; seul Flash-Lite est choisi : dit comme un modèle manquant', async () => {
+    const m = avecLite(() => bon());
+    expect((await m.client.generer({ ...dem(), tache: 'lecture-page', priorite: 4 })).modele).toContain('lite');
+    expect((await echoue(avecLite(() => bon(), true).client.generer({ ...dem(), sansLeger: true }))).code).toBe('sans-modele');
   });
 });
 
@@ -269,10 +362,16 @@ describe('compteur et journal', () => {
     expect(niveaux).toEqual([1, 1, 1, 1]);
     expect(m.e.usage!.parModele.second).toMatchObject({ entree: 100, sortie: 15 }); // jetons comptés une seule fois
   });
-  it('des appels en échec ne font pas croire que le quota est consommé : seules les réponses reçues comptent pour changer de modèle', async () => {
+  it('surcharge et délai entament le quota (relevé AI Studio du 22/12 : 4 échecs et 1 réussite = 5) ; un refus de quota ou un réseau coupé, non', async () => {
+    const usage = (plus: object) => ({ jour: '2027-01-12', parModele: { haut: { appels: 21, echecs: 6, entree: 0, sortie: 0, erreursQuota: 0, taches: {}, ...plus } }, epuises: [], historique: [], secours: { mois: '2027-01', depense: 0 } });
     const m = monde(() => bon());
-    m.e.usage = { jour: '2027-01-12', parModele: { haut: { appels: 24, echecs: 10, entree: 0, sortie: 0, erreursQuota: 0, taches: {} } }, epuises: [], historique: [], secours: { mois: '2027-01', depense: 0 } };
-    expect((await m.client.generer(dem())).modele).toBe('haut'); // 14 réponses sur 20
+    m.e.usage = usage({ nonComptes: 0 });
+    expect((await m.client.generer(dem())).modele).toBe('second');
+    m.e.usage = usage({ nonComptes: 6 });
+    expect((await m.client.generer(dem())).modele).toBe('haut');
+    const n = monde((id, k) => (id !== 'haut' ? bon() : k === 1 ? surcharge() : k === 2 ? quota(MINUTE, '20s') : 'reseau'));
+    await n.client.generer(dem());
+    expect(n.e.usage!.parModele.haut).toMatchObject({ appels: 3, echecs: 3, nonComptes: 2 });
   });
   it('app fermée pendant un appel : il est déjà compté', async () => {
     const m = monde(() => (): Response => { expect(appelsDe(m, 'haut')).toBe(1); return bon(); });

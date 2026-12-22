@@ -39,6 +39,7 @@ const ESSAIS_CIBLES = 2;
 // Reprises automatiques après des arrêts de suite sans avancer : tout de suite, puis de plus en plus tard, puis plus rien avant la
 // remise à zéro du quota (chaque reprise coûte des appels). « Réessayer » reste toujours possible.
 const REPRISES_MIN = [0, 5, 30];
+const RETOURS_MIN = [0, 0, 5, 30]; // app quittée pendant une demande : dès le retour, sauf si ça se répète (chaque demande coupée coûte un appel)
 const NOMS_ETAPES = { cartes: 'cartes', ciblee: 'notions oubliées', relecture: 'relecture' } as const;
 const MESSAGES: Record<string, string> = {
   invalide: 'Gemini a répondu deux fois de façon inutilisable. Ce qui est déjà fait est gardé : touche « Réessayer ».',
@@ -52,7 +53,8 @@ export class Generateur {
   private ouvert: { cle: string; doc: DocumentOuvert; legende: Legende } | null = null;
   enCours: string | null = null; // chapitre en cours de traitement
   detail = ''; // ce qui se fait en ce moment
-  relais = ''; // modèle en panne ou épuisé, et celui qui le remplace
+  relais = ''; // modèle utilisé, et pourquoi pas un meilleur
+  surcharge = false; // Google surchargé : la durée ne veut plus rien dire
   private envoyes = 0; // appels partis pour la dernière demande
   private durees: number[] = []; // durée des derniers appels, pour estimer le temps restant
   constructor(private d: DepsGeneration) {}
@@ -144,6 +146,7 @@ export class Generateur {
         passes.add(g.id);
         this.enCours = g.id;
         this.relais = '';
+        this.surcharge = false;
         this.d.notifier();
         try {
           await this.traiter(g.id);
@@ -167,19 +170,22 @@ export class Generateur {
     const code = e instanceof ErreurGemini ? e.code : (e as { code?: string } | null)?.code ?? 'interne';
     const passagere = estPassagere(code);
     let reprise = e instanceof ErreurGemini ? e.reprise : null;
-    let { echecs = 0 } = g.travail;
+    let { echecs = 0, coupures = 0 } = g.travail;
     let suite = '';
-    if (e instanceof ErreurGemini && passagere && code !== 'hors-ligne') {
+    if (code === 'interrompue') {
+      if (this.envoyes) coupures++; // sinon rien n'est parti
+      reprise = this.d.horloge() + RETOURS_MIN[Math.min(Math.max(coupures - 1, 0), RETOURS_MIN.length - 1)]! * 60_000;
+    } else if (e instanceof ErreurGemini && passagere && code !== 'hors-ligne') {
       const maintenant = this.d.horloge();
       if (reprise !== null && !this.envoyes) echecs = Math.max(0, echecs - 1); // modèles déjà en pause : rien n'a été envoyé
-      const min = REPRISES_MIN[Math.min(echecs, code === 'interrompue' ? 2 : echecs)]; // app quittée pendant la demande : jamais bloqué jusqu'au lendemain
+      const min = REPRISES_MIN[echecs];
       echecs++;
       if (min === undefined) suite = ' Plusieurs essais de suite ont échoué : pour ne pas vider ton quota, le site attend la remise à zéro.';
       reprise = min === undefined ? prochaineRemiseAZero(maintenant) : reprise ?? maintenant + min * 60_000;
     }
     if (!passagere && code !== 'attente' && code !== 'sans-modele') this.d.journal('génération des flashcards', e);
     const message = (e instanceof ErreurGemini ? MESSAGES[code] : undefined) ?? (code !== 'interne' && e instanceof Error ? e.message : 'La génération s\'est arrêtée sur une erreur. Ce qui est déjà fait est gardé : touche « Réessayer ».');
-    const travail: Travail = { ...g.travail, echecs, erreur: { code, message: message + suite, reprise } };
+    const travail: Travail = { ...g.travail, echecs, coupures, erreur: { code, message: message + suite, reprise } };
     await this.d.ecrire([{ store: 'generations', put: ligne({ ...g, travail }) }]).catch((x) => this.d.journal('génération des flashcards', x));
   }
   private async fermer(): Promise<void> {
@@ -229,7 +235,7 @@ export class Generateur {
     const g = this.lire(id)!;
     await this.d.ecrire([...plus, { store: 'generations', put: ligne(g2({ ...g, travail: f(g.travail!) })) }]);
   }
-  private async appeler<T>(id: string, dem: Omit<Demande<T>, 'priorite' | 'surAppel' | 'surEtat' | 'contexte'>): Promise<Reponse<T>> {
+  private async appeler<T>(id: string, dem: Omit<Demande<T>, 'priorite' | 'surAppel' | 'surEtat' | 'contexte' | 'sansLeger'>): Promise<Reponse<T>> {
     const appels: Appels = { 1: 0, 2: 0, 3: 0 };
     this.envoyes = 0;
     const debut = this.d.horloge();
@@ -237,13 +243,14 @@ export class Generateur {
     const lot = travail!.lots[0]!;
     const detail = this.detail;
     const contexte = `chapitre ${id}, morceau ${travail!.total - travail!.lots.length + 1} sur ${travail!.total} (${lot.pages.length} page${lot.pages.length > 1 ? 's' : ''}), ${dem.tache === 'lecture-page' ? 'lecture d\'une page' : NOMS_ETAPES[travail!.etape]}`;
-    const surEtat = (texte: string, relais: boolean): void => {
-      if (relais) this.relais = texte;
-      this.dire(relais ? detail : texte || detail);
+    const surEtat = (texte: string, modele: boolean, surcharge: boolean): void => {
+      if (modele) this.relais = texte;
+      this.surcharge = surcharge;
+      this.dire(modele ? detail : texte || detail);
     };
     try {
-      const r = await this.d.generer({ ...dem, priorite: 2, contexte, surEtat, surAppel: (n: Niveau) => { appels[n]++; this.envoyes++; } });
-      if (travail!.echecs) await this.maj(id, (t) => ({ ...t, echecs: 0 }));
+      const r = await this.d.generer({ ...dem, priorite: 2, contexte, surEtat, sansLeger: dem.tache === 'flashcards', surAppel: (n: Niveau) => { appels[n]++; this.envoyes++; } });
+      if (travail!.echecs || travail!.coupures) await this.maj(id, (t) => ({ ...t, echecs: 0, coupures: 0 }));
       return r;
     } finally {
       this.durees = [...this.durees, this.d.horloge() - debut].slice(-6);

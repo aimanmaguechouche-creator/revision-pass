@@ -162,7 +162,8 @@ export const gemini = new ClientGemini({
   },
   seuil: () => seuilDuJour().seuil,
   enLigne: () => navigator.onLine !== false,
-  derniereMiseEnVeille: () => miseEnVeille,
+  derniereMiseEnVeille: () => (document.visibilityState === 'hidden' ? Date.now() : miseEnVeille),
+  cachee: () => document.visibilityState === 'hidden',
   journal: (message) => consigner('Gemini', { message }),
   nom: (id) => modelesDispo.find((m) => m.id === id)?.nom ?? id,
 });

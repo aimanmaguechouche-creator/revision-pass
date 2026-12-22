@@ -60,6 +60,7 @@ export function seuilReserve(o: { aujourdhui: CoursDuJour[] | null; demainNonPre
 export interface EtatQuota {
   utilises: Record<string, number>; // appels du jour par modèle (estimation : l'erreur de Google fait foi)
   epuises: string[]; // marqués épuisés par une erreur 429 « par jour », jusqu'à la remise à zéro
+  recues?: Record<string, number>; // réponses reçues : seules à pouvoir ouvrir la clé de secours payante, jamais des surcharges
 }
 export interface DemandeModele {
   classement: ModeleClasse[];
@@ -95,7 +96,7 @@ export function choisirModele(d: DemandeModele): Choix {
   const enPause = (m: ModeleClasse): boolean => !!d.pauses?.includes(m.id);
   const ok = (m: ModeleClasse): boolean => !enPause(m) && reste(m.id, d) >= d.cout && (m.niveau !== 1 || !SOUS_LE_SEUIL.includes(d.tache) || principalLibre);
   // Clé de secours : priorités 1 et 2 qui partent du niveau 1, quand le quota gratuit du principal est épuisé, AVANT de descendre.
-  if (d.depart === 1 && d.priorite <= 2 && d.secours?.disponible && d.secours.resteBudget && restePrincipal(d) < d.cout) {
+  if (d.depart === 1 && d.priorite <= 2 && d.secours?.disponible && d.secours.resteBudget && restePrincipal({ ...d, quota: { ...d.quota, utilises: d.quota.recues ?? d.quota.utilises } }) < d.cout) {
     const p = cl.find((m) => m.niveau === 1 && !enPause(m));
     if (p) return { modele: p.id, cle: 'secours', niveau: 1 };
   }
@@ -150,10 +151,23 @@ export const TEXTES_PANNE: Record<RaisonPanne | 'jour', string> = {
 export const ESSAIS_PANNE: Record<RaisonPanne, number> = { debit: 3, surcharge: 3, delai: 2, reseau: 2 };
 export interface Pause { jusqua: number; raison: RaisonPanne; echecs: number }
 const PAUSES_MIN = [10, 20, 40, 80, 160, 240];
+const PAUSE_MAX_MIN = 240;
+// Un autre modèle est (ou était il y a peu) surchargé : c'est Google entier qui est chargé, chaque essai coûte du quota pour rien.
+const surcharges = (u: UsageGemini, modele: string, maintenant: number): string[] =>
+  Object.entries(u.pauses ?? {}).filter(([k, p]) => k !== modele && p.raison === 'surcharge' && p.jusqua > maintenant - 60 * 60_000).map(([k]) => k);
+// Essais permis d'affilée sur ce modèle.
+export const essaisPermis = (u: UsageGemini, modele: string, raison: RaisonPanne, maintenant: number): number =>
+  u.pauses?.[modele] || (raison === 'surcharge' && surcharges(u, modele, maintenant).length) ? 1 : ESSAIS_PANNE[raison];
+export const attenteAvantEssai = (raison: RaisonPanne, essai: number): number => (raison === 'surcharge' ? 10_000 * 3 ** (essai - 1) : attenteCroissante(essai - 1));
 export function mettreEnPause(u: UsageGemini, modele: string, raison: RaisonPanne, maintenant: number, attenteMs: number | null): UsageGemini {
   const echecs = (u.pauses?.[modele]?.echecs ?? 0) + 1;
-  const duree = Math.max(PAUSES_MIN[Math.min(echecs, PAUSES_MIN.length) - 1]! * 60_000, attenteMs ?? 0);
-  return { ...u, pauses: { ...u.pauses, [modele]: { jusqua: maintenant + duree, raison, echecs } } };
+  const autres = raison === 'surcharge' ? surcharges(u, modele, maintenant) : [];
+  const min = Math.min(PAUSE_MAX_MIN, PAUSES_MIN[Math.min(echecs, PAUSES_MIN.length) - 1]! * (autres.length ? 3 : 1));
+  const jusqua = maintenant + Math.max(min * 60_000, attenteMs ?? 0);
+  // Plusieurs modèles surchargés : ceux déjà en pause attendent ensemble, sinon chacun relancerait tout à son tour. Celui dont la pause
+  // est finie n'est pas remis en pause sans avoir été essayé : il est peut-être de nouveau libre.
+  const ensemble = Object.fromEntries(autres.filter((k) => u.pauses![k]!.jusqua > maintenant).map((k) => [k, { ...u.pauses![k]!, jusqua: Math.max(u.pauses![k]!.jusqua, jusqua) }]));
+  return { ...u, pauses: { ...u.pauses, ...ensemble, [modele]: { jusqua, raison, echecs } } };
 }
 export function leverPause(u: UsageGemini, modele: string): UsageGemini {
   if (!u.pauses?.[modele]) return u;
@@ -163,7 +177,7 @@ export function leverPause(u: UsageGemini, modele: string): UsageGemini {
 export const enPause = (u: UsageGemini, maintenant: number): Record<string, Pause> => Object.fromEntries(Object.entries(u.pauses ?? {}).filter(([, p]) => p.jusqua > maintenant));
 
 // ---- compteur d'usage (par jour du quota, par modèle et par usage) -------------------------------------------------
-export interface UsageModele { appels: number; entree: number; sortie: number; erreursQuota: number; echecs?: number; taches: Record<string, number> } // appels : tous ceux envoyés, échecs compris
+export interface UsageModele { appels: number; entree: number; sortie: number; erreursQuota: number; echecs?: number; nonComptes?: number; taches: Record<string, number> } // appels : tous ceux envoyés, échecs compris
 export interface UsageGemini {
   jour: string; // jour du quota (Pacifique)
   parModele: Record<string, UsageModele>;
@@ -193,13 +207,13 @@ export const noterJetons = (u: UsageGemini, modele: string, entree: number, sort
   const n = surModele(u, modele, (m) => ({ ...m, entree: m.entree + entree, sortie: m.sortie + sortie }));
   return cout ? { ...n, secours: { ...n.secours, depense: n.secours.depense + cout } } : n;
 };
-export const noterEchec = (u: UsageGemini, modele: string, deQuota: boolean): UsageGemini =>
-  surModele(u, modele, (m) => ({ ...m, echecs: (m.echecs ?? 0) + 1, erreursQuota: m.erreursQuota + (deQuota ? 1 : 0) }));
+export const noterEchec = (u: UsageGemini, modele: string, deQuota: boolean, jamaisArrivee = false): UsageGemini =>
+  surModele(u, modele, (m) => ({ ...m, echecs: (m.echecs ?? 0) + 1, nonComptes: (m.nonComptes ?? m.erreursQuota) + (deQuota || jamaisArrivee ? 1 : 0), erreursQuota: m.erreursQuota + (deQuota ? 1 : 0) }));
 export const noterEpuise = (u: UsageGemini, modele: string): UsageGemini => ({ ...u, epuises: [...new Set([...u.epuises, modele])] });
-// Pour choisir le modèle, seules les réponses reçues comptent : une surcharge ne doit pas faire croire que le quota est consommé. Si
-// Google compte aussi les échecs, son erreur « par jour » fait descendre la tâche aussitôt.
-export const reponsesRecues = (m: UsageModele | undefined): number => (m ? m.appels - (m.echecs ?? 0) : 0);
-export const etatQuota = (u: UsageGemini): EtatQuota => ({ utilises: Object.fromEntries(Object.entries(u.parModele).map(([k, v]) => [k, reponsesRecues(v)])), epuises: u.epuises });
+// Appels qui entament le quota de Google : surcharges et délais compris (relevé AI Studio du 22/12/2026 : 4 échecs et 1 réussite = 5).
+// Un refus de quota ou une demande jamais arrivée (réseau) n'en font pas partie. Son erreur « par jour » fait foi de toute façon.
+export const appelsComptes = (m: UsageModele | undefined): number => (m ? m.appels - (m.nonComptes ?? m.erreursQuota) : 0);
+export const etatQuota = (u: UsageGemini): EtatQuota => ({ utilises: Object.fromEntries(Object.entries(u.parModele).map(([k, v]) => [k, appelsComptes(v)])), recues: Object.fromEntries(Object.entries(u.parModele).map(([k, v]) => [k, v.appels - (v.echecs ?? 0)])), epuises: u.epuises });
 
 // Format de la clé Gemini : ancien format « AIza… » ou nouveau format d'AI Studio « AQ.… » (clé d'authentification).
 // Les deux s'envoient de la même façon, dans l'en-tête x-goog-api-key (jamais dans l'adresse).
