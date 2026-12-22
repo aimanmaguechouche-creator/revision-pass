@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appliquerMiseAJour, bloquerMiseAJour, miseAJourBloquee } from '../src/services/miseAJour';
+import { appliquerMiseAJour, bloquerMiseAJour, miseAJourBloquee, nouvelleVersionEnAttente } from '../src/services/miseAJour';
 
 describe('mise à jour bloquée pendant une activité', () => {
   it('refuse tant qu\'une activité est en cours, puis redevient possible', async () => {
@@ -34,5 +34,18 @@ describe('appui sur le bandeau pendant que la nouvelle version se télécharge',
   it('rien en téléchargement ni prêt : message « pas encore prête »', async () => {
     const reg = { installing: null, waiting: null, update: () => Promise.reject(new Error('hors ligne')) } as unknown as ServiceWorkerRegistration;
     expect(await appliquerMiseAJour(reg, rapide)).toMatch(/pas encore prête/);
+  });
+});
+
+describe('version en attente : vraie mise à jour, ou première installation ?', () => {
+  const attente = { waiting: {} as ServiceWorker };
+  it('première installation : la version qui s\'installe est celle déjà à l\'écran, aucun bandeau', () => {
+    expect(nouvelleVersionEnAttente(attente, false, true)).toBe(false);
+  });
+  it('app déjà installée : une version en attente est une mise à jour', () => {
+    expect(nouvelleVersionEnAttente(attente, true, true)).toBe(true);
+    expect(nouvelleVersionEnAttente({ waiting: null }, true, true)).toBe(false);
+    expect(nouvelleVersionEnAttente(attente, true, false)).toBe(false); // page sans service worker actif : rien à remplacer
+    expect(nouvelleVersionEnAttente(null, true, true)).toBe(false);
   });
 });
