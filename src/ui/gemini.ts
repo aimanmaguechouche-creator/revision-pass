@@ -1,7 +1,7 @@
 // Rubrique « Compte et Gemini » (section 13.2, clé et modèles Gemini) : clé, liste des modèles disponibles avec la clé,
 // classement de qualité, niveau de départ des tâches, voix, conversation, vérificateur et dictée (désactivés par défaut),
 // limites par modèle, compteur d'usage, seuil réservé, clé de secours.
-import { estCleGemini, heureParis, jourQuota, NOMS_NIVEAUX, prochaineRemiseAZero, TACHES, usageDuJour, type Limites, type Niveau } from '../domain/gemini';
+import { enPause, estCleGemini, heureParis, jourQuota, NOMS_NIVEAUX, prochaineRemiseAZero, reponsesRecues, TACHES, TEXTES_PANNE, usageDuJour, type Limites, type Niveau } from '../domain/gemini';
 import { deplacer, genereDuContenu, PLAFOND_TEST, type ModeleDispo } from '../domain/modeles';
 import { chargerModeles, enregistrerCle, etatCours, modifierReglagesGemini, seuilDuJour, surChangementCours } from '../services/cours';
 import { ErreurGemini } from '../services/gemini';
@@ -124,6 +124,7 @@ export function blocGemini(): { element: HTMLElement; nettoyer: () => void } {
     const maintenant = Date.now();
     const u = usageDuJour(c.usage, jourQuota(maintenant));
     const seuil = seuilDuJour();
+    const pauses = enPause(u, maintenant);
     const tousModeles = [...new Set([...r.classement.map((m) => m.id), ...r.voix, ...r.conversation, ...Object.keys(u.parModele)])]; // un modèle déjà utilisé aujourd'hui garde son compteur
     const lim = (id: string): Limites => r.limites[id] ?? { parMinute: null, jetonsMinute: null, parJour: null };
     const marge = nombre(r.marge, 'Marge de sécurité', (n) => enregistrerR((x) => { x.marge = n ?? 0; }));
@@ -137,15 +138,15 @@ export function blocGemini(): { element: HTMLElement; nettoyer: () => void } {
           const l = lim(id);
           const m = u.parModele[id];
           const epuise = u.epuises.includes(id);
-          const reste = epuise ? 0 : l.parJour === null ? null : Math.max(0, l.parJour - (m?.appels ?? 0));
+          const reste = epuise ? 0 : l.parJour === null ? null : Math.max(0, l.parJour - reponsesRecues(m));
           const maj = (champ: keyof Limites) => (n: number | null) => enregistrerR((x) => { x.limites[id] = { parMinute: null, jetonsMinute: null, parJour: null, ...x.limites[id], [champ]: n }; });
           return h('tr', { 'data-usage': id },
             h('td', {}, nomModele(id, dispo)),
             h('td', {}, nombre(l.parMinute, `Par minute ${id}`, maj('parMinute'))),
             h('td', {}, nombre(l.jetonsMinute, `Jetons par minute ${id}`, maj('jetonsMinute'))),
             h('td', {}, nombre(l.parJour, `Par jour ${id}`, maj('parJour'))),
-            h('td', {}, `${m?.appels ?? 0} appel${(m?.appels ?? 0) > 1 ? 's' : ''} · ${(m?.entree ?? 0) + (m?.sortie ?? 0)} jetons${m?.erreursQuota ? ` · ${m.erreursQuota} erreur(s) de quota` : ''}`),
-            h('td', {}, epuise ? 'épuisé jusqu\'à la remise à zéro' : reste === null ? '—' : String(reste)));
+            h('td', {}, `${m?.appels ?? 0} appel${(m?.appels ?? 0) > 1 ? 's' : ''} · ${(m?.entree ?? 0) + (m?.sortie ?? 0)} jetons${m?.echecs ? ` · dont ${m.echecs} en échec` : ''}${m?.erreursQuota ? ` · ${m.erreursQuota} erreur(s) de quota` : ''}`),
+            h('td', {}, epuise ? 'épuisé jusqu\'à la remise à zéro' : pauses[id] ? `mis de côté jusqu'à ${heureParis(pauses[id].jusqua)} (${TEXTES_PANNE[pauses[id].raison]})` : reste === null ? '—' : String(reste)));
         }))) : h('p', { class: 'vide' }, 'Aucun modèle choisi.'),
       u.historique.length ? h('p', { class: 'detail' }, `Jours précédents : ${u.historique.slice(-7).map((j) => `${j.jour.slice(5)} : ${j.appels} appels`).join(' · ')}`) : null)));
 

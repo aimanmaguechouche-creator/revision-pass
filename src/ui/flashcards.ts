@@ -2,10 +2,11 @@
 // leur source, « Modifier / Supprimer »), réglages et corbeille. Tout texte venu de Gemini s'affiche avec textContent (section 2.4).
 import { construireChapitres, type Chapitre } from '../domain/chapitres';
 import {
-  cleChapitre, detailAffiche, estVisible, etatParties, NOMS_DETAILS, NOMS_PAQUETS, pageDeLaSource, paquetsDe, profilDe, reglagesFlashcardsParDefaut, texteAppels, texteReprise, trierCartes, totalAppels,
+  cleChapitre, detailAffiche, estPassagere, estVisible, etatParties, nbEtoilees, NOMS_DETAILS, NOMS_PAQUETS, pageDeLaSource, paquetsDe, profilDe, reglagesFlashcardsParDefaut, texteAppels, texteReprise, trierCartes, totalAppels,
   type Carte, type Detail, type Generation, type Paquet,
   sansModele,
 } from '../domain/flashcards';
+import { heureParis } from '../domain/gemini';
 import { MATIERES, matiere, type IdMatiere } from '../domain/matieres';
 import { ancreCours, ancreFiltre, type FiltreChapitre } from '../domain/routes';
 import { etatCours, remettreGeminiParDefaut, remettreMatieresParDefaut, surChangementCours } from '../services/cours';
@@ -52,6 +53,10 @@ export function blocFlashcards(c: Chapitre): Bloc {
   let minuteur: ReturnType<typeof setInterval> | null = null;
   let confirmer = false; // « Refaire les flashcards » demande une confirmation
 
+  const suiteArret = (reprise: number | null): string => {
+    const loin = reprise !== null && reprise - Date.now() > 6 * 3_600_000;
+    return `La génération reprendra toute seule${reprise && reprise > Date.now() ? loin ? ` ${texteReprise(reprise, Date.now())}` : ` à ${heureParis(reprise)}` : ''}. Ce qui est déjà fait est gardé ; tu peux aussi toucher « Réessayer ».`;
+  };
   function avancement(g: Generation): Node[] {
     const t = g.travail!;
     if (t.erreur && sansModele(t.erreur)) {
@@ -67,7 +72,8 @@ export function blocFlashcards(c: Chapitre): Bloc {
       const attente = t.erreur.code === 'attente' && t.erreur.reprise;
       return [
         h('p', { class: `message${attente ? '' : ' alerte-texte'}`, role: 'status', 'data-erreur-generation': t.erreur.code }, attente && /^Quota/.test(t.erreur.message)
-          ? `Quota Gemini du jour atteint, reprise ${texteReprise(t.erreur.reprise!, Date.now())}. Ce qui est déjà fait est gardé.` : t.erreur.message),
+          ? `Quota Gemini du jour atteint, reprise ${texteReprise(t.erreur.reprise!, Date.now())}. Ce qui est déjà fait est gardé.`
+          : estPassagere(t.erreur.code) ? `${t.erreur.message} ${suiteArret(t.erreur.reprise)}` : t.erreur.message),
         h('div', { class: 'actions' }, bouton('Réessayer', () => generateur.reprendre(true), '', { 'data-reessayer-generation': '' }),
           t.anciennes ? bouton('Garder les cartes actuelles', () => generateur.abandonner(g.id), '', { 'data-abandonner': '' }) : null),
         ...(t.anciennes ? [h('p', { class: 'detail' }, 'Tes cartes actuelles sont toujours là. « Garder les cartes actuelles » arrête la réécriture.')] : []),
@@ -79,6 +85,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
     return [
       h('progress', { max: String(t.total), value: String(fait + (t.etape === 'relecture' ? 0.6 : t.etape === 'ciblee' ? 0.5 : 0)), 'aria-label': 'Avancement de la génération' }),
       h('p', { class: 'message', role: 'status', 'data-avancement': '' }, actif ? etatFlashcards().detail || 'Préparation…' : etatFlashcards().enCours ? 'En attente : un autre chapitre est en cours.' : pretAGenerer() ? 'En attente…' : 'En pause : la génération reprendra quand la sauvegarde sera prête (icône de nuage en bas à droite).'),
+      actif && etatFlashcards().relais ? h('p', { class: 'message', role: 'status', 'data-relais': '' }, etatFlashcards().relais) : h('span', { hidden: true }),
       h('p', { class: 'message' }, `Encore environ ${min} min, garde le site ouvert. ${pluriel(t.cartes, 'carte')} pour l'instant.`),
       h('p', { class: 'detail' }, 'Garde l\'écran allumé jusqu\'à la fin.'),
       ...(t.anciennes ? [h('p', { class: 'detail', 'data-refaire-en-cours': '' }, 'Tes cartes actuelles restent en place jusque-là.')] : []),
@@ -108,7 +115,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
 
     if (actives.length) {
       const visibles = actives.filter((x) => estVisible(x, detail)).length;
-      contenu.push(h('p', { class: 'detail', 'data-nb-cartes': String(actives.length) }, `${pluriel(actives.length, 'carte')}, dont ${visibles} affichée${visibles > 1 ? 's' : ''} au niveau choisi.`),
+      contenu.push(h('p', { class: 'detail', 'data-nb-cartes': String(actives.length) }, `${pluriel(actives.length, 'carte')}, dont ${visibles} affichée${visibles > 1 ? 's' : ''} au niveau choisi et ${nbEtoilees(actives)} à étoiles.`),
         h('div', { class: 'actions' }, h('a', { class: 'bouton accent', href: ancreFiltre('flashcards', { matiere: c.matiere, chapitre: c.numero }), 'data-voir-cartes': '' }, icone('Layers', 18), 'Voir les cartes')));
     } else if (!g?.travail) contenu.push(h('p', { class: 'detail' }, 'Pas encore de flashcards pour ce chapitre.'));
 
@@ -160,7 +167,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
   const cleAffichage = (): string => {
     const e = etatFlashcards();
     const g = generationDe(c.matiere, c.numero);
-    return JSON.stringify([e.charge, e.enCours, e.detail, e.reglages, g?.travail, g?.manquantes, g?.bilans.length, g?.faites.length, cartesDe(c.matiere, c.numero).map((x) => x.etat + x.detail + x.etoiles), etatCours().aCle, etatCours().charge, etatCours().reglagesGemini.classement.length > 0, pretAGenerer()]);
+    return JSON.stringify([e.charge, e.enCours, e.detail, e.relais, e.reglages, g?.travail, g?.manquantes, g?.bilans.length, g?.faites.length, cartesDe(c.matiere, c.numero).map((x) => x.etat + x.detail + x.etoiles), etatCours().aCle, etatCours().charge, etatCours().reglagesGemini.classement.length > 0, pretAGenerer()]);
   };
   const maj = (): void => { const k = cleAffichage(); if (k !== avant) { avant = k; dessiner(); } };
   maj();

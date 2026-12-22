@@ -1,7 +1,7 @@
 // Branchement des flashcards sur le site (étape 9) : cartes et générations relues depuis la base, réglages (niveau de détail,
 // profil, relecture automatique), modifier / supprimer, reprise d'une génération interrompue, écran gardé allumé.
 import { construireChapitres, type FichierSuivi } from '../domain/chapitres';
-import { cleChapitre, detailAffiche, lireReglagesFlashcards, profilDe, reglagesFlashcardsParDefaut, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
+import { cleChapitre, detailAffiche, estPassagere, lireReglagesFlashcards, profilDe, reglagesFlashcardsParDefaut, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import type { PageElements } from '../domain/texteFiche';
 import type { Op } from './base';
@@ -24,7 +24,7 @@ let charge = false;
 const ecouteurs = new Set<() => void>();
 const notifier = (): void => ecouteurs.forEach((f) => f());
 export const surChangementFlashcards = (f: () => void): (() => void) => { ecouteurs.add(f); return () => ecouteurs.delete(f); };
-export const etatFlashcards = () => ({ cartes: [...cartes.values()], generations, reglages, relecture, charge, enCours: generateur.enCours, detail: generateur.detail });
+export const etatFlashcards = () => ({ cartes: [...cartes.values()], generations, reglages, relecture, charge, enCours: generateur.enCours, detail: generateur.detail, relais: generateur.relais });
 export const cartesDe = (m: IdMatiere, n: number): Carte[] => [...cartes.values()].filter((c) => c.matiere === m && c.chapitre === n);
 export const generationDe = (m: IdMatiere, n: number): Generation | null => generations.get(cleChapitre(m, n)) ?? null;
 export const pretAGenerer = (): boolean => charge && !base.lectureSeule && sauvegarde.phase === 'pret';
@@ -102,6 +102,7 @@ export const generateur = new Generateur({
   profil: (m, n) => profilDe(reglages, m, n),
   relecture: () => relecture,
   peutTravailler: pretAGenerer,
+  oublierPauses: () => gemini.oublierPauses(),
   modelesChoisis: () => etatCours().reglagesGemini.classement.length > 0,
   horloge: () => Date.now(),
   nouvelId: () => crypto.randomUUID(),
@@ -128,7 +129,7 @@ let minuteur: ReturnType<typeof setTimeout> | null = null;
 function suivreTravail(): void {
   if (generateur.enCours) void garderAllume();
   else void relacher();
-  // Quota du jour atteint : alerte dans le nuage, et reprise toute seule à la remise à zéro.
+  // Quota du jour atteint : alerte dans le nuage, et reprise toute seule à la remise à zéro. Autre arrêt passager : reprise à l'heure notée.
   let prochaine = Infinity;
   for (const g of generations.values()) {
     const e = g.travail?.erreur;
@@ -138,7 +139,10 @@ function suivreTravail(): void {
       if (generateur.enCours === g.id) continue;
       const c = construireChapitres(etatCours().fichiersSuivis).find((x) => x.matiere === g.matiere && x.numero === g.chapitre);
       sauvegarde.alerterDepuisAilleurs(id, `Flashcards de ${c?.titre ?? `${matiere(g.matiere)?.court}, chapitre ${g.chapitre}`} : quota Gemini du jour atteint, reprise ${texteReprise(e.reprise, Date.now())}`);
-    } else sauvegarde.retirerAlerte(id);
+    } else {
+      sauvegarde.retirerAlerte(id);
+      if (e?.reprise && estPassagere(e.code) && generateur.enCours !== g.id) prochaine = Math.min(prochaine, e.reprise);
+    }
   }
   if (minuteur) clearTimeout(minuteur);
   minuteur = prochaine < Infinity ? setTimeout(reprendre, Math.max(1000, prochaine - Date.now() + 5000)) : null;

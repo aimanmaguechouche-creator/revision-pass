@@ -12,9 +12,9 @@ import { Generateur, type DepsGeneration } from '../src/services/generation';
 const el = (t: string, x: number, y: number, police = 'Calibri'): ElementTexte => ({ t, x, y, l: t.length * 5, h: 11, police });
 const etoile = (n: number, x: number, y: number): ElementTexte => el('\uf0b5'.repeat(n), x, y, 'AAAAAB+Wingdings-Regular');
 const elementsDe = (n: number): PageElements => ({ images: 0, traits: [], bleus: [], elements: [
-  el(`Titre ${'abcdefghijklmnopqrstuvwxyz'[n]}`, 50, 780), el(`structure ${mot(n)} alpha situation haute`, 50, 700), etoile(1, 300, 700),
+  el(`Titre ${mot(n).slice(4)}`, 50, 780), el(`structure ${mot(n)} alpha situation haute`, 50, 700), etoile(1, 300, 700),
   el(`organe ${mot(n)} beta fonction basse`, 50, 660), etoile(3, 300, 660), el(`detail ${mot(n)} gamma sans repere`, 50, 620), ...['un', 'deux', 'trois'].map((x, i) => el(`pied ${mot(n)} ${x}`, 50, 90 - i * 20))] });
-const mot = (n: number): string => `zeta${'abcdefghijklmnopqrstuvwxyz'[n]}`;
+const mot = (n: number): string => `zeta${'abcdefghijklmnopqrstuvwxyz'[n % 26]}${n > 25 ? 'bis' : ''}`;
 const page = (n: number, type: InfoPage['type'] = 'tapee'): InfoPage => ({ type, numero: n, empreinte: null, mots: 80, sig: Array.from({ length: 10 }, (_, i) => `s${n}x${i}`).join(' ') });
 
 type Reponse = unknown | Error;
@@ -212,6 +212,106 @@ describe('génération des flashcards', () => {
     await g.reprendre();
     expect(m.appels.map((a) => a.genre)).toEqual(['cartes', 'relecture', 'relecture']);
     expect(m.g().travail).toBeNull();
+  });
+  describe('Gemini en panne', () => {
+    const MIN = 60_000;
+    it('la vraie raison et l\'heure de reprise sont gardées ; pas d\'appel avant l\'heure ; les morceaux finis ne sont pas refaits', async () => {
+      const m = monde({ pages: 37 }); // comme « Le cycle cellulaire » : 3 morceaux
+      let panne = true;
+      m.repondre = (_g, _t, n) => (panne && n > 3 ? new ErreurGemini('surcharge', 'Aucun modèle Gemini n\'est libre pour l\'instant (Helium : surchargé chez Google).', m.e.t + 10 * MIN) : undefined);
+      const g = m.neuf();
+      await finir(g, m);
+      expect(m.appels.map((a) => a.genre)).toEqual(['cartes', 'relecture', 'cartes', 'relecture']);
+      expect(m.g().travail).toMatchObject({ total: 3, etape: 'relecture', erreur: { code: 'surcharge' } });
+      expect(m.g().travail!.lots).toHaveLength(2);
+      expect(m.g().travail!.erreur!.message).toMatch(/Helium : surchargé/);
+      const actives = m.cartes().filter((c) => c.etat === 'active').map((c) => c.id);
+      for (let i = 0; i < 5; i++) await g.reprendre(); // app rouverte plusieurs fois
+      expect(m.appels).toHaveLength(4);
+      panne = false;
+      m.e.t += 11 * MIN;
+      await g.reprendre();
+      expect(m.g().travail).toBeNull();
+      expect(m.appels.map((a) => a.genre)).toEqual(['cartes', 'relecture', 'cartes', 'relecture', 'relecture', 'cartes', 'relecture']);
+      expect(actives.every((id) => m.cartes().some((c) => c.id === id))).toBe(true);
+      expect(couvertes(m.cartes())).toBe(74);
+    });
+    it('panne qui dure : reprises automatiques de plus en plus espacées, puis plus rien avant la remise à zéro ; « Réessayer » marche toujours', async () => {
+      const m = monde();
+      let panne = true;
+      m.repondre = () => (panne ? new ErreurGemini('reseau', 'injoignable') : undefined);
+      const g = m.neuf();
+      await finir(g, m);
+      const debut = m.e.t;
+      for (let i = 0; i < 6 * 60; i++) { m.e.t = debut + i * MIN; await g.reprendre(); } // 6 heures, l'app rouverte chaque minute
+      expect(m.appels.length).toBeLessThanOrEqual(6);
+      const avant = m.appels.length;
+      panne = false;
+      await g.reprendre(true);
+      expect(m.appels.length).toBeGreaterThan(avant);
+      expect(m.g().travail).toBeNull();
+    });
+    it('modèles déjà en pause : aucun appel envoyé, donc pas compté comme un essai raté', async () => {
+      const m = monde();
+      m.repondre = (_g, _t, n) => (n <= 6 ? new ErreurGemini('surcharge', 'surchargé', m.e.t + MIN) : undefined);
+      const g = m.neuf();
+      await finir(g, m);
+      for (let i = 0; i < 6; i++) { m.e.t += 2 * MIN; await g.reprendre(); }
+      expect(m.g().travail).toBeNull();
+    });
+    it('app quittée sans cesse pendant la demande : au plus un essai par demi-heure, jamais bloqué jusqu\'au lendemain', async () => {
+      const m = monde();
+      m.repondre = () => new ErreurGemini('interrompue', 'arrière-plan');
+      const g = m.neuf();
+      await finir(g, m);
+      const debut = m.e.t;
+      for (let i = 0; i < 4 * 60; i++) { m.e.t = debut + i * MIN; await g.reprendre(); }
+      expect(m.appels.length).toBeLessThanOrEqual(11);
+      expect(m.g().travail!.erreur!.reprise! - m.e.t).toBeLessThanOrEqual(30 * MIN);
+    });
+    it('arrêt passager : une heure de reprise est toujours notée, pour repartir sans que je touche à rien', async () => {
+      const m = monde();
+      m.repondre = () => new ErreurGemini('reseau', 'injoignable');
+      await finir(m.neuf(), m);
+      expect(m.g().travail!.erreur!.reprise).not.toBeNull();
+    });
+    it('hors ligne : repart dès que le réseau revient, sans délai', async () => {
+      const m = monde();
+      m.repondre = (_g, _t, n) => (n <= 8 ? new ErreurGemini('hors-ligne', 'Pas de réseau sur l\'iPad.') : undefined);
+      const g = m.neuf();
+      await finir(g, m);
+      for (let i = 0; i < 8; i++) await g.reprendre();
+      expect(m.g().travail).toBeNull();
+    });
+    it('délai dépassé sur un gros morceau : il est coupé en deux pour la reprise', async () => {
+      const m = monde({ pages: 14 });
+      m.repondre = (_g, _t, n) => (n === 1 ? new ErreurGemini('delai', 'trop long', m.e.t + 10 * MIN) : undefined);
+      const g = m.neuf();
+      await finir(g, m);
+      expect(m.g().travail!.lots.map((l) => l.pages.length)).toEqual([7, 7]);
+      m.e.t += 11 * MIN;
+      await g.reprendre();
+      expect(m.g().travail).toBeNull();
+      expect(couvertes(m.cartes())).toBe(28);
+    });
+    it('délai dépassé sur la relecture : les cartes sont relues par moitiés à la reprise, sans être réécrites', async () => {
+      const m = monde();
+      m.repondre = (_g, _t, n) => (n === 2 ? new ErreurGemini('delai', 'trop long') : undefined);
+      const g = m.neuf();
+      await finir(g, m);
+      await g.reprendre();
+      expect(m.g().travail).toBeNull();
+      expect(m.appels.map((a) => a.genre)).toEqual(['cartes', 'relecture', 'relecture', 'relecture']);
+    });
+    it('chaque demande dit au journal de quel morceau il s\'agit, sans texte du cours ; le relais est montré à l\'écran', async () => {
+      const m = monde({ pages: 20 });
+      const vus: string[] = [];
+      const g = m.neuf();
+      m.repondre = () => { m.appels.at(-1)!.dem.surEtat?.('Helium : quota du jour atteint. Hydrogen prend le relais.', true); vus.push(g.detail, g.relais); return undefined; };
+      await finir(g, m);
+      expect(m.appels.map((a) => a.dem.contexte)).toEqual(['chapitre bca:1, morceau 1 sur 2 (10 pages), cartes', 'chapitre bca:1, morceau 1 sur 2 (10 pages), relecture', 'chapitre bca:1, morceau 2 sur 2 (10 pages), cartes', 'chapitre bca:1, morceau 2 sur 2 (10 pages), relecture']);
+      expect(vus.filter((x) => /Hydrogen prend le relais/.test(x)).length).toBeGreaterThan(0);
+    });
   });
   it('erreur définitive (clé refusée) : pas de boucle, message gardé, « Réessayer » repart', async () => {
     const m = monde();

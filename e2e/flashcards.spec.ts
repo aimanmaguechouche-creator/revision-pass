@@ -14,7 +14,7 @@ window.google = { accounts: { oauth2: { initTokenClient(cfg) {
 const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
 const PIEGE = '<img src=x onerror="window.__xss=1">';
 
-interface Gemini { appels: { genre: string; texte: string }[]; mode: 'normal' | 'quota' | 'panne' }
+interface Gemini { deux?: boolean; appels: { genre: string; texte: string }[]; mode: 'normal' | 'quota' | 'panne' | 'relais' | 'surcharge' }
 // Gemini simulé : une carte par notion étoilée, sauf la première fois où il en oublie une ; il ajoute un doublon et une carte sans étoile.
 function repondre(g: Gemini, corps: { contents: { parts: { text?: string }[] }[] }): unknown {
   const texte = corps.contents[0]!.parts.map((p) => p.text ?? '').join('\n');
@@ -35,7 +35,7 @@ function repondre(g: Gemini, corps: { contents: { parts: { text?: string }[] }[]
 }
 async function simuler(page: Page, drive: FauxDrive, g: Gemini, erreurs: string[]): Promise<void> {
   page.on('pageerror', (e) => erreurs.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error' && !/status of 4(29|04)|ERR_FAILED/.test(m.text())) erreurs.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/status of (4(29|04)|503)|ERR_FAILED/.test(m.text())) erreurs.push(m.text()); });
   await page.route('https://accounts.google.com/gsi/client', (r) => r.fulfill({ contentType: 'application/javascript', body: FAUX_GIS }));
   await page.route('https://www.googleapis.com/**', async (r) => {
     const req = r.request();
@@ -47,10 +47,18 @@ async function simuler(page: Page, drive: FauxDrive, g: Gemini, erreurs: string[
     const req = r.request();
     if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
     const json = (o: unknown, status = 200) => r.fulfill({ status, headers: CORS, contentType: 'application/json', body: JSON.stringify(o) });
-    if (!req.url().includes(':generateContent')) return json({ models: [{ name: 'models/gemini-helium', displayName: 'Gemini Helium', supportedGenerationMethods: ['generateContent'] }] });
+    if (!/:(streamG|g)enerateContent/.test(req.url())) return json({ models: [['gemini-helium', 'Gemini Helium'], ...(g.deux ? [['gemini-4-hydrogen', 'Gemini 4 Hydrogen']] : [])].map(([id, nom]) => ({ name: `models/${id}`, displayName: nom, supportedGenerationMethods: ['generateContent'] })) });
+    if (g.mode === 'surcharge') return json({ error: { code: 503, status: 'UNAVAILABLE', message: 'The model is overloaded. Please try again later.' } }, 503);
+    if (g.mode === 'relais' && req.url().includes('gemini-helium')) return json({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', quotaValue: '20' }] }, { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '31s' }] } }, 429);
+    if (g.mode === 'relais') await new Promise((ok) => setTimeout(ok, 1500));
     if (g.mode === 'quota') return json({ error: { details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } }, 429);
     if (g.mode === 'panne') return json({ error: { message: 'refus fictif' } }, 404);
-    return json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(repondre(g, req.postDataJSON())) }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } });
+    // Réponse au fil de l'eau, comme Google : des morceaux de réflexion, puis le texte coupé n'importe où.
+    const t = JSON.stringify(repondre(g, req.postDataJSON()));
+    if (!req.url().includes('alt=sse')) return json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: t }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } });
+    const m = Math.ceil(t.length / 2);
+    const morceaux = [{ content: { parts: [{ text: 'réflexion é', thought: true }] } }, { content: { parts: [{ text: t.slice(0, m) }] } }, { content: { parts: [{ text: t.slice(m) }] }, finishReason: 'STOP' }];
+    return r.fulfill({ status: 200, headers: CORS, contentType: 'text/event-stream', body: morceaux.map((c) => `data: ${JSON.stringify({ candidates: [c], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } })}\r\n\r\n`).join('') });
   });
 }
 // Recharge une fois les échanges finis (fichiers du chapitre, sauvegarde) : WebKit signale comme une erreur une requête coupée.
@@ -63,9 +71,9 @@ const aller = async (page: Page, ancre: string): Promise<void> => { await page.e
 // Fiche fictive : 5 pages, une notion étoilée sur chaque page tapée (la 4e page est une image).
 const fiche = () => creerPdf(fichier(3, 5).map((p, i) => ({ lignes: p.lignes.map((l, k) => (i > 0 && k === 2 && p.lignes.length > 4 ? `${l} ${'✪'.repeat(1 + (i % 3))}` : l)), image: p.images > 1 && i === 0 })));
 
-async function preparer(page: Page, avecCle = true): Promise<{ g: Gemini; erreurs: string[] }> {
+async function preparer(page: Page, avecCle = true, deux = false): Promise<{ g: Gemini; erreurs: string[] }> {
   const drive = new FauxDrive();
-  const g: Gemini = { appels: [], mode: 'normal' };
+  const g: Gemini = { appels: [], mode: 'normal', deux };
   const erreurs: string[] = [];
   drive.ajouter({ id: RACINE, name: 'PREPA 2026-2027', mimeType: DOSSIER });
   const dossier = (nom: string, parent: string) => drive.ajouter({ name: nom, mimeType: DOSSIER, parents: [parent] }).id;
@@ -305,4 +313,39 @@ test('réglages des flashcards : niveaux, relecture automatique, valeurs par dé
   await expect.poll(() => interrupteur!.evaluate((e) => e.isConnected)).toBe(false); // redessiné une fois le réglage enregistré
   await page.reload();
   await expect(page.locator('[data-relecture]')).not.toBeChecked();
+});
+
+test('flashcards : quota du jour de Helium, puis surcharge de tous les modèles : relais, vraie raison, compteur et journal', async ({ page }) => {
+  test.setTimeout(90_000); // vraies attentes entre deux essais (5 s, puis 10 s)
+  const { g, erreurs } = await preparer(page, true, true);
+  await page.getByLabel('Par minute gemini-4-hydrogen', { exact: true }).fill('60'); // sans l'attente du débit par minute
+  await expect(page.locator('[data-enregistre]')).toBeVisible();
+  await aller(page, '#/cours/bca/3');
+  g.mode = 'relais';
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-relais]')).toHaveText('Gemini Helium : quota du jour atteint. Gemini 4 Hydrogen prend le relais.');
+  await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-nb-cartes]')).toContainText(/et \d+ à étoiles/);
+
+  g.mode = 'surcharge';
+  await page.getByRole('button', { name: 'Refaire les flashcards' }).click();
+  await page.locator('[data-refaire-oui]').click();
+  await expect(page.locator('[data-avancement]')).toContainText('Gemini 4 Hydrogen : surchargé chez Google. Nouvel essai dans 5 s (2 sur 3)…');
+  const arret = page.locator('[data-erreur-generation="surcharge"]');
+  await expect(arret).toContainText('Gemini Helium : quota du jour atteint ; Gemini 4 Hydrogen : surchargé chez Google', { timeout: 30_000 });
+  await expect(arret).toContainText(/La génération reprendra toute seule à \d+ h \d+\. Ce qui est déjà fait est gardé/);
+
+  await aller(page, '#/reglages/compte');
+  await expect(page.locator('[data-usage="gemini-helium"]')).toContainText(/1 appel .*dont 1 en échec.*épuisé jusqu'à la remise à zéro/);
+  await expect(page.locator('[data-usage="gemini-4-hydrogen"]')).toContainText(/dont 3 en échec.*mis de côté jusqu'à \d+ h \d+ \(surchargé chez Google\)/);
+  const journal = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.endsWith('pass.journal')).map(([, v]) => v).join());
+  expect(journal).toContain('GenerateRequestsPerDayPerProjectPerModel-FreeTier (20) · attente demandée par Google : 31 s');
+  expect(journal).toMatch(/gemini-4-hydrogen : code 503 UNAVAILABLE.*essai 3.*demande de \d+ Ko.*chapitre bca:3, morceau 1 sur 1/);
+  expect(journal).not.toMatch(/AIza|=== PAGE|Question fictive/);
+
+  g.mode = 'normal';
+  await aller(page, '#/cours/bca/3');
+  await page.getByRole('button', { name: 'Réessayer' }).click(); // sans attendre l'heure
+  await expect(page.locator('[data-bilan]')).toContainText('dans la corbeille', { timeout: 30_000 });
+  expect(erreurs).toEqual([]);
 });

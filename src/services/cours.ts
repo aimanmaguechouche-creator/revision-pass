@@ -146,6 +146,8 @@ async function retrouverModeles(): Promise<void> {
 // ---- Gemini ----------------------------------------------------------------------------------------------------------
 // Budget du jour : tant que l'emploi du temps n'est pas importé et que le tableau de suivi est vide, 6 appels réservés.
 export const seuilDuJour = () => seuilReserve({ aujourdhui: null, demainNonPrets: null, podcast: false, marge: reglagesGemini.marge });
+let miseEnVeille: number | null = null;
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') miseEnVeille = Date.now(); });
 export const gemini = new ClientGemini({
   fetch: (...a) => fetch(...a),
   horloge: () => Date.now(),
@@ -159,6 +161,10 @@ export const gemini = new ClientGemini({
     await enregistrer([{ store: 'reglages', put: { id: 'usage-gemini', valeur: u } }]).catch((e) => consigner('compteur Gemini', e));
   },
   seuil: () => seuilDuJour().seuil,
+  enLigne: () => navigator.onLine !== false,
+  derniereMiseEnVeille: () => miseEnVeille,
+  journal: (message) => consigner('Gemini', { message }),
+  nom: (id) => modelesDispo.find((m) => m.id === id)?.nom ?? id,
 });
 export async function lireCouvertureParGemini(jpeg: Uint8Array, nbPages: number, priorite: 1 | 4 = 4) {
   const r = await gemini.generer({

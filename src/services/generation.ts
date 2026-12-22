@@ -6,11 +6,11 @@ import {
   CONSIGNE_CIBLEE, CONSIGNE_FORMULES, CONSIGNE_PAGE_SCANNEE, CONSIGNE_RELECTURE, consigneCartes, SCHEMA_FORMULES, SCHEMA_PAGE_SCANNEE, SCHEMA_RELECTURE, schemaCartes,
 } from '../domain/consignes';
 import {
-  appliquerAvis, cleLecture, controler, couperLot, generationVide, lotsAFaire, notionsSansCarte, pageDeLaSource, paquetsDe, seRessemblent, verifierAvis, verifierCartes, verifierLecture,
+  appliquerAvis, cleLecture, controler, couperLot, estPassagere, generationVide, lotsAFaire, notionsSansCarte, pageDeLaSource, paquetsDe, seRessemblent, verifierAvis, verifierCartes, verifierLecture,
   type Appels, type Avis, type Carte, type Formule, type Generation, type LecturePage, type Lot, type Profil, type Travail,
   sansModele,
 } from '../domain/flashcards';
-import type { Niveau } from '../domain/gemini';
+import { prochaineRemiseAZero, type Niveau } from '../domain/gemini';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { lireLegende, pageDepuisLecture, preparerPages, type Legende, type NotionEtoilee, type PageElements, type PagePreparee } from '../domain/texteFiche';
 import type { Op } from './base';
@@ -29,16 +29,20 @@ export interface DepsGeneration {
   relecture: () => boolean; // fonction facultative (section 13.1)
   peutTravailler: () => boolean;
   modelesChoisis: () => boolean;
+  oublierPauses?: () => Promise<void>; // « Réessayer » : les modèles mis de côté après une panne sont essayés de nouveau
   horloge: () => number;
   nouvelId: () => string;
   journal: (contexte: string, e: unknown) => void;
   notifier: () => void;
 }
 const ESSAIS_CIBLES = 2;
+// Reprises automatiques après des arrêts de suite sans avancer : tout de suite, puis de plus en plus tard, puis plus rien avant la
+// remise à zéro du quota (chaque reprise coûte des appels). « Réessayer » reste toujours possible.
+const REPRISES_MIN = [0, 5, 30];
+const NOMS_ETAPES = { cartes: 'cartes', ciblee: 'notions oubliées', relecture: 'relecture' } as const;
 const MESSAGES: Record<string, string> = {
   invalide: 'Gemini a répondu deux fois de façon inutilisable. Ce qui est déjà fait est gardé : touche « Réessayer ».',
   tronquee: 'La réponse de Gemini a été coupée. Ce qui est déjà fait est gardé : touche « Réessayer ».',
-  reseau: 'Gemini ne répond pas pour l\'instant. La génération reprendra toute seule ; tu peux aussi toucher « Réessayer ».',
 };
 interface Prepare { lot: Lot; f: FichierSuivi; pages: PagePreparee[]; formules: Formule[]; notions: Map<number, NotionEtoilee> }
 const ligne = (x: Carte | Generation): Record<string, unknown> => x as unknown as Record<string, unknown>;
@@ -48,6 +52,8 @@ export class Generateur {
   private ouvert: { cle: string; doc: DocumentOuvert; legende: Legende } | null = null;
   enCours: string | null = null; // chapitre en cours de traitement
   detail = ''; // ce qui se fait en ce moment
+  relais = ''; // modèle en panne ou épuisé, et celui qui le remplace
+  private envoyes = 0; // appels partis pour la dernière demande
   private durees: number[] = []; // durée des derniers appels, pour estimer le temps restant
   constructor(private d: DepsGeneration) {}
 
@@ -126,16 +132,18 @@ export class Generateur {
     if (this.actif || !this.d.peutTravailler()) return;
     this.actif = true;
     try {
+      if (forcer) await this.d.oublierPauses?.();
       const passes = new Set<string>();
       for (;;) {
         const pret = (g: Generation): boolean => {
           const e = g.travail?.erreur;
-          return !!g.travail && !passes.has(g.id) && (!e || forcer || e.code === 'reseau' || (sansModele(e) && this.d.modelesChoisis()) || (e.code === 'attente' && (e.reprise ?? 0) <= this.d.horloge()));
+          return !!g.travail && !passes.has(g.id) && (!e || forcer || (estPassagere(e.code) && (e.reprise ?? 0) <= this.d.horloge()) || (sansModele(e) && this.d.modelesChoisis()) || (e.code === 'attente' && (e.reprise ?? 0) <= this.d.horloge()));
         };
         const g = this.d.generations().filter(pret).sort((a, b) => a.travail!.debut - b.travail!.debut)[0];
         if (!g) break;
         passes.add(g.id);
         this.enCours = g.id;
+        this.relais = '';
         this.d.notifier();
         try {
           await this.traiter(g.id);
@@ -148,6 +156,7 @@ export class Generateur {
       this.actif = false;
       this.enCours = null;
       this.detail = '';
+      this.relais = '';
       await this.fermer();
       this.d.notifier();
     }
@@ -156,10 +165,21 @@ export class Generateur {
     const g = this.lire(id);
     if (!g?.travail) return;
     const code = e instanceof ErreurGemini ? e.code : (e as { code?: string } | null)?.code ?? 'interne';
-    const passagere = ['hors-ligne', 'session', 'reseau', 'incomplet'].includes(code);
+    const passagere = estPassagere(code);
+    let reprise = e instanceof ErreurGemini ? e.reprise : null;
+    let { echecs = 0 } = g.travail;
+    let suite = '';
+    if (e instanceof ErreurGemini && passagere && code !== 'hors-ligne') {
+      const maintenant = this.d.horloge();
+      if (reprise !== null && !this.envoyes) echecs = Math.max(0, echecs - 1); // modèles déjà en pause : rien n'a été envoyé
+      const min = REPRISES_MIN[Math.min(echecs, code === 'interrompue' ? 2 : echecs)]; // app quittée pendant la demande : jamais bloqué jusqu'au lendemain
+      echecs++;
+      if (min === undefined) suite = ' Plusieurs essais de suite ont échoué : pour ne pas vider ton quota, le site attend la remise à zéro.';
+      reprise = min === undefined ? prochaineRemiseAZero(maintenant) : reprise ?? maintenant + min * 60_000;
+    }
     if (!passagere && code !== 'attente' && code !== 'sans-modele') this.d.journal('génération des flashcards', e);
     const message = (e instanceof ErreurGemini ? MESSAGES[code] : undefined) ?? (code !== 'interne' && e instanceof Error ? e.message : 'La génération s\'est arrêtée sur une erreur. Ce qui est déjà fait est gardé : touche « Réessayer ».');
-    const travail: Travail = { ...g.travail, erreur: { code: passagere ? 'reseau' : code, message, reprise: e instanceof ErreurGemini ? e.reprise : null } };
+    const travail: Travail = { ...g.travail, echecs, erreur: { code, message: message + suite, reprise } };
     await this.d.ecrire([{ store: 'generations', put: ligne({ ...g, travail }) }]).catch((x) => this.d.journal('génération des flashcards', x));
   }
   private async fermer(): Promise<void> {
@@ -197,9 +217,10 @@ export class Generateur {
         else await this.etapeRelecture(id, p);
       } catch (e) {
         // Réponse coupée : la demande est redécoupée, jamais refaite à l'identique (section 2.4).
-        const deux = e instanceof ErreurGemini && e.code === 'tronquee' && t.etape === 'cartes' ? couperLot(lot) : null;
-        if (!deux) throw e;
-        await this.maj(id, (x) => ({ ...x, lots: [...deux, ...x.lots.slice(1)], total: x.total + 1 }));
+        // Trop long à répondre : redécoupée aussi, mais pour la reprise seulement.
+        const deux = e instanceof ErreurGemini && (e.code === 'tronquee' || e.code === 'delai') && t.etape === 'cartes' ? couperLot(lot) : null;
+        if (deux) await this.maj(id, (x) => ({ ...x, lots: [...deux, ...x.lots.slice(1)], total: x.total + 1 }));
+        if (!deux || (e as ErreurGemini).code === 'delai') throw e;
       }
     }
   }
@@ -208,11 +229,22 @@ export class Generateur {
     const g = this.lire(id)!;
     await this.d.ecrire([...plus, { store: 'generations', put: ligne(g2({ ...g, travail: f(g.travail!) })) }]);
   }
-  private async appeler<T>(id: string, dem: Omit<Demande<T>, 'priorite' | 'surAppel'>): Promise<Reponse<T>> {
+  private async appeler<T>(id: string, dem: Omit<Demande<T>, 'priorite' | 'surAppel' | 'surEtat' | 'contexte'>): Promise<Reponse<T>> {
     const appels: Appels = { 1: 0, 2: 0, 3: 0 };
+    this.envoyes = 0;
     const debut = this.d.horloge();
+    const { travail } = this.lire(id)!;
+    const lot = travail!.lots[0]!;
+    const detail = this.detail;
+    const contexte = `chapitre ${id}, morceau ${travail!.total - travail!.lots.length + 1} sur ${travail!.total} (${lot.pages.length} page${lot.pages.length > 1 ? 's' : ''}), ${dem.tache === 'lecture-page' ? 'lecture d\'une page' : NOMS_ETAPES[travail!.etape]}`;
+    const surEtat = (texte: string, relais: boolean): void => {
+      if (relais) this.relais = texte;
+      this.dire(relais ? detail : texte || detail);
+    };
     try {
-      return await this.d.generer({ ...dem, priorite: 2, surAppel: (n: Niveau) => { appels[n]++; } });
+      const r = await this.d.generer({ ...dem, priorite: 2, contexte, surEtat, surAppel: (n: Niveau) => { appels[n]++; this.envoyes++; } });
+      if (travail!.echecs) await this.maj(id, (t) => ({ ...t, echecs: 0 }));
+      return r;
     } finally {
       this.durees = [...this.durees, this.d.horloge() - debut].slice(-6);
       if (appels[1] + appels[2] + appels[3]) await this.maj(id, (t) => ({ ...t, appels: { 1: t.appels[1] + appels[1], 2: t.appels[2] + appels[2], 3: t.appels[3] + appels[3] } }));
@@ -361,6 +393,7 @@ export class Generateur {
       try {
         r = await this.relire(id, p, aRelire, toutes.filter(estAutre));
       } catch (e) {
+        if (e instanceof ErreurGemini && e.code === 'delai' && aRelire.length > 1) await this.maj(id, (t) => ({ ...t, parRelecture: Math.ceil(aRelire.length / 2) })); // moins de cartes à la reprise
         if (!(e instanceof ErreurGemini) || (e.code !== 'invalide' && e.code !== 'tronquee')) throw e;
         // Réponse coupée : relecture par moitiés, chacune enregistrée aussitôt (une interruption ne refait pas la première).
         if (e.code === 'tronquee' && aRelire.length > 1) return this.maj(id, (t) => ({ ...t, parRelecture: Math.ceil(aRelire.length / 2) }));

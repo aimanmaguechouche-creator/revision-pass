@@ -58,6 +58,7 @@ export const paquetsDe = (p: Profil): Paquet[] => (p === 'methode' ? ['formules'
 // Niveau de détail affiché : le réglage le plus précis l'emporte (chapitre, puis matière, puis général).
 export const detailAffiche = (r: ReglagesFlashcards, m: IdMatiere, chapitre: number): Detail => r.chapitres[cleChapitre(m, chapitre)] ?? r.matieres[m] ?? r.detail;
 // Cartes affichées dans les révisions : les notions à étoiles à tous les niveaux. Rien n'est supprimé quand le curseur baisse.
+export const nbEtoilees = (l: Carte[]): number => l.filter((c) => c.etoiles > 0).length;
 export const estVisible = (c: Carte, detail: Detail): boolean => c.etat === 'active' && (c.etoiles > 0 || c.detail <= detail);
 const urgence = (c: Carte): number => (c.signe === 'douteuse' ? 0 : c.signe === 'a-verifier' ? 1 : 2);
 export const trierCartes = (l: Carte[]): Carte[] => [...l].sort((a, b) => urgence(a) - urgence(b) || a.partie - b.partie || (a.etape ?? 0) - (b.etape ?? 0) || a.source.page - b.source.page || a.creee - b.creee || a.id.localeCompare(b.id, 'fr', { numeric: true }));
@@ -86,8 +87,11 @@ export interface Travail {
   debut: number;
   anciennes?: string[]; // « Refaire les flashcards » : cartes à remplacer, gardées visibles jusqu'à la fin
   manquantesAvant?: NotionManquante[]; // rendues si la réécriture est abandonnée
+  echecs?: number; // arrêts de suite sans avancer : les reprises automatiques s'espacent
   erreur: { code: string; message: string; reprise: number | null } | null;
 }
+// Arrêt passager : la génération repart toute seule (à l'heure notée dans « reprise », sinon dès que possible).
+export const estPassagere = (code: string): boolean => ['hors-ligne', 'session', 'incomplet', 'reseau', 'surcharge', 'delai', 'debit', 'interrompue'].includes(code);
 // Arrêt parce qu'aucun modèle n'était choisi (avant le 22/12/2026, noté à tort comme une attente de quota jusqu'au lendemain).
 export const sansModele = (e: Travail['erreur'] | undefined): boolean => e?.code === 'sans-modele' || (e?.code === 'attente' && e.message.startsWith('Aucun modèle'));
 export interface Generation { id: string; matiere: IdMatiere; chapitre: number; faites: PageFaite[]; lectures: Record<string, LecturePage>; bilans: Bilan[]; manquantes: NotionManquante[]; travail: Travail | null }
