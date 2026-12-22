@@ -49,7 +49,7 @@ export async function lireLeDrive(): Promise<{ fichiers: FichierDrive[]; noms: R
     etat = 'a-jour';
     derniere = new Date();
     erreur = '';
-    return { fichiers, noms: r.noms };
+    return { fichiers, noms: Object.fromEntries(Object.entries(r.noms).filter(([id]) => suivis.has(id))) }; // dossiers lus et encore suivis
   } catch (e) {
     etat = e instanceof ErreurGoogle && e.classe === 'session' ? 'attente-session' : 'echec';
     erreur = e instanceof ErreurGoogle ? e.message : 'La lecture a échoué.';

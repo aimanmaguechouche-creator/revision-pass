@@ -39,6 +39,7 @@ export interface DepsRangement {
   archiver: ((f: FichierSuivi, octets: Uint8Array, canCopy: boolean | null) => Promise<string | null>) | null; // null : version de test
   horloge: () => number;
   alerter: (id: string, texte: string) => void;
+  retirerAlerte: (id: string) => void;
   sessionExpiree: () => void;
   journal: (source: string, e: unknown) => void;
 }
@@ -57,6 +58,9 @@ const MOTS_FOND = 80; // un fond de schéma : un dessin, peu de texte
 
 export class Rangement {
   progres: Progres = { phase: 'repos', faits: 0, total: 0, nom: '' };
+  // Plus de 10 fichiers disparus d'un coup : la vérification s'arrête et attend ma réponse (section 6.4 ; audit du 22/12/2026, n° 9).
+  disparusEnMasse: string[] = [];
+  private acceptes = new Set<string>();
   private enCours: Promise<Resultat> | null = null;
   constructor(private d: DepsRangement, private surProgres: () => void = () => undefined) {}
 
@@ -68,6 +72,12 @@ export class Rangement {
       this.surProgres();
     });
     return this.enCours;
+  }
+
+  // « C'est normal » : la vérification suivante marque ces fichiers « disparus » (rien n'est supprimé) et continue. D'autres disparitions en
+  // masse, elles, redemanderont.
+  accepterDisparus(): void {
+    this.acceptes = new Set(this.disparusEnMasse);
   }
 
   // Toute écriture d'une fiche passe ici, une à la fois, à partir de ce qui est enregistré à cet instant : une vérification longue
@@ -113,7 +123,7 @@ export class Rangement {
       else this.d.journal('vérification du Drive', e);
       return 'passagere';
     }
-    const compare = await this.enFile(() => this.comparer(lu.fichiers));
+    const compare = await this.enFile(() => this.comparer(lu.fichiers, new Set(Object.keys(lu.noms))));
     if (!compare) return 'fait';
     const { stockes, ecart, nouveauxDisparus } = compare;
     if (nouveauxDisparus.length) {
@@ -183,13 +193,17 @@ export class Rangement {
   }
 
   // Compare la liste du Drive à celle du site, et enregistre les disparitions, les retours et les déplacements. `null` : rien n'est modifié.
-  private async comparer(fichiers: FichierDrive[]): Promise<{ stockes: FichierSuivi[]; ecart: Ecart; nouveauxDisparus: FichierSuivi[] } | null> {
+  private async comparer(fichiers: FichierDrive[], suivis: Set<string>): Promise<{ stockes: FichierSuivi[]; ecart: Ecart; nouveauxDisparus: FichierSuivi[] } | null> {
     const stockes = await this.d.lireTout();
-    const ecart = comparerListes(stockes, fichiers.map(versListe));
-    if (tropDeDisparus(ecart)) {
+    const ecart = comparerListes(stockes, fichiers.map(versListe), suivis);
+    const inattendus = ecart.disparus.filter((id) => !this.acceptes.has(id));
+    if (tropDeDisparus({ ...ecart, disparus: inattendus })) {
+      this.disparusEnMasse = ecart.disparus;
       this.d.alerter('disparus-masse', messageDisparus(ecart.disparus.length));
       return null;
     }
+    this.disparusEnMasse = [];
+    this.d.retirerAlerte('disparus-masse');
     const parId = new Map(stockes.map((s) => [s.id, s]));
     const maintenant = this.d.horloge();
     const ops: Op[] = [];
@@ -209,7 +223,9 @@ export class Rangement {
     const listes = new Set(fichiers.map((f) => f.id));
     for (const s of stockes) if (nouvellePasLue(s) && listes.has(s.drive) && !changes.has(s.drive)) ops.push({ store: 'fichiers-drive', put: { ...s, raison: null } as unknown as Record<string, unknown> });
     if (ops.length) await this.d.ecrire(ops);
-    return { stockes, ecart, nouveauxDisparus };
+    const signales = nouveauxDisparus.filter((s) => !this.acceptes.has(s.id)); // ceux que j'ai déjà acceptés ne sont pas signalés une deuxième fois
+    this.acceptes.clear();
+    return { stockes, ecart, nouveauxDisparus: signales };
   }
 
   private base(f: FichierDrive, ancien: FichierSuivi | null): FichierSuivi {

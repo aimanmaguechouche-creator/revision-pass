@@ -16,7 +16,8 @@ export const SEUIL_DISPARUS = 10;
 // Un fichier sans empreinte (raccourci, Google Docs) se compare par sa date de modification.
 const change = (s: FichierSuivi, l: FichierListe): boolean => (s.md5 && l.md5 ? s.md5 !== l.md5 : s.modifie !== l.modifie);
 
-export function comparerListes(stockes: FichierSuivi[], liste: FichierListe[]): Ecart {
+// `suivis` : les dossiers suivis lus à l'instant. Un fichier d'un dossier que je ne suis plus n'a pas disparu : il reste tel quel.
+export function comparerListes(stockes: FichierSuivi[], liste: FichierListe[], suivis?: Set<string>): Ecart {
   const parId = new Map(stockes.map((s) => [s.drive, s]));
   const vus = new Set(liste.map((l) => l.id));
   const e: Ecart = { nouveaux: [], modifies: [], deplaces: [], rattaches: [], disparus: [], reapparus: [] };
@@ -37,10 +38,10 @@ export function comparerListes(stockes: FichierSuivi[], liste: FichierListe[]): 
     } else e.nouveaux.push(l);
   }
   const rattachesIds = new Set(e.rattaches.map((r) => r.ancien));
-  e.disparus = absents.filter((s) => s.disparu === null && !rattachesIds.has(s.id)).map((s) => s.id);
+  e.disparus = absents.filter((s) => s.disparu === null && !rattachesIds.has(s.id) && (!suivis || suivis.has(s.racine))).map((s) => s.id);
   return e;
 }
 
 // Trop de disparitions d'un coup (dossier déplacé, partage retiré) : rien n'est modifié, une alerte le dit.
 export const tropDeDisparus = (e: Ecart): boolean => e.disparus.length > SEUIL_DISPARUS;
-export const messageDisparus = (n: number): string => `${n} fichiers du Drive suivi ont disparu : dossier déplacé ou partage retiré ? Rien n'a été modifié dans le site.`;
+export const messageDisparus = (n: number): string => `${n} fichiers du Drive suivi ont disparu : dossier déplacé ou partage retiré ? Rien n'a été modifié dans le site. Les nouvelles fiches attendent ta réponse : Réglages > Mes cours et le Drive, « Fichiers disparus du Drive suivi ».`;

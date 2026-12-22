@@ -37,7 +37,7 @@ let noteModeles = ''; // ce que le site a fait tout seul pour retrouver les mod�
 const ecouteurs = new Set<() => void>();
 const notifier = (): void => ecouteurs.forEach((f) => f());
 export const surChangementCours = (f: () => void): (() => void) => { ecouteurs.add(f); return () => ecouteurs.delete(f); };
-export const etatCours = () => ({ reglagesGemini, reglagesMatieres, usage, aCle: !!cles.normale, aSecours: !!cles.secours, modelesDispo, fichiersSuivis, derniereVerification, charge, erreurCharge, noteModeles, progres: rangement.progres, fileGemini: gemini.enAttente });
+export const etatCours = () => ({ reglagesGemini, reglagesMatieres, usage, aCle: !!cles.normale, aSecours: !!cles.secours, modelesDispo, fichiersSuivis, derniereVerification, charge, erreurCharge, noteModeles, progres: rangement.progres, disparusEnMasse: rangement.disparusEnMasse.length, fileGemini: gemini.enAttente });
 
 const valeur = async (id: string): Promise<unknown> => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur;
 const lireMatieres = (v: unknown): ReglagesMatieres => { const m = v as Partial<ReglagesMatieres> | undefined; return { associations: m?.associations ?? {}, imports: m?.imports ?? {} }; };
@@ -282,10 +282,16 @@ export const rangement = new Rangement({
   archiver: EDITION === 'stable' ? archiver : null, // la version de test ne crée ni ne modifie aucune copie d'archive
   horloge: () => Date.now(),
   alerter: (id, texte) => sauvegarde.alerterDepuisAilleurs(id, texte),
+  retirerAlerte: (id) => sauvegarde.retirerAlerte(id),
   sessionExpiree: signalerSessionExpiree,
   journal: consigner,
 }, notifier);
 
+// « C'est normal : continuer sans ces fichiers », après plus de 10 disparitions d'un coup.
+export function accepterDisparus(): Promise<Resultat> {
+  rangement.accepterDisparus();
+  return verifierMaintenant();
+}
 export async function verifierMaintenant(): Promise<Resultat> {
   if (!charge || base.lectureSeule) return 'passagere';
   // Verrou de démarrage (section 2.3) : rien n'est écrit tant que la sauvegarde Drive n'a pas été retrouvée et lue.

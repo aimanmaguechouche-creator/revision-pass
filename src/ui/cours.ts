@@ -5,7 +5,7 @@ import { construireChapitres, nombreDeFichiers, nouvellePasLue, sommaire, type F
 import { dossiersDe, matiere, MATIERES, situer, type IdMatiere } from '../domain/matieres';
 import { importDe, matiereDuDossier } from '../domain/rangement';
 import { lireListe, surChangementFichiers } from '../services/fichiers';
-import { etatCours, modifierFichier, modifierReglagesMatieres, placeArchive, surChangementCours, verifierMaintenant } from '../services/cours';
+import { accepterDisparus, etatCours, modifierFichier, modifierReglagesMatieres, placeArchive, surChangementCours, verifierMaintenant } from '../services/cours';
 import { getReglagesGoogle, jetonActuel } from '../services/google';
 import { consigner } from '../services/journal';
 import { h, vider } from './dom';
@@ -46,6 +46,10 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
     dessiner();
   };
 
+  const phraseVerification = (r: 'fait' | 'passagere'): string => {
+    if (r === 'passagere') return jetonActuel() ? 'La vérification n\'a pas pu aller au bout (réseau ou Google) : rien n\'a été modifié, elle sera refaite.' : message;
+    return etatCours().disparusEnMasse ? 'Vérification arrêtée : beaucoup de fichiers ont disparu d\'un coup. Réponds plus bas, dans « Fichiers disparus du Drive suivi ».' : 'Vérification terminée.';
+  };
   const dessiner = (): void => {
     vider(zone);
     const c = etatCours();
@@ -61,9 +65,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
     const actu = bouton('Actualiser', async () => {
       message = jetonActuel() ? '' : 'Connecte-toi à Google (Réglages > Compte et Gemini) : la vérification partira toute seule ensuite.';
       dessiner();
-      const r = await verifierMaintenant();
-      if (r === 'passagere' && jetonActuel()) message = 'La vérification n\'a pas pu aller au bout (réseau ou Google) : rien n\'a été modifié, elle sera refaite.';
-      else if (r === 'fait') message = 'Vérification terminée.';
+      message = phraseVerification(await verifierMaintenant());
       dessiner();
     }, true);
     actu.disabled = p.phase !== 'repos';
@@ -142,6 +144,12 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
 
     // 6. Fichiers disparus du Drive suivi
     const disparus = c.fichiersSuivis.filter((f) => f.disparu !== null && f.statut !== 'autre');
+    const normal = bouton(`C'est normal : continuer sans ces ${c.disparusEnMasse} fichiers`, async () => { message = phraseVerification(await accepterDisparus()); dessiner(); }, true);
+    normal.disabled = p.phase !== 'repos';
+    if (c.disparusEnMasse) zone.append(h('div', { class: 'confirmation', role: 'alertdialog', 'data-disparus-masse': '' },
+      h('p', {}, `${c.disparusEnMasse} fichiers ne sont plus dans tes dossiers suivis : dossier déplacé, supprimé, ou partage retiré ? Rien n'a été modifié dans le site, et les nouvelles fiches attendent ta réponse. Si un dossier a été déplacé, suis-le d'abord à son nouvel endroit, puis touche « Actualiser ».`),
+      h('p', { class: 'message' }, 'Si c\'est normal : rien ne sera supprimé (cours déjà rangés, flashcards, copies d\'archive). Ces fichiers seront seulement notés « disparus ».'),
+      normal));
     zone.append(ligneReglage('fichiers-disparus', disparus.length ? h('ul', { class: 'liste-simple' }, ...disparus.map((f) =>
       h('li', {}, h('strong', {}, f.nom), h('span', { class: 'detail' }, ` disparu le ${date(f.disparu!)} · ${f.archive ? 'copie d\'archive disponible' : 'pas de copie d\'archive'}`)))) : h('span', { class: 'vide' }, 'Aucun.')));
 

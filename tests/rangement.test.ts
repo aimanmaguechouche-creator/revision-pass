@@ -122,6 +122,7 @@ function mondeDrive() {
     archiver: async (f) => { m.archives.push(f.id); return `archive-${f.id}`; },
     horloge: () => Date.parse('2027-01-12T18:00:00Z'),
     alerter: (id, t) => m.alertes.push(`${id}: ${t}`),
+    retirerAlerte: (id) => { m.alertes = m.alertes.filter((a) => !a.startsWith(`${id}:`)); },
     sessionExpiree: () => undefined,
     journal: (s, e) => { throw new Error(`journal inattendu : ${s} ${String(e)}`); },
   };
@@ -201,6 +202,61 @@ describe('vérification du Drive et rangement des fiches', () => {
     await r.verifier();
     expect(m.alertes.join()).toMatch(/11 fichiers du Drive suivi ont disparu/);
     expect([...m.store.values()]).toEqual(avant);
+  });
+  // Audit du 22/12/2026, n° 9 : l'arrêt ne dure que jusqu'à ma réponse.
+  const QE = `${COUR} / Biologie cellulaire approfondie / QE`;
+  const masse = async (n: number) => {
+    const x = mondeDrive();
+    for (let i = 0; i < n; i++) x.m.ajouter(`f${i}`, `QE_${i}_sujet.pdf`, fichier(1, 1), { chemin: QE });
+    x.m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 5));
+    await x.r.verifier();
+    return x;
+  };
+  it('plus de 10 fichiers disparus : « c\'est normal » les note disparus sans rien supprimer, et les nouvelles fiches arrivent', async () => {
+    const { m, r } = await masse(12);
+    const avant = structuredClone(m.store);
+    for (let i = 0; i < 12; i++) m.fichiers.delete(`f${i}`);
+    m.ajouter('p2', 'FC actu 4 - Chapitre fictif.pdf', fichier(4, 5));
+    for (let k = 0; k < 2; k++) await r.verifier();
+    expect(r.disparusEnMasse).toHaveLength(12);
+    expect(m.store).toEqual(avant); // sans réponse : rien n'est modifié
+    r.accepterDisparus();
+    await r.verifier();
+    expect(m.store.get('p2')?.statut).toBe('range');
+    for (const [id, f] of avant) expect(m.store.get(id)).toEqual(id.startsWith('f') ? { ...f, disparu: expect.any(Number) } : f);
+    expect(r.disparusEnMasse).toEqual([]);
+    expect(m.alertes).toEqual([]); // ni l'alerte d'arrêt, ni une deuxième alerte pour ce que j'ai accepté
+  });
+  it('après « c\'est normal », une autre disparition en masse redemande', async () => {
+    const { m, r } = await masse(24);
+    for (let i = 0; i < 12; i++) m.fichiers.delete(`f${i}`);
+    await r.verifier();
+    r.accepterDisparus();
+    for (let i = 12; i < 24; i++) m.fichiers.delete(`f${i}`); // le partage est retiré avant la vérification suivante
+    await r.verifier();
+    expect(r.disparusEnMasse).toHaveLength(24);
+    expect([...m.store.values()].filter((f) => f.disparu !== null)).toEqual([]);
+  });
+  it('les fichiers reviennent tout seuls : l\'alerte s\'en va', async () => {
+    const { m, r } = await masse(12);
+    const tous = new Map(m.fichiers);
+    m.fichiers.clear();
+    await r.verifier();
+    expect(m.alertes).toHaveLength(1);
+    for (const [k, v] of tous) m.fichiers.set(k, v);
+    await r.verifier();
+    expect([m.alertes, r.disparusEnMasse]).toEqual([[], []]);
+  });
+  for (const n of [3, 12]) it(`dossier de ${n} fichiers que je ne suis plus : aucune alerte, rien n'est modifié, les autres dossiers continuent`, async () => {
+    const { m, r, d } = await masse(n);
+    for (let i = 0; i < n; i++) { m.fichiers.get(`f${i}`)!.f.racine = 'QE'; m.store.get(`f${i}`)!.racine = 'QE'; }
+    const avant = structuredClone(m.store);
+    d.lister = async () => ({ fichiers: [...m.fichiers.values()].map((x) => x.f).filter((f) => f.racine === 'R'), noms: { R: 'Drive PASS 2026/2027' } });
+    m.ajouter('p2', 'FC actu 4 - Chapitre fictif.pdf', fichier(4, 5));
+    await r.verifier();
+    expect(m.alertes).toEqual([]);
+    expect(m.store.get('p2')?.statut).toBe('range');
+    for (const [id, f] of avant) expect(m.store.get(id)).toEqual(f);
   });
   it('nouvelle version d\'une fiche : relue et rangée, l\'ancienne version est gardée (rien n\'est effacé)', async () => {
     const { m, r } = mondeDrive();

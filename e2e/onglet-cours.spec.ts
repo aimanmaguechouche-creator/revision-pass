@@ -407,3 +407,43 @@ test('nouvelle version d\'une fiche pas encore lisible : le chapitre reste, avec
   await expect(page.locator('[data-telecharger-fichier]')).toBeEnabled({ timeout: 15_000 });
   await expect(page.locator('[data-nouvelle-version]')).toHaveCount(0);
 });
+
+test('plus de 10 fichiers disparus : le site demande, « C\'est normal » laisse arriver les nouvelles fiches ; ne plus suivre un dossier ne demande rien', async ({ page }) => {
+  const drive = new FauxDrive();
+  coursFictifs(drive);
+  const s2 = [...drive.fichiers.values()].find((f) => f.name === 'Biologie cellulaire approfondie')!;
+  const sujets = drive.ajouter({ name: 'QE', mimeType: DOSSIER, parents: [s2.id] });
+  for (let i = 0; i < 11; i++) drive.ajouter({ name: `QE_${i}_sujet.pdf`, mimeType: 'application/pdf', parents: [sujets.id], contenu: new Uint8Array([i]) });
+  const AUTRE = '1ZzCdEfGhIjKlMnOpQrStUv';
+  drive.ajouter({ id: AUTRE, name: 'Autre dossier', mimeType: DOSSIER });
+  for (let i = 0; i < 12; i++) drive.ajouter({ name: `Autre ${i}.pdf`, mimeType: 'application/pdf', parents: [AUTRE], contenu: new Uint8Array([i, i]) });
+  await simuler(page, drive, []);
+  await connecterEtActualiser(page, 19);
+  const actualiser = page.getByRole('button', { name: 'Actualiser', exact: true });
+  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${AUTRE}`);
+  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await expect(page.locator('.fichier')).toHaveCount(31);
+  await actualiser.click();
+  await expect(page.getByText('Vérification terminée.')).toBeVisible({ timeout: 30_000 });
+
+  // 1. Dossier que je ne suis plus : ni question ni alerte.
+  const bca = [...drive.fichiers.values()].find((f) => f.name === 'Cours' && f.parents.includes(s2.id))!;
+  await page.getByRole('button', { name: 'Ne plus suivre' }).nth(1).click();
+  await expect(page.locator('.fichier')).toHaveCount(19);
+  drive.ajouter({ name: 'FC actu 5 - Chapitre fictif.pdf', mimeType: 'application/pdf', parents: [bca.id], contenu: pdf(fichier(5, 4)) });
+  await actualiser.click();
+  await expect(page.locator('[data-chapitre="bca:5"]')).toBeAttached({ timeout: 30_000 });
+  await expect(page.locator('[data-disparus-masse]')).toHaveCount(0);
+
+  // 2. Dossier de 11 fichiers retiré par son propriétaire : la vérification s'arrête et demande.
+  drive.fichiers.delete(sujets.id);
+  drive.ajouter({ name: 'FC actu 6 - Chapitre fictif.pdf', mimeType: 'application/pdf', parents: [bca.id], contenu: pdf(fichier(6, 4)) });
+  await actualiser.click();
+  await expect(page.getByText('Vérification arrêtée : beaucoup de fichiers ont disparu d\'un coup.')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-disparus-masse]')).toContainText('11 fichiers ne sont plus dans tes dossiers suivis');
+  await page.getByRole('button', { name: 'C\'est normal : continuer sans ces 11 fichiers' }).click();
+  await expect(page.getByText('Vérification terminée.')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-disparus-masse]')).toHaveCount(0);
+  await aller(page, '#/cours/bca');
+  await expect(page.locator('[data-chapitre-cours]')).toHaveCount(4); // 3, 4, 5 et 6
+});
