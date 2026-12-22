@@ -447,3 +447,22 @@ test('plus de 10 fichiers disparus : le site demande, « C\'est normal » laisse
   await aller(page, '#/cours/bca');
   await expect(page.locator('[data-chapitre-cours]')).toHaveCount(4); // 3, 4, 5 et 6
 });
+
+test('app rouverte pendant la lecture d\'une fiche : la fiche se rouvre toute seule, à la même page', async ({ page }) => {
+  const drive = new FauxDrive();
+  coursFictifs(drive);
+  await simuler(page, drive, []);
+  await connecterEtActualiser(page, 8);
+  await aller(page, '#/cours/bca');
+  await page.locator('[data-chapitre-cours="4"]').click();
+  await expect(page.locator('.lecteur-page[data-page="1"] canvas')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[data-nuage]')).toHaveAttribute('data-etat', 'ok', { timeout: 15_000 });
+  const adresse = page.url();
+  await page.reload();
+  await expect(page.locator('.lecteur-page[data-page="1"] canvas')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-fiche-absente]')).toHaveCount(0);
+  // Une fiche qui n'existe pas (ou plus) : le message reste clair, sans attendre pour rien.
+  await page.goto(adresse.replace(/lire\/[^/]+/, 'lire/INCONNUE'));
+  await page.reload();
+  await expect(page.locator('[data-fiche-absente]')).toHaveText('Cette fiche n\'est pas (ou plus) dans la liste des fichiers du site.', { timeout: 15_000 });
+});

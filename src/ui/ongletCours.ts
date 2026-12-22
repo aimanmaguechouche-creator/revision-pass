@@ -33,6 +33,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
   const ecran = h('section', { class: 'ecran ecran-cours', 'data-ecran': 'cours' });
   let nettoyerVue: (() => void) | null = null;
   let sig = '';
+  let absente: { charge: boolean } | null = null; // lecteur sans sa fiche : la liste n'était pas encore lue (app rouverte sur cette page), ou elle n'y est plus
   let saisie = false; // un nom en cours de saisie : pas de redessin
   let chapitres: Chapitre[] = [];
   let fichiers: FichierSuivi[] = [];
@@ -254,7 +255,8 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     const retourTexte = f && f.genre === 'fond' ? 'Fonds de schéma' : c && pageChapitre ? 'Chapitre' : matiere(r.matiere)!.court;
     ecran.className = 'ecran ecran-cours ecran-lecteur';
     if (!f) {
-      ecran.append(entete(matiere(r.matiere)!.court, { route: retourRoute, texte: retourTexte }), h('p', { class: 'vide' }, 'Cette fiche n\'est pas (ou plus) dans la liste des fichiers du site.'));
+      ecran.append(entete(matiere(r.matiere)!.court, { route: retourRoute, texte: retourTexte }), h('p', { class: 'vide', 'data-fiche-absente': '' }, etatCours().charge ? 'Cette fiche n\'est pas (ou plus) dans la liste des fichiers du site.' : 'Ouverture de la fiche…'));
+      absente = { charge: etatCours().charge };
       return;
     }
     const titre = c ? titreChapitre(c) : nomLisible(f);
@@ -317,6 +319,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     fichiers = etat.fichiersSuivis;
     chapitres = construireChapitres(fichiers);
     sig = signature(fichiers);
+    absente = null;
     if (!route) vueMatieres();
     else if (route.vue === 'matiere') vueMatiere(route.matiere);
     else if (route.vue === 'fonds') (aDesFonds(route.matiere) ? vueFonds(route.matiere) : vueMatiere(route.matiere));
@@ -325,7 +328,8 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
   }
   function majSiBesoin(): void {
     if (saisie) return;
-    if (route?.vue === 'lecteur') return; // le lecteur ouvert n'est jamais redessiné sous mes yeux
+    if (route?.vue === 'lecteur' && !absente) return; // le lecteur ouvert n'est jamais redessiné sous mes yeux
+    if (absente && absente.charge !== etatCours().charge) return dessiner();
     if (signature(etatCours().fichiersSuivis) === sig) return;
     dessiner();
   }
