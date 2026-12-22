@@ -19,6 +19,13 @@ const MINUTE = 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier';
 const surcharge = (): Response => erreur(503, { status: 'UNAVAILABLE', message: 'The model is overloaded. Please try again later.' });
 const morceau = (text: string, fin?: string, thought = false): string => `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text, ...(thought ? { thought } : {}) }] }, ...(fin ? { finishReason: fin } : {}) }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 10, thoughtsTokenCount: 5 } })}\r\n\r\n`;
 const flux = (...l: string[]): Response => new Response(l.join(''), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+// Réponse commencée, puis connexion coupée : `avant` se passe avant le premier morceau, `apres` entre ce morceau et la coupure.
+const coupee = (avant = (): void => undefined, apres = (): void => undefined): Response => {
+  let n = 0;
+  return new Response(new ReadableStream({ pull: (c) => {
+    if (n++) { apres(); c.error(new TypeError('Load failed')); } else { avant(); c.enqueue(new TextEncoder().encode(morceau('{"a"'))); }
+  } }, { highWaterMark: 0 }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+};
 const bon = (): Response => flux(morceau('je réfléchis', undefined, true), morceau('{"a"'), morceau(':1}', 'STOP'));
 
 function monde(repondre: (modele: string, n: number) => Rep) {
@@ -375,8 +382,8 @@ describe('modèles principaux seulement, et appels ratés plafonnés', () => {
     expect((await echoue(n.client.generer({ ...dem(), ...cartes }))).code).toBe('sans-principal');
     expect(n.appels).toHaveLength(0);
   });
-  it('jamais plus d\'appels ratés que permis, quelle que soit la panne ; chaque échec est signalé avec son modèle', async () => {
-    for (const f of [surcharge, () => quota(MINUTE, '20s'), () => 'reseau' as const, () => 'muet' as const, () => flux(morceau('pas du json', 'STOP'))]) for (const permis of [1, 2, 3]) {
+  it('jamais plus d\'appels ratés que permis, quelle que soit la panne de Google ; chaque échec est signalé avec son modèle', async () => {
+    for (const f of [surcharge, () => quota(MINUTE, '20s'), () => 'muet' as const, () => flux(morceau('pas du json', 'STOP'))]) for (const permis of [1, 2, 3]) {
       const m = monde(f);
       const vus: string[] = [];
       let dernier = '';
@@ -384,6 +391,40 @@ describe('modèles principaux seulement, et appels ratés plafonnés', () => {
       expect(m.appels.length).toBeLessThanOrEqual(permis);
       expect(vus).toEqual(m.modeles().map((id) => `${id} true`));
     }
+  });
+  it('coupure du réseau : signalée, jamais comptée dans les ratés permis ; à part quand la réponse avait commencé (elle a pu entamer le quota)', async () => {
+    for (const [f, commencee] of [[() => 'reseau' as const, false], [() => coupee(), true], [() => flux(morceau('{"a"')), true]] as const) {
+      const m = monde(f);
+      const vus: string[] = [];
+      expect((await echoue(m.client.generer({ ...dem(), echecsPermis: 1, surEchec: (...x) => { vus.push(x.join()); } }))).code).toBe('reseau');
+      expect(m.appels.length).toBeGreaterThan(1); // la coupure n'a pas usé le seul raté permis
+      expect(m.appels.length).toBeLessThanOrEqual(4);
+      expect(vus).toEqual(m.appels.map(() => `false,${commencee}`));
+    }
+    // Une vraie panne de Google juste après une coupure compte, elle.
+    const m = monde((_id, n) => (n === 1 ? 'reseau' : surcharge()));
+    const vus: boolean[] = [];
+    await echoue(m.client.generer({ ...dem(), echecsPermis: 2, surEchec: (compte) => { vus.push(compte); } }));
+    expect(vus).toEqual([false, true, true]);
+  });
+  it('reprise automatique après une coupure : un seul envoi pour voir, au lieu de quatre', async () => {
+    const m = monde(() => 'reseau');
+    expect((await echoue(m.client.generer({ ...dem(), apresCoupure: true }))).code).toBe('reseau');
+    expect(m.appels).toHaveLength(1);
+    expect(m.e.usage!.pauses ?? {}).toEqual({}); // le modèle n'y est pour rien
+    expect((await monde(() => bon()).client.generer({ ...dem(), apresCoupure: true })).resultat).toEqual({ a: 1 });
+  });
+  it('Wi-Fi coupé après plusieurs minutes de réponse : une coupure de réseau, pas un modèle trop lent', async () => {
+    const m = monde((_id, n) => (n === 1 ? coupee(() => { m.e.t += 120_000; }) : bon()));
+    const vus: string[] = [];
+    await m.client.generer({ ...dem(), surEchec: (...x) => { vus.push(x.join()); } });
+    expect(vus).toEqual(['false,true']);
+    expect(m.journal.join()).toMatch(/code 200, reseau/);
+    // Coupée après un long silence : toujours un délai dépassé (Safari abandonne une demande restée muette).
+    const lent = monde((_id, n) => (n === 1 ? coupee(() => undefined, () => { lent.e.t += 60_000; }) : bon()));
+    const vus2: string[] = [];
+    await lent.client.generer({ ...dem(), surEchec: (...x) => { vus2.push(x.join()); } });
+    expect(vus2[0]).toMatch(/^true/);
   });
   it('plafond atteint sur une première réponse inutilisable : arrêt par le plafond (reprise plus tard), pas « deux fois inutilisable »', async () => {
     const m = monde(() => flux(morceau('pas du json', 'STOP')));

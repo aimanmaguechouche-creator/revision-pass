@@ -7,7 +7,7 @@ import {
   CONSIGNE_CIBLEE, CONSIGNE_FORMULES, CONSIGNE_PAGE_SCANNEE, CONSIGNE_RELECTURE, consigneCartes, SCHEMA_FORMULES, SCHEMA_PAGE_SCANNEE, SCHEMA_RELECTURE, schemaCartes,
 } from '../domain/consignes';
 import {
-  appliquerAvis, cleLecture, controler, couperLot, estPassagere, generationVide, lotsAFaire, montrerPasRelue, nbRelectures, notionsSansCarte, pageDeLaSource, paquetsDe, RATES_PAR_JOUR, ratesDuJour,
+  appliquerAvis, cleLecture, controler, COUPEES_PAR_JOUR, coupeesDuJour, couperLot, estPassagere, generationVide, lotsAFaire, montrerPasRelue, nbRelectures, noterRate, notionsSansCarte, pageDeLaSource, paquetsDe, RATES_PAR_JOUR, ratesDuJour,
   seRessemblent, verifierAvis, verifierCartes, verifierLecture, versoLong,
   type Avis, type Carte, type Formule, type Generation, type LecturePage, type Lot, type PageFaite, type Profil, type Travail,
   sansModele,
@@ -42,6 +42,9 @@ const ESSAIS_CIBLES = 2;
 // Reprises automatiques après des arrêts de suite sans avancer : tout de suite, puis de plus en plus tard, puis plus rien avant la
 // remise à zéro du quota (chaque reprise coûte des appels). « Réessayer » reste toujours possible.
 const REPRISES_MIN = [0, 5, 30];
+// Réseau coupé ou trop faible (Gemini ou Drive) : ni en boucle, ni bloqué jusqu'au lendemain. Tout de suite, puis de plus en plus tard, jusqu'à
+// un essai par demi-heure.
+const RESEAU_MIN = [0, 5, 15, 30];
 const RETOURS_MIN = [0, 0, 5, 30]; // app quittée pendant une demande : dès le retour, sauf si ça se répète (chaque demande coupée coûte un appel)
 const NOMS_ETAPES = { cartes: 'cartes', ciblee: 'notions oubliées', relecture: 'relecture' } as const;
 const RELECTURE_A_COUPER = 40; // relecture inutilisable : au-delà, elle est refaite en deux fois avant de renoncer
@@ -63,6 +66,7 @@ export class Generateur {
   private durees: number[] = []; // durée des derniers appels, pour estimer le temps restant
   private manuels = new Map<string, boolean>(); // chapitres relancés par moi ; vrai : les modèles mis de côté sont essayés de nouveau
   private plafond = RATES_PAR_JOUR; // appels ratés permis aujourd'hui pour le chapitre en cours
+  private auto = true; // chapitre en cours repris tout seul, pas à ma demande
   constructor(private d: DepsGeneration) {}
 
   private lire(id: string): Generation | undefined {
@@ -190,9 +194,11 @@ export class Generateur {
         }
         // Tout seul : 6 appels ratés au plus par jour de quota. Relancé par moi : 6 de plus au plus.
         this.plafond = RATES_PAR_JOUR + (manuel === undefined ? 0 : this.rates(g.id));
+        this.auto = manuel === undefined;
         this.enCours = g.id;
         this.relais = '';
         this.surcharge = false;
+        this.envoyes = 0;
         this.d.notifier();
         try {
           await this.traiter(g.id);
@@ -220,11 +226,19 @@ export class Generateur {
     const code = e instanceof ErreurGemini ? e.code : (e as { code?: string } | null)?.code ?? 'interne';
     const passagere = estPassagere(code);
     let reprise = e instanceof ErreurGemini ? e.reprise : null;
-    let { echecs = 0, coupures = 0 } = g.travail;
+    let { echecs = 0, coupures = 0, reseau = 0 } = g.travail;
     let suite = '';
     if (code === 'interrompue') {
       if (this.envoyes) coupures++; // sinon rien n'est parti
       reprise = this.d.horloge() + RETOURS_MIN[Math.min(Math.max(coupures - 1, 0), RETOURS_MIN.length - 1)]! * 60_000;
+    } else if (code === 'reseau' || code === 'incomplet' || (code === 'hors-ligne' && this.envoyes)) { // hors ligne sans rien envoyer : repart dès le retour du réseau
+      // Heure déjà donnée sans rien envoyer : les modèles étaient déjà en pause, ce n'est pas un essai de plus.
+      if (this.envoyes || reprise === null) reprise = this.d.horloge() + RESEAU_MIN[Math.min(reseau++, RESEAU_MIN.length - 1)]! * 60_000;
+      const coupees = coupeesDuJour(g, jourQuota(this.d.horloge()));
+      if (coupees >= COUPEES_PAR_JOUR) {
+        reprise = Math.max(reprise, prochaineRemiseAZero(this.d.horloge()));
+        suite = ` Déjà ${coupees} réponses coupées par le réseau aujourd'hui pour ce chapitre, et elles ont pu entamer ton quota : le site attend la remise à zéro.`;
+      }
     } else if (e instanceof ErreurGemini && passagere && code !== 'hors-ligne') {
       const maintenant = this.d.horloge();
       if ((reprise !== null || code === 'plafond') && !this.envoyes) echecs = Math.max(0, echecs - 1); // modèles déjà en pause : rien n'a été envoyé
@@ -240,7 +254,7 @@ export class Generateur {
     }
     if (!passagere && code !== 'attente' && code !== 'sans-modele') this.d.journal('génération des flashcards', e);
     const message = (e instanceof ErreurGemini ? MESSAGES[code] : undefined) ?? (code !== 'interne' && e instanceof Error ? e.message : 'La génération s\'est arrêtée sur une erreur. Ce qui est déjà fait est gardé : touche « Réessayer ».');
-    const travail: Travail = { ...g.travail, echecs, coupures, erreur: { code, message: message + suite, reprise } };
+    const travail: Travail = { ...g.travail, echecs, coupures, ...(reseau ? { reseau } : {}), erreur: { code, message: message + suite, reprise } };
     await this.d.ecrire([{ store: 'generations', put: ligne({ ...g, travail }) }]).catch((x) => this.d.journal('génération des flashcards', x));
   }
   private async fermer(): Promise<void> {
@@ -306,7 +320,7 @@ export class Generateur {
     const g = this.lire(id)!;
     await this.d.ecrire([...plus, { store: 'generations', put: ligne(g2({ ...g, travail: f(g.travail!) })) }]);
   }
-  private async appeler<T>(id: string, dem: Omit<Demande<T>, 'priorite' | 'surAppel' | 'surEchec' | 'surEtat' | 'contexte' | 'sansLeger' | 'principaux' | 'echecsPermis'>, quoi = ''): Promise<Reponse<T>> {
+  private async appeler<T>(id: string, dem: Omit<Demande<T>, 'priorite' | 'surAppel' | 'surEchec' | 'surEtat' | 'contexte' | 'sansLeger' | 'principaux' | 'echecsPermis' | 'apresCoupure'>, quoi = ''): Promise<Reponse<T>> {
     this.envoyes = 0;
     const echecsPermis = this.plafond - this.rates(id);
     if (echecsPermis <= 0) throw new ErreurGemini('plafond', 'Gemini n\'a pas répondu.');
@@ -323,23 +337,25 @@ export class Generateur {
     const cartes = dem.tache === 'flashcards';
     let parti = null as { niveau: Niveau; modele: string } | null; // envoyé, sans résultat connu pour l'instant
     // Chaque appel raté est noté aussitôt : fermer l'app ne remet pas le compte à zéro.
-    const noter = async (reussi: boolean, compte: boolean): Promise<void> => {
+    const noter = async (reussi: boolean, compte: boolean, coupee = false): Promise<void> => {
       if (!parti) return;
       const { niveau, modele } = parti;
       parti = null;
       const jour = jourQuota(this.d.horloge());
       await this.maj(id, (t) => {
         const m = t.modeles?.[modele] ?? { reussis: 0, rates: 0 };
-        return { ...t, appels: { ...t.appels, [niveau]: t.appels[niveau] + 1 }, modeles: { ...t.modeles, [modele]: reussi ? { ...m, reussis: m.reussis + 1 } : { ...m, rates: m.rates + 1 } }, ...(reussi ? { echecs: 0, coupures: 0 } : {}) };
-      }, [], (g) => (reussi || !compte ? g : { ...g, rates: { jour, n: ratesDuJour(g, jour) + 1 } }));
+        return { ...t, appels: { ...t.appels, [niveau]: t.appels[niveau] + 1 }, modeles: { ...t.modeles, [modele]: reussi ? { ...m, reussis: m.reussis + 1 } : { ...m, rates: m.rates + 1 } }, ...(reussi ? { echecs: 0, coupures: 0, reseau: undefined } : {}) };
+      }, [], (g) => (reussi ? g : noterRate(g, jour, compte, coupee)));
     };
     let fini = false;
     try {
       const r = await this.d.generer({
         ...dem, priorite: 2, contexte, surEtat, sansLeger: cartes, principaux: cartes && !travail.moinsBon, echecsPermis,
-        surAppel: (niveau, modele) => { parti = { niveau, modele }; this.envoyes++; }, surEchec: (compte) => noter(false, compte),
+        surAppel: (niveau, modele) => { parti = { niveau, modele }; this.envoyes++; }, surEchec: (compte, commencee) => noter(false, compte, !compte && commencee),
+        apresCoupure: this.auto && !!travail.reseau,
       });
       fini = true;
+      this.envoyes = 0; // une panne suivante (téléchargement de la fiche) n'est pas celle de cet appel
       return r;
     } finally {
       this.durees = [...this.durees, this.d.horloge() - debut].slice(-6);

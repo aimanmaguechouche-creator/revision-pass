@@ -10,6 +10,7 @@ import { jourQuota, type UsageGemini } from '../src/domain/gemini';
 import { reglagesGeminiParDefaut } from '../src/domain/modeles';
 import { ClientGemini, ErreurGemini, type Demande } from '../src/services/gemini';
 import { Generateur, type DepsGeneration } from '../src/services/generation';
+import { ErreurLecture } from '../src/services/lecturePdf';
 
 const el = (t: string, x: number, y: number, police = 'Calibri'): ElementTexte => ({ t, x, y, l: t.length * 5, h: 11, police });
 const etoile = (n: number, x: number, y: number): ElementTexte => el('\uf0b5'.repeat(n), x, y, 'AAAAAB+Wingdings-Regular');
@@ -38,7 +39,7 @@ function monde(o: Options = {}) {
     autres.push({ ...f, id, drive: id, md5: `m${id}`, pages: [page(0), ...Array.from({ length: k }, (_, j) => page(d + j + 1))] } as unknown as FichierSuivi);
     c.parties.push({ ...c.parties[0]!, n: i + 2, fichier: id, document: id, debut: 2, fin: k + 1, nouvelles: k });
   });
-  const e = { t: 1_000_000, ids: 0, relecture: o.relecture ?? true, journal: [] as unknown[], coupe: null as null | number, ecritures: 0, prets: true, modeles: true };
+  const e = { t: 1_000_000, ids: 0, relecture: o.relecture ?? true, journal: [] as unknown[], coupe: null as null | number, ecritures: 0, prets: true, modeles: true, enLigne: true, drive: null as Error | null, ouvertures: 0 };
   const appels: { genre: 'cartes' | 'ciblee' | 'relecture' | 'page'; texte: string; dem: Demande<unknown> }[] = [];
   const m = {
     e, f, c, store, appels, corbeille, autres,
@@ -57,7 +58,7 @@ function monde(o: Options = {}) {
   };
   const deps: DepsGeneration = {
     fichiers: () => [f, ...autres], chapitre: () => c,
-    ouvrir: async (x) => ({ elements: Array.from({ length: x.pages!.length }, (_, i) => elementsDe(i && i + (decalages.get(x.id) ?? 0))), jpeg: async (n) => new Uint8Array([n]), fermer: async () => undefined }),
+    ouvrir: async (x) => { e.ouvertures++; if (e.drive) throw e.drive; return { elements: Array.from({ length: x.pages!.length }, (_, i) => elementsDe(i && i + (decalages.get(x.id) ?? 0))), jpeg: async (n) => new Uint8Array([n]), fermer: async () => undefined }; },
     generer: async <T,>(dem: Demande<T>) => {
       if (m.generer) return m.generer(dem);
       const texte = dem.parties.map((p) => ('text' in p ? p.text : '')).join('\n');
@@ -97,7 +98,7 @@ const aRelire = (texte: string): { id: string; recto: string; verso: string; pag
 const rater = async (dem: Demande<unknown>, nb: number, modele = 'gemini-helium'): Promise<void> => {
   for (let i = 0; i < Math.min(nb, dem.echecsPermis ?? Infinity); i++) { dem.surAppel?.(1, modele); await dem.surEchec?.(true); }
 };
-// Le vrai client Gemini, avec un faux réseau : `repondre` rend le JSON de la réponse, ou null pour une surcharge (503). Rend les modèles appelés.
+// Le vrai client Gemini, avec un faux réseau : `repondre` rend le JSON de la réponse, null pour une surcharge (503), une erreur pour une coupure, une réponse telle quelle. Rend les modèles appelés.
 const vraiClient = (m: ReturnType<typeof monde>, repondre: (texte: string) => unknown): string[] => {
   const r = reglagesGeminiParDefaut();
   r.classement = [{ id: 'gemini-helium', niveau: 1 }, { id: 'gemini-4-hydrogen', niveau: 1 }, { id: 'gemini-3.8-flash', niveau: 2 }, { id: 'gemini-3.5-flash-lite', niveau: 3 }];
@@ -107,11 +108,13 @@ const vraiClient = (m: ReturnType<typeof monde>, repondre: (texte: string) => un
     fetch: (async (url: string, init?: RequestInit) => {
       envoyes.push(/models\/([^:]+):/.exec(url)![1]!);
       const j = repondre((JSON.parse(String(init!.body)) as { contents: { parts: { text: string }[] }[] }).contents[0]!.parts[0]!.text);
+      if (j instanceof Error) throw j;
+      if (j instanceof Response) return j;
       if (j === null) return new Response(JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE' } }), { status: 503 });
       return new Response(JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(j) }] } }] }), { status: 200 });
     }) as typeof fetch,
     horloge: () => m.e.t, dormir: async (ms) => { m.e.t += ms; }, cles: async () => ({ normale: 'x', secours: null }), reglages: () => r,
-    lireUsage: async () => usage, ecrireUsage: async (u) => { usage = u; }, seuil: () => 6,
+    lireUsage: async () => usage, ecrireUsage: async (u) => { usage = u; }, seuil: () => 6, enLigne: () => m.e.enLigne,
   });
   m.generer = (d) => client.generer(d);
   return envoyes;
@@ -279,7 +282,7 @@ describe('génération des flashcards', () => {
     it('panne qui dure : reprises automatiques de plus en plus espacées, puis plus rien avant la remise à zéro ; « Réessayer » marche toujours', async () => {
       const m = monde();
       let panne = true;
-      m.repondre = () => (panne ? new ErreurGemini('reseau', 'injoignable') : undefined);
+      m.repondre = () => (panne ? new ErreurGemini('surcharge', 'surchargé') : undefined);
       const g = m.neuf();
       await finir(g, m);
       const debut = m.e.t;
@@ -677,6 +680,107 @@ describe('génération des flashcards', () => {
       expect(m.g().travail).toBeNull();
       expect(m.g().rates).toBeUndefined();
       expect(m.g().bilans[0]!.modeles!['gemini-helium']).toEqual({ reussis: 0, rates: 8 }); // montrés quand même
+    });
+    describe('mauvais Wi-Fi', () => {
+      const zero = Date.parse('1970-01-01T08:00:00Z'); // minuit à Los Angeles : remise à zéro du quota
+      const bonne = (texte: string): unknown => (texte.includes('=== CARTES À RELIRE') ? { cartes: aRelire(texte).map((x) => ({ id: x.id, avis: 'bonne' })) } : { cartes: [1, 2, 3, 4, 5, 6].map((n) => carte(texte, n)) });
+      const injoignable = (): Error => new TypeError('Load failed');
+      const coupee = (): Response => new Response(new ReadableStream({ pull: (c) => c.error(new TypeError('Load failed')) }, { highWaterMark: 0 }), { status: 200 });
+      // L'app est rouverte (ou le réseau revient) chaque minute : le pire cas pour les reprises automatiques.
+      const chaqueMinute = async (m: ReturnType<typeof monde>, g: Generateur, minutes: number): Promise<void> => { for (let i = 0; i < minutes; i++) { m.e.t += MIN; await g.reprendre(); } };
+      it('Gemini injoignable pendant des heures : aucun raté compté, reprises espacées, jamais bloqué jusqu\'au lendemain ; tout repart au retour du réseau', async () => {
+        const m = monde();
+        let coupe = true;
+        const envoyes = vraiClient(m, (texte) => (coupe ? injoignable() : bonne(texte)));
+        const g = m.neuf();
+        await finir(g, m);
+        expect(m.g().travail!.erreur!.code).toBe('reseau');
+        const premiers = envoyes.length;
+        expect(premiers).toBeLessThanOrEqual(4);
+        await chaqueMinute(m, g, 6 * 60);
+        expect(envoyes.length - premiers).toBeLessThanOrEqual(15); // en 6 heures : un seul envoi à la fois, puis un par demi-heure au plus
+        expect(envoyes.length - premiers).toBeGreaterThanOrEqual(10); // il continue pourtant d'essayer
+        expect(m.g().rates?.n ?? 0).toBe(0);
+        expect(m.g().travail!.erreur!.reprise! - m.e.t).toBeLessThanOrEqual(30 * MIN);
+        expect(m.g().travail!.erreur!.message).not.toMatch(/remise à zéro/);
+        coupe = false;
+        await chaqueMinute(m, g, 31);
+        expect(m.g().travail).toBeNull();
+        expect(m.g().bilans[0]!.modeles!['gemini-helium']!.reussis).toBe(2);
+      });
+      it('réponses coupées en route : elles ont pu entamer le quota, 6 au plus par jour toutes seules, puis attente ; « Réessayer » marche toujours', async () => {
+        const m = monde();
+        let coupe = true;
+        const envoyes = vraiClient(m, (texte) => (coupe ? coupee() : bonne(texte)));
+        const g = m.neuf();
+        await finir(g, m);
+        while (m.e.t < zero - MIN) await chaqueMinute(m, g, 1);
+        expect(envoyes).toHaveLength(6);
+        expect(m.g().rates).toMatchObject({ n: 0, coupees: 6 });
+        expect(m.g().travail!.erreur).toMatchObject({ code: 'reseau', reprise: zero });
+        expect(m.g().travail!.erreur!.message).toMatch(/6 réponses coupées par le réseau.*remise à zéro/);
+        coupe = false;
+        await m.neuf().reprendre(); // app rouverte : rien ne part tout seul
+        expect(envoyes).toHaveLength(6);
+        await g.reessayer(m.g().id);
+        await attendre(g);
+        expect(m.g().travail).toBeNull();
+      });
+      it('réseau qui va et vient pendant les demandes : pas un envoi à chaque retour ; hors ligne sans rien envoyer : reprise immédiate', async () => {
+        const m = monde();
+        const envoyes = vraiClient(m, () => { m.e.enLigne = false; return injoignable(); }); // l'iPad perd le Wi-Fi à chaque demande
+        const g = m.neuf();
+        await finir(g, m);
+        expect(m.g().travail!.erreur!.code).toBe('hors-ligne');
+        for (let i = 0; i < 120; i++) { m.e.enLigne = true; await chaqueMinute(m, g, 1); }
+        expect(envoyes.length).toBeLessThanOrEqual(9);
+        expect(m.g().rates?.n ?? 0).toBe(0);
+        const n = monde();
+        n.e.enLigne = false;
+        const envoyes2 = vraiClient(n, (texte) => (n.e.enLigne ? bonne(texte) : injoignable()));
+        const g2 = n.neuf();
+        await finir(g2, n);
+        n.e.enLigne = true;
+        await g2.reprendre();
+        expect(n.g().travail).toBeNull();
+        expect(envoyes2.length).toBe(3); // celle tentée hors ligne n'est jamais partie
+      });
+      it('fiche impossible à télécharger du Drive, ou tronquée : essais espacés aussi, puis tout repart sans que je touche à rien', async () => {
+        for (const code of ['reseau', 'incomplet'] as const) {
+          const m = monde();
+          m.e.drive = new ErreurLecture(code, 'Téléchargement impossible.');
+          const g = m.neuf();
+          await finir(g, m);
+          expect(m.g().travail!.erreur!.reprise).not.toBeNull();
+          await chaqueMinute(m, g, 6 * 60);
+          expect(m.e.ouvertures).toBeLessThanOrEqual(16);
+          expect(m.g().travail!.erreur!.reprise! - m.e.t).toBeLessThanOrEqual(30 * MIN);
+          m.e.drive = null;
+          await chaqueMinute(m, g, 31);
+          expect(m.g().travail).toBeNull();
+          expect(m.appels).toHaveLength(2);
+        }
+      });
+      it('coupures puis surcharge : les 6 ratés de Google restent entiers, et un appel réussi remet les reprises à zéro', async () => {
+        const m = monde({ parties: [2, 2] });
+        let mode: 'coupe' | 'ok' | 'surcharge' = 'coupe';
+        const envoyes = vraiClient(m, (texte) => {
+          if (mode === 'coupe') return injoignable();
+          if (mode === 'surcharge') return null;
+          mode = 'surcharge';
+          return { cartes: [1, 2, 3, 4].map((n) => carte(texte, n)) };
+        });
+        const g = m.neuf();
+        await finir(g, m);
+        await chaqueMinute(m, g, 100);
+        expect(m.g().travail!.reseau).toBeGreaterThan(3);
+        mode = 'ok'; // une demande passe, puis Google est surchargé
+        const avant = envoyes.length;
+        while (m.e.t < zero - MIN) await chaqueMinute(m, g, 1);
+        expect(m.g().travail!.reseau ?? 0).toBe(0);
+        expect(envoyes.length - avant).toBe(1 + 6);
+        expect(m.g().rates).toMatchObject({ n: 6 });
+      });
     });
     it('« Réessayer » pendant qu\'un autre chapitre est en cours : pris en compte ensuite', async () => {
       const m = monde();

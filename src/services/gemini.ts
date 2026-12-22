@@ -28,8 +28,10 @@ export interface Demande<T> {
   approfondie?: boolean; // réflexion élevée et plafond de sortie plus haut (flashcards : la qualité passe avant la vitesse, section 2.2)
   depart?: Niveau; // niveau de départ imposé (seconde tentative d'une lecture de page, section 2.4)
   surAppel?: (niveau: Niveau, modele: string) => void; // chaque appel envoyé, échecs et nouveaux essais compris (relevé du nombre réel d'appels)
-  surEchec?: (compte: boolean) => Promise<void> | void; // le dernier appel envoyé a raté ; faux : coupé parce que l'app a été quittée ou le réseau de l'iPad perdu
-  echecsPermis?: number; // appels ratés au plus pour cette demande, tous modèles confondus
+  // Le dernier appel envoyé a raté. `compte` faux : app quittée ou réseau coupé, pas une panne de Google ; `commencee` : la réponse arrivait déjà.
+  surEchec?: (compte: boolean, commencee?: boolean) => Promise<void> | void;
+  apresCoupure?: boolean; // reprise automatique après une coupure du réseau : un seul envoi pour voir
+  echecsPermis?: number; // appels ratés au plus pour cette demande, tous modèles confondus (hors coupures du réseau)
   principaux?: boolean; // seulement les meilleurs modèles : les autres attendent mon accord
   sansLeger?: boolean; // écriture et relecture des cartes : jamais un modèle Flash-Lite, mieux vaut attendre
   // Montré à l'écran : modèle utilisé (et pourquoi pas un meilleur), ou attente avant un nouvel essai ('' : elle est finie).
@@ -179,6 +181,7 @@ export class ClientGemini {
     const surveiller = (): (() => void) => minuterie(SILENCE_MS, couper('silence'));
     let finSilence = surveiller();
     let http: number | null = null;
+    let nouvelles = debut; // dernier signe de vie : une coupure en pleine réponse vient du réseau, même après plusieurs minutes
     let brut = '';
     const panne = (raison: Panne['raison'], note = '', attenteMs: number | null = null): { panne: Panne } => ({ panne: { raison, http, corps: brut, attenteMs, note } });
     try {
@@ -189,6 +192,7 @@ export class ClientGemini {
       for (;;) {
         const m = await lecteur?.read();
         finSilence();
+        nouvelles = this.d.horloge();
         if (!m || m.done) break;
         finSilence = surveiller();
         brut += decodeur.decode(m.value, { stream: true });
@@ -200,7 +204,7 @@ export class ClientGemini {
       if (veille !== null && veille >= debut) return panne('interrompue', 'app passée en arrière-plan, pas une panne du modèle'); // avant les minuteries : elles tirent en retard au retour
       if (trop) return panne('delai', `coupée par le site (${trop})`);
       if (this.d.enLigne?.() === false) return panne('hors-ligne');
-      return panne(this.d.horloge() - debut >= LONGUE_ATTENTE_MS ? 'delai' : 'reseau', `coupée par le navigateur (${nom})${http ? ' pendant la réponse' : ''}`);
+      return panne(this.d.horloge() - nouvelles >= LONGUE_ATTENTE_MS ? 'delai' : 'reseau', `coupée par le navigateur (${nom})${http ? ' pendant la réponse' : ''}`);
     } finally {
       finSilence();
       finTotale();
@@ -272,7 +276,7 @@ export class ClientGemini {
     const essais = new Map<string, number>();
     let rates = 0;
     let derniere: RaisonPanne | 'plafond' = 'plafond';
-    const rater = async (): Promise<void> => { rates++; await dem.surEchec?.(true); };
+    const rater = async (): Promise<void> => { rates++; await dem.surEchec?.(true, true); };
     const tropDeRates = (): boolean => rates >= (dem.echecsPermis ?? Infinity);
     for (;;) {
       const tous = this.d.reglages();
@@ -320,12 +324,12 @@ export class ClientGemini {
       if ('panne' in lue) {
         const p = lue.panne;
         const { raison } = p;
-        if ((raison === 'hors-ligne' && !horsLigne) || raison === 'interrompue') await dem.surEchec?.(false);
+        if ((raison === 'hors-ligne' && !horsLigne) || raison === 'interrompue') await dem.surEchec?.(false, raison === 'hors-ligne' && p.http !== null);
         if (raison === 'hors-ligne') throw new ErreurGemini('hors-ligne', 'Pas de réseau sur l\'iPad.');
         noter(p);
         if (raison === 'interrompue') throw new ErreurGemini('interrompue', APP_QUITTEE); // pas un échec du modèle
         await this.changerUsage((x) => noterEchec(x, modele, p.http === 429, raison === 'reseau' && p.http === null));
-        await rater();
+        if (raison === 'reseau') await dem.surEchec?.(false, p.http !== null); else await rater();
         if (raison !== 'refus' && raison !== 'jour') derniere = raison;
         if (raison === 'refus') {
           if (p.http === 400 && /thinking/i.test(p.corps) && reflexion) { this.sansReflexion.add(modele); continue; } // modèle sans réglage de réflexion
@@ -340,8 +344,8 @@ export class ClientGemini {
         // Panne passagère : quelques essais de plus en plus espacés, puis le modèle suivant.
         const max = essaisPermis(await this.usage(), modele, raison, this.d.horloge());
         const attente = p.attenteMs ?? attenteAvantEssai(raison, essai);
-        if (raison === 'reseau' && injoignables) {
-          // Deux modèles injoignables de suite : c'est la connexion, pas le modèle.
+        if (raison === 'reseau' && (injoignables || dem.apresCoupure)) {
+          // Deux modèles injoignables de suite, ou encore une coupure à la reprise : c'est la connexion, pas le modèle.
           await this.changerUsage((x) => Object.entries(x.pauses ?? {}).filter(([, y]) => y.raison === 'reseau').reduce((y, [k]) => leverPause(y, k), x));
           throw new ErreurGemini('reseau', 'Gemini est injoignable : la connexion est coupée ou trop faible.');
         }

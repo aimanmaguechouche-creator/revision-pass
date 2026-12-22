@@ -94,6 +94,7 @@ export interface Travail {
   pagesAvant?: string[]; // pages déjà traitées au départ de la réécriture (fichier, version, page)
   echecs?: number; // arrêts de suite sans avancer : les reprises automatiques s'espacent
   coupures?: number; // demandes de suite coupées parce que l'app a été quittée
+  reseau?: number; // arrêts de suite à cause du réseau de l'iPad
   erreur: { code: string; message: string; reprise: number | null } | null;
 }
 // Arrêt passager : la génération repart toute seule (à l'heure notée dans « reprise », sinon dès que possible).
@@ -103,9 +104,15 @@ export const modelesIndisponibles = (code: string): boolean => ['attente', 'surc
 // Appels ratés d'un chapitre pendant un jour de quota : au-delà, plus rien ne part tout seul avant la remise à zéro.
 export const RATES_PAR_JOUR = 6;
 export const ratesDuJour = (g: Generation, jour: string): number => (g.rates?.jour === jour ? g.rates.n : 0);
+// Coupures du réseau de l'iPad : jamais dans les 6 (décision du 22/12/2026). Une demande jamais arrivée chez Google ne coûte rien. Une
+// réponse coupée en route a pu entamer le quota : elle a sa propre limite, pour qu'un mauvais Wi-Fi ne le vide pas en boucle.
+export const COUPEES_PAR_JOUR = 6;
+export const coupeesDuJour = (g: Generation, jour: string): number => (g.rates?.jour === jour ? g.rates.coupees ?? 0 : 0);
+export const noterRate = (g: Generation, jour: string, compte: boolean, coupee: boolean): Generation => (!compte && !coupee ? g
+  : { ...g, rates: { jour, n: ratesDuJour(g, jour) + (compte ? 1 : 0), coupees: coupeesDuJour(g, jour) + (coupee ? 1 : 0) } });
 // Arrêt parce qu'aucun modèle n'était choisi (avant le 22/12/2026, noté à tort comme une attente de quota jusqu'au lendemain).
 export const sansModele = (e: Travail['erreur'] | undefined): boolean => e?.code === 'sans-modele' || (e?.code === 'attente' && e.message.startsWith('Aucun modèle'));
-export interface Generation { id: string; matiere: IdMatiere; chapitre: number; faites: PageFaite[]; lectures: Record<string, LecturePage>; bilans: Bilan[]; manquantes: NotionManquante[]; travail: Travail | null; rates?: { jour: string; n: number } }
+export interface Generation { id: string; matiere: IdMatiere; chapitre: number; faites: PageFaite[]; lectures: Record<string, LecturePage>; bilans: Bilan[]; manquantes: NotionManquante[]; travail: Travail | null; rates?: { jour: string; n: number; coupees?: number } }
 export const generationVide = (m: IdMatiere, n: number): Generation => ({ id: cleChapitre(m, n), matiere: m, chapitre: n, faites: [], lectures: {}, bilans: [], manquantes: [], travail: null });
 export const cleLecture = (f: Pick<FichierSuivi, 'id' | 'md5'>, page: number): string => `${f.id}:${f.md5 ?? ''}:${page}`;
 
