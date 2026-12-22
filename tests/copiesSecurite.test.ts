@@ -205,3 +205,24 @@ describe('envoi coupé, lu par l\'autre appareil, puis terminé', () => {
     for (const c of [a, b]) expect([c.sauv.phase, c.sauv.enAttente, c.sauv.blocage]).toEqual(['pret', 0, null]);
   });
 });
+
+// Relecture du lot : la copie de sécurité ne doit pas non plus enfermer. Un autre navigateur a coupé son tout premier envoi (un seul fichier sur
+// le Drive), puis a disparu : importer mon fichier d'export est la seule sortie.
+it('premier envoi d\'un autre navigateur resté coupé : l\'import passe, et ce qui était sur le Drive est copié', async () => {
+  const ailleurs = new Monde().contexte('X');
+  await agir(ailleurs, jeu(2, 'export-'));
+  await ailleurs.sauv.demarrer();
+  const texte = await ailleurs.sauv.exporterDonnees();
+  const m = new Monde();
+  const b = m.contexte('B');
+  await agir(b, [...jeu(2), { store: 'flashcards', put: { id: 'carteB' } }]);
+  b.fetchHook = async (_u, i, suite) => { if (i?.method && i.method !== 'GET' && m.drive.courants().length) throw new TypeError('coupé'); return suite(); };
+  await b.sauv.demarrer();
+  expect(m.drive.courants()).toHaveLength(1);
+  const a = m.contexte('A');
+  await a.sauv.demarrer();
+  expect(await a.sauv.importerDonnees(texte)).toBe(true);
+  expect(await ids(a, 'flashcards')).toContain('export-f0');
+  expect([dansUneCopie(m, 'carteB'), surLeDrive(m, 'export-f0')]).toEqual([true, true]);
+  expect(await securites(a)).toEqual([]); // copie incomplète : gardée sur le Drive, mais jamais proposée à la restauration
+});

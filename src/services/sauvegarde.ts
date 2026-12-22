@@ -578,7 +578,7 @@ export class Sauvegarde {
     const driveDejaVu = t.serie.complete && t.serie.revMax === revisionEnvoyee; // le Drive n'a rien que cet appareil n'ait déjà
     const debutDeCetAppareil = t.serie.contexteDeLaRevMax === ctx && FICHIERS.some((f) => !t.courants.choisis[f]); // son tout premier envoi, coupé
     if (localEnAttente) await this.copieDepuisLocal('securite', snap, libelle);
-    if (t.serie.presents && !debutDeCetAppareil && !(localEnAttente && driveDejaVu)) await this.copieCoteDrive('securite', t, localEnAttente ? `${libelle} (version du Drive)` : libelle);
+    if (t.serie.presents && !debutDeCetAppareil && !(localEnAttente && driveDejaVu)) await this.copieCoteDrive('securite', t, localEnAttente ? `${libelle} (version du Drive)` : libelle, true);
   }
   // Restauration, import ou copie des données stables : vrai, et la phrase `reussite`, seulement si les données ont été remplacées.
   private remplace = false;
@@ -915,7 +915,8 @@ export class Sauvegarde {
     return `${String(heureParis(ms)).padStart(2, '0')}h${String(minuteParis(ms)).padStart(2, '0')}`;
   }
   // Copie faite côté Drive : les fichiers de sauvegarde déjà envoyés sont dupliqués (rien à renvoyer depuis l'iPad).
-  private async copieCoteDrive(genre: GenreCopie, t: Trouve, libelle?: string): Promise<string> {
+  // `partielle` : tout premier envoi d'un autre navigateur, coupé : ce qui est arrivé est copié, sans révision (jamais proposé à la restauration).
+  private async copieCoteDrive(genre: GenreCopie, t: Trouve, libelle?: string, partielle = false): Promise<string> {
     const { drive, espace } = this.d;
     const ids = { ...(this.meta?.idsDrive ?? {}) };
     const parent = await this.dossierCopies(t, ids);
@@ -925,10 +926,11 @@ export class Sauvegarde {
     const dossier = await drive.creerDossier(nomDossierCopie(genre, date, this.heureCourte(ms), libelle), parent, { ed: espace.edition, type: 'copie', genre, date }); // sans révision tant que la copie est incomplète
     for (const f of FICHIERS) {
       const source = t.courants.choisis[f];
+      if (!source && partielle) continue;
       if (!source) throw new ErreurSauvegarde('copie', `La copie n'a pas pu être faite : le fichier « ${f} » manque sur le Drive.`);
       await drive.copier(source.id, espace.nomCopie(f), dossier.id, { ed: espace.edition, type: 'copie-fichier', fichier: f, rev, fmt: FORMAT_ACTUEL });
     }
-    await drive.majProprietes(dossier.id, { ed: espace.edition, type: 'copie', genre, date, rev });
+    if (t.serie.presents === FICHIERS.length) await drive.majProprietes(dossier.id, { ed: espace.edition, type: 'copie', genre, date, rev });
     await this.d.base.ecrireMeta({ idsDrive: ids });
     await this.rafraichirMeta();
     return dossier.id;
