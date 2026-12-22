@@ -49,6 +49,13 @@ describe('Drive plein', () => {
     });
     expect(heures).toEqual([5, 20, 50, 110, 170, 230, 290, 350]); // 5, 15, 30 minutes, puis toutes les heures
   });
+  it('jamais « un nouveau fichier a été créé à côté » : rien n\'a pu être créé', async () => {
+    const { a, liberer } = await plein();
+    expect(a.sauv.alertes().map((x) => x.id)).toEqual(['blocage-plein']);
+    liberer();
+    await a.sauv.reessayer();
+    expect(a.sauv.alertes()).toEqual([]);
+  });
   it('modifications et retours dans l\'app pendant ce temps : pas un essai de plus', async () => {
     const { a, essais, attendre } = await plein();
     const n = essais();

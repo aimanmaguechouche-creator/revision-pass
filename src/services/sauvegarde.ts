@@ -813,7 +813,7 @@ export class Sauvegarde {
         recu = await this.d.drive.envoyer({ id, nom: this.d.espace.nomFichier(f), parent, octets, props });
       } catch (e) {
         // Fichier créé par un ancien projet Google (modification refusée) ou disparu : on en crée un nouveau à côté, sans effacer l'ancien.
-        if (id && e instanceof ErreurGoogle && e.classe === 'definitive' && (e.statut === 403 || e.statut === 404)) {
+        if (id && e instanceof ErreurGoogle && e.classe === 'definitive' && (e.statut === 403 || e.statut === 404) && !(e as { plein?: boolean }).plein) {
           this.ponctuelles.set(`ecriture-${f}`, `Le fichier de sauvegarde « ${f} » n'a pas pu être modifié (créé par une ancienne connexion ?) : un nouveau fichier a été créé à côté, l'ancien reste intact.`);
           id = null;
           recu = await this.d.drive.envoyer({ id: null, nom: this.d.espace.nomFichier(f), parent, octets, props });
@@ -852,7 +852,7 @@ export class Sauvegarde {
         try {
           await this.d.drive.majProprietes(ids[f]!, props); // contenu ou traits inchangé : seul son numéro de révision avance
         } catch (e) {
-          if (!(e instanceof ErreurGoogle && e.classe === 'definitive' && (e.statut === 403 || e.statut === 404))) throw e;
+          if (!(e instanceof ErreurGoogle && e.classe === 'definitive' && (e.statut === 403 || e.statut === 404)) || (e as { plein?: boolean }).plein) throw e;
           delete ids[f]; // fichier d'un ancien projet Google (modification refusée) ou disparu : on en crée un nouveau à côté
           this.ponctuelles.set(`ecriture-${f}`, `Le fichier de sauvegarde « ${f} » n'a pas pu être modifié (créé par une ancienne connexion ?) : un nouveau fichier a été créé à côté, l'ancien reste intact.`);
           await complet();
