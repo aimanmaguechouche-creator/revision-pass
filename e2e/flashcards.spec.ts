@@ -1,3 +1,4 @@
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { FauxDrive } from '../tests/aides/fauxDrive';
 import { fichier } from '../tests/aides/fiches';
@@ -73,7 +74,7 @@ const aller = async (page: Page, ancre: string): Promise<void> => { await page.e
 // Fiche fictive : 5 pages, une notion étoilée sur chaque page tapée (la 4e page est une image).
 const fiche = () => creerPdf(fichier(3, 5).map((p, i) => ({ lignes: p.lignes.map((l, k) => (i > 0 && k === 2 && p.lignes.length > 4 ? `${l} ${'✪'.repeat(1 + (i % 3))}` : l)), image: p.images > 1 && i === 0 })));
 
-async function preparer(page: Page, avecCle = true, deux = false, troisieme = false): Promise<{ g: Gemini; erreurs: string[] }> {
+async function preparer(page: Page, avecCle = true, deux = false, troisieme = false): Promise<{ g: Gemini; erreurs: string[]; drive: FauxDrive }> {
   const drive = new FauxDrive();
   const g: Gemini = { appels: [], mode: 'normal', deux, troisieme };
   const erreurs: string[] = [];
@@ -97,7 +98,7 @@ async function preparer(page: Page, avecCle = true, deux = false, troisieme = fa
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
   await expect(page.locator('[data-etat-verif]')).toContainText('Dernière vérification', { timeout: 60_000 });
   if (avecCle) await saisirCle(page);
-  return { g, erreurs };
+  return { g, erreurs, drive };
 }
 async function saisirCle(page: Page): Promise<void> {
   await aller(page, '#/reglages/compte');
@@ -284,6 +285,42 @@ test('carte remplacée pendant que je la modifie : « Enregistrer » ne fait jam
   await expect(page.locator('[data-carte-changee]')).toHaveCount(0);
   await page.locator('[data-enregistrer-carte]').click();
   await expect(page.locator(`[data-carte="${id}"] .flashcard-verso`)).toHaveText('mon texte à moi');
+  expect(erreurs).toEqual([]);
+});
+
+test('carte changée par l\'autre appareil pendant que j\'écris : « Enregistrer » me prévient d\'abord, puis enregistre', async ({ page }) => {
+  const { erreurs, drive } = await preparer(page);
+  await aller(page, '#/cours/bca/3');
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-nuage]')).toHaveAttribute('data-etat', 'ok', { timeout: 20_000 });
+  await aller(page, '#/flashcards/bca/3');
+  const id = (await page.locator('[data-carte]').first().getAttribute('data-carte'))!;
+  const carte = page.locator(`[data-carte="${id}"]`);
+  await carte.locator('[data-modifier]').click();
+  const champ = carte.locator('[data-champ-verso]');
+  await champ.fill('mon texte');
+
+  // L'autre appareil a changé la même carte : nouvelle version des trois fichiers sur le Drive.
+  const courants = drive.courants();
+  const rev = Math.max(...courants.map((f) => Number(f.appProperties.rv))) + 1;
+  for (const f of courants) {
+    const e = JSON.parse(gunzipSync(f.contenu!).toString()) as { fichier: string; rev: number; version: number; cv?: number; tables: Record<string, { id: string; verso: string }[]> };
+    if (e.fichier === 'contenu') { e.version++; e.tables.flashcards!.find((c) => c.id === id)!.verso = 'texte de l\'autre appareil'; }
+    if (e.cv !== undefined) e.cv++;
+    f.contenu = new Uint8Array(gzipSync(JSON.stringify({ ...e, rev })));
+    f.appProperties = { ...f.appProperties, rv: String(rev), cx: 'autre-appareil', ...(f.appProperties.cv ? { cv: String(Number(f.appProperties.cv) + 1) } : {}) };
+  }
+  const relu = page.waitForResponse((r) => r.url().includes('alt=media') && r.url().includes(courants.find((f) => f.appProperties.fi === 'progression')!.id));
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await relu;
+  await page.waitForTimeout(1_000);
+  await expect(champ).toHaveValue('mon texte'); // jamais retiré pendant que j'écris
+  await carte.locator('[data-enregistrer-carte]').click();
+  await expect(carte.locator('[data-carte-changee]')).toContainText('texte de l\'autre appareil');
+  await expect(champ).toHaveValue('mon texte');
+  await carte.locator('[data-enregistrer-carte]').click();
+  await expect(carte.locator('.flashcard-verso')).toHaveText('mon texte');
   expect(erreurs).toEqual([]);
 });
 

@@ -294,6 +294,9 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
         h('p', { class: 'detail' }, `Une formule s'écrit entre deux signes $.${c.signe ? ' « Enregistrer », même sans rien changer, valide la carte.' : ''}`), ...(changee ? [changee] : []), etat,
         h('div', { class: 'actions' }, bouton('Enregistrer', async () => {
           if (!recto.value.trim() || !verso.value.trim()) { etat.textContent = 'La question et la réponse ne peuvent pas être vides.'; return; }
+          // Changée ailleurs pendant que j'écrivais (l'écran a attendu) : je suis prévenu avant de la remplacer.
+          const actuelle = cartesDe(c.matiere, c.chapitre).find((x) => x.id === c.id);
+          if (actuelle && (actuelle.recto !== c.recto || actuelle.verso !== c.verso)) { avant = ''; maj(); return; }
           await modifierCarte(c.id, recto.value.trim(), verso.value.trim());
           message = '';
           fin();
