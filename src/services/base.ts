@@ -277,11 +277,19 @@ export class BaseLocale {
     });
   }
 
+  // Vider la corbeille n'est pas une perte : le nombre d'éléments attendus par le garde-fou des 20 % baisse d'autant, dans la même
+  // transaction. Pour que ce nombre reste exact, elle attend que tout soit envoyé (ce qui n'est pas parti n'y est pas compté).
   async purgerCorbeille(maintenant: number, jours = 30): Promise<number> {
     const lignes = (await this.lireTout('corbeille')).filter((c) => typeof c.date === 'number' && maintenant - (c.date as number) > jours * 86_400_000);
     if (!lignes.length) return 0;
-    await this.tx(['corbeille'], 'readwrite', async (t) => { for (const l of lignes) t.objectStore('corbeille').delete(l.id as IDBValidKey); });
-    return lignes.length;
+    return this.tx(['corbeille', 'meta'], 'readwrite', async (t) => {
+      const lire = async (cle: string): Promise<number | null> => ((await requete(t.objectStore('meta').get(cle))) as { valeur: number | null } | undefined)?.valeur ?? null;
+      const comptes = await lire('comptesDernierDrive');
+      if (comptes !== null && (await lire('revisionLocale') ?? 0) > (await lire('revisionEnvoyee') ?? 0)) return 0;
+      for (const l of lignes) t.objectStore('corbeille').delete(l.id as IDBValidKey);
+      if (comptes !== null) t.objectStore('meta').put({ id: 'comptesDernierDrive', valeur: Math.max(0, comptes - lignes.length) });
+      return lignes.length;
+    });
   }
   // Restaure un élément de la corbeille dans son magasin d'origine (une seule transaction, comptée comme une modification).
   async restaurerDeCorbeille(cle: string): Promise<boolean> {

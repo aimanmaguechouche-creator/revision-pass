@@ -397,6 +397,79 @@ describe('garde-fou, intégrité', () => {
     expect(idsDrive(m, 'contenu', 'flashcards')).toHaveLength(11);
   });
 
+  // Audit du 22/12/2026, n° 11 : la corbeille vidée à 30 jours n'est pas une perte ; une vraie perte, elle, bloque toujours.
+  describe('corbeille vidée à 30 jours', () => {
+    const cartes = (n: number, p: string) => Array.from({ length: n }, (_, i) => ({ store: 'flashcards', put: { id: `${p}${i}`, r: 'x', v: 'y' } }));
+    const enlever = (n: number, p: string) => Array.from({ length: n }, (_, i) => ({ store: 'flashcards', supprimer: `${p}${i}` }));
+    // « Refaire les flashcards » : 60 anciennes cartes à la corbeille, 60 autres en place ; tout est envoyé, puis 31 jours passent.
+    async function apres31Jours() {
+      const m = new Monde();
+      const a = m.contexte('A');
+      await agir(a, [...cartes(60, 'ancienne'), ...cartes(60, 'carte')]);
+      await a.sauv.demarrer();
+      await agir(a, Array.from({ length: 60 }, (_, i) => ({ vers: 'corbeille' as const, magasin: 'flashcards', id: `ancienne${i}`, date: m.ms })));
+      await a.sauv.envoyerMaintenant();
+      expect(idsDrive(m, 'progression', 'corbeille').length + idsDrive(m, 'contenu', 'corbeille').length).toBe(60);
+      m.avancer(31);
+      const b = m.recharger(a);
+      return { m, a: b };
+    }
+    it('pas de fausse alerte : l\'envoi suivant part, sans la corbeille', async () => {
+      const { m, a } = await apres31Jours();
+      await a.sauv.demarrer();
+      expect(await a.base.lireTout('corbeille')).toHaveLength(0);
+      await agir(a, cartes(1, 'nouvelle'));
+      await a.sauv.envoyerMaintenant();
+      expect(a.sauv.blocage).toBeNull();
+      expect(idsDrive(m, 'contenu', 'flashcards')).toHaveLength(61);
+    });
+    it('puis une vraie perte : 20 % des 60 cartes restantes passe, plus de 20 % bloque l\'envoi', async () => {
+      for (const [perdues, code] of [[12, undefined], [13, 'garde-fou']] as const) {
+        const { m, a } = await apres31Jours();
+        await a.sauv.demarrer();
+        await agir(a, enlever(perdues, 'carte'));
+        await a.sauv.envoyerMaintenant();
+        expect(a.sauv.blocage?.code).toBe(code);
+        expect(idsDrive(m, 'contenu', 'flashcards')).toHaveLength(code ? 60 : 48);
+      }
+    });
+    it('vraie perte déjà là quand la corbeille doit être vidée : l\'envoi reste bloqué, et la corbeille attend', async () => {
+      const { m, a } = await apres31Jours();
+      await agir(a, enlever(40, 'carte')); // 40 cartes perdues sur 120 éléments envoyés
+      await a.sauv.demarrer();
+      await a.sauv.envoyerMaintenant();
+      expect(a.sauv.blocage?.code).toBe('garde-fou');
+      expect(await a.base.lireTout('corbeille')).toHaveLength(60); // des modifications ne sont pas envoyées : rien n'est effacé pour l'instant
+      expect(idsDrive(m, 'contenu', 'flashcards')).toHaveLength(60);
+      const b = m.recharger(a);
+      await b.sauv.demarrer();
+      await b.sauv.envoyerMaintenant();
+      expect(b.sauv.blocage?.code).toBe('garde-fou'); // rouvrir l'app ne lève pas le blocage
+    });
+    it('jamais envoyées : la corbeille attend l\'envoi, puis se vide sans abaisser le garde-fou', async () => {
+      const m = new Monde();
+      const a = m.contexte('A');
+      await agir(a, cartes(20, 'carte'));
+      await a.sauv.demarrer();
+      a.etat.enLigne = false;
+      await agir(a, cartes(15, 'brouillon')); // créées puis supprimées hors ligne : le Drive ne les a jamais comptées
+      await agir(a, Array.from({ length: 15 }, (_, i) => ({ vers: 'corbeille' as const, magasin: 'flashcards', id: `brouillon${i}`, date: m.ms })));
+      m.avancer(31);
+      const b = m.recharger(a);
+      b.etat.enLigne = false;
+      await b.sauv.demarrer();
+      expect((await b.base.lireMeta()).comptesDernierDrive).toBe(20);
+      b.etat.enLigne = true;
+      await b.sauv.envoyerMaintenant();
+      const c = m.recharger(b);
+      await c.sauv.demarrer();
+      expect([(await c.base.lireTout('corbeille')).length, (await c.base.lireMeta()).comptesDernierDrive]).toEqual([0, 20]);
+      await agir(c, enlever(5, 'carte'));
+      await c.sauv.envoyerMaintenant();
+      expect(c.sauv.blocage?.code).toBe('garde-fou');
+    });
+  });
+
   it('des données locales vides ne sont jamais envoyées par-dessus une sauvegarde qui contenait des éléments', async () => {
     const m = new Monde();
     const a = m.contexte('A');
