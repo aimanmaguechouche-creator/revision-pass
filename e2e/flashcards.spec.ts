@@ -53,6 +53,12 @@ async function simuler(page: Page, drive: FauxDrive, g: Gemini, erreurs: string[
     return json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(repondre(g, req.postDataJSON())) }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } });
   });
 }
+// Recharge une fois les échanges finis (fichiers du chapitre, sauvegarde) : WebKit signale comme une erreur une requête coupée.
+async function recharger(page: Page): Promise<void> {
+  await expect(page.locator('[data-fichiers-origine] [data-telecharger-fichier]').first()).toBeEnabled({ timeout: 15_000 });
+  await expect(page.locator('[data-nuage]')).toHaveAttribute('data-etat', 'ok', { timeout: 15_000 });
+  await page.reload();
+}
 const aller = async (page: Page, ancre: string): Promise<void> => { await page.evaluate((a) => { location.hash = a; }, ancre); };
 // Fiche fictive : 5 pages, une notion étoilée sur chaque page tapée (la 4e page est une image).
 const fiche = () => creerPdf(fichier(3, 5).map((p, i) => ({ lignes: p.lignes.map((l, k) => (i > 0 && k === 2 && p.lignes.length > 4 ? `${l} ${'✪'.repeat(1 + (i % 3))}` : l)), image: p.images > 1 && i === 0 })));
@@ -154,7 +160,7 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
   await aller(page, '#/cours/bca/3');
   await page.locator('[data-curseur="chapitre"]').fill('3');
   await expect(page.locator('[data-nb-cartes]')).toContainText('dont 5 affichées');
-  await page.reload();
+  await recharger(page);
   await expect(page.locator('[data-nb-cartes]')).toContainText('dont 5 affichées');
   await page.getByRole('button', { name: 'Comme la matière' }).click();
   await expect(page.locator('[data-nb-cartes]')).toContainText('dont 4 affichées');
@@ -196,7 +202,7 @@ test('« Refaire les flashcards » : confirmation, anciennes cartes en place jus
   await page.getByRole('button', { name: 'Refaire les flashcards' }).click();
   await page.locator('[data-refaire-oui]').click();
   await expect(page.locator('[data-erreur-generation="refus"]')).toBeVisible();
-  await page.reload();
+  await recharger(page);
   await expect(page.locator('[data-erreur-generation="refus"]')).toBeVisible();
   await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', '5');
   await expect(page.locator('[data-refaire]')).toHaveCount(0);
@@ -245,6 +251,7 @@ test('réglages des flashcards : niveaux, relecture automatique, valeurs par dé
   await expect(page.locator('[data-detail-matiere="bca"]')).toContainText('L\'essentiel');
   await page.locator('[data-curseur="anat-tete"]').fill('3');
   await expect(page.locator('[data-detail-matiere="anat-tete"]')).toContainText('Tout le cours');
+  await expect(page.locator('[data-detail-matiere="anat-tete"]').getByRole('button', { name: 'Comme le général' })).toBeVisible(); // enregistré
   await page.reload();
   await expect(page.locator('[data-detail-matiere="anat-tete"]')).toContainText('Tout le cours');
   // Deux curseurs réglés coup sur coup : aucun n'écrase l'autre.
