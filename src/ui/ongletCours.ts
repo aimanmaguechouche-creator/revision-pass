@@ -14,6 +14,7 @@ import { apercuDuFond, lecture } from '../services/lectureCours';
 import { ErreurLecture } from '../services/lecturePdf';
 import { h, vider } from './dom';
 import { blocFlashcards } from './flashcards';
+import { redessinPrudent } from './redessin';
 import { icone } from './icones';
 import { partager, preparerPdf } from './partage';
 
@@ -334,11 +335,13 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     dessiner();
   }
   dessiner();
-  const arret = surChangementCours(majSiBesoin);
+  const prudent = redessinPrudent(ecran, majSiBesoin); // jamais sous mon doigt (audit du 22/12/2026, n° 13)
+  const arret = surChangementCours(prudent.redessiner);
   return {
     element: ecran,
     nettoyer: () => {
       arret();
+      prudent.nettoyer();
       for (const a of arretsObservateurs.splice(0)) a();
       for (const u of urlsApercu.splice(0)) URL.revokeObjectURL(u);
     },

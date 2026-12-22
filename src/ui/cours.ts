@@ -10,6 +10,7 @@ import { getReglagesGoogle, jetonActuel } from '../services/google';
 import { consigner } from '../services/journal';
 import { h, vider } from './dom';
 import { enregistrement } from './enregistre';
+import { redessinPrudent } from './redessin';
 import { ligneReglage } from './sauvegardes';
 
 const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false): HTMLButtonElement => {
@@ -34,6 +35,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
   const zone = h('div', { class: 'bloc-cours', 'data-bloc': 'cours' });
   let message = '';
   let place = '';
+  let corrections = new Map<string, HTMLElement>(); // formulaires « Corriger » affichés : gardés tels quels d'un dessin à l'autre, avec ce que j'y ai tapé
   let autresOuvertes = false; // fiches sans rien à vérifier : repliées par défaut
   const ecrireFichier = async (f: FichierSuivi, patch: Partial<FichierSuivi>, texte: string): Promise<void> => {
     try {
@@ -66,7 +68,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
       message = jetonActuel() ? '' : 'Connecte-toi à Google (Réglages > Compte et Gemini) : la vérification partira toute seule ensuite.';
       dessiner();
       message = phraseVerification(await verifierMaintenant());
-      dessiner();
+      prudent.redessiner(); // la vérification a pu durer : je suis peut-être en train d'écrire
     }, true);
     actu.disabled = p.phase !== 'repos';
     zone.append(ligneReglage('actualiser', h('span', { role: 'status', 'data-etat-verif': p.phase }, etat), actu));
@@ -127,13 +129,20 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
 
     // 5. Fichiers en attente : à confirmer, signalés, en attente de Gemini
     const attente = c.fichiersSuivis.filter((f) => f.disparu === null && (f.statut === 'a-confirmer' || f.statut === 'signale' || f.statut === 'attente-gemini' || nouvellePasLue(f)));
+    const anciennes = corrections;
+    corrections = new Map();
     zone.append(ligneReglage('fichiers-a-confirmer', attente.length ? h('ul', { class: 'liste-simple' }, ...attente.map((f) => {
       if (nouvellePasLue(f)) return h('li', { 'data-attente': 'nouvelle-version' }, h('strong', {}, f.nom), h('span', { class: 'detail' }, ` ${f.raison}`),
         h('div', { class: 'detail' }, 'En attendant, l\'ancienne version et son rangement sont gardés. Le site réessaie à chaque vérification du Drive.'));
       const id = f.identification;
       const actions: HTMLElement[] = [];
       if (f.statut === 'a-confirmer' && (id || f.genre === 'fond')) actions.push(bouton('Confirmer', () => ecrireFichier(f, { statut: 'range', confirme: true, raison: null }, `« ${f.nom} » est rangé.`)));
-      if (f.statut === 'a-confirmer' && f.genre === 'fiche') actions.push(formulaireCorrection(f, (patch) => ecrireFichier(f, patch, `« ${f.nom} » est corrigé et rangé.`)));
+      if (f.statut === 'a-confirmer' && f.genre === 'fiche') {
+        const cle = JSON.stringify([f.id, f.md5, f.identification]); // une autre proposition a un nouveau formulaire
+        const actuel = (): FichierSuivi => etatCours().fichiersSuivis.find((x) => x.id === f.id) ?? f;
+        corrections.set(cle, anciennes.get(cle) ?? formulaireCorrection(f, (patch) => ecrireFichier(actuel(), patch, `« ${f.nom} » est corrigé et rangé.`)));
+        actions.push(corrections.get(cle)!);
+      }
       if (f.statut !== 'attente-gemini') actions.push(bouton('Ignorer ce fichier', () => ecrireFichier(f, { statut: 'autre', confirme: true, raison: 'ignoré par moi' }, `« ${f.nom} » est ignoré (rien n'est supprimé).`)));
       return h('li', { 'data-attente': f.statut },
         h('strong', {}, f.nom),
@@ -144,7 +153,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
 
     // 6. Fichiers disparus du Drive suivi
     const disparus = c.fichiersSuivis.filter((f) => f.disparu !== null && f.statut !== 'autre');
-    const normal = bouton(`C'est normal : continuer sans ces ${c.disparusEnMasse} fichiers`, async () => { message = phraseVerification(await accepterDisparus()); dessiner(); }, true);
+    const normal = bouton(`C'est normal : continuer sans ces ${c.disparusEnMasse} fichiers`, async () => { message = phraseVerification(await accepterDisparus()); prudent.redessiner(); }, true);
     normal.disabled = p.phase !== 'repos';
     if (c.disparusEnMasse) zone.append(h('div', { class: 'confirmation', role: 'alertdialog', 'data-disparus-masse': '' },
       h('p', {}, `${c.disparusEnMasse} fichiers ne sont plus dans tes dossiers suivis : dossier déplacé, supprimé, ou partage retiré ? Rien n'a été modifié dans le site, et les nouvelles fiches attendent ta réponse. Si un dossier a été déplacé, suis-le d'abord à son nouvel endroit, puis touche « Actualiser ».`),
@@ -164,20 +173,15 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
         consigner('archive des cours', e);
         place = 'Calcul impossible pour l\'instant (réseau ou Google).';
       }
-      dessiner();
+      prudent.redessiner();
     })));
   };
 
   dessiner();
-  const redessiner = (): void => {
-    if (!zone.isConnected) return;
-    const actif = document.activeElement;
-    if (actif && zone.contains(actif) && (actif.tagName === 'INPUT' || actif.tagName === 'SELECT')) return; // ne pas effacer une saisie en cours
-    dessiner();
-  };
-  const a1 = surChangementCours(redessiner);
-  const a2 = surChangementFichiers(redessiner);
-  return { element: zone, nettoyer: () => { a1(); a2(); } };
+  const prudent = redessinPrudent(zone, dessiner); // jamais sous mon doigt ni pendant une saisie (audit du 22/12/2026, n° 13)
+  const a1 = surChangementCours(prudent.redessiner);
+  const a2 = surChangementFichiers(prudent.redessiner);
+  return { element: zone, nettoyer: () => { a1(); a2(); prudent.nettoyer(); } };
 }
 
 // Corriger le rangement proposé : numéro, partie, nombre de parties, dernière partie, édition.

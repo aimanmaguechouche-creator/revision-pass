@@ -430,3 +430,36 @@ test('relecture impossible : « Voir les cartes sans relecture », marquées « 
   expect(g.appels.map((a) => a.genre)).toEqual(['cartes', 'ciblee']); // jamais réécrites
   expect(erreurs).toEqual([]);
 });
+
+// Audit du 22/12/2026, n° 13 : la page est redessinée à chaque avancée de la génération, jamais sous mon doigt.
+for (const cible of ['lien', 'curseur'] as const) test(`page du chapitre pendant une génération : le doigt posé sur le ${cible} n'est pas perdu`, async ({ page }) => {
+  const { g } = await preparer(page, true, true);
+  await aller(page, '#/cours/bca/3');
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
+  g.mode = 'relais'; // des appels d'une seconde et demie
+  await page.locator('[data-refaire]').click();
+  await page.locator('[data-refaire-oui]').click();
+  await expect(page.locator('[data-avancement]')).toBeVisible();
+  const x = page.locator(cible === 'lien' ? '[data-voir-cartes]' : '[data-curseur="chapitre"]');
+  await x.scrollIntoViewIfNeeded();
+  const b = (await x.boundingBox())!;
+  const tenu = (await x.elementHandle())!;
+  const n = g.appels.length;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await expect.poll(() => g.appels.length, { timeout: 20_000 }).toBeGreaterThan(n); // la génération avance pendant que je tiens
+  await page.waitForTimeout(500);
+  expect(await tenu.evaluate((e) => e.isConnected)).toBe(true);
+  if (cible === 'curseur') await page.mouse.move(b.x + b.width - 2, b.y + b.height / 2, { steps: 6 });
+  await page.mouse.up();
+  if (cible === 'lien') {
+    await expect(page.locator('[data-ecran="flashcards"]')).toBeVisible();
+    expect(await page.evaluate(() => location.hash)).toBe('#/flashcards/bca/3');
+    return;
+  }
+  // L'affichage repart dès que je lâche, même si le curseur garde la sélection : la fin de la génération s'affiche.
+  await expect(page.locator('[data-avancement]')).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator('[data-bilan]')).toBeVisible();
+  await expect(page.locator('[data-curseur="chapitre"]')).toHaveValue('3');
+});

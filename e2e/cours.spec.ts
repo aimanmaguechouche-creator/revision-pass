@@ -113,3 +113,60 @@ test('un nom de fichier piégé et un titre de fiche piégé s\'affichent comme 
   expect(await page.locator('.bloc-cours img').count()).toBe(0);
   expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
 });
+
+// Audit du 22/12/2026, n° 13 : pendant une vérification, la rubrique est redessinée à chaque fiche lue, jamais sous mon doigt ni sous ma saisie.
+test('« Mes cours et le Drive » pendant une vérification : bouton tenu et correction commencée ne sont pas perdus', async ({ page }) => {
+  const drive = new FauxDrive();
+  const { bca, pdfDe } = coursFictifs(drive);
+  await simuler(page, drive, []);
+  let lent = 0;
+  await page.route('https://www.googleapis.com/**alt=media**', async (r) => { if (lent) await new Promise((ok) => setTimeout(ok, lent)); await r.fallback(); });
+  await page.goto('/#/reglages/compte');
+  await page.getByLabel('Identifiant client Google').fill(CLIENT);
+  await page.getByLabel('Identifiant client Google').blur();
+  await page.getByRole('button', { name: 'Se connecter à Google' }).click();
+  await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
+  await page.locator('[data-nuage]').click();
+  await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
+  await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+  pdfDe('FC actu 5 partie 2 - Chapitre fictif.pdf', bca, pdf(fichier(5, 5, '1sur2')));
+  pdfDe('FC actu 6 partie 2 - Chapitre fictif.pdf', bca, pdf(fichier(6, 5, '1sur2')));
+  await page.goto('/#/reglages/cours');
+  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${RACINE}`);
+  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await expect(page.locator('.fichier')).toHaveCount(4);
+  const verif = page.locator('[data-etat-verif]');
+  await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
+  await expect(verif).toContainText('Dernière vérification', { timeout: 60_000 });
+  const ligne = (n: number) => page.locator('[data-attente="a-confirmer"]').filter({ hasText: `FC actu ${n} partie 2` });
+  await expect(page.locator('[data-attente="a-confirmer"]')).toHaveCount(2);
+
+  // Quatre fiches de plus, lues lentement.
+  for (const n of [7, 8, 9, 10]) pdfDe(`FC actu ${n} - Chapitre fictif.pdf`, bca, pdf(fichier(n, 3)));
+  lent = 1200;
+  await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
+  await expect(verif).toContainText('Lecture des fiches : 1 sur 4', { timeout: 20_000 });
+  // 1. Je commence une correction, puis je range le clavier.
+  await ligne(5).getByText('Corriger', { exact: true }).click();
+  await ligne(5).getByLabel('n° de fiche').fill('15');
+  await ligne(5).getByLabel('n° de fiche').blur();
+  // 2. Je tiens « Confirmer » de l'autre pendant qu'une fiche finit d'être lue.
+  const b = ligne(6).getByRole('button', { name: 'Confirmer' });
+  await b.scrollIntoViewIfNeeded();
+  const bt = (await b.boundingBox())!;
+  const tenu = (await b.elementHandle())!;
+  await page.mouse.move(bt.x + bt.width / 2, bt.y + bt.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(2000);
+  expect(await tenu.evaluate((e) => e.isConnected)).toBe(true);
+  await page.mouse.up();
+  await expect(ligne(6)).toHaveCount(0);
+  // 3. La vérification avance à l'écran et se termine ; ma correction commencée est toujours là, et s'enregistre.
+  await expect(verif).toContainText('Dernière vérification', { timeout: 60_000 });
+  await expect(ligne(5).getByLabel('n° de fiche')).toBeVisible();
+  await expect(ligne(5).getByLabel('n° de fiche')).toHaveValue('15');
+  await ligne(5).getByRole('button', { name: 'Enregistrer la correction' }).click();
+  await expect(page.locator('[data-chapitre="bca:15"]')).toBeAttached();
+  await expect(page.locator('[data-chapitre="bca:6"]')).toBeAttached();
+  await expect(page.locator('[data-chapitre="bca:10"]')).toBeAttached();
+});

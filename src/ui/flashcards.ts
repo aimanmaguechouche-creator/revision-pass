@@ -17,6 +17,7 @@ import {
 import { consigner } from '../services/journal';
 import { h, vider } from './dom';
 import { icone } from './icones';
+import { redessinPrudent } from './redessin';
 import { ligneReglage } from './sauvegardes';
 import { enregistrement } from './enregistre';
 import { texteCarte } from './texteCarte';
@@ -207,10 +208,12 @@ export function blocFlashcards(c: Chapitre): Bloc {
     const g = generationDe(c.matiere, c.numero);
     return JSON.stringify([e.charge, e.enCours, e.detail, e.relais, e.surcharge, e.reglages, g?.travail, g?.manquantes, g?.bilans.length, g?.faites.length, cartesDe(c.matiere, c.numero).map((x) => x.etat + x.detail + x.etoiles), etatCours().aCle, etatCours().charge, modelesPourCartes(etatCours().reglagesGemini), modelesPourCartes(etatCours().reglagesGemini, true).length, etatCours().modelesDispo.length, pretAGenerer()]);
   };
-  const maj = (): void => { const k = cleAffichage(); if (k !== avant) { avant = k; dessiner(); } };
-  maj();
-  const arrets = [surChangementFlashcards(maj), surChangementCours(maj)];
-  minuteur = setInterval(() => { if (generationDe(c.matiere, c.numero)?.travail) dessiner(); }, 30_000); // temps restant
+  avant = cleAffichage();
+  dessiner();
+  const prudent = redessinPrudent(zone, dessiner); // jamais sous mon doigt (audit du 22/12/2026, n° 13)
+  const maj = (): void => { const k = cleAffichage(); if (k !== avant) { avant = k; prudent.redessiner(); } };
+  const arrets = [surChangementFlashcards(maj), surChangementCours(maj), prudent.nettoyer];
+  minuteur = setInterval(() => { if (generationDe(c.matiere, c.numero)?.travail) prudent.redessiner(); }, 30_000); // temps restant
   return { element: zone, nettoyer: () => { arrets.forEach((f) => f()); if (minuteur) clearInterval(minuteur); } };
 }
 

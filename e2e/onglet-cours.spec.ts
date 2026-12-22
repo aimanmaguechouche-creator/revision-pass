@@ -466,3 +466,28 @@ test('app rouverte pendant la lecture d\'une fiche : la fiche se rouvre toute se
   await page.reload();
   await expect(page.locator('[data-fiche-absente]')).toHaveText('Cette fiche n\'est pas (ou plus) dans la liste des fichiers du site.', { timeout: 15_000 });
 });
+
+test('page du chapitre pendant une vérification : le doigt posé sur « Lire la fiche » n\'est pas perdu', async ({ page }) => {
+  const drive = new FauxDrive();
+  coursFictifs(drive);
+  await simuler(page, drive, []);
+  await connecterEtActualiser(page, 8);
+  const s2 = [...drive.fichiers.values()].find((f) => f.name === 'Biologie cellulaire approfondie')!;
+  const bca = [...drive.fichiers.values()].find((f) => f.name === 'Cours' && f.parents.includes(s2.id))!;
+  for (const n of [5, 6]) drive.ajouter({ name: `FC actu ${n} - Chapitre fictif.pdf`, mimeType: 'application/pdf', parents: [bca.id], contenu: pdf(fichier(n, 4)) });
+  let lus = 0;
+  await page.route('https://www.googleapis.com/**alt=media**', async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.fallback(); lus++; });
+  await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
+  await aller(page, '#/cours/bca/3');
+  const x = page.locator('[data-lire]');
+  await x.scrollIntoViewIfNeeded();
+  const b = (await x.boundingBox())!;
+  const tenu = (await x.elementHandle())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await expect.poll(() => lus, { timeout: 20_000 }).toBeGreaterThan(1);
+  await page.waitForTimeout(800);
+  expect(await tenu.evaluate((e) => e.isConnected)).toBe(true);
+  await page.mouse.up();
+  await expect(page.locator('.lecteur-page canvas').first()).toBeVisible({ timeout: 20_000 });
+});
