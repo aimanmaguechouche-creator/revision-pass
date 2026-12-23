@@ -271,7 +271,7 @@ test('second onglet en lecture seule : la séance le dit, rien n\'est noté', as
 test('chapitre en plusieurs parties, paquet par matière et cartes jamais vues comptées à part', async ({ page }, info) => {
   await preparer(page, [carte('c1'), carte('c2'), carte('c3', { partie: 2 }), carte('c4', { partie: 2 }), carte('c5', { partie: 2 }), carte('c6', { chapitre: 2 }), carte('c7', { chapitre: 2 })]);
   const paquet = page.locator('[data-paquet-jour="bca"]');
-  await expect(paquet).toHaveText('Rien à revoir aujourd\'hui · 7 nouvelles dans des chapitres pas encore commencés.');
+  await expect(paquet).toHaveText('Rien à revoir aujourd\'hui · 7 nouvelles à part (chapitre ou partie pas encore commencé).');
   await expect(paquet.locator('button')).toHaveCount(0);
   await aller(page, '#/cours/bca/1');
   await expect(page.locator('[data-reviser-partie]')).toHaveText(['Partie 1 (2 cartes)', 'Partie 2 (3 cartes)']);
@@ -283,20 +283,56 @@ test('chapitre en plusieurs parties, paquet par matière et cartes jamais vues c
   await expect(page.locator('[data-reviser-partie="2"]')).toHaveText('Reprendre la partie 2 (2 sur 3)');
   await expect(page.locator('[data-reviser]')).toHaveText('Réviser les flashcards'); // le chapitre entier est une autre séance
   await page.screenshot({ path: info.outputPath('parties.png') });
-  // Chapitre 1 commencé : ses cartes jamais vues entrent dans le paquet ; celles du chapitre 2 restent à part.
+  // Partie 2 du chapitre 1 commencée : ses cartes jamais vues entrent dans le paquet ; la partie 1 et le chapitre 2 restent à part.
   await aller(page, '#/flashcards');
-  await expect(paquet).toContainText('4 cartes aujourd\'hui (0 à revoir, 4 nouvelles) · 2 nouvelles dans des chapitres pas encore commencés.');
+  await expect(paquet).toContainText('2 cartes aujourd\'hui (0 à revoir, 2 nouvelles) · 4 nouvelles à part (chapitre ou partie pas encore commencé).');
   await page.clock.setFixedTime(new Date('2027-01-13T08:00:00Z'));
   await page.reload();
-  await expect(paquet).toContainText('5 cartes aujourd\'hui (1 à revoir, 4 nouvelles)');
+  await expect(paquet).toContainText('3 cartes aujourd\'hui (1 à revoir, 2 nouvelles) · 4 nouvelles à part');
   await page.screenshot({ path: info.outputPath('onglet.png') });
   await page.locator('[data-reviser-matiere="bca"]').click();
   await expect(page.locator('h1')).toHaveText('Paquet par matière');
   await expect(page.locator('[data-carte-seance="c3"]')).toBeVisible(); // la carte due d'abord
-  await expect(place(page)).toHaveText('1 / 5');
+  await expect(place(page)).toHaveText('1 / 3');
   await repondre(page, 3);
   await aller(page, '#/flashcards');
-  await expect(page.locator('[data-reviser-matiere="bca"]')).toHaveText('Reprendre le paquet (2 sur 5)');
+  await expect(page.locator('[data-reviser-matiere="bca"]')).toHaveText('Reprendre le paquet (2 sur 3)');
+});
+
+test('séance sur tout le chapitre arrêtée avant la partie 2 : ses cartes, même douteuses, passent après la partie 1 et restent à part', async ({ page }) => {
+  await preparer(page, [carte('c1'), carte('c2'), carte('c3', { partie: 2, signe: 'douteuse' }), carte('c4', { partie: 2 })]);
+  await aller(page, '#/cours/bca/1');
+  await page.locator('[data-reviser]').click();
+  await expect(page.locator('[data-carte-seance="c1"]')).toBeVisible();
+  await repondre(page, 4);
+  await page.locator('[data-quitter]').click();
+  await aller(page, '#/flashcards');
+  const paquet = page.locator('[data-paquet-jour="bca"]');
+  await expect(paquet).toContainText('1 carte aujourd\'hui (0 à revoir, 1 nouvelle) · 2 nouvelles à part (chapitre ou partie pas encore commencé).');
+  await aller(page, '#/cours/bca/1');
+  await page.locator('[data-reviser]').click();
+  await repondre(page, 4);
+  await expect(page.locator('[data-carte-seance="c3"]')).toBeVisible();
+  await repondre(page, 4); // première carte de la partie 2
+  await aller(page, '#/flashcards');
+  await expect(paquet).toContainText('1 carte aujourd\'hui (0 à revoir, 1 nouvelle).');
+});
+
+test('carte réussie en avance : les boutons annoncent la date déjà prévue, jamais plus tôt, et c\'est elle qui est gardée', async ({ page }) => {
+  const premier = Date.UTC(2027, 1, 1) / 86_400_000; // 1er février, 30 jours : prévue le 3 mars
+  await preparer(page, dix.slice(0, 2), { 'niveaux-cartes': [{ id: 'c1', h: [[premier, 4, 30]] }, { id: 'c2', h: [[premier, 4, 30]] }] }, '2027-02-04T18:00:00Z');
+  await aller(page, '#/cours/bca/1');
+  await page.locator('[data-reviser]').click();
+  await calme(page);
+  await page.locator('[data-voir-reponse]').click();
+  expect(await retours(page)).toEqual(['demain', '2 j', '27 j', '27 j']);
+  await calme(page);
+  await page.locator('[data-niveau="3"]').click();
+  await expect(page.locator('[data-carte-seance="c2"]')).toHaveAttribute('data-cote', 'recto');
+  await repondre(page, 2);
+  expect((await lireBase(page, 'niveaux-cartes')).map((x) => x.h)).toEqual([[[premier, 4, 30], [premier + 3, 3, 27]], [[premier, 4, 30], [premier + 3, 2, 2]]]);
+  await aller(page, '#/flashcards/bca/1');
+  await expect(page.locator('[data-carte]').first()).toContainText('revient le 3 mars');
 });
 
 test('séance ouverte sans répondre : aucune trace ; ouvrir l\'adresse ne commence rien', async ({ page }) => {

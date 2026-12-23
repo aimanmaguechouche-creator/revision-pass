@@ -282,7 +282,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
     }
   }
 
-  // Paquet du jour d'une matière : les cartes dues, et les jamais vues des chapitres commencés. Les autres jamais vues sont comptées à part.
+  // Paquet du jour d'une matière : les cartes dues, et les jamais vues des parties commencées. Les autres jamais vues sont comptées à part.
   function paquetDuJour(m: IdMatiere): HTMLElement {
     const { dues, nouvelles, aPart } = revision.matiere(m);
     const n = dues.length + nouvelles.length;
@@ -290,7 +290,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
     const enCours = revision.enCours({ g: 'matiere', m, c: null, p: null });
     const textes = [
       n ? `${pluriel(n, 'carte')} aujourd'hui${nouvelles.length ? ` (${dues.length} à revoir, ${pluriel(nouvelles.length, 'nouvelle')})` : ''}` : 'Rien à revoir aujourd\'hui',
-      aPart ? `${pluriel(aPart, 'nouvelle')} ${vacances ? `à partir du ${dateLisible(vacances[1] + 1, { day: 'numeric', month: 'long' })}, ou en révisant ${aPart > 1 ? 'leur' : 'son'} chapitre` : `dans ${aPart > 1 ? 'des chapitres pas encore commencés' : 'un chapitre pas encore commencé'}`}` : '',
+      aPart ? `${pluriel(aPart, 'nouvelle')} ${vacances ? `à partir du ${dateLisible(vacances[1] + 1, { day: 'numeric', month: 'long' })}, ou en révisant ${aPart > 1 ? 'leur' : 'son'} chapitre` : 'à part (chapitre ou partie pas encore commencé)'}` : '',
     ].filter(Boolean);
     return h('div', { class: 'paquet-jour', 'data-paquet-jour': m, 'data-dues': String(dues.length), 'data-nouvelles': String(nouvelles.length), 'data-a-part': String(aPart) },
       h('span', { class: 'detail' }, `${textes.join(' · ')}.`),

@@ -30,7 +30,7 @@ export const jourDeSeance = (s: Seance, maintenant: number): number => (maintena
 
 export interface Etat {
   cartes: Carte[];
-  suivis: ReadonlyMap<string, Entree[]>;
+  suivis: ReadonlyMap<string, Entree[]>; // historique vide : jamais vue, mais d'une partie déjà commencée avant d'être refaite
   seances: Seance[];
   visible: (c: Carte) => boolean; // active, et au niveau de détail affiché
   paquets?: (m: IdMatiere, c: number) => Paquet[]; // ordre des paquets du chapitre
@@ -69,20 +69,34 @@ export const terminee = (s: Seance, reste: string[], fin: number): Seance => ({ 
 
 // ---- contenu des séances ---------------------------------------------------------------------------------------------------------
 const jamaisVue = (e: Etat, c: Carte): boolean => !e.suivis.get(c.id)?.length;
-// Dans l'ordre du cours ; les nouvelles d'abord, et parmi elles les douteuses et « à vérifier » en tête. Formules avant cours.
+// Les nouvelles d'abord, une partie après l'autre : dans chacune, les douteuses et « à vérifier » en tête, les formules avant le cours, puis
+// l'ordre du cours. Une séance sur tout le chapitre arrêtée avant la partie 2 n'a donc touché à aucune de ses cartes neuves. Ensuite les déjà
+// vues : toutes les formules du chapitre, puis le cours.
 function dansLOrdre(e: Etat, l: Carte[]): Carte[] {
   const rang = (c: Carte): number => { const p = e.paquets?.(c.matiere, c.chapitre) ?? paquetsDe('cours'); const i = p.indexOf(c.paquet); return i < 0 ? p.length : i; };
-  const urgente = (c: Carte): number => (jamaisVue(e, c) ? (c.signe ? 0 : 1) : 2);
+  const vue = (c: Carte): number => (jamaisVue(e, c) ? 0 : 1);
+  const urgente = (c: Carte): number => (jamaisVue(e, c) && c.signe ? 0 : 1);
   const base = trierCartes(l.map((c) => (jamaisVue(e, c) ? c : { ...c, signe: null })));
   const parId = new Map(l.map((c) => [c.id, c]));
-  return base.map((c) => parId.get(c.id)!).sort((a, b) => a.chapitre - b.chapitre || urgente(a) - urgente(b) || rang(a) - rang(b));
+  return base.map((c) => parId.get(c.id)!).sort((a, b) => a.chapitre - b.chapitre || vue(a) - vue(b) || (vue(a) ? 0 : a.partie - b.partie) || urgente(a) - urgente(b) || rang(a) - rang(b));
 }
 export const duChapitre = (e: Etat, m: IdMatiere, c: number, p: number | null = null): Carte[] => dansLOrdre(e, e.cartes.filter((x) => x.matiere === m && x.chapitre === c && (p === null || x.partie === p) && e.visible(x)));
-// Chapitre commencé : une de ses cartes a déjà été révisée (ou l'a été avant d'être refaite).
-export function chapitresCommences(e: Etat): Set<string> {
+// Partie commencée (décision du 23/12/2026) : une de ses cartes a déjà été révisée, ou l'a été avant d'être refaite (sa séance, ou la ligne vide
+// laissée par « Refaire »). Une séance sur tout le chapitre ne dit pas jusqu'où elle est allée : elle ne compte que s'il n'a qu'une partie.
+export const clePartie = (m: IdMatiere, c: number, p: number): string => `${cleChapitre(m, c)}:${p}`;
+export function partiesCommencees(e: Etat): Set<string> {
   const r = new Set<string>();
-  for (const c of e.cartes) if (!jamaisVue(e, c)) r.add(cleChapitre(c.matiere, c.chapitre));
-  for (const s of e.seances) if (s.g === 'chapitre' && s.faits) r.add(cleChapitre(s.m, s.c!));
+  const parties = new Map<string, Set<number>>();
+  for (const c of e.cartes) {
+    const chapitre = cleChapitre(c.matiere, c.chapitre);
+    parties.set(chapitre, (parties.get(chapitre) ?? new Set()).add(c.partie));
+    if (e.suivis.has(c.id)) r.add(clePartie(c.matiere, c.chapitre, c.partie));
+  }
+  for (const s of e.seances) if (s.g === 'chapitre' && s.faits) {
+    const seules = [...parties.get(cleChapitre(s.m, s.c!)) ?? []];
+    const p = s.p ?? (seules.length === 1 ? seules[0]! : null);
+    if (p !== null) r.add(clePartie(s.m, s.c!, p));
+  }
   return r;
 }
 export interface PaquetMatiere { dues: Carte[]; nouvelles: Carte[]; aPart: number } // aPart : jamais vues, pas dans le paquet du jour
@@ -94,8 +108,8 @@ export function paquetMatiere(e: Etat, m: IdMatiere, jour: number): PaquetMatier
     .sort((a, b) => quand.get(a.id)! - quand.get(b.id)! || b.etoiles - a.etoiles || ordre.get(a.id)! - ordre.get(b.id)!);
   const neuves = dansLOrdre(e, l.filter((c) => jamaisVue(e, c)));
   // Pendant les vacances, une carte jamais vue attend la rentrée (section 10.5 bis) : elle reste comptée à part.
-  const commences = vacancesLe(jour, e.vacances) ? new Set<string>() : chapitresCommences(e);
-  const nouvelles = neuves.filter((c) => commences.has(cleChapitre(c.matiere, c.chapitre)));
+  const commencees = vacancesLe(jour, e.vacances) ? new Set<string>() : partiesCommencees(e);
+  const nouvelles = neuves.filter((c) => commencees.has(clePartie(c.matiere, c.chapitre, c.partie)));
   return { dues, nouvelles, aPart: neuves.length - nouvelles.length };
 }
 

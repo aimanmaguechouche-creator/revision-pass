@@ -15,7 +15,7 @@ import { lecture } from './lectureCours';
 import { ErreurLecture } from './lecturePdf';
 import { lireElements, pageEnJpeg } from './pdf';
 import { ouvrirPdf } from './pdfjs';
-import { intervallesParDefaut, lireIntervalles, lireVacances, plages, VACANCES_PAR_DEFAUT, type Intervalles, type Periode, type Plage } from '../domain/revision';
+import { intervallesParDefaut, lireIntervalles, lireVacances, plages, VACANCES_PAR_DEFAUT, type Intervalles, type Periode, type Plage, type Suivi } from '../domain/revision';
 import { Revision } from './revision';
 
 // ---- état en mémoire ---------------------------------------------------------------------------------------------------
@@ -58,6 +58,7 @@ async function ecrire(ops: Op[]): Promise<void> {
     if ('vers' in o) { if (o.magasin === 'flashcards') cartes.delete(o.id as string); } else if ('put' in o) {
       if (o.store === 'flashcards') cartes.set(o.put.id as string, o.put as unknown as Carte);
       if (o.store === 'generations') generations.set(o.put.id as string, o.put as unknown as Generation);
+      if (o.store === 'niveaux-cartes') revision.recevoir(o.put as unknown as Suivi);
     } else if ('copier' in o) revision.copier(o.copier as string, o.sous as string);
   }
   notifier();
@@ -136,6 +137,7 @@ export const generateur = new Generateur({
   profil: (m, n) => profilDe(reglages, m, n),
   relecture: () => relecture,
   revisee: revision.revisee,
+  commencee: revision.commencee,
   peutTravailler: pretAGenerer,
   oublierPauses: () => gemini.oublierPauses(),
   modelesChoisis: () => modelesPourCartes(etatCours().reglagesGemini).length > 0,

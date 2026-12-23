@@ -87,7 +87,9 @@ export interface Suivi { id: string; h: Entree[] } // `id` : celui de la carte
 export interface Regles { intervalles: Intervalles; vacances: Plage[] }
 
 // Réponse donnée un jour. Plusieurs le même jour : la moins bonne compte. Carte révisée avant sa date : l'intervalle précédent est le temps
-// vraiment écoulé, pas celui qui était prévu. Renvoie le même tableau si rien ne change.
+// vraiment écoulé, pas celui qui était prévu ; réussie (niveaux 3 et 4), elle ne revient jamais plus tôt que la date prévue avant cette journée.
+// L'intervalle gardé est alors le nombre de jours jusqu'à cette date (il peut dépasser le plafond si je révise pendant les vacances).
+// Renvoie le même tableau si rien ne change.
 export function noter(h: Entree[], jour: number, niveau: Maitrise, r: Regles): Entree[] {
   const der = h.at(-1);
   const memeJour = !!der && der[0] >= jour; // jamais une entrée avant la dernière
@@ -96,7 +98,8 @@ export function noter(h: Entree[], jour: number, niveau: Maitrise, r: Regles): E
   const quand = memeJour ? der[0] : jour;
   const prec = avant.at(-1);
   const precedent = prec ? Math.min(prec[2], joursEcoules(prec[0], quand, r.vacances)) : 0;
-  return [...avant, [quand, niveau, intervalle(niveau, precedent, r.intervalles)]];
+  const prevue = niveau >= 3 ? joursEcoules(quand, retour(avant, r.vacances) ?? quand, r.vacances) : 0;
+  return [...avant, [quand, niveau, Math.max(intervalle(niveau, precedent, r.intervalles), prevue)]];
 }
 // Jour du prochain retour ; null : jamais vue.
 export const retour = (h: Entree[] | undefined, v: Plage[]): number | null => { const d = h?.at(-1); return d ? ajouterJours(d[0], d[2], v) : null; };

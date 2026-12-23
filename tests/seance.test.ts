@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Carte } from '../src/domain/flashcards';
 import { jourDe, plages, VACANCES_PAR_DEFAUT, type Entree } from '../src/domain/revision';
-import { apresReponse, chapitresCommences, contenuEclair, duChapitre, eclairDuJour, jourDeSeance, paquetMatiere, place, restantes, terminee, ECLAIR_MS, type Etat, type Seance } from '../src/domain/seance';
+import { apresReponse, contenuEclair, duChapitre, eclairDuJour, jourDeSeance, paquetMatiere, partiesCommencees, place, restantes, terminee, ECLAIR_MS, type Etat, type Seance } from '../src/domain/seance';
 import { carteDe } from './aides/cartes';
 
 const j = (iso: string): number => jourDe(iso)!;
@@ -24,6 +24,20 @@ describe('séance par chapitre', () => {
     const l = [carteDe('c1'), carteDe('c2', { source: { ...carteDe('x').source, page: 5 }, signe: 'a-verifier' }), carteDe('c3', { signe: 'douteuse' }), carteDe('c4', { paquet: 'formules', source: { ...carteDe('x').source, page: 9 } }), carteDe('c5', { signe: 'douteuse' })];
     const e = etat(l, { c5: [[J - 1, 3, 4]] }, { paquets: () => ['formules', 'cours'] });
     expect(ids(duChapitre(e, 'bca', 1))).toEqual(['c3', 'c2', 'c4', 'c1', 'c5']); // c5, douteuse mais déjà vue, ne repasse pas en tête
+  });
+  it('chapitre en plusieurs parties : une partie après l\'autre, chacune avec ses douteuses puis ses formules en tête ; déjà vues à la fin', () => {
+    const l = [carteDe('c1'), carteDe('c2', { partie: 2, signe: 'douteuse' }), carteDe('c3', { partie: 2, paquet: 'formules' }), carteDe('c4', { partie: 2 }), carteDe('c5', { paquet: 'formules' }), carteDe('c6', { signe: 'a-verifier' }), carteDe('c7')];
+    const e = etat(l, { c7: [[J - 1, 3, 4]] }, { paquets: () => ['formules', 'cours'] });
+    expect(ids(duChapitre(e, 'bca', 1))).toEqual(['c6', 'c5', 'c1', 'c2', 'c3', 'c4', 'c7']);
+  });
+  it('cartes déjà vues : ordre inchangé, toutes les formules du chapitre puis le cours', () => {
+    const l = [carteDe('c1'), carteDe('c2', { paquet: 'formules' }), carteDe('c3', { partie: 2 }), carteDe('c4', { partie: 2, paquet: 'formules' })];
+    const e = etat(l, Object.fromEntries(l.map((c) => [c.id, [[J, 3, 4]] as Entree[]])), { paquets: () => ['formules', 'cours'] });
+    expect(ids(duChapitre(e, 'bca', 1))).toEqual(['c2', 'c4', 'c1', 'c3']);
+  });
+  it('douteuse déjà vue : à sa place dans l\'ordre du cours, plus en tête', () => {
+    const e = etat([carteDe('c1'), carteDe('c2'), carteDe('c3', { signe: 'douteuse' })], { c1: [[J, 3, 4]], c2: [[J, 3, 4]], c3: [[J, 3, 4]] });
+    expect(ids(duChapitre(e, 'bca', 1))).toEqual(['c1', 'c2', 'c3']);
   });
 });
 
@@ -88,9 +102,38 @@ describe('paquet du jour d\'une matière', () => {
   });
   it('chapitre commencé puis refait de zéro : il reste commencé (sa séance l\'a gardé)', () => {
     const e = etat(l, {}, { seances: [seance({ c: 3, faits: 4, fin: 5, file: [] })] });
-    expect([...chapitresCommences(e)]).toEqual(['bca:3']);
+    expect([...partiesCommencees(e)]).toEqual(['bca:3:1']);
     expect(ids(paquetMatiere(e, 'bca', J).nouvelles)).toEqual(['c5', 'c6']);
-    expect(chapitresCommences(etat(l, {}, { seances: [seance({ c: 3, faits: 0 })] })).size).toBe(0); // séance ouverte sans répondre
+    expect(partiesCommencees(etat(l, {}, { seances: [seance({ c: 3, faits: 0 })] })).size).toBe(0); // séance ouverte sans répondre
+  });
+  // Décision du 23/12/2026 : « commencé » se compte par partie.
+  describe('par partie', () => {
+    const p2 = [carteDe('c1'), carteDe('c2'), carteDe('c3', { partie: 2 }), carteDe('c4', { partie: 2 }), carteDe('c5', { partie: 3 })];
+    const paquet = (e: Etat) => { const p = paquetMatiere(e, 'bca', J); return [ids(p.dues), ids(p.nouvelles), p.aPart]; };
+    it('les cartes neuves de la partie 2 n\'y entrent que si la partie 2 est commencée', () => {
+      expect(paquet(etat(p2, { c1: [[J - 1, 1, 1]] }))).toEqual([['c1'], ['c2'], 3]);
+      expect(paquet(etat(p2, { c3: [[J - 1, 1, 1]] }))).toEqual([['c3'], ['c4'], 3]);
+      expect(paquet(etat(p2, { c1: [[J, 4, 7]], c3: [[J, 4, 7]] }))).toEqual([[], ['c2', 'c4'], 1]);
+    });
+    it('séance sur tout le chapitre arrêtée avant la partie 2 : la partie 2 n\'est pas commencée', () => {
+      const s = [seance({ faits: 1, fin: 5, file: [] })];
+      expect(paquet(etat(p2, { c1: [[J, 4, 7]] }, { seances: s }))).toEqual([[], ['c2'], 3]);
+      expect(paquet(etat(p2, { c1: [[J, 4, 7]] }, { seances: [seance({ faits: 1, file: ['c2', 'c3', 'c4', 'c5'] })] }))).toEqual([[], ['c2'], 3]); // encore ouverte
+    });
+    it('partie refaite de zéro : sa propre séance, ou la ligne vide laissée par « Refaire », la garde commencée ; les autres ne le deviennent pas', () => {
+      expect(paquet(etat(p2, {}, { seances: [seance({ p: 2, faits: 2, fin: 5, file: [] })] }))).toEqual([[], ['c3', 'c4'], 3]);
+      expect(paquet(etat(p2, { c1: [], c2: [] }, { seances: [seance({ faits: 2, fin: 5, file: [] })] }))).toEqual([[], ['c1', 'c2'], 3]);
+    });
+    it('partie 2 ajoutée plus tard à un chapitre déjà commencé : à part tant que je ne l\'ai pas ouverte', () => {
+      expect(paquet(etat(p2.slice(0, 2), { c1: [[J, 3, 4]] }, { seances: [seance({ faits: 2, fin: 5, file: [] })] }))).toEqual([[], ['c2'], 0]);
+      expect(paquet(etat(p2, { c1: [[J, 3, 4]], c2: [[J, 3, 4]] }, { seances: [seance({ faits: 2, fin: 5, file: [] })] }))).toEqual([[], [], 3]);
+    });
+    it('ligne vide : une carte jamais vue comme les autres (ordre, retour, J éclair)', () => {
+      const e = etat([carteDe('c1', { signe: 'douteuse' }), carteDe('c2')], { c1: [], c2: [[J, 1, 1]] });
+      expect(ids(duChapitre(e, 'bca', 1))).toEqual(['c1', 'c2']);
+      expect(paquetMatiere(e, 'bca', J + 1)).toMatchObject({ dues: [{ id: 'c2' }], nouvelles: [{ id: 'c1' }], aPart: 0 });
+      expect(ids(contenuEclair(e, 'bca', J))).toEqual(['c2']);
+    });
   });
   it('cartes dues : les plus en retard d\'abord, étoiles d\'abord à égalité ; celles qui reviennent plus tard n\'y sont pas', () => {
     const e = etat(l, { c1: [[J - 2, 2, 2]], c2: [[J - 2, 2, 2]], c3: [[J - 9, 4, 7]], c4: [[J - 1, 4, 7]], c5: [[J, 1, 1]] });

@@ -3,9 +3,9 @@
 // Toutes les dépendances sont passées : testé sans navigateur.
 import type { Carte, Paquet } from '../domain/flashcards';
 import type { IdMatiere } from '../domain/matieres';
-import { jourRevision, noter, vacancesLe, type Entree, type Intervalles, type Maitrise, type Plage, type Regles } from '../domain/revision';
+import { jourRevision, noter, vacancesLe, type Entree, type Intervalles, type Maitrise, type Plage, type Regles, type Suivi } from '../domain/revision';
 import {
-  apresReponse, duChapitre, eclairDuJour, jourDeSeance, memeCible, paquetMatiere, place, restantes, terminee,
+  apresReponse, clePartie, duChapitre, eclairDuJour, jourDeSeance, memeCible, paquetMatiere, partiesCommencees, place, restantes, terminee,
   type Cible, type Derniere, type Etat, type EtatEclair, type PaquetMatiere, type Place, type Seance,
 } from '../domain/seance';
 import { ErreurBase, type Op } from './base';
@@ -24,7 +24,6 @@ export interface DepsRevision {
   nouvelId: () => string;
   notifier: () => void;
 }
-type Suivi = { id: string; h: Entree[] };
 const lisible = (l: Record<string, unknown>): boolean => Array.isArray(l.h) && (l.h as unknown[]).every((e) => Array.isArray(e) && e.length >= 3 && e.every((x) => typeof x === 'number'));
 export interface EnCours { seance: Seance; reste: string[]; place: Place; jour: number }
 export const CHANGE_AILLEURS = 'Tes données ont changé entre-temps : cette action n\'a pas été enregistrée. Vérifie la carte, puis recommence.';
@@ -52,7 +51,8 @@ export class Revision {
     return { cartes: [...this.d.cartes().values()], suivis: new Map([...this.suivis].map(([id, s]) => [id, s.h])), seances: [...this.seances.values()], visible: this.d.visible, paquets: this.d.paquets, vacances: this.d.vacances() };
   }
   historique = (carte: string): Entree[] => this.suivis.get(carte)?.h ?? [];
-  revisee = (carte: string): boolean => this.suivis.has(carte);
+  revisee = (carte: string): boolean => this.historique(carte).length > 0;
+  commencee = (m: IdMatiere, c: number, p: number): boolean => partiesCommencees(this.etat()).has(clePartie(m, c, p));
   regles = (): Regles => ({ intervalles: this.d.intervalles(), vacances: this.d.vacances() });
   aujourdhui = (): number => jourRevision(this.d.horloge());
   seance = (id: string): Seance | undefined => this.seances.get(id);
@@ -193,9 +193,10 @@ export class Revision {
       return n;
     });
   }
-  // « Refaire les flashcards » a copié un historique dans la base (services/flashcards) : la mémoire suit.
+  // « Refaire les flashcards » a copié un historique dans la base, ou posé une ligne sans réponse (services/flashcards) : la mémoire suit.
   copier(ancienne: string, nouvelle: string): void {
     const s = this.suivis.get(ancienne);
-    if (s) this.suivis.set(nouvelle, { ...s, id: nouvelle });
+    if (s) this.recevoir({ ...s, id: nouvelle });
   }
+  recevoir(s: Suivi): void { this.suivis.set(s.id, s); }
 }

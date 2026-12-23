@@ -64,6 +64,65 @@ describe('intervalles (section 9.4)', () => {
   });
 });
 
+// Correction demandée le 23/12/2026 : une réussite en avance ramenait la carte plus tôt que prévu (12 février au lieu du 3 mars).
+describe('réussie en avance : jamais plus tôt que la date déjà prévue', () => {
+  const fevrier: Entree[] = [[j('2027-02-01'), 4, 30]]; // prévue le 3 mars
+  const apres = (d: string, n: Maitrise, h = fevrier, regles = r): string => isoDe(retour(noter(h, j(d), n, regles), regles.vacances)!);
+  it('l\'exemple : prévue le 3 mars, revue le 4 février', () => {
+    expect(isoDe(retour(fevrier, [])!)).toBe('2027-03-03');
+    expect(([1, 2, 3, 4] as Maitrise[]).map((n) => apres('2027-02-04', n))).toEqual(['2027-02-05', '2027-02-06', '2027-03-03', '2027-03-03']);
+    expect(([1, 2, 3, 4] as Maitrise[]).map((n) => texteRetour(joursAvantRetour(fevrier, j('2027-02-04'), n, r)))).toEqual(['demain', '2 j', '27 j', '27 j']);
+  });
+  it('le plus tardif des deux : le nouveau calcul l\'emporte quand il va plus loin', () => {
+    expect(apres('2027-02-25', 4)).toBe('2027-03-27'); // 24 jours × 2,5, plafond de 30 jours
+    expect(revient([['2027-01-01', 4], ['2027-01-07', 4]])).toBe('2027-01-22'); // 6 × 2,5 = 15
+    expect(revient([['2027-01-01', 4], ['2027-01-02', 3]])).toBe('2027-01-08'); // 4 jours donneraient le 6
+  });
+  it('revue encore et encore en avance : la date ne recule jamais, puis repart normalement à l\'échéance', () => {
+    const h = suite([['2027-02-01', 4]]).map((e): Entree => [e[0], e[1], 30]);
+    let x = h;
+    for (const d of ['2027-02-04', '2027-02-05', '2027-02-06', '2027-02-20']) { x = noter(x, j(d), d.endsWith('5') ? 3 : 4, r); expect(retour(x, [])!).toBeGreaterThanOrEqual(j('2027-03-03')); }
+    expect(isoDe(retour(x, [])!)).toBe('2027-03-22'); // 14 jours écoulés × 2,5 = 30 au plus
+    expect(noter(noter(fevrier, j('2027-02-04'), 4, r), j('2027-03-03'), 4, r).at(-1)![2]).toBe(30);
+  });
+  it('plusieurs fois le même jour : la moins bonne note, comparée à la date d\'avant cette journée', () => {
+    const jour = (...l: Maitrise[]): string => isoDe(retour(l.reduce((h, n) => noter(h, j('2027-02-04'), n, r), fevrier), [])!);
+    expect([jour(4, 3), jour(3, 4), jour(4, 2), jour(2, 4), jour(1, 4), jour(3, 1)]).toEqual(['2027-03-03', '2027-03-03', '2027-02-06', '2027-02-06', '2027-02-05', '2027-02-05']);
+    // La première réponse du jour avait repoussé la carte au 22 janvier : ce n'est pas cette date-là qui compte, mais celle d'avant (le 8).
+    expect(revient([['2027-01-01', 4], ['2027-01-07', 4], ['2027-01-07', 3]])).toBe('2027-01-19');
+  });
+  it('vacances : la date prévue tient, même revue pendant les vacances (où tous les jours comptent)', () => {
+    const avant: Entree[] = [[j('2026-12-14'), 4, 30]]; // 2 jours avant les vacances, 28 après : le 31 janvier
+    expect(isoDe(retour(avant, noel.vacances)!)).toBe('2027-01-31');
+    for (const d of ['2026-12-16', '2026-12-17', '2026-12-28', '2027-01-03', '2027-01-04']) expect([d, apres(d, 3, avant, noel), apres(d, 4, avant, noel)]).toEqual([d, '2027-01-31', '2027-01-31']);
+  });
+  it('réponse déjà donnée avec l\'ancienne règle : elle ne bouge pas, et la même note le même jour ne la réécrit pas', () => {
+    const h: Entree[] = [...fevrier, [j('2027-02-04'), 4, 8]];
+    expect(isoDe(retour(h, [])!)).toBe('2027-02-12');
+    expect(noter(h, j('2027-02-04'), 4, r)).toBe(h);
+  });
+  it('sur des milliers d\'historiques : niveaux 3 et 4 = le plus tardif des deux, niveaux 1 et 2 inchangés, jamais plus de 30 jours de calcul', () => {
+    const v = plages([...VACANCES_PAR_DEFAUT, { debut: '2027-02-15', fin: '2027-02-21' }]);
+    const regles: Regles = { ...r, vacances: v };
+    let g = 7;
+    const hasard = (n: number): number => (g = (g * 48271) % 2147483647) % n;
+    for (let essai = 0; essai < 3000; essai++) {
+      let h: Entree[] = [];
+      let d = j('2026-12-01') + hasard(60);
+      for (let k = 0; k < 6; k++) {
+        const n = (1 + hasard(4)) as Maitrise;
+        const prevue = retour(h, v);
+        const prec = h.at(-1);
+        const calcul = ajouterJours(d, intervalle(n, prec ? Math.min(prec[2], joursEcoules(prec[0], d, v)) : 0, r.intervalles), v);
+        expect(joursAvantRetour(h, d, n, regles)).toBe((n >= 3 ? Math.max(calcul, prevue ?? 0) : calcul) - d);
+        h = noter(h, d, n, regles);
+        expect(retour(h, v)).toBe(n >= 3 ? Math.max(calcul, prevue ?? 0) : calcul);
+        d += 1 + hasard(12);
+      }
+    }
+  });
+});
+
 describe('plusieurs fois le même jour : la moins bonne note compte', () => {
   it('dans les deux sens, une seule entrée par jour', () => {
     expect(suite([['2027-01-12', 1], ['2027-01-12', 4]])).toEqual([[j('2027-01-12'), 1, 1]]);

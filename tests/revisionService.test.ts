@@ -108,6 +108,18 @@ describe('une réponse', () => {
       expect(m.retour('c3')).toBe(attendu);
     }
   });
+  it('chapitre refait en avance : les cartes réussies gardent leur date, les ratées reviennent vite ; annuler remet la date d\'avant', async () => {
+    const m = await monde();
+    await m.base.ecrire([1, 2, 3, 4, 5].map((n) => ({ store: 'niveaux-cartes', put: { id: `c${n}`, h: [[jourDe('2027-01-10')!, 4, 30]] } })));
+    await m.rouvrir();
+    await m.commencer();
+    for (const n of [4, 3, 2, 4] as Maitrise[]) await m.repondre(n);
+    expect(['c1', 'c2', 'c3', 'c4', 'c5'].map(m.retour)).toEqual(['2027-02-09', '2027-02-09', '2027-01-14', '2027-02-09', '2027-02-09']);
+    await m.r.annuler();
+    expect(m.r.historique('c4')).toEqual([[jourDe('2027-01-10')!, 4, 30]]);
+    await m.rouvrir();
+    expect(['c1', 'c2', 'c3', 'c4'].map(m.retour)).toEqual(['2027-02-09', '2027-02-09', '2027-01-14', '2027-02-09']);
+  });
   it('intervalle modifié dans les réglages : les réponses déjà données ne bougent pas', async () => {
     const m = await monde();
     await m.commencer();
@@ -258,6 +270,24 @@ describe('début et fin des séances', () => {
     expect(m.r.enCours(CHAPITRE)!.place).toMatchObject({ numero: 2, total: 4 });
     expect(m.r.enCours({ ...CHAPITRE, p: 2 })!.place).toMatchObject({ numero: 2, total: 2 });
     expect(m.r.enCours({ ...CHAPITRE, p: 1 })).toBeNull();
+  });
+  it('séance sur tout le chapitre arrêtée avant la partie 2, puis reprise : la partie 2 n\'entre dans le paquet du jour qu\'à sa première réponse', async () => {
+    const m = await monde([carteDe('c1'), carteDe('c2'), carteDe('c3'), carteDe('c4', { partie: 2, signe: 'douteuse' }), carteDe('c5', { partie: 2, paquet: 'formules' }), carteDe('c6', { partie: 2 })]);
+    const paquet = () => { const p = m.r.matiere('bca'); return [p.dues.length, p.nouvelles.map((c) => c.id), p.aPart]; };
+    await m.commencer();
+    await m.repondre(4);
+    await m.repondre(4);
+    expect(paquet()).toEqual([0, ['c3'], 3]);
+    await m.rouvrir();
+    await m.repondre(4); // dernière de la partie 1
+    expect(paquet()).toEqual([0, [], 3]);
+    expect(m.carte()).toBe('c4');
+    await m.repondre(4);
+    expect(paquet()).toEqual([0, ['c5', 'c6'], 0]);
+    await m.r.annuler();
+    expect(paquet()).toEqual([0, [], 3]);
+    await m.r.terminer(m.courante().id);
+    expect(paquet()).toEqual([0, [], 3]);
   });
   it('séance de chapitre reprise trois jours plus tard : même place, et la réponse compte pour le jour où je la donne', async () => {
     const m = await monde();

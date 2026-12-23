@@ -29,6 +29,7 @@ export interface DepsGeneration {
   ecrire: (ops: Op[]) => Promise<void>;
   profil: (m: IdMatiere, n: number) => Profil;
   revisee?: (idCarte: string) => boolean; // carte qui a déjà un niveau de maîtrise (étape 10)
+  commencee?: (m: IdMatiere, chapitre: number, partie: number) => boolean; // partie dont une carte a déjà été révisée
   relecture: () => boolean; // fonction facultative (section 13.1)
   peutTravailler: () => boolean;
   modelesChoisis: () => boolean;
@@ -654,6 +655,9 @@ export class Generateur {
     const revisees = parties.filter((c) => this.d.revisee?.(c.id));
     const suites = associer(revisees, nouvelles);
     for (const [nouvelle, ancienne] of suites) ops.push({ store: 'niveaux-cartes', copier: ancienne, sous: nouvelle });
+    // Partie déjà commencée : elle le reste, même si toutes ses cartes repartent de zéro. Une ligne sans aucune réponse le retient sur chacune.
+    const commencees = new Set(parties.map((c) => c.partie).filter((p) => this.d.commencee?.(g.matiere, g.chapitre, p)));
+    for (const c of nouvelles) if (commencees.has(c.partie) && !suites.has(c.id)) ops.push({ store: 'niveaux-cartes', put: { id: c.id, h: [] } });
     await this.maj(id, () => null, ops, (x) => ({
       ...x, manquantes: x.manquantes.filter((y) => manque.has(y.cle)),
       bilans: [...x.bilans, { date: this.d.horloge(), pages: t.pages, cartes: t.cartes, appels: t.appels, ...(t.modeles ? { modeles: t.modeles } : {}), parties: t.parties, ...(t.anciennes ? { remplacees, ...(revisees.length ? { progression: [suites.size, revisees.length] as [number, number] } : {}) } : {}) }],

@@ -357,6 +357,49 @@ test('« Refaire » terminé pendant une séance : la carte retournée s\'en va,
   expect(erreurs).toEqual([]);
 });
 
+test('« Refaire » après une réponse : la carte garde son niveau, et les autres cartes de la partie restent dans le paquet du jour', async ({ page }) => {
+  const { g, erreurs } = await preparer(page, true, true);
+  await aller(page, '#/cours/bca/3');
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
+  await page.locator('[data-nuage]').click(); // ferme le panneau de sauvegarde ouvert par `preparer`
+  await expect(page.locator('[data-panneau-sauvegarde]')).toBeHidden();
+  await page.locator('[data-reviser]').click();
+  await page.waitForTimeout(420);
+  await page.locator('[data-voir-reponse]').click();
+  await page.waitForTimeout(420);
+  await page.locator('[data-niveau="4"]').click();
+  await expect(page.locator('[data-cote="verso"]')).toHaveCount(0);
+  await page.locator('[data-quitter]').click();
+  g.mode = 'relais';
+  await page.getByRole('button', { name: 'Refaire les flashcards' }).click();
+  await page.locator('[data-refaire-oui]').click();
+  const lignes = (): Promise<number[]> => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((ok) => { const r = indexedDB.open('revision-pass-preview'); r.onsuccess = () => ok(r.result); });
+    const lire = (s: string) => new Promise<{ id: string; h: unknown[] }[]>((ok) => { const r = db.transaction(s).objectStore(s).getAll(); r.onsuccess = () => ok(r.result as { id: string; h: unknown[] }[]); });
+    const [cartes, niveaux] = [await lire('flashcards'), await lire('niveaux-cartes')];
+    db.close();
+    return niveaux.filter((n) => cartes.some((c) => c.id === n.id)).map((n) => n.h.length).sort();
+  });
+  await expect.poll(lignes, { timeout: 30_000 }).toEqual([0, 0, 0, 0, 1]);
+  // Sans recharger : une carte refaite accepte tout de suite une réponse.
+  await page.locator('[data-reviser]').click();
+  await page.waitForTimeout(420);
+  await page.locator('[data-voir-reponse]').click();
+  await page.waitForTimeout(420);
+  await page.locator('[data-niveau="3"]').click();
+  await expect.poll(lignes).toEqual([0, 0, 0, 1, 1]);
+  await page.locator('[data-quitter]').click();
+  await recharger(page);
+  // Date simulée hors vacances : le résultat ne dépend pas du jour où ce test est lancé. Deux à revoir, 2 nouvelles (une 3e est cachée par le niveau de détail).
+  await aller(page, '#/reglages/diagnostic');
+  await page.getByLabel('Date à simuler').fill('2030-01-10');
+  await expect(page.locator('[data-simulation-matiere="bca"] td').nth(1)).toHaveText('2');
+  await expect(page.locator('[data-simulation-matiere="bca"] td').nth(2)).toHaveText('2');
+  await expect(page.locator('[data-simulation-matiere="bca"] td').nth(3)).toHaveText('0');
+  expect(erreurs).toEqual([]);
+});
+
 test('« Refaire les flashcards » : confirmation, anciennes cartes en place jusqu\'à la fin puis dans la corbeille, carte modifiée gardée', async ({ page }, info) => {
   const { g, erreurs } = await preparer(page);
   await aller(page, '#/cours/bca/3');
