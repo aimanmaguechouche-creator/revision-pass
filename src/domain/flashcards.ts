@@ -74,7 +74,7 @@ export interface Formule { nom: string; latex: string; formulaire: boolean; etoi
 export interface LecturePage { lignes: { texte: string; etoiles: number; retire: boolean }[] | null; formules: Formule[] | null }
 export type Appels = Record<Niveau, number>; // envoyés, réussis ou non
 export type ParModele = Record<string, { reussis: number; rates: number }>;
-export interface Bilan { date: number; pages: number; cartes: number; appels: Appels; modeles?: ParModele; parties: number[]; remplacees?: number } // modeles : absent des bilans d'avant le 22/12/2026
+export interface Bilan { date: number; pages: number; cartes: number; appels: Appels; modeles?: ParModele; parties: number[]; remplacees?: number; progression?: [gardee: number, revisees: number] } // modeles : absent des bilans d'avant le 22/12/2026
 export interface NotionManquante { cle: string; texte: string; etoiles: number; page: number; lot: Lot }
 export type EtapeTravail = 'cartes' | 'ciblee' | 'relecture';
 export interface Travail {
@@ -292,6 +292,39 @@ const jaccard = (a: string, b: string): number => { const [x, y] = [new Set(mots
 export const memeRecto = (a: string, b: string): boolean => cleTexte(a) === cleTexte(b);
 export const seRessemblent = (a: Pick<Carte, 'recto' | 'verso'>, b: Pick<Carte, 'recto' | 'verso'>): boolean =>
   jaccard(a.recto, b.recto) >= 0.7 && (cleTexte(a.verso) === cleTexte(b.verso) || jaccard(a.verso, b.verso) >= 0.7);
+
+// « Refaire les flashcards » : la progression d'une ancienne carte passe à la nouvelle seulement si la question ET la réponse sont presque les
+// mêmes (décision du 23/12/2026). Mêmes nombres, signes, négations et formules ; un mot important peut être ajouté ou retiré, jamais remplacé
+// par un autre (« augmente » n'est pas « diminue », « vitamine C » n'est pas « vitamine D »). Dans le doute : non, la carte repart de zéro.
+const PETITS_MOTS = new Set('le la les un une des du de au aux en dans par pour sur ce cet cette ces est sont et qui que quel quelle quels quelles quoi comment donner donne citer cite nommer nomme definir definis son sa ses leur leurs il elle ils elles on'.split(' '));
+const NEGATION = /^(?:non|pas|sans|jamais|aucune?|sauf|ni|hors|excepte|plus|moins)$/;
+const SIGNE = /\d+(?:[.,]\d+)?|[+=<>≤≥≠→←↔↑↓±×÷%‰−]/gu;
+function empreinteTexte(t: string): { mots: Set<string>; exact: string } {
+  const morceaux = morceauxLatex(t);
+  const texte = morceaux.filter((m) => !m.formule).map((m) => m.t).join(' ').replace(/(^|[^\p{L}\p{N}])(?:[ldscnjmt]|qu)['’]/giu, '$1 ');
+  const tous = mots(texte).filter((m) => !/^\d+$/.test(m));
+  const formules = morceaux.filter((m) => m.formule).map((m) => m.t.replace(/\s+/g, ''));
+  return {
+    mots: new Set(tous.filter((m) => !PETITS_MOTS.has(m) && !NEGATION.test(m)).map((m) => (m.length > 3 ? m.replace(/(?:es|s|x|e)$/, '') : m))),
+    exact: JSON.stringify([texte.normalize('NFKC').match(SIGNE) ?? [], tous.filter((m) => NEGATION.test(m)), formules].map((l) => [...l].sort())),
+  };
+}
+const presqueMeme = (a: string, b: string): number => {
+  const [x, y] = [empreinteTexte(a), empreinteTexte(b)];
+  if (x.exact !== y.exact) return 0;
+  const communs = [...x.mots].filter((m) => y.mots.has(m)).length;
+  const tous = x.mots.size + y.mots.size - communs;
+  if (!tous) return 1; // seulement des nombres ou des formules, les mêmes
+  return communs === x.mots.size || communs === y.mots.size ? communs / tous : 0;
+};
+export function associer(anciennes: Carte[], nouvelles: Carte[]): Map<string, string> {
+  const paires = nouvelles.flatMap((n) => anciennes.map((a) => ({ n: n.id, a: a.id, r: presqueMeme(a.recto, n.recto), v: presqueMeme(a.verso, n.verso) })))
+    .filter((p) => p.r >= 0.75 && p.v >= 0.75).sort((x, y) => y.r + y.v - x.r - x.v);
+  const r = new Map<string, string>(); // nouvelle → ancienne ; une ancienne ne sert qu'à une nouvelle
+  const prises = new Set<string>();
+  for (const p of paires) if (!r.has(p.n) && !prises.has(p.a)) { r.set(p.n, p.a); prises.add(p.a); }
+  return r;
+}
 
 export interface Contexte {
   matiere: IdMatiere; chapitre: number; lot: Lot; md5: string | null; pages: PagePreparee[]; formules: Formule[];

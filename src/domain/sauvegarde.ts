@@ -127,11 +127,11 @@ export function referencesOrphelines(t: Tables): { magasin: string; id: unknown;
   const corbeille = new Set((t.corbeille ?? []).map((c) => c.idOrigine));
   const q = idsDe(t.questions), f = idsDe(t.flashcards), l = idsDe(t.lignes);
   const sorties: { magasin: string; id: unknown; vers: string }[] = [];
-  const verifier = (magasin: string, champ: string, cible: Set<unknown>, vers: string): void => {
-    for (const x of t[magasin] ?? []) if (x[champ] !== undefined && !cible.has(x[champ]) && !corbeille.has(x[champ])) sorties.push({ magasin, id: x.id, vers });
+  const verifier = (magasin: string, champ: string, cible: Set<unknown>, vers: string, sinon?: string): void => {
+    for (const x of t[magasin] ?? []) { const v = x[champ] ?? (sinon ? x[sinon] : undefined); if (v !== undefined && !cible.has(v) && !corbeille.has(v)) sorties.push({ magasin, id: x.id, vers }); }
   };
   verifier('reponses', 'question', q, 'questions');
-  verifier('niveaux-cartes', 'carte', f, 'flashcards');
+  verifier('niveaux-cartes', 'carte', f, 'flashcards', 'id'); // l'identifiant d'une ligne est celui de sa carte
   verifier('jours', 'ligne', l, 'lignes');
   return sorties;
 }
@@ -335,7 +335,7 @@ export const nomCopieAffiche = (nom: string): string => nom.replace(/\b(\d{2})h(
 // Ce que contient une sauvegarde, en français correct : « 1 réglage », « 2 réglages » (0 et 1 : singulier).
 const NOMS_COMPTES: Record<string, [string, string]> = {
   questions: ['question', 'questions'], flashcards: ['flashcard', 'flashcards'], generations: ['chapitre avec flashcards', 'chapitres avec flashcards'], 'images-ajoutees': ['image ajoutée', 'images ajoutées'], traits: ['trait', 'traits'],
-  lignes: ['ligne du tableau de suivi', 'lignes du tableau de suivi'], jours: ['J', 'J'], reponses: ['réponse', 'réponses'], 'niveaux-cartes': ['niveau de carte', 'niveaux de cartes'],
+  lignes: ['ligne du tableau de suivi', 'lignes du tableau de suivi'], jours: ['J', 'J'], reponses: ['réponse', 'réponses'], 'niveaux-cartes': ['niveau de carte', 'niveaux de cartes'], seances: ['séance de flashcards', 'séances de flashcards'],
   reglages: ['réglage', 'réglages'], corbeille: ['élément dans la corbeille', 'éléments dans la corbeille'], inconnus: ['donnée d\'une version plus récente', 'données d\'une version plus récente'],
 };
 export function texteComptes(comptes: Record<string, number>): string {

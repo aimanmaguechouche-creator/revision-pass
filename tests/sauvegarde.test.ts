@@ -1211,7 +1211,7 @@ describe('jeu de données d\'avril (section 12 bis)', () => {
     const b = m.contexte('B');
     await b.sauv.demarrer();
     await b.sauv.restaurerProposition();
-    for (const s of ['questions', 'flashcards', 'reponses', 'niveaux-cartes', 'jours', 'lignes', 'traits', 'fichiers-drive']) expect((await ids(b, s)).length, s).toBe(tables[s]!.length);
+    for (const s of ['questions', 'flashcards', 'reponses', 'niveaux-cartes', 'seances', 'jours', 'lignes', 'traits', 'fichiers-drive']) expect((await ids(b, s)).length, s).toBe(tables[s]!.length);
   }, 120_000);
 });
 
