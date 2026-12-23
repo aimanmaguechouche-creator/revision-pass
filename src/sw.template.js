@@ -26,7 +26,8 @@ async function versionActiveCassee() {
 
 // Lecteur de PDF (pdf.js, ses polices…) : jamais téléchargé d'office, mais une mise à jour ne le retire pas à un appareil qui s'en est servi,
 // sinon mes fiches ne s'ouvrent plus hors connexion (audit complémentaire, n° 2). Mêmes programmes que l'ancienne version : simple recopie, sans
-// réseau. Programmes différents : téléchargés, avec les données déjà utilisées. Une coupure lève une erreur, un fichier qui n'existe plus est sauté.
+// réseau. Programmes différents : téléchargés, avec les données déjà utilisées. Une coupure ou un serveur surchargé lève une erreur, une donnée
+// qui n'existe plus est sautée.
 async function reprendreLecteur(cache, telecharger) {
   const manquants = new Set();
   for (const nom of await caches.keys()) {
@@ -44,6 +45,7 @@ async function reprendreLecteur(cache, telecharger) {
     if (await cache.match(u)) continue;
     const r = await fetch(frais(u));
     if (r.ok) await cache.put(u, r);
+    else if (r.status !== 404 || LECTEUR.includes(u)) throw new Error(`lecteur de PDF pas encore disponible (${r.status}) : ${u}`);
   }
 }
 
@@ -68,16 +70,15 @@ self.addEventListener('install', (event) => {
           /* sera repris à la prochaine ouverture */
         }
       }
-      const cassee = await versionActiveCassee();
       try {
         await reprendreLecteur(cache, true);
       } catch (e) {
-        if (!cassee) throw e; // coupé en route : l'ancienne version reste entière, la mise à jour sera retentée
+        if (!(await versionActiveCassee())) throw e; // coupé en route : l'ancienne version reste entière, la mise à jour sera retentée
       }
       // Pas de skipWaiting automatique : la nouvelle version n'est activée que par le bandeau « Nouvelle version disponible ».
       // Sauf si la version active ne peut plus s'ouvrir (bandeau impossible à toucher) : la réparation s'active d'elle-même.
       // Les données (base de l'iPad, stockage local) ne sont jamais touchées : seuls les caches de programmes changent.
-      if (cassee) await self.skipWaiting();
+      if (await versionActiveCassee()) await self.skipWaiting();
     })(),
   );
 });

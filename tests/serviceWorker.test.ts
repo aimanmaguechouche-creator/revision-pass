@@ -16,6 +16,7 @@ class Monde {
   skipWaiting = 0;
   demandes: string[] = []; // tout ce qui part vers le réseau
   coupe: ((url: string) => boolean) | null = null; // réseau coupé pour ces adresses
+  surcharge: ((url: string) => boolean) | null = null; // le serveur répond 503 pour ces adresses
   publier(fichiers: Record<string, string>): void {
     this.serveur = new Map(Object.entries(fichiers).map(([u, t]) => [abs(u), t]));
   }
@@ -43,6 +44,7 @@ function serviceWorker(m: Monde, build: string, essentiel: string[], mode: 'stab
     if (copie === undefined) {
       m.demandes.push(req.url);
       if (m.coupe?.(req.url)) throw new TypeError('réseau coupé');
+      if (m.surcharge?.(req.url)) return new Response('503', { status: 503 });
     }
     const texte = copie ?? m.serveur.get(req.url);
     if (texte === undefined) return new Response('404', { status: 404 });
@@ -216,6 +218,21 @@ describe('service worker : le lecteur de PDF survit à une mise à jour', () => 
     await publier(m, 'B', L2).installer();
     await b.activer();
     expect(garde(m, 'B')).toEqual(tous(L2));
+  });
+
+  for (const [quoi, preparer] of [
+    ['serveur surchargé (503) sur un programme', (m: Monde) => { m.surcharge = (u) => u.endsWith('.mjs'); }],
+    ['serveur surchargé (503) sur une police', (m: Monde) => { m.surcharge = (u) => u.endsWith('.pfb'); }],
+    ['programme absent (publication à moitié faite)', (m: Monde) => { m.serveur.delete(abs(L2[1]!)); }],
+  ] as const) it(`${quoi} : mise à jour refusée, l'ancienne version reste entière`, async () => {
+    const m = new Monde();
+    await versionA(m);
+    const avant = new Map(m.caches.get('pass-preview-A'));
+    const b = publier(m, 'B', L2);
+    preparer(m);
+    await expect(b.installer()).rejects.toThrow('lecteur de PDF');
+    expect(m.caches.get('pass-preview-A')).toEqual(avant);
+    expect(m.skipWaiting).toBe(0);
   });
 
   it('donnée qui n\'existe plus dans le nouveau pdf.js : sautée, la mise à jour se fait quand même', async () => {
