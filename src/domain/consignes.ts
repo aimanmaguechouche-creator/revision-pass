@@ -126,7 +126,7 @@ const consigneNombre = (pages: number): string => {
 export const consigneCartes = (profil: keyof typeof PAQUETS_CONSIGNE, pages: number | null): string => [
   'Tu écris des flashcards de révision à partir d\'une fiche de cours de PASS. Utilise UNIQUEMENT ce qui est écrit dans les pages données : n\'ajoute aucune connaissance extérieure.',
   '',
-  'Couverture : toutes les notions utiles des pages, détails compris. N\'en laisse aucune de côté.',
+  'Quelles cartes : seulement ce qui vaut la peine d\'être révisé plusieurs fois et peut servir à répondre à un QCM du concours. Pas une carte par phrase : ne fais rien d\'un détail secondaire, ni de ce qui est déjà compris dans une autre carte.',
   ...(pages ? [consigneNombre(pages)] : []),
   '',
   'Une carte = une idée. Plusieurs idées = plusieurs cartes, même si elles portent sur le même sujet ou se suivent dans la fiche.',
@@ -138,7 +138,7 @@ export const consigneCartes = (profil: keyof typeof PAQUETS_CONSIGNE, pages: num
   'Niveau de détail (« detail ») de chaque carte :',
   '- 1, l\'essentiel : la charpente du chapitre, sans laquelle il est incompréhensible (définitions centrales, mécanismes principaux, grandes classifications). Test : la notion figurerait dans un résumé d\'une demi-page.',
   '- 2, intermédiaire : ce qui précise l\'essentiel et qu\'une question de concours courante demande (acteurs, propriétés, conditions, différences entre deux notions).',
-  '- 3, détail : le chapitre se comprend sans (exemples, valeurs isolées, noms secondaires, exceptions, cas particuliers, précisions).',
+  '- 3, détail : le chapitre se comprend sans, mais un QCM du concours peut le demander (valeurs, exceptions, cas particuliers, noms moins connus).',
   'Trie pour de bon, en comparant les cartes entre elles : si tu hésites entre deux niveaux, prends le moins important (le chiffre le plus grand). Si presque toutes les cartes ont le même niveau, le tri est raté : refais-le.',
   '',
   'Étoiles : une marque « ⟦N12 ✪✪⟧ » suit une notion déjà tombée au concours. CHAQUE marque a sa carte, sans aucune exception, et la carte porte sur ce qui précède la marque (aide-toi du titre du tableau et de la ligne). Mets le numéro (12) dans « notions » de la carte qui la couvre. Une carte ne couvre plusieurs marques que si elles disent la même chose ou sont les éléments d\'une même liste : mets alors tous leurs numéros. Sinon, une carte par marque.',

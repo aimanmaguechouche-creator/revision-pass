@@ -222,6 +222,13 @@ it('consignes : réponse au strict nécessaire avec un bon et un mauvais exemple
   expect(consigneCartes('cours', 9)).toMatch(/Plusieurs idées = plusieurs cartes/);
   expect(CONSIGNE_RELECTURE).toMatch(/garde les deux cartes/);
 });
+// Décisions de l'utilisateur du 23/12/2026.
+it('consigne : une carte vaut la peine d\'être révisée et peut servir à un QCM ; ni une carte par phrase, ni un détail secondaire', () => {
+  const t = consigneCartes('cours', 9);
+  expect(t).toMatch(/vaut la peine d'être révisé plusieurs fois et peut servir à répondre à un QCM du concours/);
+  expect(t).toMatch(/Pas une carte par phrase[^\n]*détail secondaire[^\n]*déjà compris dans une autre carte/);
+  expect(t).not.toMatch(/toutes les notions utiles|détails compris|N'en laisse aucune/);
+});
 it('une relecture pour 100 cartes au plus', () => {
   expect([0, 1, 65, 100, 101, 200, 250].map(nbRelectures)).toEqual([1, 1, 1, 1, 2, 2, 3]);
 });
