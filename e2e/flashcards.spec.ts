@@ -23,8 +23,9 @@ function repondre(g: Gemini, corps: { contents: { parts: { text?: string }[] }[]
   const genre = texte.includes('=== CARTES À RELIRE') ? 'relecture' : ciblee ? 'ciblee' : 'cartes';
   g.appels.push({ genre, texte });
   if (genre === 'relecture') {
-    const l = JSON.parse(/=== CARTES À RELIRE ===\n(.*)/.exec(texte)![1]!) as { id: string }[];
-    return { cartes: l.map((c, i) => ({ id: c.id, avis: i === 1 ? 'douteuse' : 'bonne', recto: '', verso: '', raison: i === 1 ? 'question trop vague' : '', doublonDe: '' })) };
+    const l = JSON.parse(/=== CARTES À RELIRE ===\n(.*)/.exec(texte)![1]!) as { id: string; etoiles: number }[];
+    const vague = l.filter((c) => c.etoiles)[1]?.id; // la deuxième carte à étoiles, toujours montrée (les cartes arrivent dans l'ordre des pages)
+    return { cartes: l.map((c) => ({ id: c.id, avis: c.id === vague ? 'douteuse' : 'bonne', recto: '', verso: '', raison: c.id === vague ? 'question trop vague' : '', doublonDe: '' })) };
   }
   const nums = ciblee ? [...texte.split('=== CARTES DÉJÀ')[1]!.matchAll(/N(\d+) \(/g)].map((x) => Number(x[1])) : [...texte.matchAll(/⟦N(\d+) /g)].map((x) => Number(x[1]));
   const cartes = nums.filter((n) => ciblee || n !== nums.at(-1)).map((n) => {
