@@ -40,6 +40,8 @@ export class ErreurEdition extends Error {
   }
 }
 
+// Faux : trop tard, l'essai ne part pas (appareil endormi en plein envoi : un autre a pu écrire depuis, voir `envoyerSerie`).
+export type ATemps = () => boolean;
 interface Recu { statut: number; entetes: Headers; octets: Uint8Array }
 // Corps de la réponse, morceau par morceau ; `vivant` à chaque morceau reçu : un gros PDF en Wi-Fi lent n'est coupé que s'il n'avance plus.
 async function lireCorps(r: Response, vivant: () => void): Promise<Uint8Array> {
@@ -77,9 +79,10 @@ export class ClientDrive {
 
   // Un appel : réessais après une panne passagère, jamais après un refus. Le jeton va dans l'en-tête, jamais dans l'adresse.
   // `delai` : temps maximal sans rien recevoir, de l'envoi jusqu'à la fin de la lecture de la réponse.
-  private async appel(url: string, init: RequestInit & { delai?: number; essais?: number } = {}): Promise<Recu> {
-    const { delai = DELAI_PETIT_MS, essais = ESSAIS, ...reste } = init;
+  private async appel(url: string, init: RequestInit & { delai?: number; essais?: number; aTemps?: ATemps } = {}): Promise<Recu> {
+    const { delai = DELAI_PETIT_MS, essais = ESSAIS, aTemps, ...reste } = init;
     for (let essai = 0; ; essai++) {
+      if (aTemps && !aTemps()) throw new ErreurGoogle('passagere', 0, 'Envoi resté trop longtemps en route : il sera refait après une nouvelle lecture du Drive.');
       const jeton = this.d.jeton();
       if (!jeton) throw new ErreurGoogle('session', 401, 'Pas de session Google utilisable.');
       const ctl = new AbortController();
@@ -105,7 +108,7 @@ export class ClientDrive {
       await this.d.dormir(attenteAvantEssai(essai));
     }
   }
-  private async json<T>(url: string, init?: RequestInit & { delai?: number; essais?: number }): Promise<T> {
+  private async json<T>(url: string, init?: RequestInit & { delai?: number; essais?: number; aTemps?: ATemps }): Promise<T> {
     return enJson<T>(await this.appel(url, init));
   }
 
@@ -158,10 +161,10 @@ export class ClientDrive {
     const corps = { name: nom, mimeType: MIME_DOSSIER, appProperties: versProprietes(props), ...(parent ? { parents: [parent] } : {}) };
     return this.creer(nom, parent, props, () => this.json<BrutDrive>(`${API}/files?${new URLSearchParams({ fields: CHAMPS, supportsAllDrives: 'true' })}`, { method: 'POST', essais: 1, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }));
   }
-  async majProprietes(id: string, props: Proprietes, nom?: string): Promise<MetaDrive> {
+  async majProprietes(id: string, props: Proprietes, aTemps?: ATemps): Promise<MetaDrive> {
     await this.verifier(id);
-    const corps = { appProperties: versProprietes(props), ...(nom ? { name: nom } : {}) };
-    return convertir(await this.json<BrutDrive>(`${API}/files/${encodeURIComponent(id)}?${new URLSearchParams({ fields: CHAMPS, supportsAllDrives: 'true' })}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }));
+    const corps = { appProperties: versProprietes(props) };
+    return convertir(await this.json<BrutDrive>(`${API}/files/${encodeURIComponent(id)}?${new URLSearchParams({ fields: CHAMPS, supportsAllDrives: 'true' })}`, { method: 'PATCH', aTemps, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }));
   }
   async mettreALaCorbeille(id: string, corbeille: boolean): Promise<void> {
     await this.verifier(id);
@@ -176,7 +179,7 @@ export class ClientDrive {
   }
 
   // Envoi : crée le fichier (id absent) ou REMPLACE le même fichier par son identifiant (jamais de doublon).
-  async envoyer(o: { id?: string | null; nom: string; parent: string | null; octets: Uint8Array; props: Proprietes; mime?: string }): Promise<MetaDrive> {
+  async envoyer(o: { id?: string | null; nom: string; parent: string | null; octets: Uint8Array; props: Proprietes; mime?: string; aTemps?: ATemps }): Promise<MetaDrive> {
     const mime = o.mime ?? 'application/gzip';
     if (o.id) await this.verifier(o.id);
     const meta = { name: o.nom, appProperties: versProprietes(o.props), ...(!o.id && o.parent ? { parents: [o.parent] } : {}) };
@@ -189,17 +192,17 @@ export class ClientDrive {
       const fin = new TextEncoder().encode(`\r\n--${limite}--`);
       const corps = new Uint8Array(debut.length + o.octets.length + fin.length);
       corps.set(debut); corps.set(o.octets, debut.length); corps.set(fin, debut.length + o.octets.length);
-      const envoi = (essais: number): Promise<BrutDrive> => this.json<BrutDrive>(`${chemin}?${new URLSearchParams({ uploadType: 'multipart' })}&${champs}`, { method: methode, essais, headers: { 'Content-Type': `multipart/related; boundary=${limite}` }, body: corps as BodyInit });
+      const envoi = (essais: number): Promise<BrutDrive> => this.json<BrutDrive>(`${chemin}?${new URLSearchParams({ uploadType: 'multipart' })}&${champs}`, { method: methode, essais, aTemps: o.aTemps, headers: { 'Content-Type': `multipart/related; boundary=${limite}` }, body: corps as BodyInit });
       return o.id ? convertir(await envoi(ESSAIS)) : this.creer(o.nom, o.parent, o.props, () => envoi(1));
     }
-    const envoi = (): Promise<BrutDrive> => this.envoyerParMorceaux(chemin, methode, champs, meta, o.octets, mime);
+    const envoi = (): Promise<BrutDrive> => this.envoyerParMorceaux(chemin, methode, champs, meta, o.octets, mime, o.aTemps);
     return o.id ? convertir(await envoi()) : this.creer(o.nom, o.parent, o.props, envoi, 1); // il reprend déjà lui-même où il s'était arrêté
   }
 
   // Envoi par morceaux : reprend où il s'était arrêté après une coupure (Drive dit combien d'octets il a reçus).
-  private async envoyerParMorceaux(chemin: string, methode: string, champs: URLSearchParams, meta: object, octets: Uint8Array, mime: string): Promise<BrutDrive> {
+  private async envoyerParMorceaux(chemin: string, methode: string, champs: URLSearchParams, meta: object, octets: Uint8Array, mime: string, aTemps?: ATemps): Promise<BrutDrive> {
     const debut = await this.appel(`${chemin}?${new URLSearchParams({ uploadType: 'resumable' })}&${champs}`, {
-      method: methode, headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(octets.length) }, body: JSON.stringify(meta),
+      method: methode, aTemps, headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(octets.length) }, body: JSON.stringify(meta),
     });
     const session = debut.entetes.get('Location');
     if (!session) throw new ErreurGoogle('definitive', 200, 'Google n\'a pas ouvert l\'envoi par morceaux.');
@@ -208,7 +211,7 @@ export class ClientDrive {
     while (envoye < octets.length) {
       const fin = Math.min(envoye + TAILLE_MORCEAU, octets.length);
       try {
-        const r = await this.appel(session, { method: 'PUT', delai: DELAI_MORCEAU_MS, essais: 1, // jamais deux fois le même morceau à l'aveugle : après une coupure on demande à Drive où il en est
+        const r = await this.appel(session, { method: 'PUT', delai: DELAI_MORCEAU_MS, essais: 1, aTemps, // jamais deux fois le même morceau à l'aveugle : après une coupure on demande à Drive où il en est
            headers: { 'Content-Range': `bytes ${envoye}-${fin - 1}/${octets.length}`, 'Content-Type': mime }, body: octets.slice(envoye, fin) as BodyInit });
         if (r.statut === 308) { envoye = fin; continue; }
         return enJson<BrutDrive>(r);

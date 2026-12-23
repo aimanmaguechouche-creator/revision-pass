@@ -18,7 +18,7 @@ export class ErreurSauvegarde extends Error {
     super(message);
   }
 }
-import { ClientDrive, echapper, ErreurEdition, MIME_DOSSIER, type MetaDrive } from './driveSauvegarde';
+import { ClientDrive, echapper, ErreurEdition, MIME_DOSSIER, type ATemps, type MetaDrive } from './driveSauvegarde';
 import { ErreurGoogle } from './drive';
 
 export type Phase = 'demarrage' | 'attente-connexion' | 'recherche' | 'recherche-echec' | 'question-premiere' | 'proposition' | 'conflit' | 'attente-serie' | 'pret' | 'lecture-seule';
@@ -62,6 +62,11 @@ interface Trouve {
 
 // Drive plein : minutes avant le nouvel essai automatique, puis toutes les heures (audit du 22/12/2026, n° 15).
 const PLEIN_MIN = [5, 15, 30, 60];
+// Envoi incomplet d'un autre appareil (audit du 23/12/2026, n° 1). Celui qui envoie ne lance plus aucun essai avec le même numéro 5 min après le
+// début du dernier fichier arrivé ; un essai dure moins de 3 min. L'autre attend 10 min sans aucun changement : plus rien ne peut alors arriver
+// sous ce numéro, et sa série peut être lue telle quelle.
+const ESSAI_MAX_MS = 5 * 60_000;
+const SERIE_ABANDONNEE_MS = 10 * 60_000;
 // Pour reconnaître une version du Drive déjà copiée.
 const signature = (t: Trouve): string => FICHIERS.map((f) => { const x = t.courants.choisis[f]; return `${x?.id}/${x?.props?.rev}/${x?.props?.ctx}`; }).join(' ');
 
@@ -236,7 +241,7 @@ export class Sauvegarde {
       await this.rafraichirMeta();
       const snap = await this.d.base.instantane();
       this.revDecision = snap.meta.revisionLocale;
-      const decision = this.decision(trouve, snap.tables, snap.meta);
+      const decision = await this.decision(trouve, snap.tables, snap.meta);
       await this.appliquerDecision(decision, trouve);
     } catch (e) {
       this.gererErreur(e, 'ouverture');
@@ -248,17 +253,19 @@ export class Sauvegarde {
     }
   }
 
-  private attentesSerie = 0; // lectures de suite qui ont trouvé la même série incomplète d'un autre contexte
-  private serieAttendue = ''; // elle avance encore : l'autre appareil envoie lentement, il n'a pas disparu, et le compte repart de zéro
-  private decision(t: Trouve, tables: Tables, m: Meta): Decision {
-    // Un envoi coupé d'un contexte disparu (Safari a tout effacé) ne bloque pas pour toujours : après quelques essais, la série
-    // coupée est lue telle quelle (contenu ou traits plus récents que la progression : sans danger, section 2.3), sauf si une
-    // restauration a été coupée (marque `rst`), où seules les fichiers de la même restauration sont cohérents.
-    if (signature(t) !== this.serieAttendue) { this.serieAttendue = signature(t); this.attentesSerie = 0; }
-    const abandonnee = this.attentesSerie >= 3 && FICHIERS.every((f) => !t.courants.choisis[f]?.props?.rst);
-    const dec = this.decisionBrute(t, tables, m, abandonnee);
-    this.attentesSerie = dec === 'attendre-serie' ? this.attentesSerie + 1 : 0;
-    return dec;
+  private async decision(t: Trouve, tables: Tables, m: Meta): Promise<Decision> {
+    // Un envoi coupé d'un contexte disparu (Safari a tout effacé) ne bloque pas pour toujours : sans aucun changement pendant dix minutes, la
+    // série coupée est lue telle quelle (contenu ou traits plus récents que la progression : sans danger, section 2.3), sauf si une
+    // restauration a été coupée (marque `rst`), où seuls les fichiers de la même restauration sont cohérents. L'heure est gardée dans la
+    // base : fermer l'app ne fait pas repartir l'attente de zéro.
+    let abandonnee = false;
+    if (t.serie.presents && !t.serie.complete && t.serie.contexteDeLaRevMax !== m.ctx) {
+      const maintenant = this.d.horloge();
+      const vue = m.serieVue;
+      if (vue?.signature !== signature(t) || vue.depuis > maintenant) await this.d.base.ecrireMeta({ serieVue: { signature: signature(t), depuis: maintenant } });
+      else abandonnee = maintenant - vue.depuis >= SERIE_ABANDONNEE_MS && FICHIERS.every((f) => !t.courants.choisis[f]?.props?.rst);
+    }
+    return this.decisionBrute(t, tables, m, abandonnee);
   }
   private decisionBrute(t: Trouve, tables: Tables, m: Meta, abandonnee: boolean): Decision {
     return decider({
@@ -732,7 +739,7 @@ export class Sauvegarde {
       const trouve = await this.chercher(false);
       m = await this.rafraichirMeta();
       const snap0 = await this.d.base.instantane();
-      const dec = this.decision(trouve, snap0.tables, m);
+      const dec = await this.decision(trouve, snap0.tables, m);
       if (dec === 'conflit') { await this.signalerConflit(trouve); return; }
       if (dec === 'mettre-a-jour') { await this.appliquerDepuisDrive(await this.lireSauvegardeDrive(trouve), trouve, snap0.meta.revisionLocale); reussi = false; return; }
       if (dec === 'attendre-serie') { this.message = 'Une autre copie du site est en train de mettre la sauvegarde à jour.'; this.erreurReseau = true; this.planifierRelance(); return; }
@@ -807,18 +814,18 @@ export class Sauvegarde {
     if (recu.md5) return recu.md5.toLowerCase() === md5Hex(octets);
     return recu.taille === octets.length;
   }
-  private async envoyerUnFichier(f: FichierSauvegarde, octets: Uint8Array, props: Proprietes, parent: string, ids: Meta['idsDrive']): Promise<MetaDrive> {
+  private async envoyerUnFichier(f: FichierSauvegarde, octets: Uint8Array, props: Proprietes, parent: string, ids: Meta['idsDrive'], aTemps: ATemps): Promise<MetaDrive> {
     for (let essai = 0; essai < 3; essai++) {
       let id: string | null = ids[f] ?? null;
       let recu: MetaDrive;
       try {
-        recu = await this.d.drive.envoyer({ id, nom: this.d.espace.nomFichier(f), parent, octets, props });
+        recu = await this.d.drive.envoyer({ id, nom: this.d.espace.nomFichier(f), parent, octets, props, aTemps });
       } catch (e) {
         // Fichier créé par un ancien projet Google (modification refusée) ou disparu : on en crée un nouveau à côté, sans effacer l'ancien.
         if (id && e instanceof ErreurGoogle && e.classe === 'definitive' && (e.statut === 403 || e.statut === 404) && !(e as { plein?: boolean }).plein) {
           this.ponctuelles.set(`ecriture-${f}`, `Le fichier de sauvegarde « ${f} » n'a pas pu être modifié (créé par une ancienne connexion ?) : un nouveau fichier a été créé à côté, l'ancien reste intact.`);
           id = null;
-          recu = await this.d.drive.envoyer({ id: null, nom: this.d.espace.nomFichier(f), parent, octets, props });
+          recu = await this.d.drive.envoyer({ id: null, nom: this.d.espace.nomFichier(f), parent, octets, props, aTemps });
         } else throw e;
       }
       ids[f] = recu.id;
@@ -841,18 +848,23 @@ export class Sauvegarde {
     const imagesEnvoyees = new Set(meta.imagesEnvoyees);
     await this.envoyerImages(tables['images-ajoutees'] ?? [], imagesEnvoyees, ids, parent);
     const choisis = t.courants.choisis;
+    // iPad endormi en plein envoi : au réveil, l'autre appareil a pu lire le début de la série, ou envoyer la sienne. Un essai trop tardif ne part
+    // donc pas : l'envoi suivant relit d'abord le Drive.
+    let repere = this.d.horloge();
+    let essai = repere;
+    const aTemps: ATemps = () => { const h = this.d.horloge(); if (h - repere > ESSAI_MAX_MS) return false; essai = h; return true; };
     for (const f of o.seulement ?? FICHIERS) {
       const version = f === 'contenu' ? meta.versionContenu : f === 'traits' ? meta.versionTraits : 0;
       const envoyee = f === 'contenu' ? meta.contenuEnvoye : f === 'traits' ? meta.traitsEnvoyes : 0;
       const manque = !ids[f] && !choisis[f];
       if (!ids[f] && choisis[f]) ids[f] = choisis[f]!.id;
       const props = this.proprietes(f, o.rev, { ...(o.rst ? { rst: o.rst } : {}), ...(f === 'progression' ? { cv: meta.versionContenu, tv: meta.versionTraits } : {}) });
-      const complet = async (): Promise<void> => void (await this.envoyerUnFichier(f, await this.octets(await this.enveloppe(f, tables, meta, o.rev, o.rst)), props, parent, ids));
+      const complet = async (): Promise<void> => void (await this.envoyerUnFichier(f, await this.octets(await this.enveloppe(f, tables, meta, o.rev, o.rst)), props, parent, ids, aTemps));
       if (f === 'progression' || version > envoyee || manque || o.rst || (choisis[f]?.props?.fmt ?? FORMAT_ACTUEL) < FORMAT_ACTUEL) {
         await complet();
       } else {
         try {
-          await this.d.drive.majProprietes(ids[f]!, props); // contenu ou traits inchangé : seul son numéro de révision avance
+          await this.d.drive.majProprietes(ids[f]!, props, aTemps); // contenu ou traits inchangé : seul son numéro de révision avance
         } catch (e) {
           if (!(e instanceof ErreurGoogle && e.classe === 'definitive' && (e.statut === 403 || e.statut === 404)) || (e as { plein?: boolean }).plein) throw e;
           delete ids[f]; // fichier d'un ancien projet Google (modification refusée) ou disparu : on en crée un nouveau à côté
@@ -860,6 +872,7 @@ export class Sauvegarde {
           await complet();
         }
       }
+      repere = essai;
       if (f === 'traits') await this.d.base.ecrireMeta({ dernierEnvoiTraits: this.d.horloge() });
     }
     const traites = o.seulement ?? FICHIERS;

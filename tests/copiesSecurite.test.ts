@@ -98,10 +98,11 @@ describe('conflit : l\'écran promet une copie de sécurité des deux versions',
     await agir(x.a, reponse('travailA'));
     return x;
   }
-  const jusquAuConflit = async (c: Contexte): Promise<void> => { for (let k = 0; k < 5 && c.sauv.phase !== 'conflit' && !/pas encore pu être faite/.test(c.sauv.message); k++) await c.sauv.reprendre(); };
+  // Une lecture toutes les 5 minutes : l'autre appareil est tenu pour disparu au bout de 10 minutes sans changement (audit du 23/12/2026, n° 1).
+  const jusquAuConflit = async (m: Monde, c: Contexte): Promise<void> => { for (let k = 0; k < 5 && c.sauv.phase !== 'conflit' && !/pas encore pu être faite/.test(c.sauv.message); k++) { m.ms += 5 * 60_000; await c.sauv.reprendre(); } };
   it('envoi de l\'autre appareil coupé en route : la version du Drive a bien sa copie, et garder cet appareil n\'efface rien pour de bon', async () => {
     const { m, a } = await coupe();
-    await jusquAuConflit(a);
+    await jusquAuConflit(m, a);
     expect(a.sauv.phase).toBe('conflit');
     expect((await securites(a)).map((x) => /Version Drive/.test(x)).sort()).toEqual([false, true]);
     expect(dansUneCopie(m, 'travailB')).toBe(true);
@@ -116,7 +117,7 @@ describe('conflit : l\'écran promet une copie de sécurité des deux versions',
     const { m, a } = await coupe();
     if (panne === 'refus') refuserCopies(m, (nom) => /résolution du conflit/.test(nom));
     else m.drive.avant.push((r) => (r.methode === 'POST' ? 'reseau' : undefined));
-    await jusquAuConflit(a);
+    await jusquAuConflit(m, a);
     expect(a.sauv.phase).not.toBe('conflit');
     expect(a.sauv.message).toMatch(/copie de sécurité n'a pas encore pu être faite.*rien n'est écrasé/);
     expect(await ids(a, 'reponses')).toContain('travailA');
@@ -124,7 +125,7 @@ describe('conflit : l\'écran promet une copie de sécurité des deux versions',
     m.drive.avant = [];
     if (a.sauv.blocage) await a.sauv.reessayer();
     a.sauv.message = '';
-    await jusquAuConflit(a);
+    await jusquAuConflit(m, a);
     expect(a.sauv.phase).toBe('conflit');
     expect(a.sauv.message).toBe('');
     expect(dansUneCopie(m, 'travailB')).toBe(true);
@@ -183,7 +184,7 @@ describe('envoi coupé, lu par l\'autre appareil, puis terminé', () => {
   const quelquePart = async (m: Monde, id: string, ...l: Contexte[]): Promise<boolean> => dansUneCopie(m, id) || surLeDrive(m, id) || (await Promise.all(l.map((c) => ids(c, 'reponses')))).flat().includes(id);
   it('A sans rien en attente : il lit aussi la fin, et l\'a encore après son propre envoi', async () => {
     const { m, a, b } = await coupeAvantLaFin();
-    for (let k = 0; k < 5; k++) await a.sauv.reprendre(); // attend, puis lit ce qui est arrivé
+    for (let k = 0; k < 5; k++) { m.ms += 5 * 60_000; await a.sauv.reprendre(); } // attend, puis lit ce qui est arrivé
     expect(await ids(a, 'flashcards')).toContain('carteB');
     await b.sauv.reprendre(); // B finit son envoi
     expect(surLeDrive(m, 'finB')).toBe(true);
@@ -197,7 +198,8 @@ describe('envoi coupé, lu par l\'autre appareil, puis terminé', () => {
   it('conflit tranché par « garder cet appareil » avant la fin de l\'envoi de B : la fin de B n\'est pas écrasée sans copie', async () => {
     const { m, a, b } = await coupeAvantLaFin();
     await agir(a, reponse('travailA'));
-    for (let k = 0; k < 6 && a.sauv.phase !== 'conflit'; k++) await a.sauv.reprendre();
+    for (let k = 0; k < 6 && a.sauv.phase !== 'conflit'; k++) { m.ms += 5 * 60_000; await a.sauv.reprendre(); }
+    expect(a.sauv.phase).toBe('conflit');
     await a.sauv.resoudreConflit('local');
     await b.sauv.reprendre(); // B finit son envoi avant que A ait envoyé le sien
     await chacunSonTour(a, b);

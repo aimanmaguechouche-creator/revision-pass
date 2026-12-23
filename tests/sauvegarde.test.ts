@@ -1261,7 +1261,7 @@ describe('corrections issues de la relecture de fin d\'étape', () => {
     expect(t.erreurs.some((e) => e.source.includes('autre version'))).toBe(true);
   });
 
-  it('série incomplète d\'un contexte disparu : après quelques essais la sauvegarde est proposée, elle n\'attend pas pour toujours', async () => {
+  it('série incomplète d\'un contexte disparu : après dix minutes sans changement la sauvegarde est proposée, elle n\'attend pas pour toujours', async () => {
     const m = new Monde();
     const { a } = await deux(m);
     await agir(a, [{ store: 'flashcards', put: { id: 'fq', r: 'x', v: 'y' } }]);
@@ -1273,7 +1273,7 @@ describe('corrections issues de la relecture de fin d\'étape', () => {
     const nb = m.drive.journal.length;
     await c.sauv.demarrer();
     expect(c.sauv.phase).toBe('attente-serie');
-    for (let i = 0; i < 4 && c.sauv.phase === 'attente-serie'; i++) await c.sauv.reprendre();
+    for (let i = 0; i < 4 && c.sauv.phase === 'attente-serie'; i++) { m.ms += 5 * 60_000; await c.sauv.reprendre(); }
     expect(c.sauv.phase).toBe('proposition');
     expect(nonGet(m.drive, nb)).toEqual([]);
     await c.sauv.restaurerProposition();

@@ -50,13 +50,14 @@ export interface Meta {
   copieVersionEnAttente: { libelle: string } | null;
   soirs: SuiviSoirs; // tâches du soir (section 6.4) : propre à l'appareil
   derniereVerification: number | null; // dernière vérification complète du Drive suivi
+  serieVue: { signature: string; depuis: number } | null; // envoi incomplet d'un autre appareil, vu sans aucun changement depuis cette heure
 }
 const nouveauCtx = (): string => crypto.randomUUID().slice(0, 8);
 export const metaParDefaut = (): Meta => ({
   revisionLocale: 0, revisionEnvoyee: 0, versionContenu: 0, versionTraits: 0, contenuEnvoye: 0, traitsEnvoyes: 0, formatDonnees: FORMAT_ACTUEL,
   ctx: nouveauCtx(), derniereVersionVue: null, premiereConfirmee: false, restaurationEnCours: null, comptesDernierDrive: null, idsDrive: {},
   derniereSauvegarde: null, dernierEnvoiTraits: 0, alertesVues: [], imagesEnvoyees: [], misDeCote: [], dernierOp: null, copieVersionEnAttente: null,
-  soirs: suiviParDefaut(), derniereVerification: null,
+  soirs: suiviParDefaut(), derniereVerification: null, serieVue: null,
 });
 
 export type Op =
