@@ -64,6 +64,18 @@ async function preparer(context: BrowserContext, page: Page): Promise<Monde> {
   await expect(page.locator('[data-modele]')).toHaveCount(2);
   return m;
 }
+// La rubrique Gemini se redessine encore plusieurs fois après l'apparition des modèles, et parfois encore après : le site cherche en même temps
+// mon ancien choix dans la sauvegarde. Une case mesurée à ce moment peut être déjà remplacée (essai n° 58 de GitHub, 23/12/2026 : largeur
+// « NaN »). Attend une seconde entière sans aucun dessin ; échoue si ça n'arrive jamais.
+async function dessinFini(page: Page): Promise<void> {
+  await page.locator('[data-bloc="gemini"]').evaluate((zone) => new Promise<void>((ok, ko) => {
+    const limite = setTimeout(() => ko(new Error('la rubrique Gemini se redessine sans arrêt')), 15_000);
+    const fini = (): void => { clearTimeout(limite); o.disconnect(); ok(); };
+    let calme = setTimeout(fini, 1000);
+    const o = new MutationObserver(() => { clearTimeout(calme); calme = setTimeout(fini, 1000); });
+    o.observe(zone, { childList: true });
+  }));
+}
 // Fermeture complète de l'app, puis réouverture (la page est détruite, la base du navigateur reste).
 async function rouvrir(context: BrowserContext, page: Page, ancre: string): Promise<Page> {
   await page.close();
@@ -195,6 +207,7 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
 
 test('limites des modèles : 250000 jetons par minute s\'affiche en entier', async ({ context, page }, info) => {
   await preparer(context, page);
+  await dessinFini(page);
   const champ = page.getByLabel('Jetons par minute gemini-helium', { exact: true });
   await expect(champ).toHaveValue('250000');
   // Largeur du nombre dessiné, comparée à la place dans la case (avec les petites flèches de certains navigateurs).
