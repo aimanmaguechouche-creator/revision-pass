@@ -34,6 +34,7 @@ export class Revision {
   private seances = new Map<string, Seance>();
   derniere: Derniere | null = null;
   charge = false;
+  version = 0; // augmente à chaque changement : les écrans savent qu'il faut se redessiner
   private occupe = false;
   constructor(private d: DepsRevision) {}
 
@@ -43,6 +44,7 @@ export class Revision {
     this.derniere = (seances.find((s) => s.id === 'derniere') as unknown as Derniere | undefined) ?? null;
     this.seances = new Map((seances.filter((s) => s.id !== 'derniere') as unknown as Seance[]).map((s) => [s.id, s]));
     this.charge = true;
+    this.version++;
   }
 
   // ---- lecture ------------------------------------------------------------------------------------------------------------------
@@ -77,7 +79,7 @@ export class Revision {
   matiere = (m: IdMatiere, jour = this.aujourdhui()): PaquetMatiere => paquetMatiere(this.etat(), m, jour);
   eclair(jour = this.aujourdhui()): EtatEclair | { etat: 'desactive' } | { etat: 'encours'; m: IdMatiere; vue: EnCours } {
     if (!this.d.eclair()) return { etat: 'desactive' };
-    for (const s of this.seances.values()) if (s.g === 'eclair' && s.fin === null) { const vue = this.voir(s.id)!; if (!this.perimee(vue)) return { etat: 'encours', m: s.m, vue }; }
+    if (jour === this.aujourdhui()) for (const s of this.seances.values()) if (s.g === 'eclair' && s.fin === null) { const vue = this.voir(s.id)!; if (!this.perimee(vue)) return { etat: 'encours', m: s.m, vue }; }
     return eclairDuJour(this.etat(), jour);
   }
   contenu(cible: Cible, jour = this.aujourdhui()): Carte[] {
@@ -108,6 +110,7 @@ export class Revision {
   private async ecrire(ops: Op[], apres: () => void): Promise<void> {
     await this.d.ecrire(ops);
     apres(); // en mémoire seulement une fois dans la base
+    this.version++;
     this.d.notifier();
   }
   private inchangee = (s: Seance): Op => ({ store: 'seances', id: s.id, attendu: this.seances.get(s.id) as unknown as Record<string, unknown> ?? null });

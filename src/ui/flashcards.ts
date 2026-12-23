@@ -9,16 +9,22 @@ import {
 import { heureParis } from '../domain/gemini';
 import { estLeger, modelesPourCartes, nomModele } from '../domain/modeles';
 import { MATIERES, matiere, type IdMatiere } from '../domain/matieres';
-import { ancreCours, ancreFiltre, type FiltreChapitre } from '../domain/routes';
+import { ancreCours, ancreFiltre, ancreSeance, type FiltreChapitre, type RouteSeance } from '../domain/routes';
+import { COURTS_MAITRISE, dateLisible, retour } from '../domain/revision';
 import { etatCours, remettreGeminiParDefaut, remettreMatieresParDefaut, surChangementCours } from '../services/cours';
 import {
-  cartesDe, cartesSupprimees, etatFlashcards, generateur, generationDe, modifierCarte, modifierReglagesFlashcards, pretAGenerer, reglerRelecture, restaurerCarte, supprimerCarte, surChangementFlashcards,
+  cartesDe, cartesSupprimees, etatFlashcards, generateur, generationDe, modifierReglagesFlashcards, pretAGenerer, reglerEclair, reglerRelecture, restaurerCarte, revision, supprimerCarte, surChangementFlashcards,
 } from '../services/flashcards';
 import { brouillons, garderBrouillon, type Brouillon } from '../services/brouillons';
+import { base } from '../services/donnees';
 import { consigner } from '../services/journal';
+import { bouton } from './bouton';
 import { h, vider } from './dom';
+import { editeurCarte } from './editeurCarte';
 import { icone } from './icones';
 import { redessinPrudent } from './redessin';
+import { remettreRevisionParDefaut } from './reglagesRevision';
+import { cibleDe, lancerSeance, texteReprendre } from './seance';
 import { ligneReglage } from './sauvegardes';
 import { enregistrement } from './enregistre';
 import { texteCarte } from './texteCarte';
@@ -26,11 +32,6 @@ import { texteCarte } from './texteCarte';
 interface Bloc { element: HTMLElement; nettoyer: () => void }
 const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`;
 const etoiles = (n: number): string => '✪'.repeat(n);
-const bouton = (texte: string, f: () => void | Promise<unknown>, classe = '', attrs: Record<string, string | boolean | undefined> = {}): HTMLButtonElement => {
-  const b = h('button', { class: `bouton ${classe}`.trim(), type: 'button', ...attrs }, texte);
-  b.addEventListener('click', () => { void Promise.resolve(f()).catch((e) => { consigner('flashcards', e); b.after(h('span', { class: 'message alerte-texte', role: 'alert' }, ` ${e instanceof Error ? e.message : 'Enregistrement impossible.'}`)); }); });
-  return b;
-};
 const nomDuModele = (id: string): string => nomModele(id, etatCours().modelesDispo);
 const enListe = (l: string[]): string => (l.length > 1 ? `${l.slice(0, -1).join(', ')} et ${l.at(-1)}` : l[0] ?? '');
 const lienGemini = (): HTMLElement => h('a', { class: 'lien', href: '#/reglages/compte' }, 'Réglages > Compte et Gemini');
@@ -50,6 +51,13 @@ function curseur(valeur: Detail, nom: string, changer: (d: Detail) => Promise<un
   x.addEventListener('input', () => { texte.textContent = NOMS_DETAILS[Number(x.value) as Detail]; });
   x.addEventListener('change', () => { void enregistrement(changer(Number(x.value) as Detail), 'curseur').then((ok) => { if (!ok) { x.value = String(valeur); texte.textContent = NOMS_DETAILS[valeur]; } }); });
   return h('span', { class: 'curseur-ligne' }, x, texte);
+}
+
+// Commencer ou reprendre une séance : le même bouton partout, avec la place exacte.
+function boutonSeance(r: RouteSeance, commencer: string, reprendre: string, classe: string, attrs: Record<string, string> = {}): HTMLButtonElement {
+  const cible = cibleDe(r);
+  const x = cible && revision.enCours(cible);
+  return bouton(x ? texteReprendre(reprendre, x.place) : commencer, () => lancerSeance(r), classe, { 'data-seance': x ? 'reprendre' : 'commencer', disabled: base.lectureSeule !== null, ...attrs });
 }
 
 // ---- page chapitre : génération et curseur --------------------------------------------------------------------------------------
@@ -142,6 +150,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
     return [h('div', { class: 'encadre', role: 'group', 'aria-label': 'Refaire les flashcards', 'data-confirmer-refaire': '' },
       h('p', {}, h('strong', {}, 'Refaire toutes les flashcards de ce chapitre ?')),
       h('p', { class: 'detail' }, `Gemini réécrit les cartes à partir de la fiche (environ ${pluriel(generateur.appelsPrevus(c), 'appel')}, 1 ou 2 de plus si une notion à étoiles est oubliée). Tes cartes actuelles restent en place jusqu'à ce que les nouvelles soient prêtes, puis vont dans la corbeille pendant 30 jours. Les cartes que tu as créées ou modifiées sont gardées.`),
+      h('p', { class: 'detail', 'data-avis-progression': '' }, 'Ta progression : une carte dont la question et la réponse restent presque les mêmes garde son niveau. Les autres repartent de zéro, et une séance en cours sur ce chapitre s\'arrête.'),
       h('div', { class: 'actions' }, bouton('Confirmer', async () => { confirmer = false; await generateur.refaire(c.matiere, c.numero); }, 'accent', { 'data-refaire-oui': '', disabled: !possible }), bouton('Annuler', fin, '', { 'data-refaire-non': '' })))];
   }
   function dessiner(): void {
@@ -158,7 +167,13 @@ export function blocFlashcards(c: Chapitre): Bloc {
     if (actives.length) {
       const visibles = actives.filter((x) => estVisible(x, detail)).length;
       contenu.push(h('p', { class: 'detail', 'data-nb-cartes': String(actives.length) }, `${pluriel(actives.length, 'carte')}, dont ${visibles} affichée${visibles > 1 ? 's' : ''} au niveau choisi et ${nbEtoilees(actives)} à étoiles.`),
-        h('div', { class: 'actions' }, h('a', { class: 'bouton accent', href: ancreFiltre('flashcards', { matiere: c.matiere, chapitre: c.numero }), 'data-voir-cartes': '' }, icone('Layers', 18), 'Voir les cartes')));
+        h('div', { class: 'actions' },
+          visibles ? boutonSeance({ g: 'chapitre', m: c.matiere, c: c.numero, p: null }, 'Réviser les flashcards', 'la séance', 'accent grand', { 'data-reviser': '' }) : null,
+          h('a', { class: 'bouton', href: ancreFiltre('flashcards', { matiere: c.matiere, chapitre: c.numero }), 'data-voir-cartes': '' }, icone('Layers', 18), 'Voir les cartes')));
+      // Chapitre en plusieurs parties : une seule à la fois, si je veux.
+      const nParties = [...new Set(actives.filter((x) => estVisible(x, detail)).map((x) => x.partie))].sort((a, b) => a - b);
+      if (nParties.length > 1) contenu.push(h('div', { class: 'actions', role: 'group', 'aria-label': 'Réviser une seule partie', 'data-parties-seance': '' }, h('span', { class: 'detail' }, 'Une seule partie :'),
+        ...nParties.map((p) => boutonSeance({ g: 'chapitre', m: c.matiere, c: c.numero, p }, `Partie ${p} (${pluriel(actives.filter((x) => x.partie === p && estVisible(x, detail)).length, 'carte')})`, `la partie ${p}`, 'petit', { 'data-reviser-partie': String(p) }))));
     } else if (!g?.travail) contenu.push(h('p', { class: 'detail' }, 'Pas encore de flashcards pour ce chapitre.'));
 
     if (g?.travail) contenu.push(...avancement(g));
@@ -186,7 +201,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
     if (actives.length && !g?.travail) contenu.push(...refaire(pretAGenerer() && !manqueGemini()));
     const bilan = g?.bilans.at(-1);
     if (bilan && !g?.travail) {
-      contenu.push(h('p', { class: 'detail', 'data-bilan': String(totalAppels(bilan.appels)) }, `Dernière génération : ${pluriel(bilan.cartes, 'carte')}, ${pluriel(bilan.pages, 'page')}, ${texteAppelsBilan(bilan, nomDuModele)}.${bilan.remplacees ? ` ${bilan.remplacees > 1 ? `Les ${bilan.remplacees} anciennes cartes sont` : 'L\'ancienne carte est'} dans la corbeille pendant 30 jours (Réglages > Sauvegardes et données).` : ''}`));
+      contenu.push(h('p', { class: 'detail', 'data-bilan': String(totalAppels(bilan.appels)) }, `Dernière génération : ${pluriel(bilan.cartes, 'carte')}, ${pluriel(bilan.pages, 'page')}, ${texteAppelsBilan(bilan, nomDuModele)}.${bilan.remplacees ? ` ${bilan.remplacees > 1 ? `Les ${bilan.remplacees} anciennes cartes sont` : 'L\'ancienne carte est'} dans la corbeille pendant 30 jours (Réglages > Sauvegardes et données).` : ''}${bilan.progression ? ` Progression gardée pour ${bilan.progression[0]} ${bilan.progression[1] > 1 ? `des ${bilan.progression[1]} cartes déjà révisées` : 'carte déjà révisée sur 1'}.` : ''}`));
     }
 
     // Curseur du chapitre : choisit seulement les cartes affichées.
@@ -209,8 +224,9 @@ export function blocFlashcards(c: Chapitre): Bloc {
   const cleAffichage = (): string => {
     const e = etatFlashcards();
     const g = generationDe(c.matiere, c.numero);
-    return JSON.stringify([e.charge, e.enCours, e.detail, e.relais, e.surcharge, e.reglages, g?.travail, g?.manquantes, g?.bilans.length, g?.faites.length, cartesDe(c.matiere, c.numero).map((x) => x.etat + x.detail + x.etoiles), etatCours().aCle, etatCours().charge, modelesPourCartes(etatCours().reglagesGemini), modelesPourCartes(etatCours().reglagesGemini, true).length, etatCours().modelesDispo.length, pretAGenerer()]);
+    return JSON.stringify([e.charge, e.enCours, e.detail, e.relais, e.surcharge, e.reglages, g?.travail, g?.manquantes, g?.bilans.length, g?.faites.length, cartesDe(c.matiere, c.numero).map((x) => x.etat + x.detail + x.etoiles), etatCours().aCle, etatCours().charge, modelesPourCartes(etatCours().reglagesGemini), modelesPourCartes(etatCours().reglagesGemini, true).length, etatCours().modelesDispo.length, pretAGenerer(), base.lectureSeule, placesSeances()]);
   };
+  const placesSeances = (): unknown => [null, ...new Set(cartesDe(c.matiere, c.numero).map((x) => x.partie))].map((p) => revision.enCours({ g: 'chapitre', m: c.matiere, c: c.numero, p })?.place);
   avant = cleAffichage();
   dessiner();
   const prudent = redessinPrudent(zone, dessiner); // jamais sous mon doigt (audit du 22/12/2026, n° 13)
@@ -232,6 +248,14 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
   const entete = (titre: string, retour: boolean): HTMLElement => h('header', { class: 'entete' },
     h('div', { class: 'entete-titre' }, retour ? h('a', { class: 'retour', href: '#/flashcards', 'data-retour': '' }, icone('ChevronLeft', 18), 'Flashcards') : null, h('h1', {}, titre)),
     h('a', { class: 'bouton-icone', href: '#/reglages/fonctions/flashcards', 'aria-label': 'Réglages de l\'onglet Flashcards', title: 'Réglages de l\'onglet Flashcards' }, icone('Settings', 18)));
+  // Niveau et date de retour, recalculés depuis l'historique de la carte.
+  const maitrise = (id: string): HTMLElement => {
+    const histoire = revision.historique(id);
+    const der = histoire.at(-1);
+    if (!der) return h('span', { class: 'mention', 'data-maitrise': '0' }, 'Jamais vue');
+    const jour = retour(histoire, revision.regles().vacances)!;
+    return h('span', { class: `mention maitrise-${der[1]}`, 'data-maitrise': String(der[1]) }, `${COURTS_MAITRISE[der[1]]} · ${jour <= revision.aujourdhui() ? 'à revoir' : `revient le ${dateLisible(jour, { day: 'numeric', month: 'long' })}`}`);
+  };
   const titreDe = (chapitres: Chapitre[], m: IdMatiere, n: number): string => { const c = chapitres.find((x) => x.matiere === m && x.numero === n); return c ? `${n}. ${c.titre}` : `Chapitre ${n}`; };
 
   function vueListe(chapitres: Chapitre[]): void {
@@ -244,10 +268,11 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
       ecran.append(h('p', { class: 'vide', 'data-aucune-carte': '' }, 'Aucune flashcard pour l\'instant. Ouvre un chapitre dans l\'onglet Cours et touche « Générer les flashcards ».'), h('div', { class: 'actions' }, h('a', { class: 'bouton', href: '#/cours' }, 'Ouvrir l\'onglet Cours')));
       return;
     }
+    ecran.append(...blocEclair(), ...derniereReponse());
     for (const m of MATIERES) {
       const l = actives.filter((c) => c.matiere === m.id);
       if (!l.length) continue;
-      ecran.append(h('h2', { class: 'groupe' }, m.court), h('ul', { class: 'liste-chapitres' }, ...[...new Set(l.map((c) => c.chapitre))].sort((a, b) => a - b).map((n) => {
+      ecran.append(h('h2', { class: 'groupe' }, m.court), paquetDuJour(m.id), h('ul', { class: 'liste-chapitres' }, ...[...new Set(l.map((c) => c.chapitre))].sort((a, b) => a - b).map((n) => {
         const du = l.filter((c) => c.chapitre === n);
         const visibles = du.filter((c) => estVisible(c, detailAffiche(reglages, m.id, n)));
         const signes = visibles.filter((c) => c.signe).length;
@@ -255,6 +280,42 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
           h('span', { class: 'chapitre-titre' }, titreDe(chapitres, m.id, n)), h('span', { class: 'mention' }, pluriel(visibles.length, 'carte')), signes ? h('span', { class: 'mention alerte-texte' }, `${signes} à vérifier`) : null));
       })));
     }
+  }
+
+  // Paquet du jour d'une matière : les cartes dues, et les jamais vues des chapitres commencés. Les autres jamais vues sont comptées à part.
+  function paquetDuJour(m: IdMatiere): HTMLElement {
+    const { dues, nouvelles, aPart } = revision.matiere(m);
+    const n = dues.length + nouvelles.length;
+    const vacances = revision.enVacances();
+    const enCours = revision.enCours({ g: 'matiere', m, c: null, p: null });
+    const textes = [
+      n ? `${pluriel(n, 'carte')} aujourd'hui${nouvelles.length ? ` (${dues.length} à revoir, ${pluriel(nouvelles.length, 'nouvelle')})` : ''}` : 'Rien à revoir aujourd\'hui',
+      aPart ? `${pluriel(aPart, 'nouvelle')} ${vacances ? `à partir du ${dateLisible(vacances[1] + 1, { day: 'numeric', month: 'long' })}, ou en révisant ${aPart > 1 ? 'leur' : 'son'} chapitre` : `dans ${aPart > 1 ? 'des chapitres pas encore commencés' : 'un chapitre pas encore commencé'}`}` : '',
+    ].filter(Boolean);
+    return h('div', { class: 'paquet-jour', 'data-paquet-jour': m, 'data-dues': String(dues.length), 'data-nouvelles': String(nouvelles.length), 'data-a-part': String(aPart) },
+      h('span', { class: 'detail' }, `${textes.join(' · ')}.`),
+      n || enCours ? boutonSeance({ g: 'matiere', m }, `Réviser (${n})`, 'le paquet', 'accent petit', { 'data-reviser-matiere': m }) : null);
+  }
+  function blocEclair(): HTMLElement[] {
+    const e = revision.eclair();
+    if (e.etat === 'desactive') return [];
+    const nom = 'm' in e ? matiere(e.m)!.court : '';
+    const texte = e.etat === 'vacances' ? `Pas de J éclair pendant les vacances : il reprend le ${dateLisible(revision.enVacances()![1] + 1)}.`
+      : e.etat === 'vide' ? 'Rien pour l\'instant : il reprend les cartes notées « Pas du tout » ou « Partiellement ».'
+      : e.etat === 'fait' ? `${nom} : fait aujourd'hui.`
+      : e.etat === 'pret' ? `${nom} : ${pluriel(e.cartes.length, 'carte')} mal maîtrisée${e.cartes.length > 1 ? 's' : ''}, 20 minutes au plus.` : `${nom} : séance commencée.`;
+    return [h('h2', { class: 'groupe' }, 'J éclair'), h('div', { class: 'paquet-jour', 'data-eclair': e.etat, 'data-eclair-matiere': 'm' in e ? e.m : undefined },
+      h('span', { class: 'detail' }, texte), e.etat === 'pret' || e.etat === 'encours' ? boutonSeance({ g: 'eclair' }, 'Commencer', 'le J éclair', 'accent petit', { 'data-reviser-eclair': '' }) : null)];
+  }
+  // Séance terminée puis app fermée : la dernière réponse s'annule aussi d'ici. Séance en cours : le bouton est dans la séance.
+  function derniereReponse(): HTMLElement[] {
+    const d = revision.annulable();
+    const s = d && revision.seance(d.seance);
+    if (!d || !s || s.fin === null) return [];
+    const c = etatFlashcards().cartes.find((x) => x.id === d.carte)!;
+    const route: RouteSeance = s.g === 'chapitre' ? { g: 'chapitre', m: s.m, c: s.c!, p: s.p } : s.g === 'matiere' ? { g: 'matiere', m: s.m } : { g: 'eclair' };
+    return [h('div', { class: 'paquet-jour', 'data-derniere-reponse': '' }, h('span', { class: 'detail coupe' }, `Dernière réponse : ${COURTS_MAITRISE[d.niveau]} · ${c.recto}`),
+      bouton('Annuler la dernière réponse', async () => { if (await revision.annuler()) location.hash = ancreSeance(route); }, 'petit', { 'data-annuler-reponse': '' }))];
   }
 
   function vueCarte(c: Carte, chapitre: Chapitre | undefined): HTMLElement {
@@ -268,7 +329,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
         h('div', { class: 'flashcard-marques' },
           c.etoiles ? h('span', { class: 'etoiles', 'aria-label': `Tombée ${c.etoiles} fois au concours`, 'data-etoiles': String(c.etoiles) }, etoiles(c.etoiles)) : null,
           c.signe ? h('span', { class: 'mention alerte-texte', 'data-signe': c.signe }, `${c.signe === 'douteuse' ? 'Douteuse' : 'À vérifier'}${c.raison ? ` : ${c.raison}` : ''}`) : null,
-          h('span', { class: 'mention' }, NOMS_DETAILS[c.detail])),
+          h('span', { class: 'mention' }, NOMS_DETAILS[c.detail]), maitrise(c.id)),
         texteCarte(c.recto, 'flashcard-recto'), texteCarte(c.verso, 'flashcard-verso'),
         h('div', { class: 'flashcard-pied' },
           h('span', { class: 'detail', 'data-source': '' }, `${source} · `, page
@@ -279,31 +340,11 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
       ]);
     };
     const modifier = (): void => {
-      const brouillon = brouillons()[c.id];
       const deja = ouvertes.has(c.id);
       ouvertes.add(c.id);
-      const recto = h('textarea', { class: 'champ zone-carte', rows: '2', 'aria-label': 'Question', 'data-champ-recto': '' });
-      const verso = h('textarea', { class: 'champ zone-carte', rows: '4', 'aria-label': 'Réponse', 'data-champ-verso': '' });
-      recto.value = brouillon?.recto ?? c.recto;
-      verso.value = brouillon?.verso ?? c.verso;
-      const garder = (): void => garderBrouillon(c.id, recto.value === c.recto && verso.value === c.verso ? null : { matiere: c.matiere, chapitre: c.chapitre, recto: recto.value, verso: verso.value, de: brouillon?.de ?? { recto: c.recto, verso: c.verso } });
-      for (const x of [recto, verso]) x.addEventListener('input', garder);
-      const etat = h('p', { class: 'message', role: 'status' }, brouillon ? 'Texte pas encore enregistré.' : '');
-      const changee = brouillon?.de && (brouillon.de.recto !== c.recto || brouillon.de.verso !== c.verso)
-        ? h('div', { class: 'message alerte-texte', 'data-carte-changee': '' }, 'Cette carte a changé entre-temps (autre appareil ou restauration). « Enregistrer » remplacera ce texte par le tien :', h('div', {}, c.recto), h('div', {}, c.verso)) : null;
-      const fin = (): void => { garderBrouillon(c.id, null); ouvertes.delete(c.id); avant = ''; maj(); };
-      li.replaceChildren(h('label', { class: 'detail' }, 'Question', recto), h('label', { class: 'detail' }, 'Réponse', verso),
-        h('p', { class: 'detail' }, `Une formule s'écrit entre deux signes $.${c.signe ? ' « Enregistrer », même sans rien changer, valide la carte.' : ''}`), ...(changee ? [changee] : []), etat,
-        h('div', { class: 'actions' }, bouton('Enregistrer', async () => {
-          if (!recto.value.trim() || !verso.value.trim()) { etat.textContent = 'La question et la réponse ne peuvent pas être vides.'; return; }
-          // Changée ailleurs pendant que j'écrivais (l'écran a attendu) : je suis prévenu avant de la remplacer.
-          const actuelle = cartesDe(c.matiere, c.chapitre).find((x) => x.id === c.id);
-          if (actuelle && (actuelle.recto !== c.recto || actuelle.verso !== c.verso)) { avant = ''; maj(); return; }
-          await modifierCarte(c.id, recto.value.trim(), verso.value.trim());
-          message = '';
-          fin();
-        }, 'accent petit', { 'data-enregistrer-carte': '' }), bouton('Annuler', fin, 'petit')));
-      if (!deja) recto.focus();
+      const editeur = editeurCarte(c, { changee: () => { avant = ''; maj(); }, fin: (enregistree) => { if (enregistree) message = ''; ouvertes.delete(c.id); avant = ''; maj(); } });
+      li.replaceChildren(...editeur.noeuds);
+      if (!deja) editeur.focus();
     };
     if (ouvertes.has(c.id)) modifier(); else lire();
     return li;
@@ -346,7 +387,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined): Bloc {
   function maj(): void {
     const e = etatFlashcards();
     const fichiers = etatCours().fichiersSuivis;
-    const k = JSON.stringify([e.charge, e.reglages, filtre ? cartesDe(filtre.matiere, filtre.chapitre) : e.cartes.map((c) => [c.id, c.etat, c.signe]), message, etatCours().modelesDispo.length, fichiers.map((f) => [f.id, f.md5, f.identification?.titre]), filtre ? !!generationDe(filtre.matiere, filtre.chapitre)?.travail : 0]);
+    const k = JSON.stringify([e.charge, e.reglages, filtre ? cartesDe(filtre.matiere, filtre.chapitre) : e.cartes.map((c) => [c.id, c.etat, c.signe]), revision.version, revision.aujourdhui(), e.vacances, e.intervalles, e.jEclair, base.lectureSeule, message, etatCours().modelesDispo.length, fichiers.map((f) => [f.id, f.md5, f.identification?.titre]), filtre ? !!generationDe(filtre.matiere, filtre.chapitre)?.travail : 0]);
     if (k === avant) return;
     avant = k;
     vider(ecran);
@@ -387,10 +428,12 @@ export function blocFonctionsFlashcards(): Bloc {
     if (!etatFlashcards().charge) return zone.replaceChildren(h('p', { class: 'vide' }, 'Lecture de tes réglages…'));
     const x = h('input', { type: 'checkbox', role: 'switch', class: 'interrupteur', checked: etatFlashcards().relecture, 'aria-label': 'Relecture automatique des cartes par Gemini', 'data-relecture': '' });
     x.addEventListener('change', () => { void enregistrement(reglerRelecture(x.checked)).then((ok) => { if (!ok) x.checked = !x.checked; }); });
-    zone.replaceChildren(h('h3', { class: 'groupe' }, 'Flashcards'), ligneReglage('relecture-cartes', h('span', { class: 'mention' }, 'Gemini'), x));
+    const j = h('input', { type: 'checkbox', role: 'switch', class: 'interrupteur', checked: etatFlashcards().jEclair, 'aria-label': 'J éclair', 'data-j-eclair': '' });
+    j.addEventListener('change', () => { void enregistrement(reglerEclair(j.checked)).then((ok) => { if (!ok) j.checked = !j.checked; }); });
+    zone.replaceChildren(h('h3', { class: 'groupe' }, 'Flashcards'), ligneReglage('relecture-cartes', h('span', { class: 'mention' }, 'Gemini'), x), ligneReglage('j-eclair', j));
   };
   dessiner();
-  const cle = (): string => `${etatFlashcards().charge} ${etatFlashcards().relecture}`;
+  const cle = (): string => `${etatFlashcards().charge} ${etatFlashcards().relecture} ${etatFlashcards().jEclair}`;
   let vu = cle();
   return { element: zone, nettoyer: surChangementFlashcards(() => { if (cle() !== vu) { vu = cle(); dessiner(); } }) };
 }
@@ -398,11 +441,19 @@ export function blocFonctionsFlashcards(): Bloc {
 export async function remettreParDefaut(rubrique: string): Promise<boolean> {
   const e = etatFlashcards();
   const d = reglagesFlashcardsParDefaut();
-  if (rubrique === 'flashcards' && (e.reglages.detail !== d.detail || Object.keys(e.reglages.matieres).length)) {
+  if (rubrique === 'flashcards') {
+    const rythme = await remettreRevisionParDefaut(rubrique);
+    if (e.reglages.detail === d.detail && !Object.keys(e.reglages.matieres).length) return rythme;
     await modifierReglagesFlashcards((r) => { r.detail = d.detail; r.matieres = {}; });
     return true;
   }
-  if (rubrique === 'fonctions' && !e.relecture) { await reglerRelecture(true); return true; }
+  if (rubrique === 'planning') return remettreRevisionParDefaut(rubrique);
+  if (rubrique === 'fonctions') {
+    if (e.relecture && e.jEclair) return false;
+    if (!e.relecture) await reglerRelecture(true);
+    if (!e.jEclair) await reglerEclair(true);
+    return true;
+  }
   if (rubrique === 'compte') return remettreGeminiParDefaut();
   if (rubrique === 'cours') return remettreMatieresParDefaut();
   return false;

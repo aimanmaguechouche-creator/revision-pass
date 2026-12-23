@@ -1,0 +1,140 @@
+// Réglages de la révision (étape 10) : intervalles et plafond (rubrique « Flashcards »), vacances (rubrique « Planning et horaires »), et l'outil
+// « Simuler une date » de la version de test, qui ne fait que lire.
+import { MATIERES, matiere } from '../domain/matieres';
+import { BORNES, dateLisible, intervallesParDefaut, isoDe, jourDe, MAITRISES, NOMS_MAITRISE, periodeValable, VACANCES_PAR_DEFAUT, type Intervalles, type Periode } from '../domain/revision';
+import { etatFlashcards, modifierIntervalles, modifierVacances, revision, surChangementFlashcards } from '../services/flashcards';
+import { bouton } from './bouton';
+import { h } from './dom';
+import { enregistrement } from './enregistre';
+import { redessinPrudent } from './redessin';
+import { ligneReglage } from './sauvegardes';
+
+interface Bloc { element: HTMLElement; nettoyer: () => void }
+const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`;
+// Une rubrique qui se relit : jamais redessinée pendant une frappe, jamais les valeurs par défaut à la place des vraies.
+function bloc(nom: string, cle: () => unknown, contenu: () => HTMLElement[]): Bloc & { refaire: () => void } {
+  const zone = h('div', { 'data-bloc': nom });
+  let avant = '';
+  const dessiner = (): void => {
+    const k = etatFlashcards().charge ? JSON.stringify(cle()) : 'lecture';
+    if (k === avant) return;
+    avant = k;
+    zone.replaceChildren(...(k === 'lecture' ? [h('p', { class: 'vide' }, 'Lecture de tes réglages…')] : contenu()));
+  };
+  dessiner();
+  const prudent = redessinPrudent(zone, dessiner);
+  const arret = surChangementFlashcards(prudent.redessiner);
+  return { element: zone, nettoyer: () => { arret(); prudent.nettoyer(); }, refaire: () => { avant = ''; dessiner(); } };
+}
+
+// ---- intervalles -----------------------------------------------------------------------------------------------------------------
+export function blocIntervalles(): Bloc {
+  const champ = (nom: string, valeur: number, [min, max]: readonly [number, number], pas: string, poser: (r: Intervalles, n: number) => void): HTMLElement => {
+    const x = h('input', { class: 'champ court', type: 'number', inputmode: pas === '1' ? 'numeric' : 'decimal', min: String(min), max: String(max), step: pas, value: String(valeur), 'aria-label': nom });
+    const note = h('span', { class: 'message alerte-texte', role: 'status' });
+    let garde = valeur; // dernière valeur enregistrée : un nombre refusé ne reste jamais affiché
+    const lire = (): number | null => { const n = Number(x.value.replace(',', '.')); return x.value !== '' && n >= min && n <= max && (pas !== '1' || Number.isInteger(n)) ? n : null; };
+    x.addEventListener('input', () => { // dès la frappe : fermer l'app sans quitter le champ ne perd rien
+      const n = lire();
+      note.textContent = n === null ? ` Entre ${min} et ${max}.` : '';
+      if (n !== null && n !== garde) void enregistrement(modifierIntervalles((r) => poser(r, n))).then((ok) => { if (ok) garde = n; });
+    });
+    x.addEventListener('change', () => { if (lire() === null) { x.value = String(garde); note.textContent = ` Entre ${min} et ${max} : valeur précédente gardée.`; } });
+    return h('span', {}, x, note);
+  };
+  const b = bloc('intervalles', () => etatFlashcards().intervalles, () => {
+    const r = etatFlashcards().intervalles;
+    const ligne = (nom: string, ...x: (Node | string)[]): HTMLElement => h('div', { class: 'reglage' }, h('div', { class: 'reglage-texte' }, h('div', { class: 'reglage-nom' }, nom)), h('div', { class: 'reglage-valeur' }, ...x));
+    return [
+      ligneReglage('intervalles', ''),
+      ...MAITRISES.map((n) => ligne(NOMS_MAITRISE[n],
+        champ(`Jours, ${NOMS_MAITRISE[n]}`, r.jours[n], BORNES.jours, '1', (x, v) => { x.jours[n] = v; }), n > 2 ? ' jours au moins, ou ' : r.jours[n] > 1 ? ' jours' : ' jour',
+        ...(n > 2 ? [champ(`Multiplicateur, ${NOMS_MAITRISE[n]}`, r.fois[n as 3 | 4], BORNES.fois, '0.1', (x, v) => { x.fois[n as 3 | 4] = v; }), ' fois l\'intervalle précédent'] : []))),
+      ligneReglage('plafond-intervalle', h('span', {}, champ('Plafond en jours', r.plafond, BORNES.plafond, '1', (x, v) => { x.plafond = v; }), ' jours')),
+    ];
+  });
+  return b;
+}
+
+// ---- vacances --------------------------------------------------------------------------------------------------------------------
+export function blocVacances(): Bloc {
+  const nouvelle: Periode = { debut: '', fin: '' };
+  const champDate = (nom: string, valeur: string, f: (v: string) => void): HTMLInputElement => {
+    const x = h('input', { class: 'champ petit', type: 'date', value: valeur, 'aria-label': nom });
+    x.addEventListener('input', () => f(x.value));
+    return x;
+  };
+  const triees = (l: Periode[]): Periode[] => [...l].sort((a, b) => a.debut.localeCompare(b.debut));
+  const b = bloc('vacances', () => [etatFlashcards().vacances, revision.aujourdhui()], () => {
+    const l = etatFlashcards().vacances;
+    const ligne = (p: Periode, i: number): HTMLElement => {
+      const note = h('span', { class: 'message alerte-texte', role: 'status' });
+      let garde = { ...p };
+      const saisie = { ...p };
+      const poser = (): void => {
+        if (!periodeValable(saisie)) { note.textContent = ` Le dernier jour doit être le même ou après : ${dateLisible(jourDe(garde.debut)!, { day: 'numeric', month: 'long' })} au ${dateLisible(jourDe(garde.fin)!, { day: 'numeric', month: 'long' })} gardé.`; return; }
+        note.textContent = '';
+        const [de, vers] = [garde, { ...saisie }];
+        void enregistrement(modifierVacances((x) => triees(x.map((y) => (y.debut === de.debut && y.fin === de.fin ? vers : y))))).then((ok) => { if (ok) garde = vers; });
+      };
+      const jour = revision.aujourdhui();
+      const enCours = jourDe(p.debut)! <= jour && jour <= jourDe(p.fin)!;
+      return h('div', { class: 'reglage', 'data-periode': `${p.debut}/${p.fin}` },
+        h('div', { class: 'reglage-texte' }, h('div', { class: 'reglage-nom' }, `Du ${dateLisible(jourDe(p.debut)!)} au ${dateLisible(jourDe(p.fin)!)}`, enCours ? h('span', { class: 'mention' }, 'en cours') : null), note),
+        h('div', { class: 'reglage-valeur' }, champDate(`Premier jour, période ${i + 1}`, p.debut, (v) => { saisie.debut = v; poser(); }), ' au ', champDate(`Dernier jour, période ${i + 1}`, p.fin, (v) => { saisie.fin = v; poser(); }),
+          bouton('Supprimer', () => enregistrement(modifierVacances((x) => x.filter((y) => y.debut !== garde.debut || y.fin !== garde.fin))), 'petit', { 'aria-label': `Supprimer la période ${i + 1}` })));
+    };
+    const message = h('span', { class: 'message alerte-texte', role: 'status' });
+    return [
+      ligneReglage('vacances', ''),
+      ...(l.length ? l.map(ligne) : [h('p', { class: 'vide' }, 'Aucune période de vacances.')]),
+      h('div', { class: 'actions', 'data-nouvelle-periode': '' }, champDate('Premier jour de la nouvelle période', nouvelle.debut, (v) => { nouvelle.debut = v; }), h('span', { class: 'detail' }, 'au'), champDate('Dernier jour de la nouvelle période', nouvelle.fin, (v) => { nouvelle.fin = v; }),
+        bouton('Ajouter une période', async () => {
+          if (!periodeValable(nouvelle)) { message.textContent = 'Choisis le premier et le dernier jour, dans l\'ordre.'; return; }
+          const p = { ...nouvelle };
+          if (await enregistrement(modifierVacances((x) => triees([...x.filter((y) => y.debut !== p.debut || y.fin !== p.fin), p])))) { nouvelle.debut = nouvelle.fin = ''; b.refaire(); }
+        }, 'petit'), message),
+    ];
+  });
+  return b;
+}
+
+// ---- « Simuler une date » (version de test) ------------------------------------------------------------------------------------------
+// Ce que l'onglet Flashcards montrerait ce jour-là, si je ne révise rien d'ici là. Aucune écriture : seulement des calculs sur ce qui est en mémoire.
+export function blocSimuler(): Bloc {
+  let iso = '';
+  const resultat = h('div', { 'data-simulation': '' });
+  const calculer = (): void => {
+    const jour = iso ? jourDe(iso) : null;
+    if (jour === null) { resultat.replaceChildren(); return; }
+    if (!etatFlashcards().charge) { resultat.replaceChildren(h('p', { class: 'vide' }, 'Lecture de tes cartes…')); return; }
+    const vacances = revision.enVacances(jour);
+    const e = revision.eclair(jour);
+    const eclair = 'm' in e ? `${matiere(e.m)!.court}, ${e.etat === 'fait' ? 'déjà fait' : e.etat === 'encours' ? 'séance commencée' : pluriel(e.cartes.length, 'carte')}`
+      : { desactive: 'désactivé dans les réglages', vacances: 'aucun pendant les vacances', vide: 'rien à revoir' }[e.etat];
+    const lignes = MATIERES.filter((m) => etatFlashcards().cartes.some((c) => c.matiere === m.id && c.etat === 'active')).map((m) => ({ m, p: revision.matiere(m.id, jour) }));
+    resultat.replaceChildren(
+      h('p', {}, `${dateLisible(jour, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}${vacances ? ' : vacances' : ''}, si tu ne révises rien d'ici là.`),
+      h('p', { 'data-simulation-eclair': '' }, `J éclair : ${eclair}.`),
+      lignes.length ? h('table', { class: 'tableau' }, h('thead', {}, h('tr', {}, ...['Matière', 'À revoir', 'Nouvelles', 'Nouvelles à part'].map((x) => h('th', {}, x)))),
+        h('tbody', {}, ...lignes.map(({ m, p }) => h('tr', { 'data-simulation-matiere': m.id }, h('td', {}, m.court), h('td', {}, String(p.dues.length)), h('td', {}, String(p.nouvelles.length)), h('td', {}, String(p.aPart)))))) : h('p', { class: 'vide' }, 'Aucune carte.'));
+  };
+  const x = h('input', { class: 'champ petit', type: 'date', 'aria-label': 'Date à simuler' });
+  x.addEventListener('input', () => { iso = x.value; calculer(); });
+  const demain = bouton('Demain', () => { iso = x.value = isoDe(revision.aujourdhui() + 1); calculer(); }, 'petit');
+  return { element: h('div', { 'data-bloc': 'simuler' }, ligneReglage('simuler-date', x, demain), resultat), nettoyer: surChangementFlashcards(calculer) };
+}
+
+// « Valeurs par défaut » : vrai si quelque chose a changé.
+export async function remettreRevisionParDefaut(rubrique: string): Promise<boolean> {
+  const e = etatFlashcards();
+  if (rubrique === 'flashcards') {
+    const d = intervallesParDefaut();
+    if (JSON.stringify(e.intervalles) === JSON.stringify(d)) return false;
+    await modifierIntervalles((r) => { Object.assign(r, d); });
+    return true;
+  }
+  if (JSON.stringify(e.vacances) === JSON.stringify(VACANCES_PAR_DEFAUT)) return false;
+  await modifierVacances(() => structuredClone(VACANCES_PAR_DEFAUT));
+  return true;
+}

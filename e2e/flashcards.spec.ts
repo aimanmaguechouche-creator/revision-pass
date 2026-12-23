@@ -135,7 +135,7 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
   await expect(page.locator('[data-tout-genere]')).toBeVisible();
 
   // Les cartes : la douteuse d'abord, étoiles, source avec sa page, texte de Gemini jamais interprété, formule dessinée.
-  await page.locator('a.bouton.accent', { hasText: 'Voir les cartes' }).click();
+  await page.locator('a.bouton[data-voir-cartes]', { hasText: 'Voir les cartes' }).click();
   await expect(page.locator('[data-carte]')).toHaveCount(4); // le détail (niveau 3) est masqué au niveau 2
   await expect(page.locator('[data-carte]').first().locator('[data-signe="douteuse"]')).toContainText('question trop vague');
   await expect(page.locator('[data-etoiles="3"]')).toHaveCount(2);

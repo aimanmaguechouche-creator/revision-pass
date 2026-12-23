@@ -1,0 +1,349 @@
+import { expect, test, type Page } from '@playwright/test';
+import { carteDe } from '../tests/aides/cartes';
+import type { Carte } from '../src/domain/flashcards';
+
+// Étape 10 : réviser les flashcards dans le vrai navigateur, au format de l'iPad, sans réseau ni compte Google : tout doit marcher hors ligne.
+// Cartes et chapitres fictifs, écrits directement dans la base ; l'heure de l'app est simulée (`page.clock`).
+test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
+const BASE = 'revision-pass-preview';
+const MARDI = '2027-01-12T18:00:00Z';
+const PIEGE = '<img src=x onerror="window.__xss=1">';
+
+type Lignes = Record<string, Record<string, unknown>[]>;
+async function ecrireBase(page: Page, lignes: Lignes): Promise<void> {
+  await page.evaluate(async ([nom, l]) => {
+    const db = await new Promise<IDBDatabase>((ok, ko) => { const r = indexedDB.open(nom as string); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
+    const t = db.transaction(Object.keys(l), 'readwrite');
+    for (const [store, x] of Object.entries(l as Lignes)) for (const y of x) t.objectStore(store).put(y);
+    await new Promise<void>((ok, ko) => { t.oncomplete = () => ok(); t.onabort = () => ko(t.error); });
+    db.close();
+  }, [BASE, lignes] as const);
+}
+const lireBase = (page: Page, store: string): Promise<Record<string, unknown>[]> => page.evaluate(async ([nom, s]) => {
+  const db = await new Promise<IDBDatabase>((ok) => { const r = indexedDB.open(nom!); r.onsuccess = () => ok(r.result); });
+  const l = await new Promise<Record<string, unknown>[]>((ok) => { const r = db.transaction(s!).objectStore(s!).getAll(); r.onsuccess = () => ok(r.result as Record<string, unknown>[]); });
+  db.close();
+  return l;
+}, [BASE, store] as const);
+const fiche = (n: number, partie: number, total: number, matiere = 'bca') => ({
+  id: `f${n}p${partie}`, drive: `f${n}p${partie}`, canCopy: true, nom: `Chapitre fictif ${n} ${partie}sur${total}.pdf`, chemin: 'Matière fictive/Cours', racine: 'r0', md5: `m${n}${partie}`, modifie: '2027-01-02T08:00:00.000Z', taille: 1000, genre: 'fiche', matiere, annee: null,
+  statut: 'range', raison: null, identification: { numero: n, titre: `Chapitre fictif ${n}`, edition: '2026-2027', partie: { n: partie, total, fin: partie === total }, plages: [] }, confirme: false, lecture: 'texte', modele: null,
+  pages: Array.from({ length: 6 }, (_, p) => ({ type: 'tapee', numero: p || null, empreinte: `${n}${partie}${p}`, mots: 80, sig: Array.from({ length: 10 }, (_, k) => `s${n}x${partie}x${p}x${k}`).join(' ') })), couverture: true, disparu: null, archive: null, anciennes: [], ajoute: 1,
+});
+const carte = (id: string, plus: Partial<Carte> = {}): Carte => { const c = carteDe(id, plus); return { ...c, source: { ...c.source, fichier: `f${c.chapitre}p${c.partie}`, md5: `m${c.chapitre}${c.partie}`, page: 3 } }; };
+const erreurs: string[] = [];
+async function preparer(page: Page, cartes: Carte[], plus: Lignes = {}, quand = MARDI): Promise<void> {
+  erreurs.length = 0;
+  page.on('pageerror', (e) => erreurs.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/ERR_|Failed to load|access control/i.test(m.text())) erreurs.push(m.text()); });
+  await page.route(/googleapis\.com|accounts\.google\.com/, (r) => r.abort());
+  await page.clock.setFixedTime(new Date(quand));
+  await page.goto('/#/flashcards');
+  await expect(page.locator('[data-aucune-carte]')).toBeVisible();
+  const fiches = [...new Map(cartes.map((c) => [c.source.fichier, fiche(c.chapitre, c.partie, Math.max(...cartes.filter((x) => x.chapitre === c.chapitre && x.matiere === c.matiere).map((x) => x.partie)), c.matiere)])).values()];
+  await ecrireBase(page, { flashcards: cartes as unknown as Record<string, unknown>[], 'fichiers-drive': fiches, ...plus });
+  await page.reload();
+  await expect(page.locator('[data-paquet-jour]').first()).toBeVisible();
+}
+const aller = async (page: Page, ancre: string): Promise<void> => { await page.evaluate((a) => { location.hash = a; }, ancre); };
+const calme = (page: Page): Promise<void> => page.waitForTimeout(420); // au-delà du délai contre le double appui
+async function repondre(page: Page, niveau: number): Promise<void> {
+  const id = await page.locator('[data-carte-seance]').getAttribute('data-carte-seance');
+  await calme(page);
+  if (await page.locator('[data-voir-reponse]').count()) { await page.locator('[data-voir-reponse]').click(); await calme(page); }
+  const avant = (await lireBase(page, 'seances')).find((s) => s.id === 'derniere')?.carte;
+  await page.locator(`[data-niveau="${niveau}"]`).click();
+  if (avant !== id) await expect.poll(async () => (await lireBase(page, 'seances')).find((s) => s.id === 'derniere')?.carte).toBe(id);
+  await expect(page.locator('[data-cote="verso"]')).toHaveCount(0);
+}
+const place = (page: Page) => page.locator('[data-place]');
+const retours = (page: Page): Promise<string[]> => page.locator('[data-retour-niveau]').allTextContents();
+const dix = Array.from({ length: 10 }, (_, i) => carte(`c${i + 1}`));
+test.afterEach(() => { expect(erreurs).toEqual([]); });
+
+test('réviser un chapitre : bouton principal, carte retournée, prochains retours, app fermée puis reprise sur la même carte', async ({ page }, info) => {
+  await preparer(page, [carte('c1', { etoiles: 3, recto: `Question ${PIEGE} ?`, verso: `Réponse ${PIEGE} : $\\frac{a}{b}$` }), ...dix.slice(1, 5)]);
+  await aller(page, '#/cours/bca/1');
+  const reviser = page.locator('[data-reviser]');
+  await expect(reviser).toHaveText('Réviser les flashcards');
+  await expect(reviser).toHaveClass(/accent/);
+  await expect(page.locator('[data-voir-cartes]')).not.toHaveClass(/accent/);
+  await expect(page.locator('[data-lire]')).not.toHaveClass(/accent/); // un seul bouton principal
+  expect((await reviser.boundingBox())!.height).toBeGreaterThan((await page.locator('[data-voir-cartes]').boundingBox())!.height + 8);
+  await page.screenshot({ path: info.outputPath('chapitre.png') });
+  await reviser.click();
+
+  await expect(place(page)).toHaveText('1 / 5');
+  await expect(page.locator('.seance-recto')).toHaveText(`Question ${PIEGE} ?`);
+  await expect(page.locator('.seance-verso')).toHaveCount(0); // la réponse n'est pas dans la page avant d'être demandée
+  await expect(page.locator('[data-niveau]')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('recto.png') });
+  await calme(page);
+  await page.locator('[data-carte-seance]').click(); // toucher la carte la retourne
+  expect(await retours(page)).toEqual(['demain', '2 j', '4 j', '7 j']);
+  await expect(page.locator('.carte-tournante.posee')).toBeVisible();
+  await expect(page.locator('.seance-verso [data-formule="dessinee"]')).toBeVisible();
+  await expect(page.locator('.face')).toHaveCount(1);
+  expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
+  await page.screenshot({ path: info.outputPath('verso.png') });
+  await calme(page);
+  await page.locator('[data-niveau="4"]').click();
+  await expect(place(page)).toHaveText('2 / 5');
+  await expect(page.locator('[data-carte-seance="c2"]')).toBeVisible();
+  await repondre(page, 1);
+  await expect(page.locator('[data-seance-infos]')).toContainText('1 carte à revoir dans cette séance');
+  expect((await lireBase(page, 'niveaux-cartes')).map((s) => [s.id, (s.h as number[][]).map((e) => e.slice(1))])).toEqual([['c1', [[4, 7]]], ['c2', [[1, 1]]]]);
+
+  // App fermée en pleine séance : l'adresse est la même, la carte aussi.
+  await page.reload();
+  await expect(place(page)).toHaveText('3 / 5');
+  await expect(page.locator('[data-carte-seance="c3"]')).toBeVisible();
+  await page.locator('[data-quitter]').click();
+  await expect(page.locator('[data-reviser]')).toHaveText('Reprendre la séance (3 sur 5)');
+  await page.locator('[data-reviser]').click();
+  await expect(page.locator('[data-carte-seance="c3"]')).toBeVisible();
+  for (let k = 0; k < 3; k++) await repondre(page, 3);
+  // La carte notée 1 revient dans la même séance : quoi que je réponde, elle revient demain.
+  await expect(page.locator('[data-carte-seance="c2"]')).toBeVisible();
+  await expect(page.locator('[data-a-revoir]')).toBeVisible();
+  await calme(page);
+  await page.locator('[data-voir-reponse]').click();
+  expect(await retours(page)).toEqual(['demain', 'demain', 'demain', 'demain']);
+  await calme(page);
+  await page.locator('[data-niveau="4"]').click();
+  await expect(page.locator('[data-fin-seance="5"]')).toBeVisible();
+  expect(await page.locator('[data-bilan-niveau] .niveau-compte').allTextContents()).toEqual(['1', '0', '3', '1']);
+  await page.screenshot({ path: info.outputPath('fin.png') });
+  await page.locator('[data-fini]').click();
+  await expect(page.locator('[data-reviser]')).toHaveText('Réviser les flashcards');
+  await aller(page, '#/flashcards/bca/1');
+  await expect(page.locator('[data-carte="c2"] [data-maitrise="1"]')).toHaveText('Pas du tout · revient le 13 janvier');
+  await expect(page.locator('[data-carte="c1"] [data-maitrise="4"]')).toHaveText('Tout à fait · revient le 19 janvier');
+});
+
+test('double appui : la réponse de la carte suivante n\'est jamais montrée, un niveau n\'est compté qu\'une fois', async ({ page }) => {
+  await preparer(page, dix.slice(0, 4));
+  await aller(page, '#/cours/bca/1');
+  await page.locator('[data-reviser]').click();
+  await calme(page);
+  // Double appui sur « Voir la réponse » : le second tombe sur un bouton de niveau.
+  const b = (await page.locator('[data-voir-reponse]').boundingBox())!;
+  const [x, y] = [b.x + b.width * 0.1, b.y + b.height / 2];
+  await page.mouse.click(x, y); await page.mouse.click(x, y);
+  await expect(page.locator('[data-niveau]')).toHaveCount(4);
+  await calme(page);
+  expect(await lireBase(page, 'niveaux-cartes')).toEqual([]);
+  // Triple appui sur un niveau : une seule réponse, et la carte suivante reste côté question.
+  await page.mouse.click(x, y); await page.mouse.click(x, y); await page.mouse.click(x, y);
+  await expect(page.locator('[data-carte-seance="c2"]')).toBeVisible();
+  await calme(page);
+  await expect(page.locator('.seance-verso')).toHaveCount(0);
+  await expect(place(page)).toHaveText('2 / 4');
+  expect((await lireBase(page, 'niveaux-cartes')).map((s) => s.id)).toEqual(['c1']);
+});
+
+test('annuler la dernière réponse : pendant la séance, après une réouverture, et après la fin', async ({ page }) => {
+  await preparer(page, dix.slice(0, 3));
+  await aller(page, '#/cours/bca/1');
+  await page.locator('[data-reviser]').click();
+  await expect(page.locator('[data-annuler-reponse]')).toHaveCount(0);
+  await repondre(page, 4);
+  await repondre(page, 1); // erreur de doigt
+  await page.reload();
+  await calme(page);
+  await page.locator('[data-annuler-reponse]').click();
+  await expect(page.locator('[data-carte-seance="c2"]')).toHaveAttribute('data-cote', 'verso'); // je l'ai déjà vue : je peux la noter tout de suite
+  await expect(place(page)).toHaveText('2 / 3');
+  await expect(page.locator('[data-annuler-reponse]')).toHaveCount(0); // la dernière seulement
+  expect((await lireBase(page, 'niveaux-cartes')).map((s) => s.id)).toEqual(['c1']);
+  await repondre(page, 3);
+  await repondre(page, 2);
+  await expect(page.locator('[data-fin-seance="3"]')).toBeVisible();
+  // Séance finie, app fermée : le bilan est toujours là avec l'annulation ; elle est aussi dans l'onglet.
+  await page.reload();
+  await expect(page.locator('[data-fin-seance="3"] ~ *, [data-annuler-reponse]').first()).toBeVisible();
+  await aller(page, '#/flashcards');
+  await expect(page.locator('[data-derniere-reponse]')).toContainText('Dernière réponse : Partiellement · Question fictive c3 ?');
+  await page.locator('[data-annuler-reponse]').click();
+  await expect(page.locator('[data-carte-seance="c3"]')).toBeVisible();
+  await expect(place(page)).toHaveText('3 / 3');
+});
+
+test('modifier et supprimer pendant la séance ; la carte supprimée sort, « Remettre la carte » la rend ; texte gardé si l\'app se ferme', async ({ page }) => {
+  await preparer(page, dix.slice(0, 4));
+  await aller(page, '#/cours/bca/1');
+  await page.locator('[data-reviser]').click();
+  await repondre(page, 3);
+  await calme(page);
+  await page.locator('[data-voir-reponse]').click();
+  await calme(page);
+  await page.locator('[data-modifier]').click();
+  await page.locator('[data-champ-verso]').fill('Réponse corrigée');
+  await page.reload();
+  await expect(page.locator('[data-champ-verso]')).toHaveValue('Réponse corrigée'); // app fermée en route
+  await page.locator('[data-enregistrer-carte]').click();
+  await expect(page.locator('.seance-verso')).toHaveText('Réponse corrigée');
+  await expect(place(page)).toHaveText('2 / 4');
+  await calme(page);
+  await page.locator('[data-supprimer]').click();
+  await expect(page.locator('[data-message-seance]')).toContainText('Carte supprimée');
+  await expect(page.locator('[data-carte-seance="c3"]')).toBeVisible();
+  await expect(place(page)).toHaveText('2 / 3');
+  await page.locator('[data-remettre]').click();
+  await expect(page.locator('[data-carte-seance="c2"]')).toBeVisible();
+  await expect(place(page)).toHaveText('2 / 4');
+  // Une carte déjà notée, supprimée puis restaurée depuis la corbeille, retrouve son niveau.
+  await aller(page, '#/flashcards/bca/1');
+  await page.locator('[data-carte="c1"] [data-supprimer]').click();
+  await expect(page.locator('[data-carte="c1"]')).toHaveCount(0);
+  await aller(page, '#/reglages/sauvegardes');
+  await page.locator('[data-supprimee="c1"]').getByRole('button', { name: 'Restaurer' }).click();
+  await aller(page, '#/flashcards/bca/1');
+  await expect(page.locator('[data-carte="c1"] [data-maitrise="3"]')).toBeVisible();
+  // Toutes les cartes qui restent sont supprimées : la séance se termine d'elle-même.
+  await aller(page, '#/flashcards/bca/1/seance');
+  for (let k = 0; k < 3; k++) { await calme(page); await page.locator('[data-voir-reponse]').click(); await calme(page); await page.locator('[data-supprimer]').click(); }
+  await expect(page.locator('[data-fin-seance="1"]')).toBeVisible();
+});
+
+test('chapitre en plusieurs parties, paquet par matière et cartes jamais vues comptées à part', async ({ page }, info) => {
+  await preparer(page, [carte('c1'), carte('c2'), carte('c3', { partie: 2 }), carte('c4', { partie: 2 }), carte('c5', { partie: 2 }), carte('c6', { chapitre: 2 }), carte('c7', { chapitre: 2 })]);
+  const paquet = page.locator('[data-paquet-jour="bca"]');
+  await expect(paquet).toHaveText('Rien à revoir aujourd\'hui · 7 nouvelles dans des chapitres pas encore commencés.');
+  await expect(paquet.locator('button')).toHaveCount(0);
+  await aller(page, '#/cours/bca/1');
+  await expect(page.locator('[data-reviser-partie]')).toHaveText(['Partie 1 (2 cartes)', 'Partie 2 (3 cartes)']);
+  await page.locator('[data-reviser-partie="2"]').click();
+  await expect(place(page)).toHaveText('1 / 3');
+  await expect(page.locator('h1')).toHaveText('1. Chapitre fictif 1, partie 2');
+  await repondre(page, 1);
+  await page.locator('[data-quitter]').click();
+  await expect(page.locator('[data-reviser-partie="2"]')).toHaveText('Reprendre la partie 2 (2 sur 3)');
+  await expect(page.locator('[data-reviser]')).toHaveText('Réviser les flashcards'); // le chapitre entier est une autre séance
+  await page.screenshot({ path: info.outputPath('parties.png') });
+  // Chapitre 1 commencé : ses cartes jamais vues entrent dans le paquet ; celles du chapitre 2 restent à part.
+  await aller(page, '#/flashcards');
+  await expect(paquet).toContainText('4 cartes aujourd\'hui (0 à revoir, 4 nouvelles) · 2 nouvelles dans des chapitres pas encore commencés.');
+  await page.clock.setFixedTime(new Date('2027-01-13T08:00:00Z'));
+  await page.reload();
+  await expect(paquet).toContainText('5 cartes aujourd\'hui (1 à revoir, 4 nouvelles)');
+  await page.screenshot({ path: info.outputPath('onglet.png') });
+  await page.locator('[data-reviser-matiere="bca"]').click();
+  await expect(page.locator('h1')).toHaveText('Paquet par matière');
+  await expect(page.locator('[data-carte-seance="c3"]')).toBeVisible(); // la carte due d'abord
+  await expect(place(page)).toHaveText('1 / 5');
+  await repondre(page, 3);
+  await aller(page, '#/flashcards');
+  await expect(page.locator('[data-reviser-matiere="bca"]')).toHaveText('Reprendre le paquet (2 sur 5)');
+});
+
+test('séance ouverte sans répondre : aucune trace ; ouvrir l\'adresse ne commence rien', async ({ page }) => {
+  await preparer(page, dix.slice(0, 2));
+  await aller(page, '#/flashcards/bca/1/seance');
+  await expect(page.locator('[data-commencer]')).toBeVisible();
+  expect(await lireBase(page, 'seances')).toEqual([]);
+  await page.locator('[data-commencer]').click();
+  await expect(place(page)).toHaveText('1 / 2');
+  await page.locator('[data-quitter]').click();
+  await expect(page.locator('[data-reviser]')).toHaveText('Réviser les flashcards');
+  await expect.poll(() => lireBase(page, 'seances')).toEqual([]);
+});
+
+test('« Voir dans le cours » pendant la séance, puis retour à la même carte', async ({ page }) => {
+  await preparer(page, dix.slice(0, 3));
+  await aller(page, '#/cours/bca/1');
+  await page.locator('[data-reviser]').click();
+  await calme(page);
+  await page.locator('[data-voir-reponse]').click();
+  await expect(page.locator('[data-voir-cours]')).toHaveText('Voir dans le cours, p. 3');
+  await calme(page);
+  await page.locator('[data-voir-cours]').click();
+  await page.locator('[data-retour-seance]').first().click();
+  await expect(page.locator('[data-carte-seance="c1"]')).toBeVisible();
+  await expect(place(page)).toHaveText('1 / 3');
+});
+
+test('carte très longue : la page ne bouge pas, la carte défile, les niveaux restent à l\'écran', async ({ page }, info) => {
+  await preparer(page, [carte('c1', { recto: 'Question fictive très longue '.repeat(12), verso: Array.from({ length: 30 }, (_, i) => `- élément fictif numéro ${i + 1} de la liste`).join('\n') }), carte('c2')]);
+  await aller(page, '#/cours/bca/1');
+  await page.locator('[data-reviser]').click();
+  await calme(page);
+  const y = (await page.locator('.seance-bas').boundingBox())!.y;
+  await page.locator('[data-voir-reponse]').click();
+  await expect(page.locator('.carte-tournante.posee')).toBeVisible();
+  const n = (await page.locator('[data-niveau="4"]').boundingBox())!;
+  expect(Math.abs(n.y - y)).toBeLessThan(2);
+  expect(n.y + n.height).toBeLessThan(834 - 57);
+  expect(await page.locator('.face').evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
+  await page.locator('.face').evaluate((e) => { e.scrollTop = 0; });
+  await expect(page.locator('.seance-recto')).toBeInViewport(); // le haut d'une carte longue n'est pas coupé
+  await page.screenshot({ path: info.outputPath('longue.png') });
+});
+
+test('« Réduire les animations » : un fondu, pas de rotation', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await preparer(page, dix.slice(0, 2));
+  await aller(page, '#/cours/bca/1');
+  await page.locator('[data-reviser]').click();
+  await calme(page);
+  await page.locator('[data-voir-reponse]').click();
+  expect(await page.locator('.carte-tournante').evaluate((e) => getComputedStyle(e).animationName)).toBe('none');
+  await expect(page.locator('.seance-verso')).toBeVisible();
+});
+
+test('intervalles et vacances : prochains retours, cartes à part, date simulée sans rien enregistrer', async ({ page }) => {
+  const jour = Date.UTC(2027, 0, 12) / 86_400_000;
+  await preparer(page, [...dix.slice(0, 4), carte('v1', { matiere: 'biostat' })], { 'niveaux-cartes': [{ id: 'c1', h: [[jour - 4, 3, 4]] }, { id: 'c2', h: [[jour, 1, 1]] }, { id: 'v1', h: [[jour - 1, 3, 4]] }], reglages: [{ id: 'vacances', valeur: [{ debut: '2027-01-15', fin: '2027-01-20' }] }] });
+  // Simuler une date : demain, c2 aussi est due ; pendant les vacances, rien ; rien n'est écrit.
+  const avant = JSON.stringify([await lireBase(page, 'niveaux-cartes'), await lireBase(page, 'seances'), await lireBase(page, 'reglages')]);
+  await aller(page, '#/reglages/diagnostic');
+  const ligne = page.locator('[data-simulation-matiere="bca"] td');
+  await page.getByLabel('Date à simuler').fill('2027-01-12');
+  await expect(ligne).toHaveText(['Biologie cellulaire', '1', '2', '0']);
+  await page.getByRole('button', { name: 'Demain' }).click();
+  await expect(ligne).toHaveText(['Biologie cellulaire', '2', '2', '0']);
+  await expect(page.locator('[data-simulation-eclair]')).toHaveText('J éclair : Biologie cellulaire, 1 carte.');
+  await page.getByLabel('Date à simuler').fill('2027-01-16');
+  await expect(page.locator('[data-simulation]')).toContainText('vacances');
+  await expect(page.locator('[data-simulation-eclair]')).toHaveText('J éclair : aucun pendant les vacances.');
+  // Dues avant les vacances et pas revues : elles restent à revoir. Les jamais vues attendent la rentrée.
+  await expect(ligne).toHaveText(['Biologie cellulaire', '2', '0', '2']);
+  // v1 devait revenir le 15 janvier, premier jour des vacances : elle revient le premier jour qui suit.
+  const v1 = page.locator('[data-simulation-matiere="biostat"] td').nth(1);
+  await page.getByLabel('Date à simuler').fill('2027-01-20');
+  await expect(v1).toHaveText('0');
+  await page.getByLabel('Date à simuler').fill('2027-01-21');
+  await expect(v1).toHaveText('1');
+  expect(JSON.stringify([await lireBase(page, 'niveaux-cartes'), await lireBase(page, 'seances'), await lireBase(page, 'reglages')])).toBe(avant);
+  // c1 revue à sa date (4 jours) et notée 4 : 2,5 fois 4 = 10 jours ; les 6 jours de vacances s'y ajoutent.
+  await aller(page, '#/flashcards/bca/seance');
+  await page.locator('[data-commencer]').click();
+  await expect(page.locator('[data-carte-seance="c1"]')).toBeVisible();
+  await calme(page);
+  await page.locator('[data-voir-reponse]').click();
+  expect(await retours(page)).toEqual(['demain', '2 j', '14 j', '16 j']);
+});
+
+test('J éclair : proposé, terminé, « fait aujourd\'hui », désactivable', async ({ page }) => {
+  const jour = Date.UTC(2027, 0, 12) / 86_400_000;
+  await preparer(page, dix.slice(0, 5), { 'niveaux-cartes': [{ id: 'c1', h: [[jour - 1, 1, 1]] }, { id: 'c2', h: [[jour - 2, 2, 2]] }, { id: 'c3', h: [[jour - 2, 4, 7]] }] });
+  const eclair = page.locator('[data-eclair]');
+  await expect(eclair).toContainText('Biologie cellulaire : 2 cartes mal maîtrisées, 20 minutes au plus.');
+  await page.locator('[data-reviser-eclair]').click();
+  await expect(page.locator('h1')).toHaveText('J éclair');
+  await expect(page.locator('[data-seance-infos]')).toHaveText('encore 20 min');
+  await repondre(page, 3);
+  await aller(page, '#/flashcards');
+  await expect(page.locator('[data-reviser-eclair]')).toHaveText('Reprendre le J éclair (2 sur 2)');
+  await page.locator('[data-reviser-eclair]').click();
+  await repondre(page, 2);
+  await expect(page.locator('[data-fin-seance="2"]')).toBeVisible();
+  await page.locator('[data-fini]').click();
+  await expect(eclair).toHaveAttribute('data-eclair', 'fait');
+  await expect(eclair).toContainText('Biologie cellulaire : fait aujourd\'hui.');
+  await aller(page, '#/reglages/fonctions/flashcards');
+  await page.locator('[data-j-eclair]').click();
+  await aller(page, '#/flashcards');
+  await expect(page.locator('[data-paquet-jour="bca"]')).toBeVisible();
+  await expect(eclair).toHaveCount(0);
+});
