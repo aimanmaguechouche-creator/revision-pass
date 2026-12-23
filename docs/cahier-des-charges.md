@@ -770,7 +770,7 @@ Chaque actualisation crée une **notification** dans le pense-bête, même sans 
 - **Chapitre en plusieurs parties** (ex. radioactivité 1/4 à 4/4) : un seul document cumulatif, avec le sommaire des parties ; choisir une partie ouvre le lecteur à sa première page (section 6.5 bis).
 - **Lecteur PDF intégré** (pdf.js) : défilement fluide, zoom, texte sélectionnable, bouton **« Télécharger »**. Les PDF de cours vont de 4 à une cinquantaine de pages. Le document est ouvert en entier (pour la recherche et le défilement), mais **seules les pages visibles et leurs voisines sont dessinées** ; les autres sont libérées en sortant de l'écran (limite de mémoire de Safari, section 2.4).
 - **Vidéos rattachées**, avec lien qui ouvre Google Drive.
-- **Raccourcis** : Flashcards · QCM supplémentaires · Annales · Carnet du chapitre. Chacun ouvre l'onglet concerné déjà filtré sur ce chapitre.
+- **Raccourcis** : Flashcards · QCM supplémentaires · Annales · Carnet du chapitre. Chacun ouvre l'onglet concerné déjà filtré sur ce chapitre, sauf « Flashcards », qui ouvre l'onglet des séances (section 9.5), jamais la liste des cartes.
 - Sous le titre de la matière et du chapitre, une ligne discrète : « Examens 14,2 · Entraînement 15,8 · Générale 15,1 », plus le score de maîtrise du chapitre. Un clic ouvre les statistiques (section 12.2).
 
 ### 7.3 bis Cours de demain (PDF prêts à annoter)
@@ -1193,8 +1193,15 @@ Je n'ai pas accès aux corrigés des Séances SupMédical. Le site les génère,
 - **Par chapitre** : toutes les cartes du chapitre, quel que soit leur niveau. Utilisé pendant les J classiques. Pour un chapitre en plusieurs parties, le J d'une partie ne prend que les cartes de ses pages (section 6.5 bis).
 - **Par matière** : uniquement les cartes **dues ce jour-là**, tous chapitres de la matière confondus, puis les cartes jamais vues des parties commencées (section 9.4).
 - **J éclair** : voir 9.7.
+- **Onglet Flashcards** (décision du 23/12/2026) : il sert à **lancer des séances**, pas à lire les cartes. Trois blocs, dans cet ordre :
+  1. **« À réviser aujourd'hui »** : les séances en cours d'abord (« Reprendre (12 sur 34) »), puis une ligne par matière qui a des cartes aujourd'hui, avec le nombre et un bouton. Rien à faire : une seule phrase courte ;
+  2. **« J éclair »** : celui du jour, avec son bouton ; pendant les vacances, une phrase (section 9.7) ;
+  3. **« Tous les chapitres »**, rangés par matière : toucher un chapitre **lance sa séance, ou la reprend à la même carte**. En plusieurs parties : je peux en choisir une seule. Les cartes jamais vues comptées à part (section 9.4) sont indiquées sous le nom de la matière.
+- **« Gérer les cartes »** (la liste d'un chapitre, avec « Modifier » et « Supprimer ») reste très discret : un petit lien tout en bas de l'onglet, où je choisis ensuite le chapitre, et un petit lien dans la page du chapitre. Aucun appui sur un chapitre n'ouvre cette liste.
+- **Retour** : quitter ou terminer une séance ramène là d'où je l'ai lancée, l'onglet Flashcards ou la page du chapitre, même si l'app a été fermée entre-temps.
+- **Cartes « Douteuses » ou « À vérifier »** : je les vérifie pendant la première séance, où elles passent en tête avec leur mention. Une fois la réponse affichée : **« Carte correcte »** (la mention s'en va, rien d'autre ne change), « Modifier » et « Supprimer ». Une carte validée ainsi compte comme tranchée par moi : « Refaire les flashcards » la garde.
 - **Déroulement** (étape 10, décisions du 23/12/2026) :
-  - page du chapitre : dès que les cartes sont prêtes, **« Réviser les flashcards »** est le bouton principal ; « Voir les cartes » est secondaire. Séance en cours : « Reprendre la séance (12 sur 34) ». Chapitre en plusieurs parties : je peux n'en réviser qu'**une**. Séance sur tout le chapitre : les cartes jamais vues passent une partie après l'autre, chacune avec ses douteuses et ses formules en tête, puis viennent les cartes déjà vues ;
+  - page du chapitre : dès que les cartes sont prêtes, **« Réviser les flashcards »** est le bouton principal. Séance en cours : « Reprendre la séance (12 sur 34) ». Chapitre en plusieurs parties : je peux n'en réviser qu'**une**. Séance sur tout le chapitre : les cartes jamais vues passent une partie après l'autre, chacune avec ses douteuses et ses formules en tête, puis viennent les cartes déjà vues ;
   - les quatre niveaux affichent le **prochain retour**, avec les couleurs de la maquette. Seule animation : la carte qui se retourne. Pas de raccourci clavier ;
   - chaque réponse est enregistrée **aussitôt** sur l'iPad, en un seul bloc avec la place dans la séance : app fermée, je reprends sur la même carte. Le second appui d'un double appui est ignoré ;
   - envoi sur le Drive : **une fois par minute au plus** pendant une séance, et tout de suite à la fin ou si je quitte l'app. Hors ligne, tout marche et l'envoi attend le réseau ;

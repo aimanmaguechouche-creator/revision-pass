@@ -136,7 +136,7 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
   await expect(page.locator('[data-tout-genere]')).toBeVisible();
 
   // Les cartes : la douteuse d'abord, étoiles, source avec sa page, texte de Gemini jamais interprété, formule dessinée.
-  await page.locator('a.bouton[data-voir-cartes]', { hasText: 'Voir les cartes' }).click();
+  await page.locator('a[data-gerer-cartes]', { hasText: 'Gérer les cartes' }).click();
   await expect(page.locator('[data-carte]')).toHaveCount(4); // le détail (niveau 3) est masqué au niveau 2
   await expect(page.locator('[data-carte]').first().locator('[data-signe="douteuse"]')).toContainText('question trop vague');
   await expect(page.locator('[data-etoiles="3"]')).toHaveCount(2);
@@ -331,7 +331,7 @@ test('« Refaire » terminé pendant une séance : la carte retournée s\'en va,
   await aller(page, '#/cours/bca/3');
   await page.getByRole('button', { name: 'Générer les flashcards' }).click();
   await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
-  await page.locator('[data-voir-cartes]').click();
+  await page.locator('[data-gerer-cartes]').click();
   const deuxieme = page.locator('[data-carte]').nth(1);
   await deuxieme.locator('[data-modifier]').click();
   await page.locator('[data-champ-verso]').fill('Réponse revue par moi'); // modifiée : « Refaire » la garde, elle reste dans la séance
@@ -405,7 +405,7 @@ test('« Refaire les flashcards » : confirmation, anciennes cartes en place jus
   await aller(page, '#/cours/bca/3');
   await page.getByRole('button', { name: 'Générer les flashcards' }).click();
   await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
-  await page.locator('[data-voir-cartes]').click();
+  await page.locator('[data-gerer-cartes]').click();
   await page.locator('[data-carte]').first().locator('[data-modifier]').click();
   await page.locator('[data-champ-verso]').fill('Réponse revue par moi');
   await page.locator('[data-enregistrer-carte]').click();
@@ -683,7 +683,7 @@ test('meilleurs modèles épuisés : « Attendre » par défaut, « Continuer av
   await choix.getByRole('button', { name: 'Continuer avec un modèle moins bon' }).click();
   await expect(page.locator('[data-bilan]')).toContainText('3 appels à Gemini réussis (3 Gemini 3.8 Flash) et 2 ratés (1 Gemini Helium, 1 Gemini 4 Hydrogen).', { timeout: 30_000 });
   expect(g.modeles!.filter((m) => m.includes('lite'))).toEqual([]);
-  await page.locator('[data-voir-cartes]').click();
+  await page.locator('[data-gerer-cartes]').click();
   await expect(page.locator('[data-modele-carte]').first()).toHaveText('· écrite par Gemini 3.8 Flash');
   // Pour cette génération seulement : la suivante attend de nouveau mon accord.
   await aller(page, '#/cours/bca/3');
@@ -700,7 +700,7 @@ test('relecture impossible : « Voir les cartes sans relecture », marquées « 
   await page.getByRole('button', { name: 'Générer les flashcards' }).click();
   await expect(page.locator('[data-erreur-generation="attente"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-choix-modele]')).toHaveCount(0); // aucun modèle moins bon dans le classement
-  await expect(page.locator('[data-voir-cartes]')).toHaveCount(0);
+  await expect(page.locator('[data-gerer-cartes]')).toHaveCount(0);
   const bloc = page.locator('[data-sans-relecture]');
   await expect(bloc).toContainText('5 cartes sont écrites, il ne manque que la relecture.');
   await page.reload(); // les cartes écrites sont gardées
@@ -709,7 +709,7 @@ test('relecture impossible : « Voir les cartes sans relecture », marquées « 
   await bloc.getByRole('button', { name: 'Voir les cartes sans relecture' }).click();
   await expect(page.locator('[data-bilan]')).toContainText('2 appels à Gemini réussis (2 Gemini Helium) et 1 raté (1 Gemini Helium).');
   await expect(page.locator('[data-erreur-generation]')).toHaveCount(0);
-  await page.locator('[data-voir-cartes]').click();
+  await page.locator('[data-gerer-cartes]').click();
   await expect(page.locator('[data-signe="a-verifier"]')).toHaveCount(4);
   await expect(page.locator('[data-signe="a-verifier"]').first()).toHaveText(/^À vérifier : .*pas relue/);
   await expect(page.locator('[data-signe="douteuse"]')).toHaveCount(0);
@@ -728,7 +728,7 @@ for (const cible of ['lien', 'curseur'] as const) test(`page du chapitre pendant
   await page.locator('[data-refaire]').click();
   await page.locator('[data-refaire-oui]').click();
   await expect(page.locator('[data-avancement]')).toBeVisible();
-  const x = page.locator(cible === 'lien' ? '[data-voir-cartes]' : '[data-curseur="chapitre"]');
+  const x = page.locator(cible === 'lien' ? '[data-gerer-cartes]' : '[data-curseur="chapitre"]');
   await x.scrollIntoViewIfNeeded();
   const b = (await x.boundingBox())!;
   const tenu = (await x.elementHandle())!;

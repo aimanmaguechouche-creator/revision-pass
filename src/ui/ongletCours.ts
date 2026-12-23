@@ -217,8 +217,9 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     if (videos.length) ecran.append(h('h2', { class: 'groupe' }, 'Vidéos'), h('ul', { class: 'liste-videos', 'data-videos-chapitre': '' }, ...videos.map((f) => ligneVideo(f, [], true))));
 
     const filtre = { matiere: m, chapitre: c.numero };
-    const raccourcis: [string, IdOnglet][] = [['Flashcards', 'flashcards'], ['QCM supplémentaires', 'qcm'], ['Annales', 'qcm'], ['Carnet du chapitre', 'carnet']];
+    const raccourcis: [string, IdOnglet][] = [['QCM supplémentaires', 'qcm'], ['Annales', 'qcm'], ['Carnet du chapitre', 'carnet']];
     ecran.append(h('h2', { class: 'groupe' }, 'Raccourcis'), h('div', { class: 'actions', 'data-raccourcis': '' },
+      h('a', { class: 'bouton', href: '#/flashcards' }, 'Flashcards'), // l'onglet des séances, jamais la liste des cartes
       ...raccourcis.map(([texte, onglet]) => h('a', { class: 'bouton', href: ancreFiltre(onglet, filtre) }, texte)),
       fondsDuChapitre(fichiers, c) ? h('a', { class: 'bouton', href: ancreCours(routeFonds(m)), 'data-fonds-chapitre': '' }, 'Fonds de schéma du chapitre') : null));
 

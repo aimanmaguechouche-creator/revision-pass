@@ -53,7 +53,7 @@ function afficher(): void {
     nettoyer = arret;
     coque.centre.append(element);
   } else if (route.page === 'flashcards') {
-    const { element, nettoyer: arret } = route.seance ? ecranSeance(route.seance) : ecranFlashcards(route.filtre);
+    const { element, nettoyer: arret } = route.seance ? ecranSeance(route.seance) : ecranFlashcards(route.filtre, route.gerer);
     nettoyer = arret;
     coque.centre.append(element);
   } else {

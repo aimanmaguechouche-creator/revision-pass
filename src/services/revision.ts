@@ -68,6 +68,10 @@ export class Revision {
     }
     return null;
   }
+  // Toutes les séances à reprendre, la plus récente d'abord ; le J éclair a son propre bloc.
+  aReprendre(): EnCours[] {
+    return [...this.seances.values()].filter((s) => s.fin === null && s.g !== 'eclair').map((s) => this.voir(s.id)!).filter((x) => !this.perimee(x)).sort((a, b) => b.seance.dernier - a.seance.dernier);
+  }
   voir(id: string): EnCours | null {
     const seance = this.seances.get(id);
     if (!seance) return null;

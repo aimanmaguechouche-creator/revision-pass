@@ -221,7 +221,7 @@ test('onglet Cours : matières, chapitres, lecteur (pages à la demande, texte, 
   await expect(page.locator('[data-resultats]')).toBeVisible();
   const raccourcis = page.locator('[data-raccourcis] a');
   await expect(raccourcis).toHaveCount(4);
-  await expect(raccourcis.first()).toHaveAttribute('href', '#/flashcards/bca/3');
+  await expect(raccourcis.first()).toHaveAttribute('href', '#/flashcards'); // l'onglet des séances, jamais la liste des cartes
   await expect(page.locator('[data-raccourcis] a[href="#/carnet/bca/3"]')).toBeVisible();
   // Fichiers d'origine : chacun est préparé puis téléchargeable un par un.
   await expect(page.locator('[data-fichiers-origine] button').first()).toBeEnabled({ timeout: 20_000 });

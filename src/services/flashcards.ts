@@ -87,6 +87,12 @@ export async function modifierCarte(id: string, recto: string, verso: string): P
   if (c?.etat !== 'active') throw new Error('Pas enregistré : cette carte a été supprimée ou remplacée depuis. Ton texte est gardé ici.'); // jamais un faux « enregistré »
   await ecrire([{ store: 'flashcards', put: { ...c, recto, verso, signe: null, raison: null, modifiee: Date.now() } }]);
 }
+// « Carte correcte » : je tranche sans rien changer, comme « Enregistrer » sans modification. Refusé si la carte a changé depuis l'affichage.
+export async function validerCarte(vue: Carte): Promise<void> {
+  const c = cartes.get(vue.id);
+  if (c && (c.recto !== vue.recto || c.verso !== vue.verso)) throw new Error('cette carte vient de changer, relis-la.');
+  await modifierCarte(vue.id, vue.recto, vue.verso);
+}
 export const supprimerCarte = (id: string): Promise<void> => ecrire([{ vers: 'corbeille', magasin: 'flashcards', id, date: Date.now() }]);
 export interface CarteSupprimee { cle: string; carte: Carte; date: number }
 export async function cartesSupprimees(): Promise<CarteSupprimee[]> {

@@ -195,6 +195,11 @@ a.bouton { display: inline-block; text-decoration: none; }
 .sous-onglets a[aria-current='page'] { color: var(--accent); background: var(--accent-discret); font-weight: 500; }
 .liste-chapitres, .liste-videos, .sommaire-parties, .liste-fichiers, .cartes-fonds { list-style: none; margin: 8px 0 18px; padding: 0; }
 .ligne-chapitre { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-height: 48px; padding: 10px 6px; border-bottom: 1px solid var(--bordure); }
+button.ligne-chapitre { width: 100%; border-width: 0 0 1px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.ligne-chapitre:disabled { cursor: default; opacity: .6; }
+.ligne-action { color: var(--accent); font-size: 14px; }
+.sous-groupe { font-size: 16px; color: var(--secondaire); margin: 14px 0 4px; }
+.lien-discret { display: inline-block; padding: 12px 0; color: var(--secondaire); font-size: 14px; text-decoration: underline; text-underline-offset: 2px; }
 .chapitre-titre { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; color: var(--titre); }
 .sommaire-parties li a { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; padding: 8px 6px; }
 .ligne-resultats { margin: 8px 0 14px; }
@@ -276,6 +281,7 @@ a.lecteur-chapitre { display: inline-flex; align-items: center; gap: 8px; flex: 
 .bouton:disabled { opacity: .6; cursor: default; }
 .paquet-jour { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 6px 0 10px; }
 .paquet-jour .detail { flex: 1 1 320px; min-width: 0; }
+.paquet-titre { display: block; color: var(--titre); font-size: 16px; overflow-wrap: anywhere; }
 .coupe { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .champ[type='date'] { min-width: 132px; min-height: 34px; }
 .nouvelle-periode { align-items: center; }

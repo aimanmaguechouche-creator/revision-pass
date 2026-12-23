@@ -10,7 +10,7 @@ import { ErreurBase } from '../services/base';
 import { brouillons } from '../services/brouillons';
 import { etatCours, surChangementCours } from '../services/cours';
 import { base, sauvegarde } from '../services/donnees';
-import { etatFlashcards, generationDe, restaurerCarte, revision, supprimerCarte, surChangementFlashcards } from '../services/flashcards';
+import { etatFlashcards, generationDe, restaurerCarte, revision, supprimerCarte, surChangementFlashcards, validerCarte } from '../services/flashcards';
 import { consigner } from '../services/journal';
 import { bloquerMiseAJour } from '../services/miseAJour';
 import { bouton } from './bouton';
@@ -31,13 +31,20 @@ export function cibleDe(r: RouteSeance): Cible | null {
   const e = revision.eclair();
   return 'm' in e ? { g: 'eclair', m: e.m, c: null, p: null } : null;
 }
+let lancement = false; // double appui : le second est ignoré pendant que le premier écrit la séance
 export async function lancerSeance(r: RouteSeance): Promise<void> {
-  const cible = cibleDe(r);
-  if (base.lectureSeule) throw new Error(base.lectureSeule);
-  if (!cible || (!revision.enCours(cible) && !(await revision.commencer(cible)))) throw new Error('Rien à réviser ici pour l\'instant.');
-  location.hash = ancreSeance(r);
+  if (lancement) return;
+  lancement = true;
+  try {
+    const cible = cibleDe(r);
+    if (base.lectureSeule) throw new Error(base.lectureSeule);
+    if (!cible || (!revision.enCours(cible) && !(await revision.commencer(cible)))) throw new Error('Rien à réviser ici pour l\'instant.');
+    location.hash = ancreSeance(r);
+  } finally {
+    lancement = false;
+  }
 }
-export const texteReprendre = (quoi: string, p: { numero: number; total: number }): string => `Reprendre ${quoi} (${p.numero} sur ${p.total})`;
+export const texteReprendre = (quoi: string, p: { numero: number; total: number }): string => `Reprendre${quoi ? ` ${quoi}` : ''} (${p.numero} sur ${p.total})`;
 // « Voir dans le cours » pendant une séance : le lecteur propose d'y revenir.
 let venuDe: { fichier: string; ancre: string } | null = null;
 export const retourSeance = (fichier: string): string | null => (venuDe?.fichier === fichier ? venuDe.ancre : null);
@@ -110,13 +117,14 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
 
   // ---- la carte ------------------------------------------------------------------------------------------------------------------
   const titreChapitre = (m: IdMatiere, n: number): string => construireChapitres(etatCours().fichiersSuivis).find((x) => x.matiere === m && x.numero === n)?.titre ?? `Chapitre ${n}`;
-  const lienRetour = (s: Cible | null): HTMLElement => (s?.g === 'chapitre'
-    ? h('a', { class: 'retour', href: `#/cours/${s.m}/${s.c}`, 'data-quitter': '' }, icone('ChevronLeft', 18), 'Page du chapitre')
-    : h('a', { class: 'retour', href: '#/flashcards', 'data-quitter': '' }, icone('ChevronLeft', 18), 'Flashcards'));
+  // Quitter ou terminer ramène là d'où la séance a été lancée : la page du chapitre ou l'onglet Flashcards.
+  const versChapitre = route.g === 'chapitre' && !route.onglet ? `#/cours/${route.m}/${route.c}` : null;
+  const lienRetour = (): HTMLElement => h('a', { class: 'retour', href: versChapitre ?? '#/flashcards', 'data-quitter': '' }, icone('ChevronLeft', 18), versChapitre ? 'Page du chapitre' : 'Flashcards');
+  const lienFin = (classe: string): HTMLElement => h('a', { class: classe, href: versChapitre ?? '#/flashcards', 'data-fini': '' }, versChapitre ? 'Page du chapitre' : 'Retour aux flashcards');
   const sousTitre = (s: Cible): string => `Flashcards · ${matiere(s.m)!.court}${s.g === 'matiere' ? ' · cartes à revoir aujourd\'hui' : s.g === 'eclair' ? ' · 20 minutes au plus' : ''}`;
   const titre = (s: Cible): string => (s.g === 'eclair' ? 'J éclair' : s.g === 'matiere' ? 'Paquet par matière' : `${s.c}. ${titreChapitre(s.m, s.c!)}${s.p !== null ? `, partie ${s.p}` : ''}`);
   const entete = (s: Cible | null, ...droite: (Node | null)[]): HTMLElement => h('header', { class: 'entete entete-seance' },
-    h('div', { class: 'entete-titre' }, lienRetour(s), s ? h('p', { class: 'detail' }, sousTitre(s)) : null, h('h1', {}, s ? titre(s) : 'J éclair')),
+    h('div', { class: 'entete-titre' }, lienRetour(), s ? h('p', { class: 'detail' }, sousTitre(s)) : null, h('h1', {}, s ? titre(s) : 'J éclair')),
     h('div', { class: 'seance-droite' }, ...droite));
   const annulation = (s: Seance): HTMLElement | null => (revision.annulable()?.seance === s.id
     ? bouton('Annuler la dernière réponse', () => { const id = revision.annulable()?.carte ?? null; if (!trop()) void agir((ms) => revision.annuler(ms), () => { retournee = montree = id; message = null; }); }, 'petit', { 'data-annuler-reponse': '' }) : null);
@@ -138,6 +146,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
       h('div', { class: 'face-centre' }, texteCarte(c.recto, 'seance-recto'),
         ...(dos ? [h('hr'), texteCarte(c.verso, 'seance-verso'), h('p', { class: 'detail' }, lien ?? 'Page à vérifier dans le cours')] : [])),
       dos ? h('div', { class: 'face-bas' },
+        c.signe ? bouton('Carte correcte', () => { if (!trop()) void agir(() => validerCarte(c), () => undefined); }, 'petit', { 'data-carte-correcte': '' }) : null, // je tranche : la mention s'en va, la carte reste à noter
         bouton('Modifier', () => { if (trop()) return; enEdition = c.id; avant = ''; maj(); ecran.querySelector<HTMLElement>('[data-champ-recto]')?.focus(); }, 'petit', { 'data-modifier': '' }),
         bouton('Supprimer', () => { if (!trop()) void agir(() => supprimerCarte(c.id), () => { message = { texte: 'Carte supprimée. Elle reste récupérable 30 jours dans Réglages > Sauvegardes et données.', restaurer: `flashcards:${c.id}` }; }); }, 'petit', { 'data-supprimer': '' }))
         : null);
@@ -212,7 +221,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
       h('div', { class: 'niveaux bilan' }, ...MAITRISES.map((n) => h('div', { class: `niveau niveau-${n}`, 'data-bilan-niveau': String(n) }, h('span', { class: 'niveau-nom' }, COURTS_MAITRISE[n]), h('span', { class: 'niveau-compte' }, String(s.niv[n - 1]))))),
       gardees ? h('p', { class: 'detail', 'data-gardees': String(gardees) }, `${pluriel(gardees, 'carte')} pas vue${gardees > 1 ? 's' : ''} : en tête du prochain J éclair de cette matière.`) : null,
       erreur ? h('p', { class: 'message alerte-texte', role: 'alert', 'data-erreur-seance': '' }, erreur) : null,
-      h('div', { class: 'actions' }, h('a', { class: 'bouton accent', href: s.g === 'chapitre' ? `#/cours/${s.m}/${s.c}` : '#/flashcards', 'data-fini': '' }, s.g === 'chapitre' ? 'Page du chapitre' : 'Retour aux flashcards'),
+      h('div', { class: 'actions' }, lienFin('bouton accent'),
         nouvelle && s.g !== 'eclair' ? bouton(`Nouvelle séance (${pluriel(nouvelle, 'carte')})`, () => agir(() => { vue = null; return lancerSeance(route); }, () => { retournee = montree = null; message = null; }), '', { 'data-nouvelle-seance': '' }) : null)));
   }
   function vueDepart(): void {
@@ -220,7 +229,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     ecran.append(entete(c));
     if (message) ecran.append(avis());
     const n = c ? revision.contenu(c).length : 0;
-    if (!n) ecran.append(h('p', { class: 'vide', 'data-rien': '' }, route.g === 'chapitre' ? 'Aucune carte à réviser ici, au niveau de détail choisi.' : 'Rien à réviser pour l\'instant.'), h('div', { class: 'actions' }, h('a', { class: 'bouton', href: '#/flashcards' }, 'Retour aux flashcards')));
+    if (!n) ecran.append(h('p', { class: 'vide', 'data-rien': '' }, route.g === 'chapitre' ? 'Aucune carte à réviser ici, au niveau de détail choisi.' : 'Rien à réviser pour l\'instant.'), h('div', { class: 'actions' }, lienFin('bouton')));
     else ecran.append(h('p', { class: 'vide' }, `${pluriel(n, 'carte')} à réviser.`), h('div', { class: 'actions' }, bouton('Commencer la séance', () => lancerSeance(route), 'accent grand', { 'data-commencer': '' })));
     if (erreur) ecran.append(h('p', { class: 'message alerte-texte', role: 'alert', 'data-erreur-seance': '' }, erreur));
   }
