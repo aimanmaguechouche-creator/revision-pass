@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Chapitre, FichierSuivi } from '../src/domain/chapitres';
 import {
   appliquerAvis, controler, couperLot, detailAffiche, estVisible, generationVide, lireReglagesFlashcards, lotsAFaire, morceauxLatex, nbRelectures, pageDeLaSource, paquetsDe, profilDe, texteAppels, texteAppelsBilan, texteReprise, trierCartes,
-  verifierAvis, verifierCartes, versoLong, type Avis, type Carte, type Contexte,
+  sansFausseLongueur, verifierAvis, verifierCartes, versoLong, type Avis, type Carte, type Contexte,
 } from '../src/domain/flashcards';
 import { CONSIGNE_RELECTURE, consigneCartes, ordreDeGrandeur, signalNombre } from '../src/domain/consignes';
 import type { InfoPage } from '../src/domain/pages';
@@ -164,6 +164,31 @@ describe('réponses trop longues', () => {
     expect(versoLong(Array.from({ length: 6 }, () => 'a'.repeat(75)).join('\n'))).toBe(true);
     expect(versoLong(`court\n${'a'.repeat(150)}\ncourt\ncourt`)).toBe(true); // une explication cachée dans une liste
     expect(versoLong(`$${'x+'.repeat(200)}y$ : loi fictive`)).toBe(false);
+  });
+  // Test iPad du 23/12/2026 : une bonne réponse, trois éléments séparés par « ; », environ 125 caractères en tout, était signalée.
+  const suite = ['element fictif numero un avec precision', 'element fictif numero deux avec precision', 'element fictif numero trois assez court'].join(' ; ');
+  it('« ; » sépare les éléments d\'une liste comme un retour à la ligne, même en fin de ligne', () => {
+    expect(suite.length).toBeGreaterThan(120);
+    expect(versoLong(suite)).toBe(false);
+    expect(versoLong(Array.from({ length: 3 }, () => 'a'.repeat(75)).join(' ; '))).toBe(true);
+    expect(versoLong(Array.from({ length: 3 }, () => 'a'.repeat(75)).join(' ;\n') + ' ;')).toBe(true); // 3 éléments, pas 6
+    expect(versoLong(`$a \\; b$ : ${'a'.repeat(121)}`)).toBe(true); // l'espace « \\; » d'une formule ne sépare rien
+  });
+  it('message à l\'écran : seulement au-delà d\'environ 200 caractères, ou 100 par élément d\'une liste ; les repères de la relecture restent plus courts', () => {
+    const relue = (verso: string) => appliquerAvis([carte({ etat: 'en-relecture', verso })], [], [avis('a')], 1)[0]!.raison;
+    const liste = (n: number) => Array.from({ length: 3 }, () => 'a'.repeat(n)).join('\n');
+    expect([suite, 'a'.repeat(200), liste(100), liste(100).replaceAll('\n', ' ; ')].map(relue)).toEqual([null, null, null, null]);
+    expect(['a'.repeat(201), liste(101), `court\n${'a'.repeat(201)}\ncourt`].map(relue)).toEqual(Array(3).fill('réponse longue'));
+    expect(versoLong('a'.repeat(200))).toBe(true);
+    for (const t of [consigneCartes('cours', 9), CONSIGNE_RELECTURE]) {
+      expect(t).toMatch(/environ 120 caractères au plus pour une réponse simple, environ 60 par ligne/);
+      expect(t).toMatch(/Une vraie liste s'écrit avec un élément par ligne, jamais à la suite avec des « ; »/);
+    }
+  });
+  it('cartes déjà signalées pour cette seule raison : le message s\'en va si elles passent le nouveau contrôle', () => {
+    const signee = (o: Partial<Carte>) => carte({ verso: suite, signe: 'a-verifier', raison: 'réponse longue', ...o });
+    expect(sansFausseLongueur(signee({}))).toEqual(carte({ verso: suite }));
+    for (const c of [signee({ verso: long }), signee({ raison: 'écrite par un modèle moins puissant ; réponse longue' }), signee({ raison: 'pas relue' }), signee({ signe: 'douteuse' }), carte()]) expect(sansFausseLongueur(c)).toBe(c);
   });
   it('raccourcie à la relecture : plus rien à signaler', () => {
     const [c] = appliquerAvis([carte({ etat: 'en-relecture', verso: long, signe: 'a-verifier', raison: 'réponse longue' })], [], [avis('a', { avis: 'a-corriger', recto: 'Question ?', verso: 'Trois mots seulement' })], 1);

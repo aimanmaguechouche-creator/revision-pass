@@ -653,7 +653,7 @@ describe('génération des flashcards', () => {
     it('« Voir les cartes sans relecture » : visibles, « à vérifier : pas relue », la génération est finie et rien n\'est redemandé', async () => {
       const m = monde({ parties: [2, 2] });
       const g = m.neuf();
-      const long = 'mot '.repeat(50).trim();
+      const long = 'mot '.repeat(60).trim(); // au-delà du repère de l'écran (200)
       m.repondre = (genre, texte, n) => (genre === 'relecture' ? new ErreurGemini('attente', 'Quota', m.e.t + JOUR) : { cartes: [1, 2, 3, 4].map((k) => carte(texte, k, n === 1 && k === 1 ? { verso: long } : n === 1 && k === 2 ? { extrait: 'introuvable dans la page' } : {})) });
       await finir(g, m);
       await g.montrerSansRelecture(m.g().id);

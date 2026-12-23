@@ -602,3 +602,33 @@ for (const cible of ['lien', 'curseur'] as const) test(`page du chapitre pendant
   await expect(page.locator('[data-bilan]')).toBeVisible();
   await expect(page.locator('[data-curseur="chapitre"]')).toHaveValue('3');
 });
+
+// Test iPad du 23/12/2026 : une bonne réponse, écrite avec des « ; », était signalée « réponse longue ».
+test('cartes déjà signalées « réponse longue » à tort : le message s\'en va à l\'ouverture, sans appel à Gemini ni nouvelle sauvegarde', async ({ page }) => {
+  let appels = 0;
+  await page.route('https://generativelanguage.googleapis.com/**', (r) => { appels++; return r.abort(); });
+  await page.goto('/#/flashcards');
+  await expect(page.locator('[data-aucune-carte]')).toBeVisible();
+  const base = (verso: string, id: string) => ({
+    id, matiere: 'bca', chapitre: 3, partie: 1, etape: null, paquet: 'cours', recto: `Question ${id} ?`, verso, detail: 1, etoiles: 0, notions: [], source: { fichier: 'f', md5: 'm', page: 2, edition: '2026-2027', extrait: '' },
+    etat: 'active', signe: 'a-verifier', raison: 'réponse longue', nouvelle: true, modele: 'gemini-helium', niveauModele: 1, creee: 1, modifiee: null,
+  });
+  const cartes = [base(Array.from({ length: 3 }, (_, i) => `element fictif numero ${i} avec sa precision`).join(' ; '), 'courte'), base('mot '.repeat(60).trim(), 'longue')];
+  const ouvrirBase = (l: object[] | null) => page.evaluate((x) => new Promise<unknown[]>((ok) => {
+    const r = indexedDB.open('revision-pass-preview');
+    r.onsuccess = () => {
+      const t = r.result.transaction('flashcards', x ? 'readwrite' : 'readonly');
+      for (const c of x ?? []) t.objectStore('flashcards').put(c);
+      const l2 = t.objectStore('flashcards').getAll();
+      t.oncomplete = () => { r.result.close(); ok(l2.result); };
+    };
+  }), l);
+  const avant = await ouvrirBase(cartes);
+  await page.goto('/#/flashcards/bca/3');
+  await page.reload();
+  await expect(page.locator('[data-carte="longue"] [data-signe]')).toHaveText('À vérifier : réponse longue');
+  await expect(page.locator('[data-carte="courte"]')).toBeVisible();
+  await expect(page.locator('[data-carte="courte"] [data-signe]')).toHaveCount(0);
+  expect(await ouvrirBase(null)).toEqual(avant); // rien n'est réécrit : pas de fausse « modification en attente »
+  expect(appels).toBe(0);
+});

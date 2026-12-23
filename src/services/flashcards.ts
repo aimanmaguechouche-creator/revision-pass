@@ -1,7 +1,7 @@
 // Branchement des flashcards sur le site (étape 9) : cartes et générations relues depuis la base, réglages (niveau de détail,
 // profil, relecture automatique), modifier / supprimer, reprise d'une génération interrompue, écran gardé allumé.
 import { construireChapitres, type FichierSuivi } from '../domain/chapitres';
-import { cleChapitre, detailAffiche, estPassagere, lireReglagesFlashcards, profilDe, reglagesFlashcardsParDefaut, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
+import { cleChapitre, detailAffiche, estPassagere, lireReglagesFlashcards, profilDe, reglagesFlashcardsParDefaut, sansFausseLongueur, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
 import { modelesPourCartes } from '../domain/modeles';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import type { PageElements } from '../domain/texteFiche';
@@ -32,7 +32,7 @@ export const pretAGenerer = (): boolean => charge && !base.lectureSeule && sauve
 
 const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   const valeur = async (id: string): Promise<unknown> => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur;
-  cartes = new Map((await base.lireTout('flashcards')).map((c) => [c.id as string, c as unknown as Carte]));
+  cartes = new Map((await base.lireTout('flashcards')).map((c) => [c.id as string, sansFausseLongueur(c as unknown as Carte)]));
   generations = new Map((await base.lireTout('generations')).map((g) => [g.id as string, g as unknown as Generation]));
   reglages = lireReglagesFlashcards(await valeur('flashcards'));
   relecture = ((await valeur('fonctions')) as { relectureCartes?: boolean } | undefined)?.relectureCartes !== false;
@@ -67,7 +67,7 @@ export async function restaurerCarte(cle: string): Promise<void> {
   const c = await base.lire('corbeille', cle);
   if (!c || !(await base.restaurerDeCorbeille(cle))) return;
   sauvegarde.apresModification();
-  cartes.set(c.idOrigine as string, c.enregistrement as unknown as Carte);
+  cartes.set(c.idOrigine as string, sansFausseLongueur(c.enregistrement as unknown as Carte));
   notifier();
 }
 

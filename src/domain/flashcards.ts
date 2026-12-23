@@ -247,15 +247,24 @@ export function verifierAvis(json: unknown, ids: string[]): Avis[] | null {
 }
 
 // ---- contrôles par le code (section 9.1, « Relecture automatique ») -----------------------------------------------------------------
-// Réponse trop longue : repères, formules exclues. Signalée à la relecture, qui la raccourcit ou la découpe ; encore trop longue ensuite, elle
-// est « à vérifier », jamais douteuse ni supprimée. Une ligne de liste n'est jamais plus longue qu'une réponse simple (explication cachée).
-const REPERE_SIMPLE = 120;
-const REPERE_LIGNE = 60;
-export function versoLong(verso: string): boolean {
-  const l = verso.replace(/\$\$?[^$]+\$\$?/g, '').split('\n').map((x) => x.trim().length);
-  return l.some((n) => n > REPERE_SIMPLE) || l.reduce((a, b) => a + b, 0) > Math.max(REPERE_SIMPLE, REPERE_LIGNE * l.length);
+// Réponse trop longue, formules exclues. Repères courts : signalée à la relecture, qui la raccourcit ou la découpe. Encore bien plus longue
+// ensuite (repères de l'écran) : « à vérifier », jamais douteuse ni supprimée. Un élément de liste (une ligne, ou séparé par « ; ») n'est
+// jamais plus long qu'une réponse simple (explication cachée).
+interface Reperes { simple: number; parElement: number }
+const REPERES_RELECTURE: Reperes = { simple: 120, parElement: 60 }; // les mêmes que dans la consigne
+const REPERES_ECRAN: Reperes = { simple: 200, parElement: 100 };
+export function versoLong(verso: string, r = REPERES_RELECTURE): boolean {
+  const l = verso.replace(/\$\$?[^$]+\$\$?/g, '').split('\n').flatMap((ligne) => {
+    const e = ligne.split(';').map((x) => x.trim().length).filter(Boolean);
+    return e.length ? e : [0];
+  });
+  return l.some((n) => n > r.simple) || l.reduce((a, b) => a + b, 0) > Math.max(r.simple, r.parElement * l.length);
 }
 const LONGUE = 'réponse longue';
+const longueAEcran = (verso: string): string | false => versoLong(verso, REPERES_ECRAN) && LONGUE;
+// Carte signalée avant le 23/12/2026 pour cette seule raison, à tort : le message s'en va à la lecture de la base. Rien n'est réécrit (la même
+// carte réécrite sur deux appareils ferait un faux conflit).
+export const sansFausseLongueur = (c: Carte): Carte => (c.signe === 'a-verifier' && c.raison === LONGUE && !longueAEcran(c.verso) ? { ...c, signe: null, raison: null } : c);
 const MOINS_PUISSANT = 'écrite par un modèle moins puissant';
 const aVerifier = (raisons: (string | false)[]): Pick<Carte, 'signe' | 'raison'> => { const r = raisons.filter(Boolean).join(' ; '); return { signe: r ? 'a-verifier' : null, raison: r || null }; };
 const formuleNue = (t: string): string => t.replace(/\\(left|right|mathrm|text|displaystyle|,|;|!|quad)|[\s${}\\]/g, '').toLowerCase();
@@ -313,7 +322,7 @@ export function controler(recues: CartesRecues, existantes: Carte[], x: Contexte
     nouvelles.push(donner({
       id: x.nouvelId(), matiere: x.matiere, chapitre: x.chapitre, partie: x.lot.partie, etape: x.lot.etape, paquet: r.paquet, recto: r.recto, verso: r.verso, detail: r.detail, etoiles: 0, notions: [],
       source: { fichier: x.lot.fichier, md5: x.md5, page: page || x.lot.pages[0]!, edition: x.lot.edition, extrait: r.extrait }, etat: 'en-relecture',
-      ...(raisons.length ? { signe: 'douteuse' as const, raison: raisons.join(' ; ') } : aVerifier([x.niveau > 1 && MOINS_PUISSANT, versoLong(r.verso) && LONGUE])),
+      ...(raisons.length ? { signe: 'douteuse' as const, raison: raisons.join(' ; ') } : aVerifier([x.niveau > 1 && MOINS_PUISSANT, longueAEcran(r.verso)])),
       nouvelle: true, modele: x.modele, niveauModele: x.niveau, creee: x.maintenant, modifiee: null,
     }, notions));
   }
@@ -363,7 +372,7 @@ export function appliquerAvis(cartes: Carte[], autres: Carte[], avis: Avis[], ni
       }
       // Un défaut trouvé par le code et levé par la relecture n'est plus signalé.
       const signer = (x: Carte): Carte => ({ ...x, ...(douteuse ? { signe: 'douteuse' as const, raison: douteuse }
-        : aVerifier([c.niveauModele > 1 ? MOINS_PUISSANT : corrigee && niveauRelecteur > 1 && 'corrigée par un modèle moins puissant', versoLong(x.verso) ? LONGUE : entiere && 'plusieurs idées'])) });
+        : aVerifier([c.niveauModele > 1 ? MOINS_PUISSANT : corrigee && niveauRelecteur > 1 && 'corrigée par un modèle moins puissant', longueAEcran(x.verso) || (entiere && 'plusieurs idées')])) });
       n = signer(n);
       if (!entiere) morceaux.push(...decoupe.slice(1).map((m) => signer({ ...n, ...m, id: nouvelId() })));
     }

@@ -96,7 +96,7 @@ export const SCHEMA_FORMULES = {
 // ---- génération des flashcards (tâche « flashcards », sections 9.1 et 9.2) ---------------------------------------------------
 // Dites pareil à l'écriture et à la relecture. Longueurs : mêmes repères que `versoLong` (flashcards.ts).
 const REGLE_VERSO = [
-  'Verso : le strict nécessaire pour répondre à la question. Un mot, un chiffre, quelques mots, ou une liste courte avec un élément par ligne. Pas de phrase si quelques mots suffisent ; aucune explication, justification ni précision que la question ne demande pas. Repères : environ 120 caractères au plus pour une réponse simple, environ 60 par ligne pour une liste (formules exclues), et le plus souvent bien moins.',
+  'Verso : le strict nécessaire pour répondre à la question. Un mot, un chiffre, quelques mots, ou une liste courte. Une vraie liste s\'écrit avec un élément par ligne, jamais à la suite avec des « ; ». Pas de phrase si quelques mots suffisent ; aucune explication, justification ni précision que la question ne demande pas. Repères : environ 120 caractères au plus pour une réponse simple, environ 60 par ligne pour une liste (formules exclues), et le plus souvent bien moins.',
   'Exemple, à la question « Quelle protéine motrice s\'associe aux filaments d\'actine ? ». Mauvais : « Il s\'agit de la myosine, une protéine motrice qui se fixe sur les filaments d\'actine et les fait glisser en utilisant l\'énergie de l\'ATP. » Bon : « La myosine. »',
 ].join('\n');
 const REGLE_QUESTION = 'La question demande TOUT ce que la réponse contient : si la réponse donne des phases et leur durée, la question demande les phases « et leur durée respective ».';
