@@ -1,7 +1,7 @@
 // Branchement des flashcards sur le site (étape 9) : cartes et générations relues depuis la base, réglages (niveau de détail,
 // profil, relecture automatique), modifier / supprimer, reprise d'une génération interrompue, écran gardé allumé.
 import { construireChapitres, type FichierSuivi } from '../domain/chapitres';
-import { cleChapitre, detailAffiche, estPassagere, lireReglagesFlashcards, profilDe, reglagesFlashcardsParDefaut, sansFausseLongueur, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
+import { cleChapitre, detailAffiche, estPassagere, lireReglagesFlashcards, profilDe, reglagesFlashcardsParDefaut, sansAncienneAttente, sansFausseLongueur, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
 import { modelesPourCartes } from '../domain/modeles';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import type { PageElements } from '../domain/texteFiche';
@@ -33,7 +33,7 @@ export const pretAGenerer = (): boolean => charge && !base.lectureSeule && sauve
 const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   const valeur = async (id: string): Promise<unknown> => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur;
   cartes = new Map((await base.lireTout('flashcards')).map((c) => [c.id as string, sansFausseLongueur(c as unknown as Carte)]));
-  generations = new Map((await base.lireTout('generations')).map((g) => [g.id as string, g as unknown as Generation]));
+  generations = new Map((await base.lireTout('generations')).map((g) => [g.id as string, sansAncienneAttente(g as unknown as Generation)]));
   reglages = lireReglagesFlashcards(await valeur('flashcards'));
   relecture = ((await valeur('fonctions')) as { relectureCartes?: boolean } | undefined)?.relectureCartes !== false;
   charge = true;
@@ -140,10 +140,11 @@ function suivreTravail(): void {
       prochaine = Math.min(prochaine, e.reprise);
       if (generateur.enCours === g.id) continue;
       const c = construireChapitres(etatCours().fichiersSuivis).find((x) => x.matiere === g.matiere && x.numero === g.chapitre);
-      sauvegarde.alerterDepuisAilleurs(id, `Flashcards de ${c?.titre ?? `${matiere(g.matiere)?.court}, chapitre ${g.chapitre}`} : quota Gemini du jour atteint, reprise ${texteReprise(e.reprise, Date.now())}`);
+      sauvegarde.alerterDepuisAilleurs(id, `Flashcards de ${c?.titre ?? `${matiere(g.matiere)?.court}, chapitre ${g.chapitre}`} : quota Gemini du jour ${/^Quota/.test(e.message) ? 'atteint' : 'presque atteint'}, reprise ${texteReprise(e.reprise, Date.now())}`);
     } else {
       sauvegarde.retirerAlerte(id);
-      if (e?.reprise && estPassagere(e.code) && generateur.enCours !== g.id) prochaine = Math.min(prochaine, e.reprise);
+      const heure = generateur.heureReprise(g);
+      if (e && heure && estPassagere(e.code) && generateur.enCours !== g.id) prochaine = Math.min(prochaine, heure);
     }
   }
   if (minuteur) clearTimeout(minuteur);

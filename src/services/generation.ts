@@ -7,7 +7,7 @@ import {
   CONSIGNE_CIBLEE, CONSIGNE_FORMULES, CONSIGNE_PAGE_SCANNEE, CONSIGNE_RELECTURE, consigneCartes, SCHEMA_FORMULES, SCHEMA_PAGE_SCANNEE, SCHEMA_RELECTURE, schemaCartes, signalNombre,
 } from '../domain/consignes';
 import {
-  appliquerAvis, cleLecture, compterParNiveau, controler, COUPEES_PAR_JOUR, coupeesDuJour, couperLot, estPassagere, generationVide, lotsAFaire, montrerPasRelue, nbRelectures, noterRate, notionsSansCarte, pageDeLaSource, paquetsDe, RATES_PAR_JOUR, ratesDuJour,
+  appliquerAvis, cleLecture, compterParNiveau, controler, COUPEES_PAR_JOUR, coupeesDuJour, couperLot, estPanneGoogle, estPassagere, generationVide, lotsAFaire, montrerPasRelue, nbRelectures, noterRate, notionsSansCarte, pageDeLaSource, paquetsDe, RATES_PAR_JOUR, ratesDuJour,
   seRessemblent, verifierAvis, verifierCartes, verifierLecture, versoLong,
   type Avis, type Carte, type Formule, type Generation, type LecturePage, type Lot, type PageFaite, type Profil, type Travail,
   sansModele, sansRates,
@@ -39,9 +39,11 @@ export interface DepsGeneration {
   notifier: () => void;
 }
 const ESSAIS_CIBLES = 2;
-// Reprises automatiques après des arrêts de suite sans avancer : tout de suite, puis de plus en plus tard, puis plus rien avant la
-// remise à zéro du quota (chaque reprise coûte des appels). « Réessayer » reste toujours possible.
+// Reprises automatiques après des arrêts de suite sans avancer : tout de suite, puis de plus en plus tard. Ensuite, ou après 6 appels ratés :
+// un seul appel par heure (décision du 23/12/2026), tant qu'un modèle a plus que sa réserve ; sinon, attente de la remise à zéro.
+// « Réessayer » reste toujours possible.
 const REPRISES_MIN = [0, 5, 30];
+const ESSAI_ESPACE_MIN = 60;
 // Réseau coupé ou trop faible (Gemini ou Drive) : ni en boucle, ni bloqué jusqu'au lendemain. Tout de suite, puis de plus en plus tard, jusqu'à
 // un essai par demi-heure.
 const RESEAU_MIN = [0, 5, 15, 30];
@@ -67,6 +69,7 @@ export class Generateur {
   private manuels = new Map<string, boolean>(); // chapitres relancés par moi ; vrai : les modèles mis de côté sont essayés de nouveau
   private plafond = RATES_PAR_JOUR; // appels ratés permis aujourd'hui pour le chapitre en cours
   private auto = true; // chapitre en cours repris tout seul, pas à ma demande
+  private essai = false; // chapitre en cours : essai espacé, jusqu'à ce que Gemini réponde
   constructor(private d: DepsGeneration) {}
 
   private lire(id: string): Generation | undefined {
@@ -181,9 +184,10 @@ export class Generateur {
         const pret = (g: Generation): boolean => {
           const e = g.travail?.erreur;
           if (g.travail && this.manuels.has(g.id)) return true;
-          return !!g.travail && !passes.has(g.id) && (!e || (estPassagere(e.code) && (e.reprise ?? 0) <= this.d.horloge()) || (sansModele(e) && this.d.modelesChoisis()) || (e.code === 'sans-principal' && !!this.d.principalChoisi?.()) || (e.code === 'attente' && (e.reprise ?? 0) <= this.d.horloge()));
+          return !!g.travail && !passes.has(g.id) && (!e || (estPassagere(e.code) && (this.heureReprise(g) ?? 0) <= this.d.horloge()) || (sansModele(e) && this.d.modelesChoisis()) || (e.code === 'sans-principal' && !!this.d.principalChoisi?.()) || (e.code === 'attente' && (e.reprise ?? 0) <= this.d.horloge()));
         };
-        const g = this.d.generations().filter(pret).sort((a, b) => a.travail!.debut - b.travail!.debut)[0];
+        const rang = (g: Generation): number => (this.parHeure(g) ? g.travail!.erreur!.reprise ?? 0 : 0); // essais espacés en dernier, chacun son tour
+        const g = this.d.generations().filter(pret).sort((a, b) => rang(a) - rang(b) || a.travail!.debut - b.travail!.debut)[0];
         if (!g) break;
         passes.add(g.id);
         const manuel = this.manuels.get(g.id);
@@ -192,9 +196,10 @@ export class Generateur {
           for (const k of this.manuels.keys()) this.manuels.set(k, false);
           await this.d.oublierPauses?.();
         }
-        // Tout seul : 6 appels ratés au plus par jour de quota. Relancé par moi : 6 de plus au plus.
-        this.plafond = RATES_PAR_JOUR + (manuel === undefined ? 0 : this.rates(g.id));
         this.auto = manuel === undefined;
+        this.essai = this.auto && this.aEspacer(g);
+        // Tout seul : 6 appels ratés au plus par jour de quota, puis un seul à chaque essai espacé. Relancé par moi : 6 de plus au plus.
+        this.plafond = this.essai ? this.rates(g.id) + 1 : RATES_PAR_JOUR + (this.auto ? 0 : this.rates(g.id));
         this.enCours = g.id;
         this.relais = '';
         this.surcharge = false;
@@ -220,6 +225,19 @@ export class Generateur {
     const g = this.lire(id);
     return g ? ratesDuJour(g, jourQuota(this.d.horloge())) : 0;
   }
+  // Déjà trop de ratés aujourd'hui, ou trop d'arrêts de suite : un seul essai par heure.
+  private aEspacer(g: Generation): boolean {
+    return ratesDuJour(g, jourQuota(this.d.horloge())) >= RATES_PAR_JOUR || (g.travail?.echecs ?? 0) > REPRISES_MIN.length;
+  }
+  // Chapitre arrêté qui attend son essai espacé.
+  parHeure(g: Generation): boolean {
+    return !!g.travail?.erreur && estPanneGoogle(g.travail.erreur.code) && this.aEspacer(g);
+  }
+  // Heure de la reprise automatique. Essais espacés : un seul par heure pour tous les chapitres dans ce cas, pas un chacun.
+  heureReprise(g: Generation): number | null {
+    const heure = (x: Generation): number => x.travail!.erreur!.reprise ?? 0;
+    return !g.travail?.erreur ? null : this.parHeure(g) ? Math.max(...this.d.generations().filter((x) => this.parHeure(x)).map(heure)) || null : g.travail.erreur.reprise;
+  }
   private async noterErreur(id: string, e: unknown): Promise<void> {
     const g = this.lire(id);
     if (!g?.travail) return;
@@ -244,12 +262,10 @@ export class Generateur {
       if ((reprise !== null || code === 'plafond') && !this.envoyes) echecs = Math.max(0, echecs - 1); // modèles déjà en pause : rien n'a été envoyé
       const min = REPRISES_MIN[echecs];
       echecs++;
-      if (min === undefined) suite = ' Plusieurs essais de suite ont échoué : pour ne pas vider ton quota, le site attend la remise à zéro.';
-      reprise = min === undefined ? prochaineRemiseAZero(maintenant) : reprise ?? maintenant + min * 60_000;
-      const rates = this.rates(id);
-      if (rates >= RATES_PAR_JOUR) {
-        reprise = Math.max(reprise, prochaineRemiseAZero(maintenant));
-        suite = ` Déjà ${rates} appels ratés aujourd'hui pour ce chapitre : pour ne pas vider ton quota, le site attend la remise à zéro.`;
+      reprise ??= maintenant + (min ?? ESSAI_ESPACE_MIN) * 60_000;
+      if (this.aEspacer({ ...g, travail: { ...g.travail, echecs } })) {
+        reprise = maintenant + ESSAI_ESPACE_MIN * 60_000;
+        suite = ' Pour ménager ton quota, le site fait un seul essai par heure, quand l\'app est ouverte.';
       }
     }
     if (!passagere && code !== 'attente' && code !== 'sans-modele') this.d.journal('génération des flashcards', e);
@@ -320,7 +336,7 @@ export class Generateur {
     const g = this.lire(id)!;
     await this.d.ecrire([...plus, { store: 'generations', put: ligne(g2({ ...g, travail: f(g.travail!) })) }]);
   }
-  private async appeler<T>(id: string, dem: Omit<Demande<T>, 'priorite' | 'surAppel' | 'surEchec' | 'surEtat' | 'contexte' | 'sansLeger' | 'principaux' | 'echecsPermis' | 'apresCoupure'>, quoi = ''): Promise<Reponse<T>> {
+  private async appeler<T>(id: string, dem: Omit<Demande<T>, 'priorite' | 'surAppel' | 'surEchec' | 'surEtat' | 'contexte' | 'sansLeger' | 'principaux' | 'echecsPermis' | 'apresCoupure' | 'essaiEspace'>, quoi = ''): Promise<Reponse<T>> {
     this.envoyes = 0;
     const echecsPermis = this.plafond - this.rates(id);
     if (echecsPermis <= 0) throw new ErreurGemini('plafond', 'Gemini n\'a pas répondu.');
@@ -352,9 +368,10 @@ export class Generateur {
       const r = await this.d.generer({
         ...dem, priorite: 2, contexte, surEtat, sansLeger: cartes, principaux: cartes && !travail.moinsBon, echecsPermis,
         surAppel: (niveau, modele) => { parti = { niveau, modele }; this.envoyes++; }, surEchec: (compte, commencee) => noter(false, compte, !compte && commencee),
-        apresCoupure: this.auto && !!travail.reseau,
+        apresCoupure: this.essai || (this.auto && !!travail.reseau), essaiEspace: this.essai,
       });
       fini = true;
+      if (cartes) this.essai = false; // Gemini répond de nouveau : la suite part normalement
       this.envoyes = 0; // une panne suivante (téléchargement de la fiche) n'est pas celle de cet appel
       return r;
     } finally {

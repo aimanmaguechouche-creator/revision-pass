@@ -178,6 +178,16 @@ export function leverPause(u: UsageGemini, modele: string): UsageGemini {
 }
 export const enPause = (u: UsageGemini, maintenant: number): Record<string, Pause> => Object.fromEntries(Object.entries(u.pauses ?? {}).filter(([, p]) => p.jusqua > maintenant));
 
+// Essai espacé d'une génération qui a déjà trop raté (un appel par heure, tout seul) : l'heure d'attente remplace les mises de côté, et un modèle
+// n'est plus essayé quand il ne lui reste que cette réserve. Le moins souvent en panne passe d'abord : sinon le même serait toujours
+// essayé. Jamais avec la clé de secours payante.
+export const RESERVE_ESSAIS = 5;
+export const pourEssaiEspace = (d: DemandeModele, u: UsageGemini): DemandeModele => ({
+  ...d, pauses: [], secours: undefined,
+  limites: Object.fromEntries(Object.entries(d.limites).map(([id, l]) => [id, { ...l, parJour: l.parJour === null ? null : l.parJour - RESERVE_ESSAIS }])),
+  classement: [...d.classement].sort((a, b) => (u.pauses?.[a.id]?.echecs ?? 0) - (u.pauses?.[b.id]?.echecs ?? 0)),
+});
+
 // ---- compteur d'usage (par jour du quota, par modèle et par usage) -------------------------------------------------
 export interface UsageModele { appels: number; entree: number; sortie: number; erreursQuota: number; echecs?: number; nonComptes?: number; taches: Record<string, number> } // appels : tous ceux envoyés, échecs compris
 export interface UsageGemini {

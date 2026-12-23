@@ -60,7 +60,9 @@ export function blocFlashcards(c: Chapitre): Bloc {
   let confirmer = false; // « Refaire les flashcards » demande une confirmation
   let attendre = false; // « Attendre » touché : confirmé à l'écran (c'est déjà ce qui se passe si je ne touche rien)
 
-  const suiteArret = (reprise: number | null): string => {
+  const suiteArret = (g: Generation): string => {
+    const reprise = generateur.heureReprise(g);
+    if (generateur.parHeure(g)) return `Prochain essai ${reprise && reprise > Date.now() ? `à ${heureParis(reprise)}` : 'dans un instant'}. Ce qui est déjà fait est gardé ; tu peux aussi toucher « Réessayer ».`;
     const loin = reprise !== null && reprise - Date.now() > 6 * 3_600_000;
     return `La génération reprendra toute seule${reprise && reprise > Date.now() ? loin ? ` ${texteReprise(reprise, Date.now())}` : ` à ${heureParis(reprise)}` : ''}. Ce qui est déjà fait est gardé ; tu peux aussi toucher « Réessayer ».`;
   };
@@ -108,7 +110,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
       return [
         h('p', { class: `message${attente ? '' : ' alerte-texte'}`, role: 'status', 'data-erreur-generation': t.erreur.code }, attente && /^Quota/.test(t.erreur.message)
           ? `${choix.length ? `Quota du jour atteint pour ${enListe(modelesPourCartes(etatCours().reglagesGemini, true).map((m) => nomDuModele(m.id)))}` : 'Quota Gemini du jour atteint'}, reprise ${texteReprise(t.erreur.reprise!, Date.now())}. Ce qui est déjà fait est gardé.${etatCours().reglagesGemini.classement.some((m) => estLeger(m.id)) ? ' Les modèles Flash-Lite ne servent jamais à écrire tes cartes.' : ''}`
-          : estPassagere(t.erreur.code) ? `${t.erreur.message} ${suiteArret(t.erreur.reprise)}` : t.erreur.message),
+          : attente || estPassagere(t.erreur.code) ? `${t.erreur.message} ${suiteArret(g)}` : t.erreur.message),
         ...choix, ...sansRelecture(g),
         h('div', { class: 'actions' }, bouton('Réessayer', () => generateur.reessayer(g.id), '', { 'data-reessayer-generation': '' }),
           t.anciennes ? bouton('Garder les cartes actuelles', () => generateur.abandonner(g.id), '', { 'data-abandonner': '' }) : null),

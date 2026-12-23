@@ -433,6 +433,63 @@ test('aucun modèle choisi : dit clairement avec un lien ; les modèles retrouv�
   await expect(page.locator('[data-erreur-generation]')).toHaveCount(0);
 });
 
+// Test iPad du 23/12/2026 (f6b18d8) : tout écrit, il manque la relecture ; 7 ratés, le site attendait le lendemain alors qu'il restait du quota.
+test('arrêt noté par l\'ancienne version après trop de ratés : un essai dès la mise à jour, puis un par heure, dit simplement ; les cartes écrites sont gardées et relues', async ({ page }, info) => {
+  const { g, erreurs } = await preparer(page, true, true, true);
+  await aller(page, '#/cours/bca/3');
+  g.mode = 'relecture-impossible';
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-erreur-generation="attente"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-nuage]')).toHaveAttribute('data-etat', 'ok', { timeout: 15_000 });
+  // Change l'arrêt enregistré ; rend les cartes écrites.
+  const enregistre = (o: { ancien?: boolean; heure?: boolean }) => page.evaluate((x) => new Promise<{ cartes: string[]; reprise: number }>((ok) => {
+    const r = indexedDB.open('revision-pass-preview');
+    r.onsuccess = () => {
+      const t = r.result.transaction(['reglages', 'generations', 'flashcards'], 'readwrite');
+      let reprise = 0;
+      if (x.ancien) t.objectStore('reglages').delete('usage-gemini');
+      const l = t.objectStore('generations').getAll();
+      l.onsuccess = () => { for (const y of l.result) {
+        if (x.ancien) {
+          y.rates = { jour: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(Date.now()), n: 7, coupees: 0 };
+          y.travail.erreur = { code: 'surcharge', reprise: Date.now() + 16 * 3_600_000, message: 'Google est surchargé, ton quota n\'est pas épuisé (Gemini Helium, Gemini 4 Hydrogen). Déjà 7 appels ratés aujourd\'hui pour ce chapitre : pour ne pas vider ton quota, le site attend la remise à zéro.' };
+        }
+        reprise = y.travail.erreur.reprise;
+        if (x.heure) y.travail.erreur.reprise = Date.now() - 1000;
+        t.objectStore('generations').put(y);
+      } };
+      const c = t.objectStore('flashcards').getAllKeys();
+      t.oncomplete = () => { r.result.close(); ok({ cartes: c.result as string[], reprise }); };
+    };
+  }), o);
+  const { cartes } = await enregistre({ ancien: true });
+  expect(cartes.length).toBeGreaterThan(3);
+  g.mode = 'surcharge';
+  const avant = g.modeles!.length;
+  await page.reload();
+  const arret = page.locator('[data-erreur-generation="surcharge"]');
+  await expect(arret).toHaveText(/^Google est surchargé, ton quota n'est pas épuisé \(Gemini Helium\)\. Pour ménager ton quota, le site fait un seul essai par heure, quand l'app est ouverte\. Prochain essai à \d\d h \d\d\. Ce qui est déjà fait est gardé ; tu peux aussi toucher « Réessayer »\.$/, { timeout: 30_000 });
+  expect(g.modeles!.length - avant).toBe(1);
+  for (const nom of ['Attendre', 'Continuer avec un modèle moins bon', 'Voir les cartes sans relecture', 'Réessayer']) await expect(page.getByRole('button', { name: nom, exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('essai-par-heure.png') });
+  // App rouverte avant l'heure : rien ne part. Une fois l'heure passée : la relecture se fait, sans rien réécrire.
+  await expect(page.locator('[data-nuage]')).toHaveAttribute('data-etat', 'ok', { timeout: 15_000 });
+  g.mode = 'normal';
+  await page.reload();
+  await expect(arret).toContainText('Prochain essai à', { timeout: 15_000 });
+  await page.waitForTimeout(3000);
+  expect(g.modeles!.length - avant).toBe(1);
+  const apres = await enregistre({ heure: true });
+  expect(apres.cartes).toEqual(cartes);
+  expect(apres.reprise - Date.now()).toBeGreaterThan(58 * 60_000);
+  g.appels = [];
+  await page.reload();
+  await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
+  expect(g.appels.map((a) => a.genre)).toEqual(['relecture']);
+  expect((await page.locator('[data-nb-cartes]').getAttribute('data-nb-cartes'))).toBe(String(cartes.length));
+  expect(erreurs).toEqual([]);
+});
+
 test('réglages des flashcards : niveaux, relecture automatique, valeurs par défaut', async ({ page }) => {
   await page.goto('/#/reglages/flashcards');
   await page.locator('[data-curseur="general"]').fill('1');

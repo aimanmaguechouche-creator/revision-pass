@@ -103,7 +103,7 @@ export interface Travail {
 export const estPassagere = (code: string): boolean => ['hors-ligne', 'session', 'incomplet', 'reseau', 'surcharge', 'delai', 'debit', 'interrompue', 'plafond'].includes(code);
 // Les meilleurs modèles sont indisponibles : le choix « Attendre » ou « Continuer avec un modèle moins bon » a un sens (pas pour une panne de réseau).
 export const modelesIndisponibles = (code: string): boolean => ['attente', 'surcharge', 'delai', 'debit', 'plafond', 'sans-principal'].includes(code);
-// Appels ratés d'une génération pendant un jour de quota : au-delà, plus rien ne part tout seul avant la remise à zéro.
+// Appels ratés d'une génération pendant un jour de quota : au-delà, un seul essai par heure part tout seul.
 export const RATES_PAR_JOUR = 6;
 export const ratesDuJour = (g: Generation, jour: string): number => (g.rates?.jour === jour ? g.rates.n : 0);
 // Nouvelle génération (« Refaire », nouvelle partie, notion oubliée) : la limite repart de zéro. Les coupures du réseau, elles, restent comptées
@@ -115,6 +115,15 @@ export const COUPEES_PAR_JOUR = 6;
 export const coupeesDuJour = (g: Generation, jour: string): number => (g.rates?.jour === jour ? g.rates.coupees ?? 0 : 0);
 export const noterRate = (g: Generation, jour: string, compte: boolean, coupee: boolean): Generation => (!compte && !coupee ? g
   : { ...g, rates: { jour, n: ratesDuJour(g, jour) + (compte ? 1 : 0), coupees: coupeesDuJour(g, jour) + (coupee ? 1 : 0) } });
+// Pannes de Google (pas du réseau de l'iPad) : les seules qui comptent dans la limite des ratés et dans les essais espacés.
+export const estPanneGoogle = (code: string): boolean => ['surcharge', 'delai', 'debit', 'plafond'].includes(code);
+// Arrêt noté avant le 23/12/2026, quand trop d'appels ratés faisaient attendre la remise à zéro : à la lecture de la base, il est repris tout de
+// suite, avec la règle d'un essai par heure. Rien n'est réécrit.
+const ANCIENNE_ATTENTE = /(?: Déjà \d+ appels ratés aujourd'hui pour ce chapitre| Plusieurs essais de suite ont échoué) : pour ne pas vider ton quota, le site attend la remise à zéro\.$/;
+export function sansAncienneAttente(g: Generation): Generation {
+  const e = g.travail?.erreur;
+  return e && estPanneGoogle(e.code) && ANCIENNE_ATTENTE.test(e.message) ? { ...g, travail: { ...g.travail!, erreur: { ...e, message: e.message.replace(ANCIENNE_ATTENTE, ''), reprise: null } } } : g;
+}
 // Arrêt parce qu'aucun modèle n'était choisi (avant le 22/12/2026, noté à tort comme une attente de quota jusqu'au lendemain).
 export const sansModele = (e: Travail['erreur'] | undefined): boolean => e?.code === 'sans-modele' || (e?.code === 'attente' && e.message.startsWith('Aucun modèle'));
 export interface Generation { id: string; matiere: IdMatiere; chapitre: number; faites: PageFaite[]; lectures: Record<string, LecturePage>; bilans: Bilan[]; manquantes: NotionManquante[]; travail: Travail | null; rates?: { jour: string; n: number; coupees?: number } }

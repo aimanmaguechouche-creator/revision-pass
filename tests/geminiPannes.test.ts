@@ -392,6 +392,54 @@ describe('modèles principaux seulement, et appels ratés plafonnés', () => {
       expect(vus).toEqual(m.modeles().map((id) => `${id} true`));
     }
   });
+  describe('essai espacé (trop d\'appels ratés)', () => {
+    const essai = (): Demande<unknown> => ({ ...dem(), ...cartes, essaiEspace: true, echecsPermis: 1 });
+    const utilises = (haut: number, second: number, plus: object = {}): UsageGemini => ({ jour: '2027-01-12', epuises: [], historique: [], secours: { mois: '2027-01', depense: 0 },
+      parModele: Object.fromEntries([['haut', haut], ['second', second]].map(([id, n]) => [id, { appels: n, entree: 0, sortie: 0, erreursQuota: 0, taches: {} }])), ...plus }) as UsageGemini;
+    it('un seul envoi même si tout est mis de côté pour des heures, le modèle le moins souvent en panne d\'abord', async () => {
+      const m = monde(surcharge);
+      const pause = (echecs: number) => ({ jusqua: m.e.t + 4 * 3_600_000, raison: 'surcharge' as const, echecs });
+      m.e.usage = utilises(4, 3, { pauses: { haut: pause(3), second: pause(2) } });
+      for (const attendu of ['second', 'haut', 'second']) {
+        const e = await echoue(m.client.generer(essai()));
+        expect(e).toMatchObject({ code: 'surcharge', reprise: null });
+        expect(e.message).toBe('Google est surchargé, ton quota n\'est pas épuisé (haut, second).');
+        expect(m.modeles().at(-1)).toBe(attendu);
+      }
+      expect(m.appels).toHaveLength(3);
+      expect(m.attentes).toEqual([]);
+    });
+    it('jamais sur un modèle à qui il ne reste que 5 appels ; quand c\'est le cas de tous, attente jusqu\'à la remise à zéro, sans rien envoyer', async () => {
+      const m = monde(surcharge);
+      m.e.usage = utilises(15, 14);
+      expect(await echoue(m.client.generer(essai()))).toMatchObject({ code: 'attente', reprise: Date.parse('2027-01-13T08:00:00Z') }); // le dernier essai possible : dit tout de suite, pas une heure plus tard
+      expect(m.modeles()).toEqual(['second']);
+      const e = await echoue(m.client.generer(essai()));
+      expect(e.message).toMatch(/5 appels ou moins par modèle/);
+      expect(m.appels).toHaveLength(1);
+      m.e.usage = utilises(20, 20);
+      expect((await echoue(m.client.generer(essai()))).message).toMatch(/^Quota Gemini atteint/); // vraiment épuisé : dit comme tel
+      expect((await monde(() => bon()).client.generer(essai())).modele).toBe('haut');
+    });
+    it('Google dit « quota du jour » pendant un essai : le modèle est épuisé, l\'autre est essayé une heure plus tard ; les deux : attente', async () => {
+      const m = monde(() => quota(JOUR));
+      expect((await echoue(m.client.generer(essai()))).code).toBe('plafond');
+      expect((await echoue(m.client.generer(essai()))).message).toMatch(/^Quota Gemini atteint/);
+      expect(m.modeles()).toEqual(['haut', 'second']);
+    });
+    it('la réserve n\'ouvre jamais la clé de secours payante', async () => {
+      const m = monde(surcharge);
+      const cles: string[] = [];
+      const { fetch } = m.d;
+      m.d.fetch = ((u: string, init: RequestInit) => { cles.push((init.headers as Record<string, string>)['x-goog-api-key']!); return fetch(u, init); }) as typeof m.d.fetch;
+      m.d.cles = async () => ({ normale: CLE, secours: `${CLE}s` });
+      m.e.usage = utilises(16, 16);
+      expect((await echoue(m.client.generer(essai()))).code).toBe('attente');
+      m.e.usage = utilises(3, 3);
+      await echoue(m.client.generer(essai()));
+      expect(cles).toEqual([CLE]);
+    });
+  });
   it('coupure du réseau : signalée, jamais comptée dans les ratés permis ; à part quand la réponse avait commencé (elle a pu entamer le quota)', async () => {
     for (const [f, commencee] of [[() => 'reseau' as const, false], [() => coupee(), true], [() => flux(morceau('{"a"')), true]] as const) {
       const m = monde(f);
