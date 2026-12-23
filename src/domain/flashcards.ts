@@ -103,9 +103,12 @@ export interface Travail {
 export const estPassagere = (code: string): boolean => ['hors-ligne', 'session', 'incomplet', 'reseau', 'surcharge', 'delai', 'debit', 'interrompue', 'plafond'].includes(code);
 // Les meilleurs modèles sont indisponibles : le choix « Attendre » ou « Continuer avec un modèle moins bon » a un sens (pas pour une panne de réseau).
 export const modelesIndisponibles = (code: string): boolean => ['attente', 'surcharge', 'delai', 'debit', 'plafond', 'sans-principal'].includes(code);
-// Appels ratés d'un chapitre pendant un jour de quota : au-delà, plus rien ne part tout seul avant la remise à zéro.
+// Appels ratés d'une génération pendant un jour de quota : au-delà, plus rien ne part tout seul avant la remise à zéro.
 export const RATES_PAR_JOUR = 6;
 export const ratesDuJour = (g: Generation, jour: string): number => (g.rates?.jour === jour ? g.rates.n : 0);
+// Nouvelle génération (« Refaire », nouvelle partie, notion oubliée) : la limite repart de zéro. Les coupures du réseau, elles, restent comptées
+// pour la journée, et le compteur du quota n'est pas ici.
+export const sansRates = (g: Generation): Generation => (g.rates ? { ...g, rates: { ...g.rates, n: 0 } } : g);
 // Coupures du réseau de l'iPad : jamais dans les 6 (décision du 22/12/2026). Une demande jamais arrivée chez Google ne coûte rien. Une
 // réponse coupée en route a pu entamer le quota : elle a sa propre limite, pour qu'un mauvais Wi-Fi ne le vide pas en boucle.
 export const COUPEES_PAR_JOUR = 6;

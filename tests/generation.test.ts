@@ -2,7 +2,7 @@
 // réponses coupées ou inutilisables, quota atteint, fiche remplacée. Textes fictifs, aucun contenu de cours.
 import { describe, expect, it } from 'vitest';
 import type { Chapitre, FichierSuivi } from '../src/domain/chapitres';
-import { generationVide, type Carte, type Generation, type Profil } from '../src/domain/flashcards';
+import { type Carte, type Generation, type Profil } from '../src/domain/flashcards';
 import type { InfoPage } from '../src/domain/pages';
 import type { ElementTexte, PageElements } from '../src/domain/texteFiche';
 import type { Op } from '../src/services/base';
@@ -721,6 +721,28 @@ describe('génération des flashcards', () => {
         expect(m.g().travail).toBeNull();
       }
     });
+    it('nouvelle génération (« Refaire », notion oubliée, partie suivante) : la limite des ratés repart de zéro ; les coupures du réseau et l\'usage du quota restent comptés', async () => {
+      for (const nouvelle of ['refaire', 'manquantes', 'partie'] as const) {
+        const m = monde();
+        let panne = 0;
+        // La notion 2 reste sans carte tant qu'elle n'est pas redemandée par moi.
+        m.repondre = async (genre, texte) => {
+          if (panne) { await rater(m.appels.at(-1)!.dem, panne); return new ErreurGemini('surcharge', 'x', m.e.t + 10 * MIN); }
+          return nouvelle !== 'manquantes' ? undefined : genre === 'cartes' ? { cartes: [1, 3, 4, 5, 6].map((n) => carte(texte, n)) } : genre === 'ciblee' ? { cartes: [] } : undefined;
+        };
+        const g = m.neuf();
+        await finir(g, m);
+        expect(m.g().travail).toBeNull();
+        m.store.generations.set('bca:1', { ...m.g(), rates: { jour: jourQuota(m.e.t), n: 3, coupees: 2 } }); // 3 ratés pendant cette génération, pourtant terminée
+        panne = 4;
+        if (nouvelle === 'refaire') await g.refaire('bca', 1);
+        else if (nouvelle === 'manquantes') await g.demanderManquantes('bca:1');
+        else { m.f.pages!.push(page(4)); m.c.parties[0]!.fin = 5; m.f.md5 = 'm2'; await g.demander('bca', 1); }
+        await attendre(g);
+        expect([nouvelle, m.g().rates]).toEqual([nouvelle, { jour: jourQuota(m.e.t), n: 4, coupees: 2 }]);
+        expect(m.g().travail!.erreur!.message).not.toMatch(/ratés/); // la limite de 6 n'est pas atteinte
+      }
+    });
     it('app quittée : pas un appel raté de Google, donc jamais bloqué jusqu\'au lendemain', async () => {
       const m = monde();
       m.repondre = async (_g, _t, n) => { if (n > 8) return undefined; const { dem } = m.appels.at(-1)!; dem.surAppel?.(1, 'gemini-helium'); await dem.surEchec?.(false); return new ErreurGemini('interrompue', 'arrière-plan'); };
@@ -863,10 +885,13 @@ describe('génération des flashcards', () => {
       const m = monde();
       let inutilisable = true;
       const envoyes = vraiClient(m, (texte) => (!texte.includes('=== CARTES À RELIRE') ? { cartes: [1, 2, 3, 4, 5, 6].map((n) => carte(texte, n)) } : inutilisable ? { rien: true } : { cartes: aRelire(texte).map((x) => ({ id: x.id, avis: 'bonne' })) }));
-      m.store.generations.set('bca:1', { ...generationVide('bca', 1), rates: { jour: jourQuota(m.e.t), n: 5 } });
+      m.e.prets = false;
       const g = m.neuf();
       (g as unknown as { relancer: (id: string) => void }).relancer = () => { void g.reprendre(); }; // comme une reprise automatique : 6 appels ratés en tout
-      await finir(g, m);
+      await g.demander('bca', 1);
+      m.store.generations.set('bca:1', { ...m.g(), rates: { jour: jourQuota(m.e.t), n: 5 } }); // 5 ratés pendant cette génération
+      m.e.prets = true;
+      await g.reprendre();
       expect(envoyes).toHaveLength(2); // écriture, puis une relecture ratée
       expect(m.g().travail).toMatchObject({ lots: [], erreur: { code: 'plafond', reprise: expect.any(Number) } });
       expect(m.cartes().filter((c) => c.etat === 'en-relecture')).toHaveLength(6);
