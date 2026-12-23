@@ -1039,6 +1039,45 @@ describe('mise à jour du site : copie « Avant la version… » (section 2.3 bi
     expect(await b.base.lireTout('avant-migration')).toEqual([]);
     expect(idsDrive(m)).toContain('neuve');
   });
+
+  // Audit complémentaire, n° 15.
+  it('deux versions installées de suite sans session : chacune garde sa copie, et les deux partent sur le Drive', async () => {
+    const m = new Monde();
+    const a = m.contexte('A', { build: 'v1' });
+    await agir(a, jeu(2));
+    await a.sauv.demarrer();
+    let c = a;
+    for (const version of ['v2', 'v3']) {
+      c = m.recharger(c, version);
+      c.etat.jeton = false;
+      await c.sauv.demarrer();
+      await agir(c, [{ store: 'reponses', put: { id: `apres-${version}`, question: 'q0' } }]);
+    }
+    const reponses = (await c.base.lireTout('avant-migration')).map((l) => (l.tables as Record<string, unknown[]>).reponses!.length);
+    expect(reponses).toEqual([6, 7]); // l'état d'avant la v2 n'est pas écrasé par la v3
+    c.etat.jeton = true;
+    await c.sauv.reprendre();
+    const copies = (await c.sauv.listerCopies()).filter((x) => x.genre === 'version');
+    const comptes = await Promise.all(copies.map(async (x) => (await c.sauv.apercuCopie(x.id))?.comptes.reponses));
+    expect(comptes.sort()).toEqual([6, 7]);
+    expect(await c.base.lireTout('avant-migration')).toEqual([]);
+    expect(c.sauv.enAttente).toBe(0);
+  });
+  it('mise à jour des données coupée puis reprise : la copie d\'avant n\'est pas remplacée par des données à moitié changées', async () => {
+    const m = new Monde();
+    const a = m.contexte('A', { build: 'v1' });
+    await agir(a, jeu(2));
+    await a.sauv.demarrer();
+    const b = m.recharger(a, 'v2');
+    b.etat.enLigne = false;
+    await b.sauv.demarrer();
+    await agir(b, [{ store: 'reponses', put: { id: 'changee', question: 'q0' } }]);
+    await b.base.ecrireMeta({ derniereVersionVue: 'v1' }); // l'app s'est arrêtée avant la fin
+    const c = m.recharger(b, 'v2');
+    c.etat.enLigne = false;
+    await c.sauv.demarrer();
+    expect((await c.base.lireTout('avant-migration')).map((l) => (l.tables as Record<string, unknown[]>).reponses!.length)).toEqual([6]);
+  });
 });
 
 describe('journal : une absence de session n\'est pas une erreur (retouche 3 de l\'étape 3)', () => {

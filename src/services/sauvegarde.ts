@@ -354,8 +354,10 @@ export class Sauvegarde {
     } catch (e) {
       // Drive injoignable : ces données d'avant la migration sont gardées DANS LE NAVIGATEUR, puis envoyées avant tout autre envoi.
       if (!(e instanceof ErreurGoogle && (e.classe === 'session' || e.classe === 'passagere'))) this.d.journal('copie avant la version', e);
+      // Une copie par version, jamais écrasée : ni par la version suivante (hors ligne aussi), ni par une reprise après une migration coupée.
+      const id = `copie-${this.d.build}`;
       const snap = await this.d.base.instantane();
-      await this.d.base.ecrire([{ store: 'avant-migration', put: { id: 'copie', libelle, date: this.d.horloge(), tables: snap.tables, meta: { rev: snap.meta.revisionLocale, vc: snap.meta.versionContenu, vt: snap.meta.versionTraits } } }]).catch((x) => this.d.journal('copie avant la version', x));
+      if (!(await this.d.base.lire('avant-migration', id))) await this.d.base.ecrire([{ store: 'avant-migration', put: { id, libelle, date: this.d.horloge(), tables: snap.tables, meta: { rev: snap.meta.revisionLocale, vc: snap.meta.versionContenu, vt: snap.meta.versionTraits } } }]).catch((x) => this.d.journal('copie avant la version', x));
       await this.d.base.ecrireMeta({ copieVersionEnAttente: { libelle } });
     }
   }
@@ -1054,12 +1056,12 @@ export class Sauvegarde {
     return dossier.id;
   }
   private async envoyerCopieEnAttente(): Promise<void> {
-    const l = await this.d.base.lire('avant-migration', 'copie');
     const m = await this.rafraichirMeta();
-    if (!l || !m.copieVersionEnAttente) return void (await this.d.base.ecrireMeta({ copieVersionEnAttente: null }));
-    const r = l.meta as { rev: number; vc: number; vt: number };
-    await this.copieDepuisLocal('version', { tables: l.tables as Tables, meta: { ...m, revisionLocale: r.rev, versionContenu: r.vc, versionTraits: r.vt } }, String(l.libelle));
-    await this.d.base.ecrire([{ store: 'avant-migration', supprimer: 'copie' }]);
+    for (const l of (await this.d.base.lireTout('avant-migration')).sort((a, b) => Number(a.date) - Number(b.date))) {
+      const r = l.meta as { rev: number; vc: number; vt: number };
+      await this.copieDepuisLocal('version', { tables: l.tables as Tables, meta: { ...m, revisionLocale: r.rev, versionContenu: r.vc, versionTraits: r.vt } }, String(l.libelle));
+      await this.d.base.ecrire([{ store: 'avant-migration', supprimer: String(l.id) }]);
+    }
     await this.d.base.ecrireMeta({ copieVersionEnAttente: null });
     await this.rafraichirMeta();
   }
