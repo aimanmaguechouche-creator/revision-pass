@@ -5,7 +5,7 @@ import { definition, magasinsRecreables, magasinsSauvegardes, NOMS_MAGASINS } fr
 import { FORMAT_ACTUEL, type Tables } from '../domain/sauvegarde';
 import { suiviParDefaut, type SuiviSoirs } from '../domain/soir';
 
-export const VERSION_BASE = 3; // numéro de la base IndexedDB (schéma des magasins : on n'y ajoute que des magasins)
+export const VERSION_BASE = 4; // numéro de la base IndexedDB (schéma des magasins : on n'y ajoute que des magasins)
 export type CodeBase = 'lecture-seule' | 'base-trop-recente' | 'format-trop-recent' | 'place' | 'ouverture' | 'modifie';
 export class ErreurBase extends Error {
   constructor(public code: CodeBase, message: string) {
@@ -64,6 +64,8 @@ export type Op =
   | { store: string; put: Record<string, unknown> }
   | { store: string; supprimer: unknown }
   | { store: string; vider: true }
+  | { store: string; copier: unknown; sous: unknown } // copie d'une ligne sous un autre identifiant, lue DANS la transaction ; rien si elle n'existe pas
+  | { store: string; id: unknown; attendu: Record<string, unknown> | null } // vérification, avant toute écriture : la ligne est encore celle-ci, sinon rien n'est écrit
   | { vers: 'corbeille'; magasin: string; id: unknown; date: number }; // déplacement, fait DANS la transaction
 export type EvenementBase = 'versionchange' | 'bloquee' | 'fermee';
 
@@ -73,7 +75,7 @@ const perdue = (e: unknown): boolean => {
   return x?.name === 'InvalidStateError' || /connection to indexed database server lost|database connection is closing|connection is closing/i.test(x?.message ?? '');
 };
 const pleine = (e: unknown): boolean => (e as { name?: string } | null)?.name === 'QuotaExceededError';
-const touche = (ops: Op[], fichier: string): boolean => ops.some((o) => 'store' in o && (definition(o.store) as { fichier?: string } | undefined)?.fichier === fichier);
+const touche = (ops: Op[], fichier: string): boolean => ops.some((o) => 'store' in o && !('attendu' in o) && (definition(o.store) as { fichier?: string } | undefined)?.fichier === fichier);
 
 export class BaseLocale {
   private db: IDBDatabase | null = null;
@@ -215,17 +217,26 @@ export class BaseLocale {
       const rev = await lire('revisionLocale', 0);
       if (deja?.valeur === opId) return { revision: rev }; // déjà appliquée avant la coupure
       for (const o of ops) {
+        if (!('attendu' in o)) continue;
+        const ligne = await requete(t.objectStore(o.store).get(o.id as IDBValidKey));
+        if (JSON.stringify(ligne ?? null) !== JSON.stringify(o.attendu)) throw new ErreurBase('modifie', 'Les données ont changé entre-temps : rien n\'a été écrit.');
+      }
+      for (const o of ops) {
+        if ('attendu' in o) continue;
         if ('vers' in o) {
           const ligne = (await requete(t.objectStore(o.magasin).get(o.id as IDBValidKey))) as Record<string, unknown> | undefined;
           if (!ligne) continue;
           t.objectStore('corbeille').put({ id: `${o.magasin}:${String(o.id)}`, magasin: o.magasin, idOrigine: o.id, enregistrement: ligne, date: o.date });
           t.objectStore(o.magasin).delete(o.id as IDBValidKey);
         } else if ('put' in o) t.objectStore(o.store).put(o.put);
-        else if ('supprimer' in o) t.objectStore(o.store).delete(o.supprimer as IDBValidKey);
+        else if ('copier' in o) {
+          const ligne = (await requete(t.objectStore(o.store).get(o.copier as IDBValidKey))) as Record<string, unknown> | undefined;
+          if (ligne) t.objectStore(o.store).put({ ...ligne, id: o.sous });
+        } else if ('supprimer' in o) t.objectStore(o.store).delete(o.supprimer as IDBValidKey);
         else t.objectStore(o.store).clear();
       }
       const vers: Record<string, number> = {};
-      if (ops.some((o) => 'vers' in o || definition(o.store)?.classe === 'sauvegarde')) vers.revisionLocale = rev + 1; // « jamais » et « recréable » ne comptent pas
+      if (ops.some((o) => 'vers' in o || (!('attendu' in o) && definition(o.store)?.classe === 'sauvegarde'))) vers.revisionLocale = rev + 1; // « jamais » et « recréable » ne comptent pas
       const aussi = (fichier: string, cle: string): Promise<void> => touche(ops, fichier) || ops.some((o) => 'vers' in o && (definition(o.magasin) as { fichier?: string } | undefined)?.fichier === fichier)
         ? lire(cle, 0).then((v) => void (vers[cle] = v + 1)) : Promise.resolve();
       await aussi('contenu', 'versionContenu');
@@ -280,14 +291,19 @@ export class BaseLocale {
 
   // Vider la corbeille n'est pas une perte : le nombre d'éléments attendus par le garde-fou des 20 % baisse d'autant, dans la même
   // transaction. Pour que ce nombre reste exact, elle attend que tout soit envoyé (ce qui n'est pas parti n'y est pas compté).
+  // Le niveau de maîtrise d'une carte effacée pour de bon part avec elle : resté seul, il pointait vers une carte absente et le contrôle
+  // d'intégrité bloquait toute la sauvegarde.
   async purgerCorbeille(maintenant: number, jours = 30): Promise<number> {
     const lignes = (await this.lireTout('corbeille')).filter((c) => typeof c.date === 'number' && maintenant - (c.date as number) > jours * 86_400_000);
     if (!lignes.length) return 0;
-    return this.tx(['corbeille', 'meta'], 'readwrite', async (t) => {
+    return this.tx(['corbeille', 'meta', 'flashcards', 'niveaux-cartes'], 'readwrite', async (t) => {
       const lire = async (cle: string): Promise<number | null> => ((await requete(t.objectStore('meta').get(cle))) as { valeur: number | null } | undefined)?.valeur ?? null;
       const comptes = await lire('comptesDernierDrive');
       if (comptes !== null && (await lire('revisionLocale') ?? 0) > (await lire('revisionEnvoyee') ?? 0)) return 0;
-      for (const l of lignes) t.objectStore('corbeille').delete(l.id as IDBValidKey);
+      for (const l of lignes) {
+        t.objectStore('corbeille').delete(l.id as IDBValidKey);
+        if (l.magasin === 'flashcards' && !(await requete(t.objectStore('flashcards').getKey(l.idOrigine as IDBValidKey)))) t.objectStore('niveaux-cartes').delete(l.idOrigine as IDBValidKey);
+      }
       if (comptes !== null) t.objectStore('meta').put({ id: 'comptesDernierDrive', valeur: Math.max(0, comptes - lignes.length) });
       return lignes.length;
     });

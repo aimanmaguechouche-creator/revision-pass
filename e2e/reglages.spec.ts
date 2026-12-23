@@ -64,6 +64,18 @@ async function preparer(context: BrowserContext, page: Page): Promise<Monde> {
   await expect(page.locator('[data-modele]')).toHaveCount(2);
   return m;
 }
+// La rubrique Gemini se redessine encore plusieurs fois après l'apparition des modèles, et parfois encore après : le site cherche en même temps
+// mon ancien choix dans la sauvegarde. Une case mesurée à ce moment peut être déjà remplacée (essai n° 58 de GitHub, 23/12/2026 : largeur
+// « NaN »). Attend une seconde entière sans aucun dessin ; échoue si ça n'arrive jamais.
+async function dessinFini(page: Page): Promise<void> {
+  await page.locator('[data-bloc="gemini"]').evaluate((zone) => new Promise<void>((ok, ko) => {
+    const limite = setTimeout(() => ko(new Error('la rubrique Gemini se redessine sans arrêt')), 15_000);
+    const fini = (): void => { clearTimeout(limite); o.disconnect(); ok(); };
+    let calme = setTimeout(fini, 1000);
+    const o = new MutationObserver(() => { clearTimeout(calme); calme = setTimeout(fini, 1000); });
+    o.observe(zone, { childList: true });
+  }));
+}
 // Fermeture complète de l'app, puis réouverture (la page est détruite, la base du navigateur reste).
 async function rouvrir(context: BrowserContext, page: Page, ancre: string): Promise<Page> {
   await page.close();
@@ -130,8 +142,26 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await aller(page, '#/reglages/flashcards');
   await changer(() => page.locator('[data-curseur="general"]').fill('1'));
   await changer(() => page.locator('[data-curseur="biostat"]').fill('3'));
+  const rythme: [string, string][] = [['Jours, Partiellement maîtrisé', '3'], ['Jours, Tout à fait maîtrisé', '10'], ['Multiplicateur, Maîtrisé', '1.5'], ['Plafond en jours', '45']];
+  for (const [nom, v] of rythme) await changer(() => page.getByLabel(nom, { exact: true }).fill(v));
+  // Nombre impossible : refusé clairement, l'ancien revient.
+  await page.getByLabel('Plafond en jours').fill('0');
+  await page.getByLabel('Plafond en jours').blur();
+  await expect(page.getByLabel('Plafond en jours')).toHaveValue('45');
+  // Vacances : Noël est déjà là ; je le corrige, j'ajoute une période, et une période à l'envers est refusée.
+  await aller(page, '#/reglages/planning');
+  await expect(page.getByLabel('Premier jour, période 1')).toHaveValue('2026-12-17');
+  await changer(() => page.getByLabel('Dernier jour, période 1').fill('2027-01-04'));
+  await page.getByLabel('Dernier jour, période 1').fill('2026-12-01');
+  await expect(page.locator('[data-periode] .alerte-texte').first()).toContainText('17 décembre au 4 janvier gardé');
+  await page.getByLabel('Dernier jour, période 1').blur();
+  await page.getByLabel('Premier jour de la nouvelle période').fill('2027-02-20');
+  await page.getByLabel('Dernier jour de la nouvelle période').fill('2027-02-28');
+  await changer(() => page.getByRole('button', { name: 'Ajouter une période' }).click());
+  await expect(page.locator('[data-periode]')).toHaveCount(2);
   await aller(page, '#/reglages/fonctions/flashcards');
   await changer(() => page.locator('[data-relecture]').click());
+  await changer(() => page.locator('[data-j-eclair]').click());
 
   const p = await rouvrir(context, page, '#/reglages/compte');
   for (const [nom, v] of nombres) await expect(p.getByLabel(nom, { exact: true })).toHaveValue(v);
@@ -152,6 +182,18 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await expect(p.locator('[data-curseur="biostat"]')).toHaveValue('3');
   await aller(p, '#/reglages/fonctions/flashcards');
   await expect(p.locator('[data-relecture]')).not.toBeChecked();
+  await expect(p.locator('[data-j-eclair]')).not.toBeChecked();
+  await aller(p, '#/reglages/flashcards');
+  for (const [nom, v] of rythme) await expect(p.getByLabel(nom, { exact: true })).toHaveValue(v);
+  await aller(p, '#/reglages/planning');
+  await expect(p.locator('[data-periode]')).toHaveCount(2);
+  await expect(p.locator('[data-periode="2026-12-17/2027-01-04"]')).toBeVisible();
+  await expect(p.locator('[data-periode="2027-02-20/2027-02-28"]')).toBeVisible();
+  // « Valeurs par défaut » : les vacances de Noël reviennent.
+  await p.getByRole('button', { name: 'Valeurs par défaut' }).click();
+  await p.getByRole('button', { name: 'Confirmer', exact: true }).click();
+  await expect(p.locator('[data-periode]')).toHaveCount(1);
+  await expect(p.locator('[data-periode="2026-12-17/2027-01-03"]')).toBeVisible();
   // « Valeurs par défaut » remet vraiment la rubrique « Compte et Gemini », sans vider la liste des modèles ni toucher la clé.
   await aller(p, '#/reglages/compte');
   await p.getByRole('button', { name: 'Valeurs par défaut' }).click();
@@ -165,6 +207,7 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
 
 test('limites des modèles : 250000 jetons par minute s\'affiche en entier', async ({ context, page }, info) => {
   await preparer(context, page);
+  await dessinFini(page);
   const champ = page.getByLabel('Jetons par minute gemini-helium', { exact: true });
   await expect(champ).toHaveValue('250000');
   // Largeur du nombre dessiné, comparée à la place dans la case (avec les petites flèches de certains navigateurs).

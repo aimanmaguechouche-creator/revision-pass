@@ -47,6 +47,43 @@ describe('base du navigateur (IndexedDB)', () => {
     expect(await base.lireTout('flashcards')).toEqual([{ id: 'f1', r: 'Recto' }]);
   });
 
+  it('base de l\'étape 9 (version 3) : « seances » s\'ajoute, les cartes et les réglages ne bougent pas', async () => {
+    const idb = new IDBFactory();
+    const avant = { flashcards: { id: 'f1', recto: 'Question fictive', etat: 'active' }, reglages: { id: 'flashcards', valeur: { detail: 3 } }, generations: { id: 'bca:1', faites: [1] } };
+    await new Promise<void>((ok) => {
+      const r = idb.open('revision-pass', 3);
+      r.onupgradeneeded = () => { for (const n of NOMS_MAGASINS.filter((x) => x !== 'seances')) r.result.createObjectStore(n, { keyPath: 'id' }); };
+      r.onsuccess = () => {
+        const t = r.result.transaction(Object.keys(avant), 'readwrite');
+        for (const [n, l] of Object.entries(avant)) t.objectStore(n).put(l);
+        t.oncomplete = () => { r.result.close(); ok(); };
+      };
+    });
+    const base = new BaseLocale('revision-pass', idb);
+    expect(await base.lireTout('seances')).toEqual([]);
+    for (const [n, l] of Object.entries(avant)) expect(await base.lireTout(n)).toEqual([l]);
+    expect((await base.lireMeta()).revisionLocale).toBe(0); // rien à renvoyer : aucune donnée changée
+  });
+
+  it('copie d\'une ligne sous un autre identifiant, lue dans la transaction ; sans ligne, rien', async () => {
+    const { base } = neuve();
+    await base.ecrire([{ store: 'niveaux-cartes', put: { id: 'a', h: [[1, 4, 7]] } }]);
+    await base.ecrire([{ store: 'niveaux-cartes', put: { id: 'a', h: [[1, 4, 7], [8, 4, 18]] } }, { store: 'niveaux-cartes', copier: 'a', sous: 'b' }, { store: 'niveaux-cartes', copier: 'absente', sous: 'c' }]);
+    expect(await base.lireTout('niveaux-cartes')).toEqual([{ id: 'a', h: [[1, 4, 7], [8, 4, 18]] }, { id: 'b', h: [[1, 4, 7], [8, 4, 18]] }]);
+  });
+
+  it('vérification avant d\'écrire : si la ligne a changé entre-temps, rien n\'est écrit, pas même une autre ligne du bloc', async () => {
+    const { base } = neuve();
+    await base.ecrire([{ store: 'seances', id: 's', attendu: null }, { store: 'seances', put: { id: 's', n: 1 } }]);
+    await base.ecrire([{ store: 'seances', id: 's', attendu: { id: 's', n: 1 } }, { store: 'seances', put: { id: 's', n: 2 } }]);
+    const e = await base.ecrire([{ store: 'reponses', put: { id: 'r' } }, { store: 'seances', id: 's', attendu: { id: 's', n: 1 } }]).catch((x: unknown) => x);
+    expect((e as ErreurBase).code).toBe('modifie');
+    expect(await base.lireTout('reponses')).toEqual([]);
+    const { revisionLocale, versionContenu } = await base.lireMeta();
+    await base.ecrire([{ store: 'flashcards', id: 'f', attendu: null }]); // vérifier n'est pas modifier
+    expect(await base.lireMeta()).toMatchObject({ revisionLocale, versionContenu });
+  });
+
   it('une action écrit tout ce qu\'elle modifie en UNE transaction : si une partie échoue, rien n\'est écrit', async () => {
     const { base } = neuve();
     await base.ecrire([{ store: 'flashcards', put: { id: 'f1' } }]);

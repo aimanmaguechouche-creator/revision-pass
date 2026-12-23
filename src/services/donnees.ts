@@ -42,6 +42,7 @@ const notifierBase = (): void => ecouteursBase.forEach((f) => f());
 export async function enregistrer(ops: Op[], opts: { seulementTraits?: boolean } = {}): Promise<void> {
   await base.ecrire(ops);
   sauvegarde.apresModification(opts);
+  if (document.visibilityState === 'hidden') void sauvegarde.envoyerSiEnAttente().catch((e) => consigner('sauvegarde (envoi)', e)); // écrite juste après avoir quitté l'app
 }
 
 // Résolue quand la base de l'iPad est ouverte et que l'on sait si ce site peut y écrire : c'est rapide et ne dépend JAMAIS de Google.

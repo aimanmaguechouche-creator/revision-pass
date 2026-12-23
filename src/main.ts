@@ -19,6 +19,7 @@ import { ecranOnglet } from './ui/ecrans';
 import { ecranFlashcards } from './ui/flashcards';
 import { ecranCours } from './ui/ongletCours';
 import { ecranReglages } from './ui/reglages';
+import { ecranSeance } from './ui/seance';
 
 installerCapture();
 // Retour de la connexion par redirection : lire le jeton et nettoyer l'adresse AVANT de démarrer la navigation.
@@ -52,7 +53,7 @@ function afficher(): void {
     nettoyer = arret;
     coque.centre.append(element);
   } else if (route.page === 'flashcards') {
-    const { element, nettoyer: arret } = ecranFlashcards(route.filtre);
+    const { element, nettoyer: arret } = route.seance ? ecranSeance(route.seance) : ecranFlashcards(route.filtre, route.gerer);
     nettoyer = arret;
     coque.centre.append(element);
   } else {

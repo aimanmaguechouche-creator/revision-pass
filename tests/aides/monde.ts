@@ -5,7 +5,7 @@ import { espaceDe, type Edition } from '../../src/domain/espace';
 import type { EtatGoogle } from '../../src/domain/google';
 import { BaseLocale, type Op } from '../../src/services/base';
 import { ClientDrive } from '../../src/services/driveSauvegarde';
-import { Sauvegarde } from '../../src/services/sauvegarde';
+import { Sauvegarde, type DepsSauvegarde } from '../../src/services/sauvegarde';
 import { FauxDrive } from './fauxDrive';
 
 export interface Contexte {
@@ -32,7 +32,7 @@ export class Monde {
     this.ms += jours * 86_400_000 + heures * 3_600_000;
   }
   // Un contexte neuf (base vide) ou rouvert (même base du navigateur : `idb`).
-  contexte(nom: string, o: { edition?: Edition; build?: string; idb?: IDBFactory; regroupementMs?: number } = {}): Contexte {
+  contexte(nom: string, o: { edition?: Edition; build?: string; idb?: IDBFactory; deps?: Partial<DepsSauvegarde> } = {}): Contexte {
     const edition = o.edition ?? 'stable';
     const idb = o.idb ?? new IDBFactory();
     const espace = espaceDe(edition);
@@ -52,7 +52,7 @@ export class Monde {
       compte: () => ({ email: 'moi@gmail.com', permissionId: 'P1' }), sessionExpiree: () => { c.etat.sessionsExpirees++; c.etat.jeton = false; },
       mettreEnFile: (cle) => { c.etat.enFile.push(cle); }, build: c.build, dateBuild: '2027-01-12T08:00:00Z',
       journal: (source, e) => c.erreurs.push({ source, message: e instanceof Error ? e.message : String(e) }),
-      regroupementMs: 1_000_000_000, intervalleTraitsMs: 60_000, relancerMs: 1_000_000_000,
+      regroupementMs: 1_000_000_000, intervalleTraitsMs: 60_000, relancerMs: 1_000_000_000, ...o.deps,
     });
     this.contextes.push(c);
     return c;

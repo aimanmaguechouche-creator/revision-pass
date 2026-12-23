@@ -48,7 +48,7 @@ function monde(o: Options = {}) {
     oublierPauses: null as null | (() => Promise<void>),
     cartes: () => [...store.cartes.values()],
     g: () => store.generations.get(c.cle)!,
-    neuf: () => new Generateur(deps),
+    neuf: (x: { revisee?: (id: string) => boolean; commencee?: DepsGeneration['commencee']; espion?: (ops: Op[]) => void } = {}) => new Generateur({ ...deps, ...(x.revisee ? { revisee: x.revisee } : {}), ...(x.commencee ? { commencee: x.commencee } : {}), ecrire: async (ops) => { x.espion?.(ops); await deps.ecrire(ops); } }),
   };
   // Réponse par défaut : une carte par notion étoilée du texte (ou demandée), et tout est « bonne » à la relecture.
   const defaut = (genre: string, texte: string): unknown => {
@@ -1250,6 +1250,38 @@ describe('génération des flashcards', () => {
       expect(m.g()).toMatchObject({ travail: null, manquantes: [] });
       expect(m.g().bilans.at(-1)).toMatchObject({ cartes: 80, pages: 40, remplacees: 80 });
       expect(g.lots(m.c)).toEqual([]);
+    });
+    it('progression : le niveau suit les cartes presque identiques, dans le bloc qui les montre ; les autres repartent de zéro (étape 10)', async () => {
+      const m = monde();
+      const blocs: Op[][] = [];
+      const g = m.neuf({ revisee: (id) => id !== 'k2', espion: (ops) => blocs.push(ops) });
+      await finir(g, m);
+      expect(visibles(m)).toEqual(['k1', 'k2', 'k3', 'k4', 'k5', 'k6']);
+      const anciennes = new Map(m.cartes().map((c) => [c.id, c.recto]));
+      m.repondre = (genre, texte) => (genre === 'relecture' ? { cartes: aRelire(texte).map((x) => (x.recto === anciennes.get('k3') ? { id: x.id, avis: 'a-corriger', verso: 'tout autre chose désormais' } : { id: x.id, avis: 'bonne' })) } : undefined);
+      await refaire(g);
+      const fin = blocs.at(-1)!;
+      const copies = fin.flatMap((o) => ('copier' in o ? [o] : []));
+      expect(copies.map((o) => o.copier).sort()).toEqual(['k1', 'k4', 'k5', 'k6']); // k2 jamais révisée, k3 changée
+      for (const o of copies) { expect(o.store).toBe('niveaux-cartes'); expect(m.store.cartes.get(o.sous as string)!.recto).toBe(anciennes.get(o.copier as string)); }
+      expect(fin.filter((o) => 'vers' in o)).toHaveLength(6); // même bloc que le départ des anciennes vers la corbeille
+      expect(blocs.slice(0, -1).flat().some((o) => 'copier' in o)).toBe(false);
+      expect(m.g().bilans.at(-1)).toMatchObject({ remplacees: 6, progression: [4, 5] });
+    });
+    it('chapitre refait : la partie déjà commencée le reste (ligne vide sur ses cartes qui repartent de zéro), la partie 2 ne le devient pas', async () => {
+      const m = monde({ parties: [3, 3] });
+      const blocs: Op[][] = [];
+      const g = m.neuf({ revisee: (id) => id === 'k1', commencee: (_m, _c, p) => p === 1, espion: (ops) => blocs.push(ops) });
+      await finir(g, m);
+      const de = (id: string): number => m.store.cartes.get(id)!.partie;
+      expect(blocs.flat().some((o) => 'store' in o && o.store === 'niveaux-cartes')).toBe(false); // première génération : rien
+      await refaire(g);
+      const vides = blocs.at(-1)!.flatMap((o) => ('put' in o && o.store === 'niveaux-cartes' ? [o.put as { id: string; h: unknown[] }] : []));
+      const copies = blocs.at(-1)!.flatMap((o) => ('copier' in o ? [o.sous as string] : []));
+      expect(copies).toHaveLength(1);
+      expect(vides.every((x) => x.h.length === 0 && de(x.id) === 1 && !copies.includes(x.id))).toBe(true); // jamais par-dessus un historique
+      expect(vides).toHaveLength(m.cartes().filter((c) => c.etat === 'active' && c.partie === 1).length - 1);
+      expect(m.cartes().some((c) => c.etat === 'active' && c.partie === 2)).toBe(true);
     });
     it('carte modifiée avant ou pendant : gardée, jamais refaite en double', async () => {
       const m = monde();

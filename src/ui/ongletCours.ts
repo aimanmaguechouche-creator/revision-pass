@@ -14,6 +14,8 @@ import { apercuDuFond, lecture } from '../services/lectureCours';
 import { ErreurLecture } from '../services/lecturePdf';
 import { h, vider } from './dom';
 import { blocFlashcards } from './flashcards';
+import { retourSeance } from './seance';
+import { cartesDe, surChangementFlashcards } from '../services/flashcards';
 import { redessinPrudent } from './redessin';
 import { icone } from './icones';
 import { partager, preparerPdf } from './partage';
@@ -195,7 +197,12 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     ecran.append(flashcards.element);
     // Résultats (étape 12) : la ligne discrète existe déjà, avec ce qu'on sait aujourd'hui.
     ecran.append(h('p', { class: 'detail ligne-resultats', 'data-resultats': '' }, 'Pas encore de résultats pour ce chapitre.'));
-    ecran.append(h('div', { class: 'actions' }, lien(premierePage(c), [icone('FileText', 18), 'Lire la fiche'], { class: 'bouton accent', 'data-lire': '' })));
+    // Un seul bouton principal : « Réviser les flashcards » dès que les cartes sont prêtes, « Lire la fiche » avant.
+    const lire = lien(premierePage(c), [icone('FileText', 18), 'Lire la fiche'], { class: 'bouton accent', 'data-lire': '' });
+    const principal = (): void => void lire.classList.toggle('accent', !cartesDe(m, c.numero).some((x) => x.etat === 'active'));
+    principal();
+    arretsObservateurs.push(surChangementFlashcards(principal));
+    ecran.append(h('div', { class: 'actions' }, lire));
 
     if (c.parties.length) {
       ecran.append(h('h2', { class: 'groupe' }, 'Parties'),
@@ -210,8 +217,9 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     if (videos.length) ecran.append(h('h2', { class: 'groupe' }, 'Vidéos'), h('ul', { class: 'liste-videos', 'data-videos-chapitre': '' }, ...videos.map((f) => ligneVideo(f, [], true))));
 
     const filtre = { matiere: m, chapitre: c.numero };
-    const raccourcis: [string, IdOnglet][] = [['Flashcards', 'flashcards'], ['QCM supplémentaires', 'qcm'], ['Annales', 'qcm'], ['Carnet du chapitre', 'carnet']];
+    const raccourcis: [string, IdOnglet][] = [['QCM supplémentaires', 'qcm'], ['Annales', 'qcm'], ['Carnet du chapitre', 'carnet']];
     ecran.append(h('h2', { class: 'groupe' }, 'Raccourcis'), h('div', { class: 'actions', 'data-raccourcis': '' },
+      h('a', { class: 'bouton', href: '#/flashcards' }, 'Flashcards'), // l'onglet des séances, jamais la liste des cartes
       ...raccourcis.map(([texte, onglet]) => h('a', { class: 'bouton', href: ancreFiltre(onglet, filtre) }, texte)),
       fondsDuChapitre(fichiers, c) ? h('a', { class: 'bouton', href: ancreCours(routeFonds(m)), 'data-fonds-chapitre': '' }, 'Fonds de schéma du chapitre') : null));
 
@@ -269,6 +277,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
       h('a', { class: 'retour', href: ancreCours(retourRoute), 'data-retour': '' }, icone('ChevronLeft', 18), retourTexte),
       h('h1', { class: 'lecteur-titre' }, titre),
       c && !pageChapitre ? h('a', { class: 'bouton accent lecteur-chapitre', href: ancreCours(routeChapitre(c)), 'data-details-chapitre': '' }, icone('Layers', 18), 'Flashcards, vidéos et raccourcis') : null,
+      retourSeance(f.id) ? h('a', { class: 'bouton accent lecteur-chapitre', href: retourSeance(f.id)!, 'data-retour-seance': '' }, icone('ChevronLeft', 18), 'Revenir à la séance') : null,
     ] as (Node | null)[]).filter((x): x is Node => !!x);
     const zone = h('div', { class: 'lecteur-zone', 'data-zone-lecteur': '' });
     ecran.append(zone);

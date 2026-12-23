@@ -1,7 +1,7 @@
 // Branchement des flashcards sur le site (étape 9) : cartes et générations relues depuis la base, réglages (niveau de détail,
 // profil, relecture automatique), modifier / supprimer, reprise d'une génération interrompue, écran gardé allumé.
 import { construireChapitres, type FichierSuivi } from '../domain/chapitres';
-import { cleChapitre, detailAffiche, estPassagere, lireReglagesFlashcards, profilDe, reglagesFlashcardsParDefaut, sansAncienneAttente, sansFausseLongueur, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
+import { cleChapitre, detailAffiche, estPassagere, estVisible, lireReglagesFlashcards, paquetsDe, profilDe, reglagesFlashcardsParDefaut, sansAncienneAttente, sansFausseLongueur, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
 import { modelesPourCartes } from '../domain/modeles';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import type { PageElements } from '../domain/texteFiche';
@@ -15,27 +15,40 @@ import { lecture } from './lectureCours';
 import { ErreurLecture } from './lecturePdf';
 import { lireElements, pageEnJpeg } from './pdf';
 import { ouvrirPdf } from './pdfjs';
+import { intervallesParDefaut, lireIntervalles, lireVacances, plages, VACANCES_PAR_DEFAUT, type Intervalles, type Periode, type Plage, type Suivi } from '../domain/revision';
+import { Revision } from './revision';
 
 // ---- état en mémoire ---------------------------------------------------------------------------------------------------
 let cartes = new Map<string, Carte>();
 let generations = new Map<string, Generation>();
 let reglages: ReglagesFlashcards = reglagesFlashcardsParDefaut();
 let relecture = true;
+let intervalles: Intervalles = intervallesParDefaut();
+let vacances: Periode[] = structuredClone(VACANCES_PAR_DEFAUT);
+let sansJ: Plage[] = plages(vacances); // les mêmes, prêtes pour les calculs
+let jEclair = true;
 let charge = false;
 const ecouteurs = new Set<() => void>();
 const notifier = (): void => ecouteurs.forEach((f) => f());
 export const surChangementFlashcards = (f: () => void): (() => void) => { ecouteurs.add(f); return () => ecouteurs.delete(f); };
-export const etatFlashcards = () => ({ cartes: [...cartes.values()], generations, reglages, relecture, charge, enCours: generateur.enCours, detail: generateur.detail, relais: generateur.relais, surcharge: generateur.surcharge });
+export const etatFlashcards = () => ({ cartes: [...cartes.values()], generations, reglages, relecture, intervalles, vacances, jEclair, charge, enCours: generateur.enCours, detail: generateur.detail, relais: generateur.relais, surcharge: generateur.surcharge });
 export const cartesDe = (m: IdMatiere, n: number): Carte[] => [...cartes.values()].filter((c) => c.matiere === m && c.chapitre === n);
 export const generationDe = (m: IdMatiere, n: number): Generation | null => generations.get(cleChapitre(m, n)) ?? null;
 export const pretAGenerer = (): boolean => charge && !base.lectureSeule && sauvegarde.phase === 'pret';
 
+interface Fonctions { relectureCartes?: boolean; jEclair?: boolean }
+const poserVacances = (l: Periode[]): void => { vacances = l; sansJ = plages(l); };
 const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   const valeur = async (id: string): Promise<unknown> => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur;
   cartes = new Map((await base.lireTout('flashcards')).map((c) => [c.id as string, sansFausseLongueur(c as unknown as Carte)]));
   generations = new Map((await base.lireTout('generations')).map((g) => [g.id as string, sansAncienneAttente(g as unknown as Generation)]));
   reglages = lireReglagesFlashcards(await valeur('flashcards'));
-  relecture = ((await valeur('fonctions')) as { relectureCartes?: boolean } | undefined)?.relectureCartes !== false;
+  const fonctions = (await valeur('fonctions')) as Fonctions | undefined;
+  relecture = fonctions?.relectureCartes !== false;
+  jEclair = fonctions?.jEclair !== false;
+  intervalles = lireIntervalles(await valeur('intervalles'));
+  poserVacances(lireVacances(await valeur('vacances')));
+  await revision.recharger();
   charge = true;
   notifier();
 });
@@ -45,10 +58,27 @@ async function ecrire(ops: Op[]): Promise<void> {
     if ('vers' in o) { if (o.magasin === 'flashcards') cartes.delete(o.id as string); } else if ('put' in o) {
       if (o.store === 'flashcards') cartes.set(o.put.id as string, o.put as unknown as Carte);
       if (o.store === 'generations') generations.set(o.put.id as string, o.put as unknown as Generation);
-    }
+      if (o.store === 'niveaux-cartes') revision.recevoir(o.put as unknown as Suivi);
+    } else if ('copier' in o) revision.copier(o.copier as string, o.sous as string);
   }
   notifier();
 }
+
+// ---- révision (étape 10) : tout passe par `revision`, qui écrit la réponse, la place et l'annulation en un seul bloc ------------------------
+export const revision = new Revision({
+  lire: (x) => base.lireTout(x),
+  ecrire: enregistrer,
+  cartes: () => cartes,
+  visible: (c) => estVisible(c, detailAffiche(reglages, c.matiere, c.chapitre)),
+  paquets: (m, n) => paquetsDe(profilDe(reglages, m, n)),
+  intervalles: () => intervalles,
+  vacances: () => sansJ,
+  eclair: () => jEclair,
+  peutEcrire: () => charge && !base.lectureSeule,
+  horloge: () => Date.now(),
+  nouvelId: () => crypto.randomUUID(),
+  notifier,
+});
 
 // ---- cartes -----------------------------------------------------------------------------------------------------------------
 // Modifier : ce que j'enregistre est tranché par moi, la carte n'est plus « douteuse » ni « à vérifier ».
@@ -56,6 +86,12 @@ export async function modifierCarte(id: string, recto: string, verso: string): P
   const c = cartes.get(id);
   if (c?.etat !== 'active') throw new Error('Pas enregistré : cette carte a été supprimée ou remplacée depuis. Ton texte est gardé ici.'); // jamais un faux « enregistré »
   await ecrire([{ store: 'flashcards', put: { ...c, recto, verso, signe: null, raison: null, modifiee: Date.now() } }]);
+}
+// « Carte correcte » : je tranche sans rien changer, comme « Enregistrer » sans modification. Refusé si la carte a changé depuis l'affichage.
+export async function validerCarte(vue: Carte): Promise<void> {
+  const c = cartes.get(vue.id);
+  if (c && (c.recto !== vue.recto || c.verso !== vue.verso)) throw new Error('cette carte vient de changer, relis-la.');
+  await modifierCarte(vue.id, vue.recto, vue.verso);
 }
 export const supprimerCarte = (id: string): Promise<void> => ecrire([{ vers: 'corbeille', magasin: 'flashcards', id, date: Date.now() }]);
 export interface CarteSupprimee { cle: string; carte: Carte; date: number }
@@ -74,8 +110,12 @@ export async function restaurerCarte(cle: string): Promise<void> {
 // ---- réglages -----------------------------------------------------------------------------------------------------------------
 export const modifierReglagesFlashcards = (f: (r: ReglagesFlashcards) => void): Promise<boolean> =>
   reglagesBase.changer('flashcards', lireReglagesFlashcards, f, (n) => { reglages = n; notifier(); });
-export const reglerRelecture = (oui: boolean): Promise<boolean> =>
-  reglagesBase.changer('fonctions', (v) => ({ ...((v as object | undefined) ?? {}) }) as { relectureCartes?: boolean }, (v) => { v.relectureCartes = oui; }, (v) => { relecture = v.relectureCartes !== false; notifier(); });
+const reglerFonction = (f: (v: Fonctions) => void): Promise<boolean> =>
+  reglagesBase.changer('fonctions', (v) => ({ ...((v as object | undefined) ?? {}) }) as Fonctions, f, (v) => { relecture = v.relectureCartes !== false; jEclair = v.jEclair !== false; notifier(); });
+export const reglerRelecture = (oui: boolean): Promise<boolean> => reglerFonction((v) => { v.relectureCartes = oui; });
+export const reglerEclair = (oui: boolean): Promise<boolean> => reglerFonction((v) => { v.jEclair = oui; });
+export const modifierIntervalles = (f: (r: Intervalles) => void): Promise<boolean> => reglagesBase.changer('intervalles', lireIntervalles, f, (n) => { intervalles = n; notifier(); });
+export const modifierVacances = (f: (l: Periode[]) => Periode[]): Promise<boolean> => reglagesBase.changer('vacances', lireVacances, f, (l) => { poserVacances(l); notifier(); });
 export const detailDuChapitre = (m: IdMatiere, n: number): Detail => detailAffiche(reglages, m, n);
 
 // ---- génération -----------------------------------------------------------------------------------------------------------------
@@ -102,6 +142,8 @@ export const generateur = new Generateur({
   ecrire,
   profil: (m, n) => profilDe(reglages, m, n),
   relecture: () => relecture,
+  revisee: revision.revisee,
+  commencee: revision.commencee,
   peutTravailler: pretAGenerer,
   oublierPauses: () => gemini.oublierPauses(),
   modelesChoisis: () => modelesPourCartes(etatCours().reglagesGemini).length > 0,
@@ -179,6 +221,7 @@ export async function demarrerFlashcards(): Promise<void> {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     if (generateur.enCours) void garderAllume();
+    notifier(); // le jour a pu changer pendant que l'app était en arrière-plan
     if (charge) reprendre(); else void relire();
   });
   window.addEventListener('online', reprendre);

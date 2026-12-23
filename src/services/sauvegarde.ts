@@ -45,6 +45,7 @@ export interface DepsSauvegarde {
   regroupementMs?: number;
   intervalleTraitsMs?: number;
   relancerMs?: number;
+  intervalleSeanceMs?: number; // séance de flashcards : au plus un envoi pendant cette durée
   apresRestauration?: () => void; // la page recharge ses données (l'interface relit tout)
 }
 
@@ -135,7 +136,7 @@ export class Sauvegarde {
     if (this.enEnvoi) return { etat: 'encours', libelle: 'Sauvegarde en cours…' };
     if ((!this.d.enLigne() || this.erreurReseau) && this.enAttente > 0) return { etat: 'hors-ligne', libelle: `Hors ligne : ${this.enAttente} modification${this.enAttente > 1 ? 's' : ''} en attente` };
     if (this.enAttente > 0 && this.d.enLigne() && !this.d.jetonUtilisable()) return { etat: 'attente', libelle: 'Sauvegarde en attente : reconnecte-toi à Google — toucher pour voir' };
-    if (this.enAttente > 0) return { etat: 'encours', libelle: 'Sauvegarde en cours…' };
+    if (this.enAttente > 0) return { etat: 'encours', libelle: this.enSeance ? 'Enregistré sur l\'iPad, envoi sur le Drive dans la minute' : 'Sauvegarde en cours…' };
     const t = this.meta?.derniereSauvegarde;
     return { etat: 'ok', libelle: t ? `Tout est sauvegardé (${heure(t)})` : 'Tout est sauvegardé' };
   }
@@ -656,11 +657,32 @@ export class Sauvegarde {
   // au plus une fois par minute.
   apresModification(opts: { seulementTraits?: boolean } = {}): void {
     if (this.phase !== 'pret') return void this.notifier();
+    if (this.enSeance) { // jamais repoussé par la réponse suivante, jamais enchaîné sur l'envoi en cours
+      this.rafraichirMeta().then(() => this.notifier(), () => undefined);
+      return this.planifierSeance();
+    }
     if (this.enCours) this.encore = true; // modification pendant un envoi : un nouvel envoi part juste après
     this.rafraichirMeta().then(() => this.notifier(), () => undefined);
     const attente = opts.seulementTraits ? Math.max(this.d.regroupementMs ?? 3000, (this.meta?.dernierEnvoiTraits ?? 0) + (this.d.intervalleTraitsMs ?? 60_000) - this.d.horloge()) : (this.d.regroupementMs ?? 3000);
+    this.annulerMinuteur();
+    if (!this.enCours) this.minuteur = setTimeout(() => { this.minuteur = null; void this.envoyer({}); }, attente);
+  }
+  private annulerMinuteur(): void {
     if (this.minuteur) clearTimeout(this.minuteur);
-    if (!this.enCours) this.minuteur = setTimeout(() => void this.envoyer({}), attente);
+    this.minuteur = null;
+  }
+  // Séance de flashcards (étape 10) : chaque réponse est déjà dans la base de l'iPad ; le Drive la reçoit une fois par minute au plus, et tout de
+  // suite à la fin de la séance ou en quittant l'app (`envoyerSiEnAttente`).
+  private enSeance = false;
+  private dernierEssai = 0;
+  seance(oui: boolean): void {
+    if (this.enSeance === oui) return;
+    this.enSeance = oui;
+    if (!oui) void this.envoyerSiEnAttente().catch((e) => this.d.journal('sauvegarde (fin de séance)', e));
+  }
+  private planifierSeance(): void {
+    if (this.minuteur || this.enCours) return; // pendant un envoi : planifié à sa fin
+    this.minuteur = setTimeout(() => { this.minuteur = null; void this.envoyer({}); }, Math.max(this.d.regroupementMs ?? 3000, this.dernierEssai + (this.d.intervalleSeanceMs ?? 60_000) - this.d.horloge()));
   }
   // Drive plein : temps restant avant le prochain essai automatique (0 : maintenant). Le message, lui, reste jusqu'à un envoi réussi.
   private plein = { essais: 0, reprise: 0 };
@@ -678,12 +700,12 @@ export class Sauvegarde {
   // « Sauvegarder maintenant », passage en arrière-plan, fin d'un trait : envoi immédiat.
   // Passage en arrière-plan : tout ce qui est en attente part sans attendre ; sans modification, rien n'est renvoyé.
   async envoyerSiEnAttente(): Promise<void> {
-    if (this.minuteur) clearTimeout(this.minuteur);
+    this.annulerMinuteur();
     await this.envoyer({});
   }
   // Vrai seulement si le Drive a répondu et que tout y est.
   async envoyerMaintenant(): Promise<boolean> {
-    if (this.minuteur) clearTimeout(this.minuteur);
+    this.annulerMinuteur();
     await this.envoyer({ forcer: true });
     return !this.echec && this.indicateur().etat === 'ok';
   }
@@ -696,7 +718,8 @@ export class Sauvegarde {
       await this.enCours.catch(() => undefined);
       return;
     }
-    if (this.minuteur) { clearTimeout(this.minuteur); this.minuteur = null; }
+    this.annulerMinuteur();
+    this.dernierEssai = this.d.horloge();
     this.enCours = (async () => {
       let forcer = o.forcer ?? false;
       do {
@@ -711,6 +734,7 @@ export class Sauvegarde {
     } finally {
       this.enCours = null;
       this.enEnvoi = false;
+      if (this.enSeance && this.enAttente > 0) this.planifierSeance(); // réponses données pendant l'envoi
       if (this.blocage?.code === 'plein' && !this.relance && this.d.enLigne() && this.d.jetonUtilisable()) this.planifierRelance(); // toujours un essai prévu tant que le message est là
       this.notifier();
     }

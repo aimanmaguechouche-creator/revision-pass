@@ -7,7 +7,7 @@ import {
   CONSIGNE_CIBLEE, CONSIGNE_FORMULES, CONSIGNE_PAGE_SCANNEE, CONSIGNE_RELECTURE, consigneCartes, SCHEMA_FORMULES, SCHEMA_PAGE_SCANNEE, SCHEMA_RELECTURE, schemaCartes, signalNombre,
 } from '../domain/consignes';
 import {
-  appliquerAvis, cleLecture, compterParNiveau, controler, COUPEES_PAR_JOUR, coupeesDuJour, couperLot, estPanneGoogle, estPassagere, generationVide, lotsAFaire, montrerPasRelue, nbRelectures, noterRate, notionsSansCarte, pageDeLaSource, paquetsDe, RATES_PAR_JOUR, ratesDuJour,
+  appliquerAvis, associer, cleLecture, compterParNiveau, controler, COUPEES_PAR_JOUR, coupeesDuJour, couperLot, estPanneGoogle, estPassagere, generationVide, lotsAFaire, montrerPasRelue, nbRelectures, noterRate, notionsSansCarte, pageDeLaSource, paquetsDe, RATES_PAR_JOUR, ratesDuJour,
   seRessemblent, verifierAvis, verifierCartes, verifierLecture, versoLong,
   type Avis, type Carte, type Formule, type Generation, type LecturePage, type Lot, type PageFaite, type Profil, type Travail,
   sansModele, sansRates,
@@ -28,6 +28,8 @@ export interface DepsGeneration {
   generations: () => Generation[];
   ecrire: (ops: Op[]) => Promise<void>;
   profil: (m: IdMatiere, n: number) => Profil;
+  revisee?: (idCarte: string) => boolean; // carte qui a déjà un niveau de maîtrise (étape 10)
+  commencee?: (m: IdMatiere, chapitre: number, partie: number) => boolean; // partie dont une carte a déjà été révisée
   relecture: () => boolean; // fonction facultative (section 13.1)
   peutTravailler: () => boolean;
   modelesChoisis: () => boolean;
@@ -642,14 +644,23 @@ export class Generateur {
       for (const c of this.d.cartes()) if (c.etat === 'archivee' && c.matiere === g.matiere && c.chapitre === g.chapitre && c.creee >= t.debut) c.notions.filter((n) => !couvertes.has(n)).forEach((n) => manque.add(n));
     }
     const refaites = new Set(nouvelles.map((c) => c.partie));
-    let remplacees = 0;
+    const parties: Carte[] = [];
     for (const c of this.d.cartes().filter(this.aRemplacer(g))) {
       if (!refaites.has(c.partie) || c.notions.some((n) => manque.has(n))) c.notions.forEach((n) => manque.delete(n));
-      else { ops.push({ vers: 'corbeille', magasin: 'flashcards', id: c.id, date: this.d.horloge() }); remplacees++; }
+      else { ops.push({ vers: 'corbeille', magasin: 'flashcards', id: c.id, date: this.d.horloge() }); parties.push(c); }
     }
+    // Presque la même question et la même réponse : la nouvelle carte reprend le niveau de l'ancienne, copié dans le même bloc. L'ancienne garde
+    // le sien dans la corbeille : restaurée, elle le retrouve.
+    const remplacees = parties.length;
+    const revisees = parties.filter((c) => this.d.revisee?.(c.id));
+    const suites = associer(revisees, nouvelles);
+    for (const [nouvelle, ancienne] of suites) ops.push({ store: 'niveaux-cartes', copier: ancienne, sous: nouvelle });
+    // Partie déjà commencée : elle le reste, même si toutes ses cartes repartent de zéro. Une ligne sans aucune réponse le retient sur chacune.
+    const commencees = new Set(parties.map((c) => c.partie).filter((p) => this.d.commencee?.(g.matiere, g.chapitre, p)));
+    for (const c of nouvelles) if (commencees.has(c.partie) && !suites.has(c.id)) ops.push({ store: 'niveaux-cartes', put: { id: c.id, h: [] } });
     await this.maj(id, () => null, ops, (x) => ({
       ...x, manquantes: x.manquantes.filter((y) => manque.has(y.cle)),
-      bilans: [...x.bilans, { date: this.d.horloge(), pages: t.pages, cartes: t.cartes, appels: t.appels, ...(t.modeles ? { modeles: t.modeles } : {}), parties: t.parties, ...(t.anciennes ? { remplacees } : {}) }],
+      bilans: [...x.bilans, { date: this.d.horloge(), pages: t.pages, cartes: t.cartes, appels: t.appels, ...(t.modeles ? { modeles: t.modeles } : {}), parties: t.parties, ...(t.anciennes ? { remplacees, ...(revisees.length ? { progression: [suites.size, revisees.length] as [number, number] } : {}) } : {}) }],
     }));
   }
 

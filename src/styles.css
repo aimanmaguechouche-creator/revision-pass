@@ -195,6 +195,11 @@ a.bouton { display: inline-block; text-decoration: none; }
 .sous-onglets a[aria-current='page'] { color: var(--accent); background: var(--accent-discret); font-weight: 500; }
 .liste-chapitres, .liste-videos, .sommaire-parties, .liste-fichiers, .cartes-fonds { list-style: none; margin: 8px 0 18px; padding: 0; }
 .ligne-chapitre { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-height: 48px; padding: 10px 6px; border-bottom: 1px solid var(--bordure); }
+button.ligne-chapitre { width: 100%; border-width: 0 0 1px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.ligne-chapitre:disabled { cursor: default; opacity: .6; }
+.ligne-action { color: var(--accent); font-size: 14px; }
+.sous-groupe { font-size: 16px; color: var(--secondaire); margin: 14px 0 4px; }
+.lien-discret { display: inline-block; padding: 12px 0; color: var(--secondaire); font-size: 14px; text-decoration: underline; text-underline-offset: 2px; }
 .chapitre-titre { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; color: var(--titre); }
 .sommaire-parties li a { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; padding: 8px 6px; }
 .ligne-resultats { margin: 8px 0 14px; }
@@ -263,3 +268,72 @@ a.lecteur-chapitre { display: inline-flex; align-items: center; gap: 8px; flex: 
 .formule { display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: middle; font-size: 1.1em; padding: 0 2px; }
 .formule mfrac > * { padding: .14em .1em; }
 .zone-carte { display: block; width: 100%; margin: 4px 0 10px; color: var(--texte); resize: vertical; }
+
+/* Révision des flashcards (étape 10) : couleurs des 4 niveaux et disposition de la maquette « 04-flashcards-revision » */
+:root {
+  --n1-fond: #2c1d1d; --n1-bord: #6a3433; --n1: #f09a95;
+  --n2-fond: #2b2520; --n2-bord: #6b4c26; --n2: #f2b479;
+  --n3-fond: #222a1c; --n3-bord: #3f5a2d; --n3: #b6dd8a;
+  --n4-fond: #1c2a22; --n4-bord: #2f5a40; --n4: #7fd3a3;
+}
+.bouton.grand { padding: 14px 26px; font-size: 18px; border-radius: 12px; }
+.actions:has(> .bouton.grand) { align-items: center; }
+.bouton:disabled { opacity: .6; cursor: default; }
+.paquet-jour { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 6px 0 10px; }
+.paquet-jour .detail { flex: 1 1 320px; min-width: 0; }
+.paquet-titre { display: block; color: var(--titre); font-size: 16px; overflow-wrap: anywhere; }
+.coupe { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.champ[type='date'] { min-width: 132px; min-height: 34px; }
+.nouvelle-periode { align-items: center; }
+.maitrise-1 { color: var(--n1); } .maitrise-2 { color: var(--n2); } .maitrise-3 { color: var(--n3); } .maitrise-4 { color: var(--n4); }
+
+.ecran-seance.avec-carte { display: flex; flex-direction: column; min-height: 100%; padding-bottom: 16px; }
+.entete-seance h1 { font-size: 22px; }
+.entete-seance .detail { margin: 2px 0 0; }
+.seance-droite { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
+.seance-place { color: var(--titre); font-weight: 600; font-size: 19px; white-space: nowrap; margin-left: 6px; }
+.seance-infos { min-height: 1.4em; margin: 6px 0 0; text-align: right; }
+.seance-corps { flex: 1; display: flex; flex-direction: column; justify-content: center; width: 100%; max-width: 690px; margin: 0 auto; padding: 8px 0; }
+.carte-seance { height: clamp(300px, 52dvh, 460px); perspective: 1600px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.carte-seance[data-cote='verso'] { cursor: default; }
+.carte-tournante { position: relative; height: 100%; transform-style: preserve-3d; -webkit-transform-style: preserve-3d; }
+.face { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: auto; padding: 22px 32px; background: var(--bloc); border: 1px solid var(--bordure); border-radius: 18px; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow-wrap: anywhere; }
+.face.dos { transform: rotateY(180deg); }
+.carte-tournante.tourne { animation: retourner .3s ease-in-out forwards; pointer-events: none; }
+@keyframes retourner { from { transform: rotateY(0); } to { transform: rotateY(180deg); } }
+.carte-tournante.posee { transform-style: flat; -webkit-transform-style: flat; }
+.carte-tournante.posee .face.dos { transform: none; }
+/* « Réduire les animations » de l'iPad : un fondu rapide à la place (section 4.2). */
+@media (prefers-reduced-motion: reduce) {
+  .carte-tournante.tourne { animation: none; }
+  .carte-tournante.tourne .face.devant { display: none; }
+  .carte-tournante.tourne .face.dos { transform: none; animation: fondu .15s ease-out; }
+}
+@keyframes fondu { from { opacity: 0; } to { opacity: 1; } }
+.face-haut { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 14px; }
+.face-haut .detail { margin: 0; }
+.face-marques { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.face-centre { margin: auto 0; padding: 14px 0; text-align: center; }
+.face-centre hr { border: 0; border-top: 1px solid var(--bordure); margin: 18px 0; }
+.face-centre > .detail { margin: 14px 0 0; }
+.seance-recto { color: var(--titre); font-weight: 600; font-size: 22px; line-height: 1.35; white-space: pre-line; }
+.seance-verso { font-size: 19px; line-height: 1.45; white-space: pre-line; }
+.seance-verso .formule { color: var(--n2); font-size: 1.25em; }
+.face-bas { display: flex; justify-content: center; gap: 10px; margin: 0; }
+.face-bas .bouton { background: transparent; border-color: transparent; color: var(--secondaire); min-height: 36px; }
+.seance-bas { margin-top: 16px; min-height: 60px; display: grid; }
+.bouton.voir-reponse { min-height: 60px; border-radius: 12px; font-size: 17px; font-weight: 500; }
+.niveaux { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.niveau { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 60px; padding: 8px 6px; border: 1px solid; border-radius: 12px; font: inherit; }
+button.niveau { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.niveau-nom { font-weight: 600; font-size: 16px; }
+.niveau-retour { font-size: 14px; opacity: .8; }
+.niveau-compte { font-size: 22px; font-weight: 600; }
+.niveau-1 { background: var(--n1-fond); border-color: var(--n1-bord); color: var(--n1); }
+.niveau-2 { background: var(--n2-fond); border-color: var(--n2-bord); color: var(--n2); }
+.niveau-3 { background: var(--n3-fond); border-color: var(--n3-bord); color: var(--n3); }
+.niveau-4 { background: var(--n4-fond); border-color: var(--n4-bord); color: var(--n4); }
+.seance-note { margin: 10px 0 0; text-align: center; }
+.seance-fin { max-width: 690px; margin: 24px auto 0; }
+.seance-fin h2 { font-size: 22px; }
+.seance-fin .bilan { margin: 14px 0; }

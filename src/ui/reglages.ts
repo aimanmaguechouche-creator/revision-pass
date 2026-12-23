@@ -13,6 +13,7 @@ import { icone } from './icones';
 import { blocCours } from './cours';
 import { blocLectureDiagnostic } from './diagnosticCours';
 import { blocGemini } from './gemini';
+import { blocIntervalles, blocSimuler, blocVacances } from './reglagesRevision';
 import { blocCorbeille, blocFonctionsFlashcards, blocReglagesFlashcards, remettreParDefaut } from './flashcards';
 
 let requete = ''; // la recherche reste affichée quand on change de rubrique
@@ -117,6 +118,7 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
     const lecture = blocLectureDiagnostic();
     nettoyagesBlocs.push(lecture.nettoyer);
     corps.push(...blocDiagnostic(), lecture.element);
+    if (EST_TEST) { const simuler = blocSimuler(); nettoyagesBlocs.push(simuler.nettoyer); corps.push(simuler.element); }
   } else if (id === 'sauvegardes') {
     for (const bloc of [blocSauvegardes(), blocCorbeille()]) {
       nettoyagesBlocs.push(bloc.nettoyer);
@@ -128,7 +130,12 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
       corps.push(bloc.element);
     }
   } else if (id === 'flashcards' || (id === 'fonctions' && (!onglet || onglet === 'flashcards'))) {
-    const bloc = id === 'flashcards' ? blocReglagesFlashcards() : blocFonctionsFlashcards();
+    for (const bloc of id === 'flashcards' ? [blocReglagesFlashcards(), blocIntervalles()] : [blocFonctionsFlashcards()]) {
+      nettoyagesBlocs.push(bloc.nettoyer);
+      corps.push(bloc.element);
+    }
+  } else if (id === 'planning') {
+    const bloc = blocVacances();
     nettoyagesBlocs.push(bloc.nettoyer);
     corps.push(bloc.element);
   } else {

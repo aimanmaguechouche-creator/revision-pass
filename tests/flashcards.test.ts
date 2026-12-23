@@ -327,3 +327,11 @@ it('textes affichés : appels, reprise, formules', () => {
   expect(texteReprise(Date.parse('2027-01-13T08:00:00Z'), Date.parse('2027-01-13T06:00:00Z'))).toBe('aujourd\'hui vers 9 h');
   expect(morceauxLatex('vaut $a^2$ ici')).toEqual([{ formule: false, t: 'vaut ' }, { formule: true, t: 'a^2' }, { formule: false, t: ' ici' }]);
 });
+// Demande de l'utilisateur du 23/12/2026 : une carte de formule sur 17 contenait la démonstration.
+it('paquet « formules » : la formule finale, ses conditions et ses symboles, jamais les étapes de la démonstration ; dit aussi à la relecture', () => {
+  const t = consigneCartes('methode', 9);
+  expect(t).toMatch(/verso = la formule finale en LaTeX[^\n]*conditions d'application et le sens des symboles/);
+  for (const x of [t, CONSIGNE_RELECTURE]) expect(x).toMatch(/formule finale, ses conditions d'application et le sens de ses symboles, JAMAIS les étapes de sa démonstration/);
+  expect(consigneCartes('cours', 9)).not.toMatch(/démonstration/);
+  expect(ordreDeGrandeur(37)).toEqual({ essentiel: 74, intermediaire: [111, 130], tout: 185 }); // réglage validé : inchangé
+});

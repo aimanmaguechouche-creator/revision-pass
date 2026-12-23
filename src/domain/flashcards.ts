@@ -74,7 +74,7 @@ export interface Formule { nom: string; latex: string; formulaire: boolean; etoi
 export interface LecturePage { lignes: { texte: string; etoiles: number; retire: boolean }[] | null; formules: Formule[] | null }
 export type Appels = Record<Niveau, number>; // envoyés, réussis ou non
 export type ParModele = Record<string, { reussis: number; rates: number }>;
-export interface Bilan { date: number; pages: number; cartes: number; appels: Appels; modeles?: ParModele; parties: number[]; remplacees?: number } // modeles : absent des bilans d'avant le 22/12/2026
+export interface Bilan { date: number; pages: number; cartes: number; appels: Appels; modeles?: ParModele; parties: number[]; remplacees?: number; progression?: [gardee: number, revisees: number] } // modeles : absent des bilans d'avant le 22/12/2026
 export interface NotionManquante { cle: string; texte: string; etoiles: number; page: number; lot: Lot }
 export type EtapeTravail = 'cartes' | 'ciblee' | 'relecture';
 export interface Travail {
@@ -292,6 +292,45 @@ const jaccard = (a: string, b: string): number => { const [x, y] = [new Set(mots
 export const memeRecto = (a: string, b: string): boolean => cleTexte(a) === cleTexte(b);
 export const seRessemblent = (a: Pick<Carte, 'recto' | 'verso'>, b: Pick<Carte, 'recto' | 'verso'>): boolean =>
   jaccard(a.recto, b.recto) >= 0.7 && (cleTexte(a.verso) === cleTexte(b.verso) || jaccard(a.verso, b.verso) >= 0.7);
+
+// « Refaire les flashcards » : la progression d'une ancienne carte passe à la nouvelle seulement si la question ET la réponse sont presque les
+// mêmes (décision du 23/12/2026). Mêmes nombres, signes, négations et formules ; un mot important peut être ajouté ou retiré, jamais remplacé
+// par un autre (« augmente » n'est pas « diminue », « vitamine C » n'est pas « vitamine D »). Dans le doute : non, la carte repart de zéro.
+const PETITS_MOTS = new Set('le la les un une des du de au aux ce cet cette ces est sont et qui que quel quelle quels quelles quoi comment donner donne citer cite nommer nomme definir definis son sa ses leur leurs il elle ils elles on'.split(' '));
+const NEGATION = /^(?:non|pas|sans|jamais|aucune?|sauf|ni|hors|excepte|plus|moins)$/;
+const SIGNE = /\d+(?:[.,]\d+)?|[+=<>≤≥≠→←↔↑↓±×÷%‰/*·^-]/gu;
+interface Empreinte { mots: string[]; exact: string }
+function empreinteTexte(t: string): Empreinte {
+  const morceaux = morceauxLatex(t);
+  const texte = morceaux.filter((m) => !m.formule).map((m) => m.t).join(' ').replace(/(^|[^\p{L}\p{N}])(?:[ldscnjmt]|qu)['’]/giu, '$1 ');
+  // Un tiret est un signe (« Cl- »), sauf en tête de liste et dans un mot composé.
+  const signes = texte.normalize('NFKC').replace(/[−–‐‑]/g, '-').replace(/^\s*-\s+/gm, '').replace(/(\p{L})-(?=\p{L})/gu, '$1 ').match(SIGNE) ?? [];
+  const tous = mots(texte).filter((m) => !/^\d+$/.test(m));
+  const formules = morceaux.filter((m) => m.formule).map((m) => m.t.replace(/\s+/g, ''));
+  return {
+    mots: tous.filter((m) => !PETITS_MOTS.has(m) && !NEGATION.test(m)).map((m) => (m.length > 3 ? m.replace(/(?:es|s|x|e)$/, '') : m)),
+    exact: JSON.stringify([signes, tous.filter((m) => NEGATION.test(m)), formules]), // dans l'ordre : « 3 sortent, 2 entrent » n'est pas « 2 sortent, 3 entrent »
+  };
+}
+// Le texte le plus court se retrouve en entier et dans l'ordre dans l'autre : « A agit sur B » n'est pas « B agit sur A ».
+const presqueMeme = (x: Empreinte, y: Empreinte): number => {
+  if (x.exact !== y.exact) return 0;
+  const [court, long] = x.mots.length <= y.mots.length ? [x.mots, y.mots] : [y.mots, x.mots];
+  if (!long.length) return 1; // seulement des nombres ou des formules, les mêmes
+  let k = 0;
+  for (const m of long) if (m === court[k]) k++;
+  return k === court.length ? k / long.length : 0;
+};
+export function associer(anciennes: Carte[], nouvelles: Carte[]): Map<string, string> {
+  const lire = (l: Carte[]) => l.map((c) => ({ id: c.id, r: empreinteTexte(c.recto), v: empreinteTexte(c.verso) }));
+  const avant = lire(anciennes);
+  const paires = lire(nouvelles).flatMap((n) => avant.map((a) => ({ n: n.id, a: a.id, r: presqueMeme(a.r, n.r), v: presqueMeme(a.v, n.v) })))
+    .filter((p) => p.r >= 0.75 && p.v >= 0.75).sort((x, y) => y.r + y.v - x.r - x.v);
+  const r = new Map<string, string>(); // nouvelle → ancienne ; une ancienne ne sert qu'à une nouvelle
+  const prises = new Set<string>();
+  for (const p of paires) if (!r.has(p.n) && !prises.has(p.a)) { r.set(p.n, p.a); prises.add(p.a); }
+  return r;
+}
 
 export interface Contexte {
   matiere: IdMatiere; chapitre: number; lot: Lot; md5: string | null; pages: PagePreparee[]; formules: Formule[];

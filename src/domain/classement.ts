@@ -28,7 +28,8 @@ export const MAGASINS = {
   lignes: S('progression', true),
   jours: S('progression'),
   reponses: S('progression', true),
-  'niveaux-cartes': S('progression'),
+  'niveaux-cartes': S('progression'), // une ligne par carte révisée (son `id`), avec tout son historique : src/domain/revision.ts
+  seances: S('progression'), // séances de flashcards : en cours (place exacte), terminées (temps, notes), et de quoi annuler la dernière réponse (étape 10)
   reglages: S('progression'),
   corbeille: S('progression', true),
   inconnus: S('progression'), // données d'un magasin que cette version du code ne connaît pas : conservées telles quelles

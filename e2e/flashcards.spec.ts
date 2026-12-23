@@ -15,7 +15,7 @@ window.google = { accounts: { oauth2: { initTokenClient(cfg) {
 const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
 const PIEGE = '<img src=x onerror="window.__xss=1">';
 
-interface Gemini { deux?: boolean; troisieme?: boolean; appels: { genre: string; texte: string }[]; mode: 'normal' | 'quota' | 'panne' | 'relais' | 'surcharge' | 'lente' | 'principaux-epuises' | 'relecture-impossible'; modeles?: string[]; couper?: () => Promise<void> }
+interface Gemini { porte?: Promise<void>; deux?: boolean; troisieme?: boolean; appels: { genre: string; texte: string }[]; mode: 'normal' | 'quota' | 'panne' | 'relais' | 'surcharge' | 'lente' | 'principaux-epuises' | 'relecture-impossible'; modeles?: string[]; couper?: () => Promise<void> }
 // Gemini simulé : une carte par notion étoilée, sauf la première fois où il en oublie une ; il ajoute un doublon et une carte sans étoile.
 function repondre(g: Gemini, corps: { contents: { parts: { text?: string }[] }[] }): unknown {
   const texte = corps.contents[0]!.parts.map((p) => p.text ?? '').join('\n');
@@ -51,6 +51,7 @@ async function simuler(page: Page, drive: FauxDrive, g: Gemini, erreurs: string[
     const json = (o: unknown, status = 200) => r.fulfill({ status, headers: CORS, contentType: 'application/json', body: JSON.stringify(o) });
     if (!/:(streamG|g)enerateContent/.test(req.url())) return json({ models: [['gemini-helium', 'Gemini Helium'], ...(g.deux ? [['gemini-4-hydrogen', 'Gemini 4 Hydrogen'], ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite']] : []), ...(g.troisieme ? [['gemini-3.8-flash', 'Gemini 3.8 Flash']] : [])].map(([id, nom]) => ({ name: `models/${id}`, displayName: nom, supportedGenerationMethods: ['generateContent'] })) });
     (g.modeles ??= []).push(/models\/([^:]+):/.exec(req.url())![1]!);
+    await g.porte; // réponse retenue par le test
     if (g.mode === 'lente') return new Promise<void>((ok) => { g.couper = async () => { await r.abort().catch(() => undefined); ok(); }; });
     if (g.mode === 'surcharge') return json({ error: { code: 503, status: 'UNAVAILABLE', message: 'The model is overloaded. Please try again later.' } }, 503);
     if (g.mode === 'relais' && req.url().includes('gemini-helium')) return json({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', quotaValue: '20' }] }, { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '31s' }] } }, 429);
@@ -135,7 +136,7 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
   await expect(page.locator('[data-tout-genere]')).toBeVisible();
 
   // Les cartes : la douteuse d'abord, étoiles, source avec sa page, texte de Gemini jamais interprété, formule dessinée.
-  await page.locator('a.bouton.accent', { hasText: 'Voir les cartes' }).click();
+  await page.locator('a[data-gerer-cartes]', { hasText: 'Gérer les cartes' }).click();
   await expect(page.locator('[data-carte]')).toHaveCount(4); // le détail (niveau 3) est masqué au niveau 2
   await expect(page.locator('[data-carte]').first().locator('[data-signe="douteuse"]')).toContainText('question trop vague');
   await expect(page.locator('[data-etoiles="3"]')).toHaveCount(2);
@@ -325,12 +326,86 @@ test('carte changée par l\'autre appareil pendant que j\'écris : « Enregistre
   expect(erreurs).toEqual([]);
 });
 
+test('« Refaire » terminé pendant une séance : la carte retournée s\'en va, la suivante se montre côté question, jamais déjà retournée', async ({ page }) => {
+  const { g, erreurs } = await preparer(page, true, true);
+  await aller(page, '#/cours/bca/3');
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
+  await page.locator('[data-gerer-cartes]').click();
+  const deuxieme = page.locator('[data-carte]').nth(1);
+  await deuxieme.locator('[data-modifier]').click();
+  await page.locator('[data-champ-verso]').fill('Réponse revue par moi'); // modifiée : « Refaire » la garde, elle reste dans la séance
+  await page.locator('[data-enregistrer-carte]').click();
+  await aller(page, '#/cours/bca/3');
+  g.mode = 'relais'; // l'autre modèle répond : pas d'attente due à la limite d'appels par minute
+  let ouvrir = (): void => undefined;
+  g.porte = new Promise((ok) => { ouvrir = ok; });
+  await page.getByRole('button', { name: 'Refaire les flashcards' }).click();
+  await page.locator('[data-refaire-oui]').click();
+  await page.locator('[data-reviser]').click();
+  await page.waitForTimeout(420);
+  await page.locator('[data-voir-reponse]').click();
+  await expect(page.locator('.carte-tournante.posee')).toBeVisible();
+  const avant = await page.locator('[data-carte-seance]').getAttribute('data-carte-seance');
+  ouvrir();
+  await expect(page.locator('[data-carte-seance]')).not.toHaveAttribute('data-carte-seance', avant!, { timeout: 30_000 });
+  await expect(page.locator('[data-carte-seance]')).toHaveAttribute('data-cote', 'recto');
+  await expect(page.locator('[data-niveau], .seance-verso')).toHaveCount(0);
+  await page.waitForTimeout(420);
+  await page.locator('[data-voir-reponse]').click();
+  await expect(page.locator('.seance-verso')).toHaveText('Réponse revue par moi');
+  expect(erreurs).toEqual([]);
+});
+
+test('« Refaire » après une réponse : la carte garde son niveau, et les autres cartes de la partie restent dans le paquet du jour', async ({ page }) => {
+  const { g, erreurs } = await preparer(page, true, true);
+  await aller(page, '#/cours/bca/3');
+  await page.getByRole('button', { name: 'Générer les flashcards' }).click();
+  await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
+  await page.locator('[data-nuage]').click(); // ferme le panneau de sauvegarde ouvert par `preparer`
+  await expect(page.locator('[data-panneau-sauvegarde]')).toBeHidden();
+  await page.locator('[data-reviser]').click();
+  await page.waitForTimeout(420);
+  await page.locator('[data-voir-reponse]').click();
+  await page.waitForTimeout(420);
+  await page.locator('[data-niveau="4"]').click();
+  await expect(page.locator('[data-cote="verso"]')).toHaveCount(0);
+  await page.locator('[data-quitter]').click();
+  g.mode = 'relais';
+  await page.getByRole('button', { name: 'Refaire les flashcards' }).click();
+  await page.locator('[data-refaire-oui]').click();
+  const lignes = (): Promise<number[]> => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((ok) => { const r = indexedDB.open('revision-pass-preview'); r.onsuccess = () => ok(r.result); });
+    const lire = (s: string) => new Promise<{ id: string; h: unknown[] }[]>((ok) => { const r = db.transaction(s).objectStore(s).getAll(); r.onsuccess = () => ok(r.result as { id: string; h: unknown[] }[]); });
+    const [cartes, niveaux] = [await lire('flashcards'), await lire('niveaux-cartes')];
+    db.close();
+    return niveaux.filter((n) => cartes.some((c) => c.id === n.id)).map((n) => n.h.length).sort();
+  });
+  await expect.poll(lignes, { timeout: 30_000 }).toEqual([0, 0, 0, 0, 1]);
+  // Sans recharger : une carte refaite accepte tout de suite une réponse.
+  await page.locator('[data-reviser]').click();
+  await page.waitForTimeout(420);
+  await page.locator('[data-voir-reponse]').click();
+  await page.waitForTimeout(420);
+  await page.locator('[data-niveau="3"]').click();
+  await expect.poll(lignes).toEqual([0, 0, 0, 1, 1]);
+  await page.locator('[data-quitter]').click();
+  await recharger(page);
+  // Date simulée hors vacances : le résultat ne dépend pas du jour où ce test est lancé. Deux à revoir, 2 nouvelles (une 3e est cachée par le niveau de détail).
+  await aller(page, '#/reglages/diagnostic');
+  await page.getByLabel('Date à simuler').fill('2030-01-10');
+  await expect(page.locator('[data-simulation-matiere="bca"] td').nth(1)).toHaveText('2');
+  await expect(page.locator('[data-simulation-matiere="bca"] td').nth(2)).toHaveText('2');
+  await expect(page.locator('[data-simulation-matiere="bca"] td').nth(3)).toHaveText('0');
+  expect(erreurs).toEqual([]);
+});
+
 test('« Refaire les flashcards » : confirmation, anciennes cartes en place jusqu\'à la fin puis dans la corbeille, carte modifiée gardée', async ({ page }, info) => {
   const { g, erreurs } = await preparer(page);
   await aller(page, '#/cours/bca/3');
   await page.getByRole('button', { name: 'Générer les flashcards' }).click();
   await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
-  await page.locator('[data-voir-cartes]').click();
+  await page.locator('[data-gerer-cartes]').click();
   await page.locator('[data-carte]').first().locator('[data-modifier]').click();
   await page.locator('[data-champ-verso]').fill('Réponse revue par moi');
   await page.locator('[data-enregistrer-carte]').click();
@@ -340,6 +415,7 @@ test('« Refaire les flashcards » : confirmation, anciennes cartes en place jus
   // Annuler ne fait rien.
   await page.getByRole('button', { name: 'Refaire les flashcards' }).click();
   await expect(page.locator('[data-confirmer-refaire]')).toContainText('environ 2 appels');
+  await expect(page.locator('[data-avis-progression]')).toContainText('garde son niveau. Les autres repartent de zéro'); // étape 10
   await page.screenshot({ path: info.outputPath('refaire.png') });
   await page.locator('[data-refaire-non]').click();
   await expect(page.locator('[data-confirmer-refaire]')).toHaveCount(0);
@@ -607,7 +683,7 @@ test('meilleurs modèles épuisés : « Attendre » par défaut, « Continuer av
   await choix.getByRole('button', { name: 'Continuer avec un modèle moins bon' }).click();
   await expect(page.locator('[data-bilan]')).toContainText('3 appels à Gemini réussis (3 Gemini 3.8 Flash) et 2 ratés (1 Gemini Helium, 1 Gemini 4 Hydrogen).', { timeout: 30_000 });
   expect(g.modeles!.filter((m) => m.includes('lite'))).toEqual([]);
-  await page.locator('[data-voir-cartes]').click();
+  await page.locator('[data-gerer-cartes]').click();
   await expect(page.locator('[data-modele-carte]').first()).toHaveText('· écrite par Gemini 3.8 Flash');
   // Pour cette génération seulement : la suivante attend de nouveau mon accord.
   await aller(page, '#/cours/bca/3');
@@ -624,7 +700,7 @@ test('relecture impossible : « Voir les cartes sans relecture », marquées « 
   await page.getByRole('button', { name: 'Générer les flashcards' }).click();
   await expect(page.locator('[data-erreur-generation="attente"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-choix-modele]')).toHaveCount(0); // aucun modèle moins bon dans le classement
-  await expect(page.locator('[data-voir-cartes]')).toHaveCount(0);
+  await expect(page.locator('[data-gerer-cartes]')).toHaveCount(0);
   const bloc = page.locator('[data-sans-relecture]');
   await expect(bloc).toContainText('5 cartes sont écrites, il ne manque que la relecture.');
   await page.reload(); // les cartes écrites sont gardées
@@ -633,7 +709,7 @@ test('relecture impossible : « Voir les cartes sans relecture », marquées « 
   await bloc.getByRole('button', { name: 'Voir les cartes sans relecture' }).click();
   await expect(page.locator('[data-bilan]')).toContainText('2 appels à Gemini réussis (2 Gemini Helium) et 1 raté (1 Gemini Helium).');
   await expect(page.locator('[data-erreur-generation]')).toHaveCount(0);
-  await page.locator('[data-voir-cartes]').click();
+  await page.locator('[data-gerer-cartes]').click();
   await expect(page.locator('[data-signe="a-verifier"]')).toHaveCount(4);
   await expect(page.locator('[data-signe="a-verifier"]').first()).toHaveText(/^À vérifier : .*pas relue/);
   await expect(page.locator('[data-signe="douteuse"]')).toHaveCount(0);
@@ -652,7 +728,7 @@ for (const cible of ['lien', 'curseur'] as const) test(`page du chapitre pendant
   await page.locator('[data-refaire]').click();
   await page.locator('[data-refaire-oui]').click();
   await expect(page.locator('[data-avancement]')).toBeVisible();
-  const x = page.locator(cible === 'lien' ? '[data-voir-cartes]' : '[data-curseur="chapitre"]');
+  const x = page.locator(cible === 'lien' ? '[data-gerer-cartes]' : '[data-curseur="chapitre"]');
   await x.scrollIntoViewIfNeeded();
   const b = (await x.boundingBox())!;
   const tenu = (await x.elementHandle())!;

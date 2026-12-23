@@ -27,4 +27,10 @@ describe('navigation par ancre', () => {
       expect(ancreDe(analyserAncre(a, IDS_RUBRIQUES))).toBe(a);
     }
   });
+  it('flashcards : séance (avec l\'endroit d\'où elle est lancée), liste d\'un chapitre, choix du chapitre à gérer', () => {
+    for (const a of ['#/flashcards/bca/3', '#/flashcards/gerer', '#/flashcards/eclair', '#/flashcards/bca/seance', '#/flashcards/bca/3/seance', '#/flashcards/bca/3/seance/2', '#/flashcards/bca/3/seance/onglet', '#/flashcards/bca/3/seance/2/onglet']) expect(ancreDe(analyserAncre(a, IDS_RUBRIQUES))).toBe(a);
+    expect(analyserAncre('#/flashcards/bca/3/seance/onglet', IDS_RUBRIQUES)).toEqual({ page: 'flashcards', seance: { g: 'chapitre', m: 'bca', c: 3, p: null, onglet: true } });
+    expect(analyserAncre('#/flashcards/bca/3/seance/2', IDS_RUBRIQUES)).toEqual({ page: 'flashcards', seance: { g: 'chapitre', m: 'bca', c: 3, p: 2 } });
+    expect(analyserAncre('#/flashcards/gerer', IDS_RUBRIQUES)).toEqual({ page: 'flashcards', gerer: true });
+  });
 });

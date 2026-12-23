@@ -20,8 +20,12 @@ export interface RouteCours { vue: VueCours; matiere: IdMatiere; chapitre: numbe
 // Raccourcis d'un chapitre vers les autres onglets, déjà filtrés sur lui (#/flashcards/biostat/3).
 export interface FiltreChapitre { matiere: IdMatiere; chapitre: number }
 
+// Séance de flashcards (étape 10) : #/flashcards/<matière>/<n>/seance[/<partie>][/onglet], #/flashcards/<matière>/seance (paquet du jour),
+// #/flashcards/eclair. « onglet » : séance d'un chapitre lancée depuis l'onglet Flashcards, c'est là qu'on revient (sinon, page du chapitre).
+export type RouteSeance = { g: 'chapitre'; m: IdMatiere; c: number; p: number | null; onglet?: boolean } | { g: 'matiere'; m: IdMatiere } | { g: 'eclair' };
+
 export type Route =
-  | { page: IdOnglet; cours?: RouteCours; filtre?: FiltreChapitre }
+  | { page: IdOnglet; cours?: RouteCours; filtre?: FiltreChapitre; seance?: RouteSeance; gerer?: true } // gerer : choix du chapitre dont je veux la liste des cartes
   | { page: 'reglages'; rubrique: string | null; onglet: IdOnglet | null };
 
 const IDS = new Set<string>(ONGLETS.map((o) => o.id));
@@ -48,7 +52,16 @@ export function analyserAncre(ancre: string, rubriquesValides: readonly string[]
     return cours ? { page, cours } : { page };
   }
   const n = Number(b);
-  if (a && estMatiere(a) && Number.isInteger(n) && n > 0 && n < 1000) return { page, filtre: { matiere: a, chapitre: n } };
+  const chapitre = !!a && estMatiere(a) && Number.isInteger(n) && n > 0 && n < 1000;
+  if (page === 'flashcards') {
+    const [, , , quoi, partie] = morceaux;
+    if (a === 'eclair') return { page, seance: { g: 'eclair' } };
+    if (a === 'gerer') return { page, gerer: true };
+    if (a && estMatiere(a) && b === 'seance') return { page, seance: { g: 'matiere', m: a } };
+    const p = Number(partie);
+    if (chapitre && quoi === 'seance') return { page, seance: { g: 'chapitre', m: a, c: n, p: partie !== undefined && Number.isInteger(p) && p > 0 && p < 100 ? p : null, ...(morceaux.slice(4).includes('onglet') ? { onglet: true } : {}) } };
+  }
+  if (chapitre) return { page, filtre: { matiere: a, chapitre: n } };
   return { page };
 }
 
@@ -75,11 +88,15 @@ export function ancreCours(r: RouteCours): string {
   if (r.vue === 'chapitre' && r.chapitre !== null) return `${base}/${r.chapitre}`;
   return base;
 }
+export const ancreSeance = (r: RouteSeance): string => (r.g === 'eclair' ? '#/flashcards/eclair' : r.g === 'matiere' ? `#/flashcards/${r.m}/seance` : `#/flashcards/${r.m}/${r.c}/seance${r.p !== null ? `/${r.p}` : ''}${r.onglet ? '/onglet' : ''}`);
+export const ANCRE_GERER = '#/flashcards/gerer';
 export const ancreFiltre = (onglet: IdOnglet, f: FiltreChapitre): string => `#/${onglet}/${f.matiere}/${f.chapitre}`;
 
 export function ancreDe(route: Route): string {
   if (route.page !== 'reglages') {
     if (route.page === 'cours' && route.cours) return ancreCours(route.cours);
+    if (route.seance) return ancreSeance(route.seance);
+    if (route.gerer) return ANCRE_GERER;
     if (route.filtre) return ancreFiltre(route.page, route.filtre);
     return `#/${route.page}`;
   }
