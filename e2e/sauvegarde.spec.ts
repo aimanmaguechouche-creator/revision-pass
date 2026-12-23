@@ -114,11 +114,40 @@ test('un second onglet est en lecture seule : il n\'écrit rien et le dit', asyn
   const drive = new FauxDrive();
   await simuler(page, drive);
   await connecter(page);
+  await ouvrirPanneau(page);
+  await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
+  await expect(etat(page)).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+  const base = () => page.evaluate(() => new Promise<string>((ok, ko) => {
+    const o = indexedDB.open('revision-pass-preview');
+    o.onerror = () => ko(o.error);
+    o.onsuccess = () => {
+      const noms = [...o.result.objectStoreNames];
+      const t = o.result.transaction(noms);
+      const tout: Record<string, unknown> = {};
+      for (const n of noms) { const q = t.objectStore(n).getAll(); q.onsuccess = () => { tout[n] = q.result; }; }
+      t.oncomplete = () => { o.result.close(); ok(JSON.stringify(tout)); };
+    };
+  }));
+  const ecritures = () => drive.journal.filter((j) => j.methode !== 'GET').length;
+  // Le premier onglet finit d'abord son travail (copies du jour et de la semaine) : plus rien ne bouge pendant une seconde.
+  await expect(async () => {
+    const [b, n] = [await base(), ecritures()];
+    await page.waitForTimeout(1000);
+    expect([await base(), ecritures()]).toEqual([b, n]);
+  }).toPass({ timeout: 15_000 });
+  const avant = await base();
+  const envois = ecritures();
   const autre = await context.newPage();
   await simuler(autre, drive);
-  await autre.goto('/');
+  await autre.goto('/#/reglages/compte');
   await expect(autre.locator('[data-bandeau-base]')).toContainText('déjà ouvert dans un autre onglet', { timeout: 10_000 });
   await expect(page.locator('[data-bandeau-base]')).toBeHidden();
+  // Un changement essayé dans le second onglet est refusé : la base du navigateur et le Drive restent exactement les mêmes.
+  await autre.getByLabel('Marge de sécurité').fill('9');
+  await expect(autre.locator('[data-enregistre="non"]')).toContainText('lecture seule');
+  await autre.close({ runBeforeUnload: false });
+  expect(await base()).toBe(avant);
+  expect(ecritures()).toBe(envois);
 });
 
 test('hors ligne : l\'indicateur est orange avec le nombre de modifications en attente, puis tout repart au retour du réseau', async ({ page, context }) => {
