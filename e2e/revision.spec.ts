@@ -270,6 +270,29 @@ test('second onglet en lecture seule : la séance le dit, rien n\'est noté', as
   await expect(second.locator('[data-lancer-chapitre="bca:1"]')).toBeDisabled();
 });
 
+// Trouvé par le relecteur le 23/12/2026 : ces deux boutons remettaient le chronomètre de la séance à zéro sans rien écrire.
+test('temps de la séance : celui passé avant « Carte correcte » ou « Supprimer » reste compté', async ({ page }) => {
+  await preparer(page, [carte('c1', { signe: 'douteuse' }), ...dix.slice(1, 4)]);
+  await page.locator('[data-lancer-chapitre="bca:1"]').click();
+  let t = Date.parse(MARDI);
+  const passer = async (s: number): Promise<void> => { t += s * 1000; await page.clock.setFixedTime(new Date(t)); };
+  const toucher = async (cible: string): Promise<void> => { await calme(page); await page.locator(cible).click(); };
+  await toucher('[data-voir-reponse]');
+  await passer(40);
+  await toucher('[data-carte-correcte]');
+  await expect(page.locator('[data-signe]')).toHaveCount(0);
+  await passer(10);
+  await toucher('[data-niveau="4"]');
+  await expect(page.locator('[data-carte-seance="c2"]')).toBeVisible();
+  await toucher('[data-voir-reponse]');
+  await passer(30);
+  await toucher('[data-supprimer]');
+  await expect(page.locator('[data-carte-seance="c3"]')).toBeVisible();
+  await passer(10);
+  await repondre(page, 4);
+  expect((await lireBase(page, 'seances')).find((s) => s.id !== 'derniere')!.ms).toBe(90_000);
+});
+
 // Retour de l'utilisateur après un essai sur l'iPad (23/12/2026) : toucher un chapitre ouvrait la liste de ses 171 cartes.
 test('onglet Flashcards : trois blocs, un appui sur un chapitre lance sa séance ou la reprend, et on y revient', async ({ page }, info) => {
   await preparer(page, [...dix.slice(0, 3), carte('c4', { chapitre: 2 }), carte('c5', { chapitre: 2, partie: 2 }), carte('c6', { chapitre: 2, partie: 2 }), carte('v1', { matiere: 'biostat', chapitre: 3 })]);

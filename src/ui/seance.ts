@@ -115,6 +115,9 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     }
   }
 
+  // Action qui n'écrit pas la séance : le temps passé reste au chronomètre, la prochaine réponse l'écrira.
+  const horsSeance = (f: () => Promise<void>) => async (ms: number): Promise<void> => { await f(); cumul += ms; };
+
   // ---- la carte ------------------------------------------------------------------------------------------------------------------
   const titreChapitre = (m: IdMatiere, n: number): string => construireChapitres(etatCours().fichiersSuivis).find((x) => x.matiere === m && x.numero === n)?.titre ?? `Chapitre ${n}`;
   // Quitter ou terminer ramène là d'où la séance a été lancée : la page du chapitre ou l'onglet Flashcards.
@@ -146,9 +149,9 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
       h('div', { class: 'face-centre' }, texteCarte(c.recto, 'seance-recto'),
         ...(dos ? [h('hr'), texteCarte(c.verso, 'seance-verso'), h('p', { class: 'detail' }, lien ?? 'Page à vérifier dans le cours')] : [])),
       dos ? h('div', { class: 'face-bas' },
-        c.signe ? bouton('Carte correcte', () => { if (!trop()) void agir(() => validerCarte(c), () => undefined); }, 'petit', { 'data-carte-correcte': '' }) : null, // je tranche : la mention s'en va, la carte reste à noter
+        c.signe ? bouton('Carte correcte', () => { if (!trop()) void agir(horsSeance(() => validerCarte(c)), () => undefined); }, 'petit', { 'data-carte-correcte': '' }) : null, // je tranche : la mention s'en va, la carte reste à noter
         bouton('Modifier', () => { if (trop()) return; enEdition = c.id; avant = ''; maj(); ecran.querySelector<HTMLElement>('[data-champ-recto]')?.focus(); }, 'petit', { 'data-modifier': '' }),
-        bouton('Supprimer', () => { if (!trop()) void agir(() => supprimerCarte(c.id), () => { message = { texte: 'Carte supprimée. Elle reste récupérable 30 jours dans Réglages > Sauvegardes et données.', restaurer: `flashcards:${c.id}` }; }); }, 'petit', { 'data-supprimer': '' }))
+        bouton('Supprimer', () => { if (!trop()) void agir(horsSeance(() => supprimerCarte(c.id)), () => { message = { texte: 'Carte supprimée. Elle reste récupérable 30 jours dans Réglages > Sauvegardes et données.', restaurer: `flashcards:${c.id}` }; }); }, 'petit', { 'data-supprimer': '' }))
         : null);
   }
 
@@ -207,7 +210,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     if (erreur) corps.append(h('p', { class: 'message alerte-texte seance-note', role: 'alert', 'data-erreur-seance': '' }, erreur));
   }
   const avis = (): HTMLElement => h('p', { class: 'message seance-note', role: 'status', 'data-message-seance': '' }, message!.texte, ' ',
-    message!.restaurer ? bouton('Remettre la carte', () => { const cle = message!.restaurer!; void agir(() => restaurerCarte(cle), () => { message = null; retournee = montree = null; }); }, 'petit', { 'data-remettre': '' }) : null);
+    message!.restaurer ? bouton('Remettre la carte', () => { const cle = message!.restaurer!; void agir(horsSeance(() => restaurerCarte(cle)), () => { message = null; retournee = montree = null; }); }, 'petit', { 'data-remettre': '' }) : null);
 
   // ---- bilan, ou séance à commencer ------------------------------------------------------------------------------------------------
   function vueFin(s: Seance): void {
