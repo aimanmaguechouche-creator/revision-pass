@@ -100,11 +100,14 @@ const REGLE_VERSO = [
   'Exemple, à la question « Quelle protéine motrice s\'associe aux filaments d\'actine ? ». Mauvais : « Il s\'agit de la myosine, une protéine motrice qui se fixe sur les filaments d\'actine et les fait glisser en utilisant l\'énergie de l\'ATP. » Bon : « La myosine. »',
 ].join('\n');
 const REGLE_QUESTION = 'La question demande TOUT ce que la réponse contient : si la réponse donne des phases et leur durée, la question demande les phases « et leur durée respective ».';
+// Une carte sur 17 contenait la démonstration (iPad, 23/12/2026) : dit aussi à la relecture.
+const REGLE_FORMULE = 'Une carte de formule donne la formule finale, ses conditions d\'application et le sens de ses symboles, JAMAIS les étapes de sa démonstration ni du calcul qui y mène, même si la page les détaille.';
 const PAQUETS_CONSIGNE = {
   cours: 'Un seul paquet : « cours ».',
   methode: [
     'Deux paquets :',
-    '- « formules » : recto = le nom de la formule ; verso = la formule en LaTeX entre $…$, puis, une par ligne et en quelques mots, ses conditions d\'application et le sens des symboles. Prends les formules dans la liste « FORMULES LUES » (dans le texte, elles sortent en morceaux).',
+    '- « formules » : recto = le nom de la formule ; verso = la formule finale en LaTeX entre $…$, puis, une par ligne et en quelques mots, ses conditions d\'application et le sens des symboles. Prends les formules dans la liste « FORMULES LUES » (dans le texte, elles sortent en morceaux).',
+    REGLE_FORMULE,
     '- « cours » : les notions à connaître (définitions, valeurs, ordres de grandeur, propriétés).',
     'Une formule marquée [FORMULAIRE] est donnée le jour du concours : ne fais AUCUNE carte sur elle, sauf si elle porte aussi une étoile.',
   ].join('\n'),
@@ -189,6 +192,7 @@ export const CONSIGNE_RELECTURE = [
   '',
   REGLE_VERSO,
   REGLE_QUESTION,
+  `${REGLE_FORMULE} Si une carte les contient, retire-les (avis « a-corriger »).`,
   '',
   'Réponds pour TOUTES les cartes, avec leur id :',
   '- avis « bonne » : rien à changer.',
