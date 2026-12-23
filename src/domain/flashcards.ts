@@ -343,6 +343,7 @@ export function appliquerAvis(cartes: Carte[], autres: Carte[], avis: Avis[], ni
   const absorbee = (id: string, par2: string): boolean => par.get(id)?.doublonDe === par2; // deux cartes réunies en une
   const r = new Map<string, Carte>();
   const morceaux: Carte[] = [];
+  const sansReunion = new Set<string>(); // douteuse, ou texte réuni refusé : elle ne remplace aucune autre carte, dont l'information se perdrait
   // Question déjà posée par une autre carte (dans son dernier état), ou par un morceau.
   const posee = (id: string, recto: string): Carte | undefined => morceaux.find((m) => memeRecto(m.recto, recto))
     ?? [...cartes, ...autres].filter((o) => o.id !== id && !absorbee(o.id, id) && o.etat !== 'archivee').map((o) => r.get(o.id) ?? o).find((o) => memeRecto(o.recto, recto));
@@ -350,7 +351,7 @@ export function appliquerAvis(cartes: Carte[], autres: Carte[], avis: Avis[], ni
     const a = par.get(c.id);
     let n: Carte = { ...c, etat: 'active', detail: a?.detail ?? c.detail };
     if (!a) n = { ...n, signe: 'douteuse', raison: (c.signe === 'douteuse' && c.raison) || 'pas relue par Gemini' };
-    else if (a.avis === 'douteuse') n = { ...n, signe: 'douteuse', raison: a.raison || 'jugée douteuse à la relecture' };
+    else if (a.avis === 'douteuse') { n = { ...n, signe: 'douteuse', raison: a.raison || 'jugée douteuse à la relecture' }; sansReunion.add(c.id); }
     else {
       let corrigee = false;
       let douteuse = c.signe === 'douteuse' && /^passage du cours/.test(c.raison ?? '') ? c.raison : null; // un passage introuvable dans la fiche reste signalé
@@ -367,7 +368,7 @@ export function appliquerAvis(cartes: Carte[], autres: Carte[], avis: Avis[], ni
         corrigee = true;
       } else if (a.avis === 'a-corriger') {
         const [recto, verso] = [a.recto || c.recto, a.verso || c.verso];
-        if (posee(c.id, recto)) douteuse ??= 'correction identique à une autre carte';
+        if (posee(c.id, recto)) { douteuse ??= 'correction identique à une autre carte'; sansReunion.add(c.id); }
         else { n = { ...n, recto, verso }; corrigee = true; }
       }
       // Un défaut trouvé par le code et levé par la relecture n'est plus signalé.
@@ -382,11 +383,11 @@ export function appliquerAvis(cartes: Carte[], autres: Carte[], avis: Avis[], ni
   const remplacee = new Map<string, string>();
   for (const a of avis) {
     const c = changees.get(a.id); // avec les notions déjà reçues d'un autre doublon
-    if (!c || !r.has(a.id) || !a.doublonDe || c.etat === 'archivee') continue;
+    if (!c || !r.has(a.id) || !a.doublonDe || sansReunion.has(a.doublonDe) || c.etat === 'archivee') continue;
     let vers = a.doublonDe;
     while (remplacee.has(vers)) vers = remplacee.get(vers)!; // doublons en chaîne : la carte finalement gardée
     const gardee = changees.get(vers) ?? autres.find((o) => o.id === vers);
-    if (!gardee || gardee.id === a.id || gardee.etat === 'archivee') continue; // deux cartes doublons l'une de l'autre : une seule part
+    if (!gardee || gardee.id === a.id || gardee.etat === 'archivee' || sansReunion.has(gardee.id)) continue; // deux cartes doublons l'une de l'autre : une seule part
     remplacee.set(a.id, gardee.id);
     changees.set(a.id, { ...c, etat: 'archivee', raison: 'doublon' });
     changees.set(gardee.id, { ...gardee, notions: [...new Set([...gardee.notions, ...c.notions])], etoiles: Math.max(gardee.etoiles, c.etoiles), detail: Math.min(gardee.detail, c.detail) as Detail });

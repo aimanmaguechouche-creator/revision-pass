@@ -153,6 +153,23 @@ it('cartes jugées inutiles : retirées, mais une notion à étoiles garde toujo
   expect([x, y]).toMatchObject([{ etat: 'active', recto: 'b', verso: 'complet', signe: null }, { etat: 'archivee' }]);
   expect(appliquerAvis(l.slice(1), [], [avis('b', 'bonne', { doublonDe: 'c' }), avis('c', 'inutile')], 1).map((c) => c.etat)).toEqual(['archivee', 'active']);
 });
+// Trouvé par le relecteur (23/12/2026) : l'information et l'étoile d'une carte réunie disparaissaient quand la carte gardée ne prenait pas le texte réuni.
+it('cartes réunies : si la carte gardée est douteuse, ou si son texte réuni est refusé, l\'autre carte reste, avec son étoile', () => {
+  const avis = (id: string, a: Avis['avis'], plus: Partial<Avis> = {}): Avis => ({ id, avis: a, recto: '', verso: '', raison: '', doublonDe: null, ...plus });
+  const l = [carte({ id: 'a', recto: 'a', verso: '1' }), carte({ id: 'b', recto: 'b', verso: '2', notions: ['n1'], etoiles: 2 }), carte({ id: 'c', recto: 'Les deux ?', verso: 'autre chose' })].map((c) => ({ ...c, etat: 'en-relecture' as const }));
+  for (const garde of [avis('a', 'a-corriger', { recto: 'Les deux ?', verso: '1 et 2' }), avis('a', 'douteuse', { raison: 'ambiguë' })]) for (const b of ['bonne', 'inutile'] as const) {
+    const [a, reste] = appliquerAvis(l, [], [garde, avis('b', b, { doublonDe: 'a' }), avis('c', 'bonne')], 1);
+    expect(a).toMatchObject({ verso: '1', signe: 'douteuse', notions: [], etoiles: 0 });
+    expect(reste).toMatchObject({ etat: 'active', verso: '2', notions: ['n1'], etoiles: 2 });
+  }
+  // En chaîne : « b » réunie dans « a » (texte refusé), elle-même doublon de « c ».
+  for (const ordre of [['a', 'b'], ['b', 'a']]) {
+    const tous = { a: avis('a', 'a-corriger', { recto: 'Les deux ?', verso: '1 et 2', doublonDe: 'c' }), b: avis('b', 'bonne', { doublonDe: 'a' }) };
+    const autre = carte({ id: 'z', recto: 'Les deux ?', verso: '9' });
+    const r = appliquerAvis([...l.slice(0, 2), { ...l[2]!, recto: 'c' }], [autre], [...ordre.map((x) => tous[x as 'a']), avis('c', 'bonne')], 1);
+    expect(r.map((c) => c.etat)).toEqual(['archivee', 'active', 'active']);
+  }
+});
 describe('réponses trop longues', () => {
   const avis = (id: string, o: Partial<Avis> = {}): Avis => ({ id, avis: 'bonne', recto: '', verso: '', raison: '', doublonDe: null, ...o });
   const long = 'mot '.repeat(60).trim();
