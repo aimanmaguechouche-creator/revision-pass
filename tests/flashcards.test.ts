@@ -234,6 +234,13 @@ it('consigne : deux ou trois faits très liés sur une carte, si une seule quest
   expect(t).toMatch(/idées sans lien direct = des cartes séparées/);
   expect(t).not.toMatch(/Plusieurs idées = plusieurs cartes|a sa propre carte/); // découpage trop fin : 307 cartes pour 37 pages
 });
+it('consigne : chaque notion à étoiles reste couverte ; l\'essentiel, ce sont les étoiles et la charpente du chapitre, rien d\'autre', () => {
+  const t = consigneCartes('cours', 9);
+  expect(t).toMatch(/CHAQUE marque est couverte par une carte, sans aucune exception/);
+  expect(t).toMatch(/plusieurs marques que si[^\n]*deux ou trois faits très liés demandés par la même question[^\n]*tous leurs numéros/);
+  expect(t).toMatch(/- 1, l'essentiel : la charpente du chapitre et rien d'autre/);
+  expect(t).toMatch(/carte à étoiles est toujours montrée avec l'essentiel[^\n]*donne-lui son vrai niveau/);
+});
 it('une relecture pour 100 cartes au plus', () => {
   expect([0, 1, 65, 100, 101, 200, 250].map(nbRelectures)).toEqual([1, 1, 1, 1, 2, 2, 3]);
 });
