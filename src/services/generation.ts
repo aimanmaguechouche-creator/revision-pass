@@ -44,6 +44,7 @@ const ESSAIS_CIBLES = 2;
 // « Réessayer » reste toujours possible.
 const REPRISES_MIN = [0, 5, 30];
 const ESSAI_ESPACE_MIN = 60;
+const PAR_HEURE = 'Pour ménager ton quota, le site fait un seul essai par heure, quand l\'app est ouverte.';
 // Réseau coupé ou trop faible (Gemini ou Drive) : ni en boucle, ni bloqué jusqu'au lendemain. Tout de suite, puis de plus en plus tard, jusqu'à
 // un essai par demi-heure.
 const RESEAU_MIN = [0, 5, 15, 30];
@@ -241,6 +242,7 @@ export class Generateur {
   private async noterErreur(id: string, e: unknown): Promise<void> {
     const g = this.lire(id);
     if (!g?.travail) return;
+    if (this.essai && this.envoyes && g.travail.erreur && e instanceof ErreurGemini && e.code === 'interrompue') return; // app quittée pendant un essai : l'heure du prochain est déjà notée
     const code = e instanceof ErreurGemini ? e.code : (e as { code?: string } | null)?.code ?? 'interne';
     const passagere = estPassagere(code);
     let reprise = e instanceof ErreurGemini ? e.reprise : null;
@@ -265,7 +267,7 @@ export class Generateur {
       reprise ??= maintenant + (min ?? ESSAI_ESPACE_MIN) * 60_000;
       if (this.aEspacer({ ...g, travail: { ...g.travail, echecs } })) {
         reprise = maintenant + ESSAI_ESPACE_MIN * 60_000;
-        suite = ' Pour ménager ton quota, le site fait un seul essai par heure, quand l\'app est ouverte.';
+        suite = ` ${PAR_HEURE}`;
       }
     }
     if (!passagere && code !== 'attente' && code !== 'sans-modele') this.d.journal('génération des flashcards', e);
@@ -341,6 +343,8 @@ export class Generateur {
     const echecsPermis = this.plafond - this.rates(id);
     if (echecsPermis <= 0) throw new ErreurGemini('plafond', 'Gemini n\'a pas répondu.');
     const debut = this.d.horloge();
+    // Essai espacé : l'heure du prochain est notée avant l'envoi. App quittée ou fermée entre-temps : la rouvrir n'en envoie pas un autre.
+    if (this.essai) await this.maj(id, (t) => ({ ...t, erreur: { code: 'plafond', message: `Le dernier essai a été coupé, parce que tu as quitté l'app. ${PAR_HEURE}`, reprise: debut + ESSAI_ESPACE_MIN * 60_000 } }));
     const travail = this.lire(id)!.travail!;
     const lot = travail.lots[0];
     const detail = this.detail;
@@ -360,7 +364,7 @@ export class Generateur {
       const jour = jourQuota(this.d.horloge());
       await this.maj(id, (t) => {
         const m = t.modeles?.[modele] ?? { reussis: 0, rates: 0 };
-        return { ...t, appels: { ...t.appels, [niveau]: t.appels[niveau] + 1 }, modeles: { ...t.modeles, [modele]: reussi ? { ...m, reussis: m.reussis + 1 } : { ...m, rates: m.rates + 1 } }, ...(reussi ? { echecs: 0, coupures: 0, reseau: undefined } : {}) };
+        return { ...t, appels: { ...t.appels, [niveau]: t.appels[niveau] + 1 }, modeles: { ...t.modeles, [modele]: reussi ? { ...m, reussis: m.reussis + 1 } : { ...m, rates: m.rates + 1 } }, ...(reussi ? { echecs: 0, coupures: 0, reseau: undefined, erreur: null } : {}) };
       }, [], (g) => (reussi ? g : noterRate(g, jour, compte, coupee)));
     };
     let fini = false;

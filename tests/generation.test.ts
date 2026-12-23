@@ -956,6 +956,51 @@ describe('génération des flashcards', () => {
         await chaqueMinute(m, g, 61);
         expect([...m.store.generations.values()].map((x) => x.travail)).toEqual([null, null]); // le premier réussi laisse passer l'autre
       });
+      it('app quittée, ou fermée par l\'iPad, pendant un essai : le suivant attend l\'heure, même en rouvrant l\'app chaque minute, et même pour un autre chapitre bloqué', async () => {
+        for (const fin of ['quittee', 'fermee'] as const) for (const deux of [false, true]) {
+          const m = monde();
+          let panne = true;
+          const heures: number[] = [];
+          vraiClient(m, (texte) => { heures.push(m.e.t); return panne ? null : bonne(texte); }, 40);
+          const client = m.generer!;
+          await finir(m.neuf(), m);
+          while (heures.length < 6) await chaqueMinute(m, m.neuf(), 1);
+          if (deux) m.store.generations.set('bca:2', { ...structuredClone(m.g()), id: 'bca:2', chapitre: 2, travail: { ...structuredClone(m.g().travail!), debut: 0 } });
+          // La demande part, puis l'app est quittée (iPadOS coupe la demande) ou fermée (plus rien ne s'exécute).
+          m.generer = (dem) => {
+            heures.push(m.e.t);
+            dem.surAppel?.(1, 'gemini-helium');
+            return fin === 'fermee' ? new Promise(() => undefined) : Promise.resolve(dem.surEchec?.(false)).then(() => { throw new ErreurGemini('interrompue', 'Tu as quitté l\'app.'); });
+          };
+          const rouvrir = async (minutes: number): Promise<void> => { for (let i = 0; i < minutes; i++) { m.e.t += MIN; void m.neuf().reprendre(); for (let k = 0; k < 40; k++) await new Promise((ok) => setImmediate(ok)); } };
+          await rouvrir(3 * 60 + 10);
+          const apres = heures.slice(5);
+          expect([fin, deux, apres.length]).toEqual([fin, deux, 1 + 3]);
+          apres.slice(1).forEach((t, i) => expect(t - apres[i]!).toBeGreaterThanOrEqual(60 * MIN));
+          const attend = [...m.store.generations.values()].map((x) => x.travail!.erreur!);
+          expect(attend.some((e) => /un seul essai par heure/.test(e.message) && e.reprise === heures.at(-1)! + 60 * MIN)).toBe(true);
+          expect(m.g().rates).toMatchObject({ n: 6 }); // pas un raté de Google
+          m.generer = client;
+          panne = false;
+          await chaqueMinute(m, m.neuf(), 61);
+          expect([...m.store.generations.values()].map((x) => x.travail)).toEqual(deux ? [null, null] : [null]);
+        }
+      });
+      it('app en arrière-plan à l\'heure de l\'essai : rien n\'est parti, il part au retour', async () => {
+        const m = monde();
+        let panne = true;
+        const envoyes = vraiClient(m, (texte) => (panne ? null : bonne(texte)), 40);
+        const client = m.generer!;
+        const g = m.neuf();
+        await finir(g, m);
+        while (envoyes.length < 6) await chaqueMinute(m, g, 1);
+        m.generer = () => Promise.reject(new ErreurGemini('interrompue', 'Tu as quitté l\'app.'));
+        await chaqueMinute(m, g, 61);
+        m.generer = client;
+        panne = false;
+        await chaqueMinute(m, g, 1);
+        expect(m.g().travail).toBeNull();
+      });
       it('coupure du Wi-Fi pendant un essai : sa propre règle, un seul envoi, aucun raté de plus', async () => {
         const m = monde();
         let mode: 'panne' | 'coupe' | 'ok' = 'panne';

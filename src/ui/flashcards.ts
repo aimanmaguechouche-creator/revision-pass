@@ -93,7 +93,8 @@ export function blocFlashcards(c: Chapitre): Bloc {
       h('div', { class: 'actions' }, bouton('Voir les cartes sans relecture', () => generateur.montrerSansRelecture(g.id), '', { 'data-voir-sans-relecture': '' })))];
   }
   function avancement(g: Generation): Node[] {
-    const t = g.travail!;
+    const actif = etatFlashcards().enCours === g.id;
+    const t = actif ? { ...g.travail!, erreur: null } : g.travail!; // pendant un essai, l'heure du suivant est déjà notée
     if (t.erreur && sansModele(t.erreur)) {
       const pret = modelesPourCartes(etatCours().reglagesGemini).length > 0;
       return [
@@ -123,7 +124,6 @@ export function blocFlashcards(c: Chapitre): Bloc {
     const relues = t.lots.length ? 0 : 1 - cartesDe(c.matiere, c.numero).filter((x) => x.etat === 'en-relecture').length / Math.max(1, t.cartes);
     const fait = t.total - t.lots.length + (t.lots.length ? (t.etape === 'cartes' ? 0 : 0.6) : relire * Math.max(0, relues));
     const min = Math.max(1, Math.ceil(generateur.resteMs(g) / 60_000));
-    const actif = etatFlashcards().enCours === g.id;
     return [
       h('progress', { max: String(t.total + relire), value: String(fait), 'aria-label': 'Avancement de la génération' }),
       h('p', { class: 'message', role: 'status', 'data-avancement': '' }, actif ? etatFlashcards().detail || 'Préparation…' : etatFlashcards().enCours ? 'En attente : un autre chapitre est en cours.' : pretAGenerer() ? 'En attente…' : 'En pause : la génération reprendra quand la sauvegarde sera prête (icône de nuage en bas à droite).'),

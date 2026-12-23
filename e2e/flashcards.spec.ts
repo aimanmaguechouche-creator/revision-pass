@@ -483,7 +483,21 @@ test('arrêt noté par l\'ancienne version après trop de ratés : un essai dès
   expect(apres.cartes).toEqual(cartes);
   expect(apres.reprise - Date.now()).toBeGreaterThan(58 * 60_000);
   g.appels = [];
+  g.mode = 'lente';
   await page.reload();
+  await expect.poll(() => !!g.couper, { timeout: 15_000 }).toBe(true);
+  await expect(page.locator('[data-avancement]')).toBeVisible(); // pendant l'essai : l'avancement, pas l'arrêt déjà noté pour le suivant
+  await expect(page.locator('[data-erreur-generation]')).toHaveCount(0);
+  const visible = (etat: string) => page.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, etat);
+  await visible('hidden');
+  g.mode = 'normal';
+  await g.couper!(); // iPadOS coupe la demande : le suivant attend son heure, même quand je reviens
+  await expect(page.locator('[data-erreur-generation="plafond"]')).toHaveText(/^Le dernier essai a été coupé, parce que tu as quitté l'app\. Pour ménager ton quota, .* Prochain essai à \d\d h \d\d\./);
+  await visible('visible');
+  await page.waitForTimeout(3000);
+  expect(g.modeles!.length - avant).toBe(2);
+  await expect(page.getByRole('button', { name: 'Voir les cartes sans relecture' })).toBeVisible();
+  await page.getByRole('button', { name: 'Réessayer' }).click(); // sans attendre l'heure
   await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
   expect(g.appels.map((a) => a.genre)).toEqual(['relecture']);
   expect((await page.locator('[data-nb-cartes]').getAttribute('data-nb-cartes'))).toBe(String(cartes.length));
