@@ -126,3 +126,21 @@ describe('appareil vraiment disparu en plein envoi', () => {
     expect([b.sauv.phase, b.sauv.blocage, b.sauv.enAttente]).toEqual(['pret', null, 0]);
   });
 });
+
+it('appareil disparu juste après avoir annoncé son numéro : sa série est lue une fois, sans question à chaque modification', async () => {
+  const m = new Monde();
+  const a = m.contexte('A');
+  await agir(a, jeu(3));
+  await a.sauv.demarrer();
+  const b = m.contexte('B');
+  await b.sauv.demarrer();
+  await b.sauv.restaurerProposition();
+  await agir(a, [reponse('derniere')]);
+  let ecritures = 0;
+  a.fetchHook = async (_u, i, suite) => { if (i?.method === 'PATCH' && ++ecritures > 1) throw new TypeError('coupé'); return suite(); };
+  await a.sauv.envoyerMaintenant(); // seul le numéro du premier fichier est arrivé, puis plus rien
+  for (let k = 0; k < 3; k++) { m.ms += 6 * MINUTE; await b.sauv.reprendre(); }
+  await agir(b, [reponse('deB')]);
+  await b.sauv.envoyerMaintenant();
+  expect([b.sauv.phase, b.sauv.blocage, b.sauv.enAttente]).toEqual(['pret', null, 0]);
+});

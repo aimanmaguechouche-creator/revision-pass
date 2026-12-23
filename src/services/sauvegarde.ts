@@ -463,7 +463,7 @@ export class Sauvegarde {
     const repartition = FICHIERS.map((f) => repartirTables(d[f]));
     const tables: Tables = Object.assign({}, ...repartition.map((r) => r.connues));
     const inconnues = repartition.flatMap((r) => r.inconnues);
-    const rev = Math.max(d.contenu.rev, d.traits.rev, d.progression.rev);
+    const rev = Math.max(d.contenu.rev, d.traits.rev, d.progression.rev, t.serie.revMax ?? 0); // série coupée : le plus haut numéro peut n'être que sur l'étiquette
     const orphelines = referencesOrphelines(tables).map((o) => String(o.id)); // jamais nettoyées : mises de côté
     const ids = { ...(this.meta?.idsDrive ?? {}), ...(t.dossierId ? { dossier: t.dossierId } : {}), ...Object.fromEntries(FICHIERS.flatMap((f) => (t.courants.choisis[f] ? [[f, t.courants.choisis[f]!.id]] : []))) };
     try {
