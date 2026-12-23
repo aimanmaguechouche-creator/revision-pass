@@ -206,6 +206,68 @@ test('modifier et supprimer pendant la séance ; la carte supprimée sort, « Re
   await expect(page.locator('[data-fin-seance="1"]')).toBeVisible();
 });
 
+test('dernière carte supprimée : « Remettre la carte » la rend dans la même séance', async ({ page }) => {
+  await preparer(page, dix.slice(0, 2));
+  await aller(page, '#/cours/bca/1');
+  await page.locator('[data-reviser]').click();
+  await repondre(page, 3);
+  await calme(page);
+  await page.locator('[data-voir-reponse]').click();
+  await calme(page);
+  await page.locator('[data-supprimer]').click();
+  await expect(page.locator('[data-fin-seance="1"]')).toBeVisible();
+  await page.locator('[data-remettre]').click();
+  await expect(page.locator('[data-carte-seance="c2"]')).toBeVisible();
+  await expect(place(page)).toHaveText('2 / 2');
+  // Supprimée pour de bon : la séance est terminée en quittant l'écran.
+  await calme(page);
+  await page.locator('[data-voir-reponse]').click();
+  await calme(page);
+  await page.locator('[data-supprimer]').click();
+  await page.locator('[data-fini]').click();
+  await expect(page.locator('[data-reviser]')).toHaveText('Réviser les flashcards');
+  await expect.poll(async () => (await lireBase(page, 'seances')).filter((s) => s.id !== 'derniere').map((s) => [s.faits, s.fin !== null])).toEqual([[1, true]]);
+});
+
+test('une seule carte, notée « Pas du tout » : elle revient aussitôt, côté question', async ({ page }) => {
+  await preparer(page, dix.slice(0, 1));
+  await aller(page, '#/cours/bca/1');
+  await page.locator('[data-reviser]').click();
+  await repondre(page, 1);
+  await expect(page.locator('[data-carte-seance="c1"]')).toHaveAttribute('data-cote', 'recto');
+  await expect(page.locator('[data-a-revoir]')).toBeVisible();
+  await repondre(page, 4);
+  await expect(page.locator('[data-fin-seance="1"]')).toBeVisible();
+  await page.locator('[data-nouvelle-seance]').click();
+  await expect(page.locator('[data-carte-seance="c1"]')).toHaveAttribute('data-cote', 'recto');
+});
+
+test('carte douteuse : la raison, qui peut contenir la réponse, ne s\'affiche qu\'au verso', async ({ page }) => {
+  await preparer(page, [carte('c1', { signe: 'douteuse', raison: 'la réponse serait plutôt zêta' }), carte('c2')]);
+  await aller(page, '#/cours/bca/1');
+  await page.locator('[data-reviser]').click();
+  await expect(page.locator('[data-signe]')).toHaveText('Douteuse');
+  await calme(page);
+  await page.locator('[data-voir-reponse]').click();
+  await expect(page.locator('.face.dos [data-signe]')).toHaveText('Douteuse : la réponse serait plutôt zêta');
+});
+
+test('second onglet en lecture seule : la séance le dit, rien n\'est noté', async ({ context, page }) => {
+  await preparer(page, dix.slice(0, 2));
+  await aller(page, '#/cours/bca/1');
+  await page.locator('[data-reviser]').click();
+  await repondre(page, 3);
+  const second = await context.newPage();
+  await second.route(/googleapis\.com|accounts\.google\.com/, (r) => r.abort());
+  await second.clock.setFixedTime(new Date(MARDI));
+  await second.goto('/#/flashcards/bca/1/seance');
+  await expect(second.locator('[data-carte-seance="c2"]')).toBeVisible();
+  await expect(second.locator('[data-lecture-seule]')).toContainText(/autre onglet|lecture seule/i);
+  await calme(second);
+  await second.locator('[data-voir-reponse]').click();
+  await expect(second.locator('[data-niveau="4"]')).toBeDisabled();
+});
+
 test('chapitre en plusieurs parties, paquet par matière et cartes jamais vues comptées à part', async ({ page }, info) => {
   await preparer(page, [carte('c1'), carte('c2'), carte('c3', { partie: 2 }), carte('c4', { partie: 2 }), carte('c5', { partie: 2 }), carte('c6', { chapitre: 2 }), carte('c7', { chapitre: 2 })]);
   const paquet = page.locator('[data-paquet-jour="bca"]');

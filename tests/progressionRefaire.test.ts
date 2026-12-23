@@ -12,6 +12,7 @@ describe('presque la même question et la même réponse', () => {
     ['majuscules, accents, ponctuation, pluriel', ['Où se fait la synthèse des zétaprotéines ?', 'Dans les noyaux.'], ['Ou se fait la synthèse de la Zétaprotéine', '- dans le noyau']],
     ['petits mots et tournure de la question', ['Quel est le rôle principal de l\'enzyme zêta ?', 'Couper la liaison alpha'], ['Donner le rôle principal de l’enzyme zêta', 'Elle coupe la liaison alpha'.replace('coupe', 'couper')]],
     ['un mot ajouté', ['Rôle de l\'enzyme zêta ?', 'Coupe la liaison alpha du substrat'], ['Rôle de l\'enzyme zêta ?', 'Coupe la liaison alpha du substrat membranaire']],
+    ['tirets de liste et traits d\'union', ['Étapes de la zêta-réaction ?', '- phase demi-alpha\n- phase bêta'], ['Étapes de la zêta réaction ?', '• phase demi-alpha\n• phase bêta']],
     ['même formule, espaces à part', ['Formule de la zêta ?', '$Z = \\frac{a}{b}$, si b non nul'], ['Formule de la zêta ?', '$Z=\\frac{a}{b}$ si b non nul']],
   ])('%s : la progression suit', (_n, a, n) => expect(suit(a, n)).toBe(true));
 
@@ -26,6 +27,13 @@ describe('presque la même question et la même réponse', () => {
     ['une négation', ['La zêta traverse-t-elle la membrane ?', 'Elle traverse la membrane basale'], ['La zêta traverse-t-elle la membrane ?', 'Elle ne traverse pas la membrane basale']],
     ['un sens', ['Où il y a le plus de zêta ?', 'Plus dans le noyau'], ['Où il y a le plus de zêta ?', 'Moins dans le noyau']],
     ['une formule', ['Formule de la zêta ?', '$Z = \\frac{a}{b}$'], ['Formule de la zêta ?', '$Z = \\frac{b}{a}$']],
+    // Trouvés par le relecteur le 23/12/2026 : l'ordre des mots et certains signes n'étaient pas comparés.
+    ['question inversée', ['Que fait la zêta kinase sur la protéine alpha ?', 'La zêta kinase phosphoryle la protéine alpha'], ['Que fait la protéine alpha sur la zêta kinase ?', 'La zêta kinase phosphoryle la protéine alpha']],
+    ['réponse inversée', ['Quelle action fictive ?', 'La zêta phosphoryle alpha'], ['Quelle action fictive ?', 'Alpha phosphoryle la zêta']],
+    ['nombres échangés', ['Combien de zêtas et d\'alphas ?', '3 zêtas sortent, 2 alphas entrent'], ['Combien de zêtas et d\'alphas ?', '2 zêtas sortent, 3 alphas entrent']],
+    ['une division devenue une multiplication', ['Formule de la zêta ?', 'z = a/b'], ['Formule de la zêta ?', 'z = a*b']],
+    ['une charge négative au clavier', ['Effet sur l\'ion zêta ?', 'Entrée de Zt- dans la cellule'], ['Effet sur l\'ion zêta ?', 'Entrée de Zt dans la cellule']],
+    ['un lieu', ['Où est la zêta ?', 'Sur la face interne de la membrane basale'], ['Où est la zêta ?', 'Sous la face interne de la membrane basale']],
     ['même question, réponse bien plus complète', ['Rôle de zêta ?', 'Coupe alpha'], ['Rôle de zêta ?', 'Coupe alpha, allonge bêta, transporte gamma']],
     ['même réponse, autre question', ['Origine du tissu alpha ?', 'Feuillet fictif'], ['Origine du tissu bêta ?', 'Feuillet fictif']],
   ])('%s : elle repart de zéro', (_n, a, n) => expect(suit(a, n)).toBe(false));

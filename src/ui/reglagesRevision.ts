@@ -88,7 +88,7 @@ export function blocVacances(): Bloc {
     return [
       ligneReglage('vacances', ''),
       ...(l.length ? l.map(ligne) : [h('p', { class: 'vide' }, 'Aucune période de vacances.')]),
-      h('div', { class: 'actions', 'data-nouvelle-periode': '' }, champDate('Premier jour de la nouvelle période', nouvelle.debut, (v) => { nouvelle.debut = v; }), h('span', { class: 'detail' }, 'au'), champDate('Dernier jour de la nouvelle période', nouvelle.fin, (v) => { nouvelle.fin = v; }),
+      h('div', { class: 'actions nouvelle-periode', 'data-nouvelle-periode': '' }, h('span', { class: 'detail' }, 'Autre période : du'), champDate('Premier jour de la nouvelle période', nouvelle.debut, (v) => { nouvelle.debut = v; }), h('span', { class: 'detail' }, 'au'), champDate('Dernier jour de la nouvelle période', nouvelle.fin, (v) => { nouvelle.fin = v; }),
         bouton('Ajouter une période', async () => {
           if (!periodeValable(nouvelle)) { message.textContent = 'Choisis le premier et le dernier jour, dans l\'ordre.'; return; }
           const p = { ...nouvelle };

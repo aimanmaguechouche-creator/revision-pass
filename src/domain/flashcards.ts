@@ -296,29 +296,35 @@ export const seRessemblent = (a: Pick<Carte, 'recto' | 'verso'>, b: Pick<Carte, 
 // « Refaire les flashcards » : la progression d'une ancienne carte passe à la nouvelle seulement si la question ET la réponse sont presque les
 // mêmes (décision du 23/12/2026). Mêmes nombres, signes, négations et formules ; un mot important peut être ajouté ou retiré, jamais remplacé
 // par un autre (« augmente » n'est pas « diminue », « vitamine C » n'est pas « vitamine D »). Dans le doute : non, la carte repart de zéro.
-const PETITS_MOTS = new Set('le la les un une des du de au aux en dans par pour sur ce cet cette ces est sont et qui que quel quelle quels quelles quoi comment donner donne citer cite nommer nomme definir definis son sa ses leur leurs il elle ils elles on'.split(' '));
+const PETITS_MOTS = new Set('le la les un une des du de au aux ce cet cette ces est sont et qui que quel quelle quels quelles quoi comment donner donne citer cite nommer nomme definir definis son sa ses leur leurs il elle ils elles on'.split(' '));
 const NEGATION = /^(?:non|pas|sans|jamais|aucune?|sauf|ni|hors|excepte|plus|moins)$/;
-const SIGNE = /\d+(?:[.,]\d+)?|[+=<>≤≥≠→←↔↑↓±×÷%‰−]/gu;
-function empreinteTexte(t: string): { mots: Set<string>; exact: string } {
+const SIGNE = /\d+(?:[.,]\d+)?|[+=<>≤≥≠→←↔↑↓±×÷%‰/*·^-]/gu;
+interface Empreinte { mots: string[]; exact: string }
+function empreinteTexte(t: string): Empreinte {
   const morceaux = morceauxLatex(t);
   const texte = morceaux.filter((m) => !m.formule).map((m) => m.t).join(' ').replace(/(^|[^\p{L}\p{N}])(?:[ldscnjmt]|qu)['’]/giu, '$1 ');
+  // Un tiret est un signe (« Cl- »), sauf en tête de liste et dans un mot composé.
+  const signes = texte.normalize('NFKC').replace(/[−–‐‑]/g, '-').replace(/^\s*-\s+/gm, '').replace(/(\p{L})-(?=\p{L})/gu, '$1 ').match(SIGNE) ?? [];
   const tous = mots(texte).filter((m) => !/^\d+$/.test(m));
   const formules = morceaux.filter((m) => m.formule).map((m) => m.t.replace(/\s+/g, ''));
   return {
-    mots: new Set(tous.filter((m) => !PETITS_MOTS.has(m) && !NEGATION.test(m)).map((m) => (m.length > 3 ? m.replace(/(?:es|s|x|e)$/, '') : m))),
-    exact: JSON.stringify([texte.normalize('NFKC').match(SIGNE) ?? [], tous.filter((m) => NEGATION.test(m)), formules].map((l) => [...l].sort())),
+    mots: tous.filter((m) => !PETITS_MOTS.has(m) && !NEGATION.test(m)).map((m) => (m.length > 3 ? m.replace(/(?:es|s|x|e)$/, '') : m)),
+    exact: JSON.stringify([signes, tous.filter((m) => NEGATION.test(m)), formules]), // dans l'ordre : « 3 sortent, 2 entrent » n'est pas « 2 sortent, 3 entrent »
   };
 }
-const presqueMeme = (a: string, b: string): number => {
-  const [x, y] = [empreinteTexte(a), empreinteTexte(b)];
+// Le texte le plus court se retrouve en entier et dans l'ordre dans l'autre : « A agit sur B » n'est pas « B agit sur A ».
+const presqueMeme = (x: Empreinte, y: Empreinte): number => {
   if (x.exact !== y.exact) return 0;
-  const communs = [...x.mots].filter((m) => y.mots.has(m)).length;
-  const tous = x.mots.size + y.mots.size - communs;
-  if (!tous) return 1; // seulement des nombres ou des formules, les mêmes
-  return communs === x.mots.size || communs === y.mots.size ? communs / tous : 0;
+  const [court, long] = x.mots.length <= y.mots.length ? [x.mots, y.mots] : [y.mots, x.mots];
+  if (!long.length) return 1; // seulement des nombres ou des formules, les mêmes
+  let k = 0;
+  for (const m of long) if (m === court[k]) k++;
+  return k === court.length ? k / long.length : 0;
 };
 export function associer(anciennes: Carte[], nouvelles: Carte[]): Map<string, string> {
-  const paires = nouvelles.flatMap((n) => anciennes.map((a) => ({ n: n.id, a: a.id, r: presqueMeme(a.recto, n.recto), v: presqueMeme(a.verso, n.verso) })))
+  const lire = (l: Carte[]) => l.map((c) => ({ id: c.id, r: empreinteTexte(c.recto), v: empreinteTexte(c.verso) }));
+  const avant = lire(anciennes);
+  const paires = lire(nouvelles).flatMap((n) => avant.map((a) => ({ n: n.id, a: a.id, r: presqueMeme(a.r, n.r), v: presqueMeme(a.v, n.v) })))
     .filter((p) => p.r >= 0.75 && p.v >= 0.75).sort((x, y) => y.r + y.v - x.r - x.v);
   const r = new Map<string, string>(); // nouvelle → ancienne ; une ancienne ne sert qu'à une nouvelle
   const prises = new Set<string>();
