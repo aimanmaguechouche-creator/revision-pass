@@ -13,6 +13,8 @@ export const SEUIL_MORCEAUX = 4 * 1024 * 1024; // en dessous : un seul envoi ; a
 export const TAILLE_MORCEAU = 8 * 1024 * 1024; // multiple de 256 Kio, exigé par Drive
 const DELAI_PETIT_MS = 15_000;
 const DELAI_MORCEAU_MS = 60_000;
+// Envoi d'un seul coup : 15 s, plus 1 s par 32 Ko. Un Wi-Fi faible (à partir de 0,3 Mbit/s) a le temps de finir ; 4 Mo : moins de 3 minutes par essai.
+const delaiEnvoi = (octets: number): number => DELAI_PETIT_MS + Math.ceil(octets / 32_768) * 1000;
 const ESSAIS = 3;
 const CHAMPS = 'id,name,mimeType,trashed,modifiedTime,size,parents,appProperties,sha256Checksum,md5Checksum';
 
@@ -192,7 +194,7 @@ export class ClientDrive {
       const fin = new TextEncoder().encode(`\r\n--${limite}--`);
       const corps = new Uint8Array(debut.length + o.octets.length + fin.length);
       corps.set(debut); corps.set(o.octets, debut.length); corps.set(fin, debut.length + o.octets.length);
-      const envoi = (essais: number): Promise<BrutDrive> => this.json<BrutDrive>(`${chemin}?${new URLSearchParams({ uploadType: 'multipart' })}&${champs}`, { method: methode, essais, aTemps: o.aTemps, headers: { 'Content-Type': `multipart/related; boundary=${limite}` }, body: corps as BodyInit });
+      const envoi = (essais: number): Promise<BrutDrive> => this.json<BrutDrive>(`${chemin}?${new URLSearchParams({ uploadType: 'multipart' })}&${champs}`, { method: methode, delai: delaiEnvoi(corps.length), essais, aTemps: o.aTemps, headers: { 'Content-Type': `multipart/related; boundary=${limite}` }, body: corps as BodyInit });
       return o.id ? convertir(await envoi(ESSAIS)) : this.creer(o.nom, o.parent, o.props, () => envoi(1));
     }
     const envoi = (): Promise<BrutDrive> => this.envoyerParMorceaux(chemin, methode, champs, meta, o.octets, mime, o.aTemps);

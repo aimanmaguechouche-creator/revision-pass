@@ -186,3 +186,38 @@ for (const apres of [1, 2, 3, 4]) it(`tout premier envoi de l'appareil coupé ap
     expect({ rouvrir, phase: a.sauv.phase, blocage: a.sauv.blocage, attente: a.sauv.enAttente, fichiers: m.drive.courants().length }).toEqual({ rouvrir, phase: 'pret', blocage: null, attente: 0, fichiers: 3 });
   }
 });
+
+describe('Wi-Fi faible : le délai d\'un envoi dépend de sa taille (audit complémentaire, n° 4)', () => {
+  afterEach(() => vi.useRealTimers());
+  // Envoi à `debit` octets par seconde : la réponse n'arrive qu'une fois tout parti ; 0 : connexion morte.
+  const envoyer = async (mo: number, debit: number, id: string | null = 'x') => {
+    vi.useFakeTimers();
+    const vu = { envois: 0, coupes: 0 };
+    const fetchLent = (async (u: string, i?: RequestInit) => {
+      if (String(u).includes('/upload/')) {
+        vu.envois++;
+        await new Promise<void>((ok, ko) => {
+          const t = debit ? setTimeout(ok, ((i!.body as Uint8Array).length / debit) * 1000) : undefined;
+          i!.signal!.addEventListener('abort', () => { clearTimeout(t); vu.coupes++; ko(new DOMException('coupé', 'AbortError')); });
+        });
+      }
+      return new Response(JSON.stringify({ id: 'x', name: 'n', files: [], appProperties: { app: 'pass', ed: 'stable', ty: 'courant' } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const d = new ClientDrive({ jeton: () => 'j', fetch: fetchLent, dormir: async () => undefined }, 'stable');
+    let fin = '';
+    const p = d.envoyer({ id, nom: 'n', parent: null, octets: new Uint8Array(mo * 1024 * 1024), props: { ed: 'stable', type: 'courant', fichier: 'progression', rev: 1 } })
+      .then(() => { fin = 'réussi'; }, (e: Error) => { fin = e.message; });
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    await p;
+    return { fin, ...vu };
+  };
+  const MBIT = 1e6 / 8;
+  for (const [mo, mbit] of [[1, 0.5], [2, 1], [2, 0.5], [3.9, 2], [3.9, 0.5]] as const) for (const id of ['x', null]) {
+    it(`${mo} Mo à ${mbit} Mbit/s, ${id ? 'mise à jour' : 'création'} : envoyé du premier coup`, async () => {
+      expect(await envoyer(mo, mbit * MBIT, id)).toEqual({ fin: 'réussi', envois: 1, coupes: 0 });
+    });
+  }
+  it('connexion morte : l\'envoi est toujours coupé, puis abandonné', async () => {
+    expect(await envoyer(2, 0)).toEqual({ fin: 'Google ne répond pas pour l\'instant.', envois: 3, coupes: 3 });
+  });
+});
