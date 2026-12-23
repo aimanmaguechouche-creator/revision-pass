@@ -516,6 +516,47 @@ describe('génération des flashcards', () => {
       expect(g.resteMs(m.g())).toBe(4 * 40_000);
       expect(g.appelsPrevus(m.c)).toBe(4);
     });
+    // `parPage` cartes par page, dont 2 à étoiles.
+    const beaucoup = (m: ReturnType<typeof monde>, parPage: number) => (genre: string, texte: string): unknown => (genre !== 'cartes' ? undefined : {
+      cartes: pagesEnvoyees(texte).flatMap((p, i) => Array.from({ length: parPage }, (_, k) => (k < 2 ? carte(texte, 2 * i + k + 1, { detail: 3 }) : { ...carte(texte, 2 * i + 1), recto: `Autre ${m.appels.length}-${i}-${k} ?`, verso: `reponse ${m.appels.length}-${i}-${k}`, notions: [], detail: k === 2 ? 1 : k < 5 ? 2 : 3 })) ),
+    });
+    const signal = (texte: string): string[] | undefined => /Nombre de cartes : ces (\d+) pages en ont (\d+) \((\d+) en essentiel, (\d+) en intermédiaire/.exec(texte)?.slice(1);
+    it('beaucoup trop de cartes : signalé dans la demande de relecture, sans appel en plus ; rien n\'est coupé par le site', async () => {
+      const m = monde({ parties: [4, 3] });
+      m.repondre = beaucoup(m, 9);
+      await finir(m.neuf(), m);
+      expect(genres(m)).toEqual(['cartes', 'cartes', 'relecture']);
+      expect(signal(m.appels[2]!.texte)).toEqual(['7', '63', '21', '35']); // essentiel : 2 à étoiles et 1 de niveau 1 par page
+      expect(m.cartes().filter((c) => c.etat === 'active')).toHaveLength(63);
+      const n = monde({ parties: [4, 3] });
+      n.repondre = beaucoup(n, 6); // un peu au-dessus de 5 par page : rien à signaler
+      await finir(n.neuf(), n);
+      expect(n.appels[2]!.texte).not.toContain('Nombre de cartes');
+    });
+    it('relecture en plusieurs fois : le nombre compte toutes les cartes des pages envoyées, et les cartes d\'une même page sont relues ensemble', async () => {
+      const m = monde({ parties: [13, 9] });
+      m.repondre = (genre, texte) => {
+        const r = beaucoup(m, 8)(genre, texte) as { cartes: unknown[] } | undefined;
+        if (r) r.cartes = [...r.cartes.filter((_, i) => i % 2), ...r.cartes.filter((_, i) => i % 2 === 0)]; // ordre de Gemini : pas celui des pages
+        return r;
+      };
+      await finir(m.neuf(), m);
+      expect(genres(m)).toEqual(['cartes', 'cartes', 'relecture', 'relecture']);
+      expect(m.appels.slice(2).map((a) => signal(a.texte)?.slice(0, 2))).toEqual([['13', '104'], ['22', '176']]);
+      const pages = m.appels.slice(2).map((a) => new Set(aRelire(a.texte).map((c) => c.page)));
+      expect([...pages[0]!].filter((p) => pages[1]!.has(p)).length).toBeLessThanOrEqual(1); // au plus la page où la liste est coupée
+    });
+    it('trois cartes trop découpées réunies en une : elle prend les notions et les étoiles, les autres sont archivées', async () => {
+      const m = monde();
+      m.repondre = (genre, texte) => (genre !== 'relecture' ? undefined : { cartes: aRelire(texte).map((x, i) => (i === 0 ? { id: x.id, avis: 'a-corriger', detail: 2, recto: 'Les trois ?', verso: 'un\ndeux\ntrois' } : i < 3 ? { id: x.id, avis: 'bonne', detail: 3, doublonDe: 'c1' } : { id: x.id, avis: 'bonne', detail: 3 })) });
+      await finir(m.neuf(), m);
+      const [c] = m.cartes().filter((x) => x.recto === 'Les trois ?');
+      expect(c).toMatchObject({ etat: 'active', verso: 'un\ndeux\ntrois', etoiles: 3, signe: null });
+      expect(c!.notions).toHaveLength(3);
+      expect(m.cartes().filter((x) => x.etat === 'archivee')).toHaveLength(2);
+      expect(couvertes(m.cartes())).toBe(6);
+      expect(genres(m)).toEqual(['cartes', 'relecture']);
+    });
     it('cartes trop longues signalées dans la même demande de relecture ; découpées, elles gardent page, notions et étoiles', async () => {
       const m = monde();
       const long = 'mot '.repeat(50).trim();

@@ -5,7 +5,7 @@ import {
   appliquerAvis, controler, couperLot, detailAffiche, estVisible, generationVide, lireReglagesFlashcards, lotsAFaire, morceauxLatex, nbRelectures, pageDeLaSource, paquetsDe, profilDe, texteAppels, texteAppelsBilan, texteReprise, trierCartes,
   verifierAvis, verifierCartes, versoLong, type Avis, type Carte, type Contexte,
 } from '../src/domain/flashcards';
-import { CONSIGNE_RELECTURE, consigneCartes, ordreDeGrandeur } from '../src/domain/consignes';
+import { CONSIGNE_RELECTURE, consigneCartes, ordreDeGrandeur, signalNombre } from '../src/domain/consignes';
 import type { InfoPage } from '../src/domain/pages';
 
 const carte = (o: Partial<Carte> = {}): Carte => ({
@@ -240,6 +240,20 @@ it('consigne : chaque notion à étoiles reste couverte ; l\'essentiel, ce sont 
   expect(t).toMatch(/plusieurs marques que si[^\n]*deux ou trois faits très liés demandés par la même question[^\n]*tous leurs numéros/);
   expect(t).toMatch(/- 1, l'essentiel : la charpente du chapitre et rien d'autre/);
   expect(t).toMatch(/carte à étoiles est toujours montrée avec l'essentiel[^\n]*donne-lui son vrai niveau/);
+});
+it('relecture : réunir les cartes trop découpées, retirer les redondantes et les détails secondaires', () => {
+  expect(CONSIGNE_RELECTURE).toMatch(/Cartes trop découpées : réunis deux ou trois cartes/);
+  expect(CONSIGNE_RELECTURE).toMatch(/une seule question les demande tous et si la réponse reste courte/);
+  expect(CONSIGNE_RELECTURE).toMatch(/avis « inutile »[^\n]*détail secondaire qu'aucun QCM du concours ne demanderait/);
+  expect(CONSIGNE_RELECTURE).toMatch(/carte étoilée n'est jamais inutile/);
+  expect(CONSIGNE_RELECTURE).not.toMatch(/sans en faire une carte à plusieurs idées|ne porte que sur une idée|un détail du cours n'est pas inutile/); // empêchaient de réunir et de retirer
+});
+it('nombre de cartes : signalé à la relecture seulement s\'il dépasse nettement l\'ordre de grandeur ; c\'est elle qui décide', () => {
+  const n = (tout: number) => ({ essentiel: 117, intermediaire: 241, tout });
+  expect([0, 100, 185, 222].map((x) => signalNombre(37, n(x)))).toEqual([null, null, null, null]);
+  expect(signalNombre(0, n(5))).toBeNull();
+  expect(signalNombre(37, n(307))).toMatch(/^Nombre de cartes : ces 37 pages en ont 307 \(117 en essentiel, 241 en intermédiaire\), pour un ordre de grandeur d'environ 185 \(74 et 111 à 130\)\./);
+  expect(signalNombre(37, n(307))).toMatch(/C'est toi qui décides[^\n]*jamais une notion à étoiles/);
 });
 it('une relecture pour 100 cartes au plus', () => {
   expect([0, 1, 65, 100, 101, 200, 250].map(nbRelectures)).toEqual([1, 1, 1, 1, 2, 2, 3]);

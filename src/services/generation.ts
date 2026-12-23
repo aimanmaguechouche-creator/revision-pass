@@ -4,10 +4,10 @@
 // Les cartes ne deviennent visibles qu'après la relecture. Toutes les dépendances sont passées : testé sans navigateur.
 import type { Chapitre, FichierSuivi } from '../domain/chapitres';
 import {
-  CONSIGNE_CIBLEE, CONSIGNE_FORMULES, CONSIGNE_PAGE_SCANNEE, CONSIGNE_RELECTURE, consigneCartes, SCHEMA_FORMULES, SCHEMA_PAGE_SCANNEE, SCHEMA_RELECTURE, schemaCartes,
+  CONSIGNE_CIBLEE, CONSIGNE_FORMULES, CONSIGNE_PAGE_SCANNEE, CONSIGNE_RELECTURE, consigneCartes, SCHEMA_FORMULES, SCHEMA_PAGE_SCANNEE, SCHEMA_RELECTURE, schemaCartes, signalNombre,
 } from '../domain/consignes';
 import {
-  appliquerAvis, cleLecture, controler, COUPEES_PAR_JOUR, coupeesDuJour, couperLot, estPassagere, generationVide, lotsAFaire, montrerPasRelue, nbRelectures, noterRate, notionsSansCarte, pageDeLaSource, paquetsDe, RATES_PAR_JOUR, ratesDuJour,
+  appliquerAvis, cleLecture, compterParNiveau, controler, COUPEES_PAR_JOUR, coupeesDuJour, couperLot, estPassagere, generationVide, lotsAFaire, montrerPasRelue, nbRelectures, noterRate, notionsSansCarte, pageDeLaSource, paquetsDe, RATES_PAR_JOUR, ratesDuJour,
   seRessemblent, verifierAvis, verifierCartes, verifierLecture, versoLong,
   type Avis, type Carte, type Formule, type Generation, type LecturePage, type Lot, type PageFaite, type Profil, type Travail,
   sansModele,
@@ -533,7 +533,7 @@ export class Generateur {
       let lot = lots.find((l) => l.fichier === f.id && l.md5 === f.md5 && l.pages.includes(page));
       if (!lot) lots.push(lot = { partie: c.partie, etape: c.etape, edition: c.source.edition, fichier: f.id, md5: f.md5, pages: [page] });
       return [{ c, page, lot }];
-    }).sort((a, b) => a.lot.partie - b.lot.partie || lots.indexOf(a.lot) - lots.indexOf(b.lot) || a.c.creee - b.c.creee);
+    }).sort((a, b) => a.lot.partie - b.lot.partie || lots.indexOf(a.lot) - lots.indexOf(b.lot) || a.page - b.page || a.c.creee - b.c.creee); // par page : les cartes à réunir sont relues ensemble
     if (!placees.length) return false;
     const taille = Math.min(t.parRelecture ?? Infinity, Math.ceil(placees.length / nbRelectures(placees.length)));
     const ici = placees.slice(0, taille);
@@ -553,12 +553,19 @@ export class Generateur {
     };
     const prepares: Prepare[] = [];
     for (const l of liste) prepares.push(await this.preparer(id, l));
+    // Toutes les cartes des pages envoyées, même celles d'une autre demande : le nombre n'aurait pas de sens sur une partie d'entre elles.
+    const pageDe = new Map(placees.map((x) => [x.c.id, x.page]));
+    const surCesPages = toutes.filter((c) => {
+      const page = pageDe.get(c.id) ?? pageDeLaSource(c.source, this.d.fichiers().find((x) => x.id === c.source.fichier), g);
+      return page !== null && liste.some((l) => l.partie === c.partie && l.fichier === c.source.fichier && (page === Infinity || l.pages.includes(page)));
+    });
+    const trop = signalNombre(prepares.reduce((s, p) => s + p.pages.filter((x) => x.lignes.length).length, 0), compterParNiveau(surCesPages));
     const nb = `${aRelire.length} carte${aRelire.length > 1 ? 's' : ''}`;
     this.dire(aRelire.length < placees.length ? `Relecture de ${nb} sur ${placees.length}…` : `Relecture de ${nb}…`);
     const moitie = (): Promise<void> => this.maj(id, (x) => ({ ...x, parRelecture: Math.ceil(aRelire.length / 2) }));
     let r: { avis: Avis[]; niveau: Niveau };
     try {
-      r = await this.relire(id, this.texteDuCours(prepares, nomPage).replace(/⟦N\d+ (✪+)⟧/g, '$1'), ici.map((x) => ({ c: x.c, page: nomPage(x.lot, x.page) })), autres,
+      r = await this.relire(id, this.texteDuCours(prepares, nomPage).replace(/⟦N\d+ (✪+)⟧/g, '$1'), ici.map((x) => ({ c: x.c, page: nomPage(x.lot, x.page) })), autres, trop,
         `relecture de ${nb} (${liste.reduce((s, l) => s + l.pages.length, 0)} pages)`);
     } catch (e) {
       if (e instanceof ErreurGemini && e.code === 'delai' && aRelire.length > 1) await moitie(); // moins de cartes à la reprise
@@ -576,7 +583,7 @@ export class Generateur {
       [...resultat.filter((c) => !relues.includes(c)).map((c): Op => ({ store: 'flashcards', put: ligne(c) })), ...this.montrer(g, relues)]);
     return true;
   }
-  private async relire(id: string, cours: string, l: { c: Carte; page: string }[], autres: Carte[], quoi: string): Promise<{ avis: Avis[]; niveau: Niveau }> {
+  private async relire(id: string, cours: string, l: { c: Carte; page: string }[], autres: Carte[], trop: string | null, quoi: string): Promise<{ avis: Avis[]; niveau: Niveau }> {
     const cartes = l.map((x) => x.c);
     const courts = new Map([...cartes, ...autres].map((c, i) => [c.id, `c${i + 1}`]));
     const longs = new Map([...courts].map(([a, b]) => [b, a]));
@@ -588,6 +595,7 @@ export class Generateur {
         cours,
         `=== CARTES À RELIRE ===\n${JSON.stringify(l.map(({ c, page }) => ({ id: courts.get(c.id), recto: c.recto, verso: c.verso, page, etoiles: c.etoiles, detail: c.detail })))}`,
         `=== CARTES DÉJÀ CRÉÉES ===\n${autres.length ? autres.map((c) => `${courts.get(c.id)} : ${c.recto}`).join('\n') : 'aucune'}`,
+        ...(trop ? [trop] : []),
         ...(paires.length ? [`Paires qui se ressemblent, à comparer : ${paires.join(' ; ')}.`] : []),
         ...(longues.length ? [`Réponses trop longues, à raccourcir (« a-corriger ») ou à découper (« a-decouper ») : ${longues.join(' ; ')}.`] : []),
       ].join('\n\n') }],

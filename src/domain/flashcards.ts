@@ -59,7 +59,9 @@ export const paquetsDe = (p: Profil): Paquet[] => (p === 'methode' ? ['formules'
 export const detailAffiche = (r: ReglagesFlashcards, m: IdMatiere, chapitre: number): Detail => r.chapitres[cleChapitre(m, chapitre)] ?? r.matieres[m] ?? r.detail;
 // Cartes affichées dans les révisions : les notions à étoiles à tous les niveaux. Rien n'est supprimé quand le curseur baisse.
 export const nbEtoilees = (l: Carte[]): number => l.filter((c) => c.etoiles > 0).length;
-export const estVisible = (c: Carte, detail: Detail): boolean => c.etat === 'active' && (c.etoiles > 0 || c.detail <= detail);
+const auNiveau = (c: Carte, detail: Detail): boolean => c.etoiles > 0 || c.detail <= detail;
+export const estVisible = (c: Carte, detail: Detail): boolean => c.etat === 'active' && auNiveau(c, detail);
+export const compterParNiveau = (l: Carte[]): { essentiel: number; intermediaire: number; tout: number } => ({ essentiel: l.filter((c) => auNiveau(c, 1)).length, intermediaire: l.filter((c) => auNiveau(c, 2)).length, tout: l.length });
 const urgence = (c: Carte): number => (c.signe === 'douteuse' ? 0 : c.signe === 'a-verifier' ? 1 : 2);
 export const trierCartes = (l: Carte[]): Carte[] => [...l].sort((a, b) => urgence(a) - urgence(b) || a.partie - b.partie || (a.etape ?? 0) - (b.etape ?? 0) || a.source.page - b.source.page || a.creee - b.creee || a.id.localeCompare(b.id, 'fr', { numeric: true }));
 
