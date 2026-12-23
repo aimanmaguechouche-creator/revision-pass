@@ -340,6 +340,7 @@ test('« Refaire les flashcards » : confirmation, anciennes cartes en place jus
   // Annuler ne fait rien.
   await page.getByRole('button', { name: 'Refaire les flashcards' }).click();
   await expect(page.locator('[data-confirmer-refaire]')).toContainText('environ 2 appels');
+  await expect(page.locator('[data-avis-progression]')).toContainText('garde son niveau. Les autres repartent de zéro'); // étape 10
   await page.screenshot({ path: info.outputPath('refaire.png') });
   await page.locator('[data-refaire-non]').click();
   await expect(page.locator('[data-confirmer-refaire]')).toHaveCount(0);

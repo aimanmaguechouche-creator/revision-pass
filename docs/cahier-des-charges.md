@@ -1120,7 +1120,7 @@ Je n'ai pas accès aux corrigés des Séances SupMédical. Le site les génère,
   - Coût : la génération au niveau 3 produit plus de cartes, donc un appel plus long, une seule fois par chapitre. C'est compatible avec la préparation pendant la fin du cours (qualité avant vitesse).
 - **Chaque carte affiche sa source** : chapitre, partie, page, étoiles, édition (« Radioactivité 2/4, édition 2025-2026 »), avec un lien vers la page du PDF, et le modèle qui l'a écrite (« écrite par Gemini Helium »).
 - **Dernière génération** (page chapitre) : cartes, pages, et appels réussis et ratés séparés, avec le nom des modèles.
-- Bouton **« Refaire les flashcards »** dans la page chapitre, avec confirmation : Gemini réécrit toutes les cartes du chapitre. Les anciennes restent en place pendant ce temps et ne vont dans la corbeille (30 jours) qu'une fois toutes les nouvelles prêtes. Les cartes que j'ai créées ou modifiées sont gardées, et une ancienne carte reste si elle est la seule à couvrir une notion à étoiles.
+- Bouton **« Refaire les flashcards »** dans la page chapitre, avec confirmation : Gemini réécrit toutes les cartes du chapitre. Les anciennes restent en place pendant ce temps et ne vont dans la corbeille (30 jours) qu'une fois toutes les nouvelles prêtes. Les cartes que j'ai créées ou modifiées sont gardées, et une ancienne carte reste si elle est la seule à couvrir une notion à étoiles. **Progression** (décision du 23/12/2026) : une carte réécrite dont la question **et** la réponse sont presque les mêmes garde son niveau et ses dates ; sinon elle repart de zéro. « Presque les mêmes » : quelques mots ajoutés ou retirés, jamais un mot remplacé par un autre, ni un nombre, un signe, une négation ou une formule différents. La confirmation me prévient, et le bilan dit pour combien de cartes la progression a été gardée.
 - Bouton **« Modifier / Supprimer »** sur chaque carte, utilisable pendant les révisions (une carte supprimée reste récupérable 30 jours dans la corbeille, section 2.3 bis).
 - Les passages retirés (bleu barré) ne génèrent aucune carte.
 
@@ -1181,12 +1181,27 @@ Je n'ai pas accès aux corrigés des Séances SupMédical. Le site les génère,
   - **Niveau 3** : le plus grand de **4 jours** et de **l'intervalle précédent × 2** ;
   - **Niveau 4** : le plus grand de **7 jours** et de **l'intervalle précédent × 2,5**.
 - Intervalles arrondis au jour le plus proche (7 × 2,5 = 17,5, donc 18 jours). **Plafond de 30 jours.** Une nouvelle carte part d'un intervalle précédent de 0.
-- Ces valeurs sont modifiables dans les réglages.
+- Ces valeurs sont modifiables dans les réglages. Un intervalle modifié ne vaut que pour les **réponses suivantes** : les dates déjà fixées ne bougent pas.
+- **Règles de calcul** (décisions du 23/12/2026) :
+  - **Jour de révision** : il change à **4 h du matin, heure de Paris**. Une séance compte en entier pour le jour où elle a commencé. Reprise après une vraie pause (2 h ou plus) un autre jour, ses réponses comptent pour le jour de la reprise. Les dates se comptent en **jours du calendrier**, jamais en tranches de 24 h (changement d'heure du 28 mars).
+  - **Carte révisée avant sa date** : « l'intervalle précédent » est le nombre de jours **vraiment écoulés** depuis la dernière réponse, pas celui qui était prévu. Un chapitre refait trois jours de suite et noté « Tout à fait maîtrisé » reste à 7 jours. Les jours de vacances ne comptent pas (section 10.5 bis).
+  - **Carte vue plusieurs fois le même jour** : la **moins bonne** note du jour compte.
+  - **Carte jamais vue** : elle entre dans le paquet du jour seulement si son chapitre est **commencé** (une de ses cartes déjà notée). Avant, elle est comptée à part (« 32 nouvelles »).
+- **Historique** : une ligne par carte (un jour, un niveau et un intervalle par jour où elle a été vue), jamais une ligne par réponse, pour que le fichier « progression » reste sous 2 Mo. La date de retour n'est pas enregistrée : elle se recalcule.
 
 ### 9.5 Modes de séance
 - **Par chapitre** : toutes les cartes du chapitre, quel que soit leur niveau. Utilisé pendant les J classiques. Pour un chapitre en plusieurs parties, le J d'une partie ne prend que les cartes de ses pages (section 6.5 bis).
-- **Par matière** : uniquement les cartes **dues ce jour-là**, tous chapitres de la matière confondus.
+- **Par matière** : uniquement les cartes **dues ce jour-là**, tous chapitres de la matière confondus, puis les cartes jamais vues des chapitres commencés (section 9.4).
 - **J éclair** : voir 9.7.
+- **Déroulement** (étape 10, décisions du 23/12/2026) :
+  - page du chapitre : dès que les cartes sont prêtes, **« Réviser les flashcards »** est le bouton principal ; « Voir les cartes » est secondaire. Séance en cours : « Reprendre la séance (12 sur 34) ». Chapitre en plusieurs parties : je peux n'en réviser qu'**une** ;
+  - les quatre niveaux affichent le **prochain retour**, avec les couleurs de la maquette. Seule animation : la carte qui se retourne. Pas de raccourci clavier ;
+  - chaque réponse est enregistrée **aussitôt** sur l'iPad, en un seul bloc avec la place dans la séance : app fermée, je reprends sur la même carte. Le second appui d'un double appui est ignoré ;
+  - envoi sur le Drive : **une fois par minute au plus** pendant une séance, et tout de suite à la fin ou si je quitte l'app. Hors ligne, tout marche et l'envoi attend le réseau ;
+  - **annulation** : la dernière réponse seulement, même après avoir fermé l'app ; elle remet ensemble le niveau, la date et la place. Commencer une autre séance fait disparaître l'annulation ;
+  - « Modifier » et « Supprimer » marchent pendant la séance. Une carte supprimée ou refaite en sort ; restaurée, elle retrouve son niveau ; modifiée, elle le garde ;
+  - je révise sur **un seul appareil à la fois** : réunir les réponses de deux appareils viendra à l'étape 25 ;
+  - un paquet par matière ou un J éclair ne se reprend que le même jour, car son contenu change chaque jour.
 
 ### 9.6 Reformulation
 - But : éviter de répondre par automatisme à une formulation connue.
@@ -1200,7 +1215,8 @@ Je n'ai pas accès aux corrigés des Séances SupMédical. Le site les génère,
 - Contenu, pour la matière du jour, **depuis son dernier J éclair** (14 jours au plus ; pour son premier J éclair, les 14 derniers jours) :
   1. flashcards de **maîtrise 1 et 2** vues sur cette période, étoilées en premier (environ 15 min) ;
   2. **relecture du carnet** : entrées de la matière ajoutées sur cette période, carnet d'erreurs et carnet de révision (environ 5 min).
-- Chronomètre : la séance s'arrête à la fin de la carte en cours. Les cartes non vues passent en tête du J éclair suivant.
+- Chronomètre : la séance s'arrête à la fin de la carte en cours. Les cartes non vues passent en tête du J éclair suivant. Tant que le carnet n'existe pas (étape 11), les 20 minutes sont pour les cartes.
+- **Tour** (décision du 23/12/2026) : un soir manqué, ou commencé sans être terminé, ne perd pas le tour : la même matière revient le lendemain. Une matière sans rien à revoir est sautée. Les jours de vacances ne comptent pas dans les 14 jours.
 - Une carte revue dans le J éclair ne réapparaît pas le même jour dans le paquet par matière.
 - La veille d'une **colle** du tutorat, le J éclair porte sur les **chapitres de la colle** (section 10.6) et inclut leur carnet.
 
