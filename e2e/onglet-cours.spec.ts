@@ -491,3 +491,36 @@ test('page du chapitre pendant une vérification : le doigt posé sur « Lire la
   await page.mouse.up();
   await expect(page.locator('.lecteur-page canvas').first()).toBeVisible({ timeout: 20_000 });
 });
+
+test('un dossier suivi devient inaccessible : il est nommé, ses fiches restent, et les nouvelles fiches des autres dossiers arrivent', async ({ page }) => {
+  const drive = new FauxDrive();
+  coursFictifs(drive);
+  const AUTRE = '1ZzCdEfGhIjKlMnOpQrStUv';
+  drive.ajouter({ id: AUTRE, name: 'Dossier fictif bientôt perdu', mimeType: DOSSIER });
+  for (let i = 0; i < 3; i++) drive.ajouter({ name: `Autre ${i}.pdf`, mimeType: 'application/pdf', parents: [AUTRE], contenu: new Uint8Array([i, i]) });
+  await simuler(page, drive, []);
+  await connecterEtActualiser(page, 8);
+  const actualiser = page.getByRole('button', { name: 'Actualiser', exact: true });
+  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${AUTRE}`);
+  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await expect(page.locator('.fichier')).toHaveCount(11);
+  await actualiser.click();
+  await expect(page.getByText('Vérification terminée.')).toBeVisible({ timeout: 30_000 });
+
+  drive.fichiers.get(AUTRE)!.trashed = true; // mis à la corbeille par son propriétaire
+  const bca = [...drive.fichiers.values()].find((f) => f.name === 'Cours')!;
+  drive.ajouter({ name: 'FC actu 5 - Chapitre fictif.pdf', mimeType: 'application/pdf', parents: [bca.id], contenu: pdf(fichier(5, 4)) });
+  await actualiser.click();
+  await expect(page.locator('[data-chapitre="bca:5"]')).toBeAttached({ timeout: 30_000 });
+  await expect(page.locator('.etat-liste')).toContainText('Dossier du Drive inaccessible, laissé de côté (supprimé, déplacé ou partage retiré ?) : « Dossier fictif bientôt perdu »');
+  await expect(page.locator('.fichier')).toHaveCount(12); // 9 lus, et les 3 du dossier perdu toujours affichés
+  const disparus = await page.evaluate(() => new Promise((ok) => {
+    const o = indexedDB.open('revision-pass-preview');
+    o.onsuccess = () => { const q = o.result.transaction('fichiers-drive').objectStore('fichiers-drive').getAll(); q.onsuccess = () => { o.result.close(); ok(q.result.map((f) => f.disparu)); }; };
+  }));
+  expect(disparus).toEqual(Array(12).fill(null));
+
+  drive.fichiers.get(AUTRE)!.trashed = false; // il revient
+  await actualiser.click();
+  await expect(page.locator('.etat-liste')).not.toContainText('inaccessible', { timeout: 30_000 });
+});

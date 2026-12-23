@@ -1,6 +1,7 @@
 // Blocs des réglages liés à Google : connexion (rubrique « Compte et Gemini ») et dossiers suivis (« Mes cours et le Drive »).
 import { AUTORISATIONS, MESSAGE_SESSION_EXPIREE } from '../domain/google';
 import { REGLAGES } from '../domain/reglages';
+import { messageIllisibles } from '../domain/verification';
 import { ajouterDossier, actualiserListe, lireListe, retirerDossier, surChangementFichiers } from '../services/fichiers';
 import {
   changerDeCompte, chargerGis, connecter, essayerUnAutreCompte, getReglagesGoogle, lireEtatGoogle, modifierReglagesGoogle, reconnecter, surChangementGoogle,
@@ -118,7 +119,7 @@ export function blocDossiers(): { element: HTMLElement; nettoyer: () => void } {
       l.etat === 'lecture' ? `Lecture en cours… ${l.dossiersLus} dossier${l.dossiersLus > 1 ? 's' : ''} parcouru${l.dossiersLus > 1 ? 's' : ''}`
       : l.etat === 'attente-session' ? (g.etat === 'mauvais-compte' ? g.message : `${MESSAGE_SESSION_EXPIREE}. La lecture reprend toute seule après la reconnexion.`)
       : l.etat === 'echec' ? `${l.erreur} La dernière liste connue reste affichée ; elle n'est pas vide pour autant.`
-      : l.etat === 'a-jour' && l.derniere ? `Lu à ${l.derniere.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} : ${l.fichiers.length} fichier${l.fichiers.length > 1 ? 's' : ''}`
+      : l.etat === 'a-jour' && l.derniere ? `Lu à ${l.derniere.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} : ${l.fichiers.length} fichier${l.fichiers.length > 1 ? 's' : ''}${l.illisibles.length ? `. ${messageIllisibles(l.illisibles)}` : ''}`
       : '';
     const actu = bouton('Actualiser la liste', () => { void actualiserListe(); }, false, { 'data-geste': '' });
     if (reg.dossiers.length) zone.append(ligne('liste-fichiers', h('span', { class: 'etat-liste', 'data-etat': l.etat, role: 'status' }, texteEtat), actu));

@@ -1,6 +1,8 @@
 // Lecture du Drive suivi (sections 2.4 « Google » et 6.1) : toutes les pages de résultats, sous-dossiers compris,
 // dossiers déjà visités retenus. Un échec de lecture ne veut JAMAIS dire « vide » : on lève une erreur, jamais une liste partielle.
+// Seule exception, dite clairement : un dossier que Google refuse d'ouvrir est laissé de côté et nommé (`illisibles`).
 import { attenteAvantEssai, classerErreur, estDossierS1, MIME_DOSSIER, MIME_RACCOURCI, type ClasseErreur, type CompteGoogle, type FichierDrive } from '../domain/google';
+import type { DossierIllisible } from '../domain/verification';
 
 export class ErreurGoogle extends Error {
   constructor(public classe: ClasseErreur, public statut: number, message: string) {
@@ -54,10 +56,11 @@ interface BrutFichier {
   modifiedTime?: string;
   size?: string;
   md5Checksum?: string;
+  trashed?: boolean;
   capabilities?: { canCopy?: boolean };
   shortcutDetails?: { targetId?: string; targetMimeType?: string };
 }
-const CHAMPS_FICHIER = 'id,name,mimeType,modifiedTime,size,md5Checksum,capabilities(canCopy),shortcutDetails(targetId,targetMimeType)';
+const CHAMPS_FICHIER = 'id,name,mimeType,modifiedTime,size,md5Checksum,trashed,capabilities(canCopy),shortcutDetails(targetId,targetMimeType)';
 
 async function enfants(idDossier: string, d: DepsDrive): Promise<BrutFichier[]> {
   const tous: BrutFichier[] = [];
@@ -78,6 +81,10 @@ async function enfants(idDossier: string, d: DepsDrive): Promise<BrutFichier[]> 
   return tous;
 }
 
+// Refus de Google pour cet élément (supprimé ou plus partagé), et non une panne de réseau, de session ou de limite.
+const estRefuse = (e: unknown): boolean => e instanceof ErreurGoogle && e.classe === 'definitive' && (e.statut === 404 || e.statut === 403);
+const A_LA_CORBEILLE = (): ErreurGoogle => new ErreurGoogle('definitive', 404, 'Ce dossier est à la corbeille.');
+
 async function lireFichier(id: string, d: DepsDrive): Promise<BrutFichier> {
   return lireJson<BrutFichier>(`${BASE}/files/${encodeURIComponent(id)}?${new URLSearchParams({ fields: CHAMPS_FICHIER, supportsAllDrives: 'true' })}`, d);
 }
@@ -87,9 +94,10 @@ async function lireFichier(id: string, d: DepsDrive): Promise<BrutFichier> {
 // Un parent illisible (pas partagé avec moi) arrête la remontée, sans erreur.
 export async function cheminDuDossier(id: string, d: DepsDrive): Promise<string> {
   const p = new URLSearchParams({ fields: 'name,mimeType,trashed,parents', supportsAllDrives: 'true' });
-  const lire = (x: string) => lireJson<{ name?: string; mimeType?: string; parents?: string[] }>(`${BASE}/files/${encodeURIComponent(x)}?${p}`, d);
+  const lire = (x: string) => lireJson<{ name?: string; mimeType?: string; trashed?: boolean; parents?: string[] }>(`${BASE}/files/${encodeURIComponent(x)}?${p}`, d);
   const o = await lire(id);
   if (o.mimeType !== MIME_DOSSIER) throw new ErreurGoogle('definitive', 200, 'Ce lien n\'est pas celui d\'un dossier.');
+  if (o.trashed) throw A_LA_CORBEILLE(); // il paraîtrait vide
   const noms = [o.name ?? id];
   let parent = o.parents?.[0];
   for (let i = 0; parent && i < 8; i++) {
@@ -118,21 +126,38 @@ export interface ResultatLecture {
   fichiers: FichierDrive[];
   noms: Record<string, string>; // identifiant du dossier suivi → son nom
   dossiersLus: number;
+  illisibles: DossierIllisible[]; // dossiers laissés de côté : leurs fichiers ne sont ni lus ni comptés comme disparus
 }
 
-export async function listerFichiers(racines: { id: string }[], d: DepsDrive, surProgres?: (dossiersLus: number) => void): Promise<ResultatLecture> {
+export async function listerFichiers(racines: { id: string; nom?: string | null }[], d: DepsDrive, surProgres?: (dossiersLus: number) => void): Promise<ResultatLecture> {
   const fichiers: FichierDrive[] = [];
   const noms: Record<string, string> = {};
+  const illisibles: DossierIllisible[] = [];
   const vus = new Set<string>(); // un raccourci vers un dossier parent ne fait jamais tourner la lecture en boucle
   const dejaListes = new Set<string>();
   let lus = 0;
   for (const racine of racines) {
-    noms[racine.id] = await cheminDuDossier(racine.id, d);
-    const file: { id: string; chemin: string }[] = [{ id: racine.id, chemin: '' }];
+    try {
+      noms[racine.id] = await cheminDuDossier(racine.id, d);
+    } catch (e) {
+      if (!estRefuse(e)) throw e;
+      illisibles.push({ racine: racine.id, chemin: '', nom: racine.nom ?? 'dossier ajouté par un lien, nom jamais lu' });
+      continue;
+    }
+    const file: { id: string; chemin: string; raccourci?: boolean }[] = [{ id: racine.id, chemin: '' }];
     vus.add(racine.id);
     while (file.length) {
-      const { id, chemin } = file.shift()!;
-      for (const f of await enfants(id, d)) {
+      const { id, chemin, raccourci } = file.shift()!;
+      let contenu: BrutFichier[];
+      try {
+        contenu = await enfants(id, d);
+        if (raccourci && !contenu.length && (await lireFichier(id, d)).trashed) throw A_LA_CORBEILLE(); // vide seulement en apparence
+      } catch (e) {
+        if (!estRefuse(e)) throw e;
+        illisibles.push({ racine: racine.id, chemin, nom: [noms[racine.id], chemin].filter(Boolean).join(' / ') });
+        continue;
+      }
+      for (const f of contenu) {
         let cibleId = f.id;
         let mime = f.mimeType;
         if (mime === MIME_RACCOURCI && f.shortcutDetails?.targetId) {
@@ -142,7 +167,7 @@ export async function listerFichiers(racines: { id: string }[], d: DepsDrive, su
         if (mime === MIME_DOSSIER) {
           if (estDossierS1(f.name) || vus.has(cibleId)) continue;
           vus.add(cibleId);
-          file.push({ id: cibleId, chemin: chemin ? `${chemin} / ${f.name}` : f.name });
+          file.push({ id: cibleId, chemin: chemin ? `${chemin} / ${f.name}` : f.name, raccourci: cibleId !== f.id });
         } else if (mime !== MIME_RACCOURCI && !dejaListes.has(cibleId)) {
           dejaListes.add(cibleId); // un même fichier atteint par deux dossiers n'apparaît qu'une fois
           // pour un raccourci : le fichier visé (identifiant, empreinte, date), seul lisible plus tard
@@ -152,7 +177,7 @@ export async function listerFichiers(racines: { id: string }[], d: DepsDrive, su
               c = await lireFichier(cibleId, d);
             } catch (e) {
               // fichier visé supprimé ou plus partagé : ce raccourci seul est ignoré (il disparaît de la liste), le reste est lu
-              if (e instanceof ErreurGoogle && e.classe === 'definitive' && (e.statut === 404 || e.statut === 403)) { dejaListes.delete(cibleId); continue; }
+              if (estRefuse(e)) { dejaListes.delete(cibleId); continue; }
               throw e;
             }
           }
@@ -163,5 +188,5 @@ export async function listerFichiers(racines: { id: string }[], d: DepsDrive, su
       surProgres?.(++lus);
     }
   }
-  return { fichiers, noms, dossiersLus: lus };
+  return { fichiers, noms, dossiersLus: lus, illisibles };
 }

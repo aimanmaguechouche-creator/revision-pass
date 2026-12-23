@@ -6,7 +6,7 @@ import { identifier, indicesDuNom, lireCouverture, sansLegende, type Couverture,
 import type { FichierDrive } from '../domain/google';
 import { analyserPages, compterMots, lecture, type PageBrute } from '../domain/pages';
 import { classer, type ReglagesMatieres } from '../domain/rangement';
-import { comparerListes, messageDisparus, tropDeDisparus, type Ecart, type FichierListe } from '../domain/verification';
+import { comparerListes, messageDisparus, messageIllisibles, tropDeDisparus, type DossierIllisible, type Ecart, type FichierListe } from '../domain/verification';
 import type { Op } from './base';
 import { ErreurGoogle } from './drive';
 import { ErreurGemini } from './gemini';
@@ -30,7 +30,7 @@ type ResultatFichier = Resultat | 'panne'; // « panne » : ce fichier seulement
 const couvDepuisIdentification = (i: Identification | null): Couverture | null => i && { reconnue: true, matiere: null, numero: i.numero, titre: i.titre, edition: i.edition, partie: { ...i.partie }, plages: [...i.plages], actualisation: false };
 export interface PdfOuvert { pages: PageBrute[]; jpeg: (n: number) => Promise<Uint8Array>; fermer: () => Promise<void> }
 export interface DepsRangement {
-  lister: () => Promise<{ fichiers: FichierDrive[]; noms: Record<string, string> }>;
+  lister: () => Promise<{ fichiers: FichierDrive[]; noms: Record<string, string>; illisibles?: DossierIllisible[] }>;
   telecharger: (idDrive: string) => Promise<Uint8Array>;
   sonder: (idDrive: string) => Promise<unknown>; // petite demande sur un fichier : Google répond-il ?
   ouvrirPdf: (octets: Uint8Array) => Promise<PdfOuvert>;
@@ -132,7 +132,7 @@ export class Rangement {
   private async verifierVraiment(): Promise<Resultat> {
     this.laisses = [];
     this.etape({ phase: 'liste', faits: 0, total: 0, nom: '' });
-    let lu: { fichiers: FichierDrive[]; noms: Record<string, string> };
+    let lu: Awaited<ReturnType<DepsRangement['lister']>>;
     try {
       lu = await this.d.lister();
     } catch (e) {
@@ -145,7 +145,10 @@ export class Rangement {
       else this.d.journal('vérification du Drive', e);
       return 'passagere';
     }
-    const compare = await this.enFile(() => this.comparer(lu.fichiers, new Set(Object.keys(lu.noms))));
+    const illisibles = lu.illisibles ?? [];
+    if (illisibles.length) this.d.alerter('dossier-inaccessible', messageIllisibles(illisibles));
+    else this.d.retirerAlerte('dossier-inaccessible');
+    const compare = await this.enFile(() => this.comparer(lu.fichiers, new Set(Object.keys(lu.noms)), illisibles));
     if (!compare) return 'fait';
     const { stockes, ecart, nouveauxDisparus } = compare;
     if (nouveauxDisparus.length) {
@@ -239,9 +242,9 @@ export class Rangement {
   }
 
   // Compare la liste du Drive à celle du site, et enregistre les disparitions, les retours et les déplacements. `null` : rien n'est modifié.
-  private async comparer(fichiers: FichierDrive[], suivis: Set<string>): Promise<{ stockes: FichierSuivi[]; ecart: Ecart; nouveauxDisparus: FichierSuivi[] } | null> {
+  private async comparer(fichiers: FichierDrive[], suivis: Set<string>, illisibles: DossierIllisible[]): Promise<{ stockes: FichierSuivi[]; ecart: Ecart; nouveauxDisparus: FichierSuivi[] } | null> {
     const stockes = await this.d.lireTout();
-    const ecart = comparerListes(stockes, fichiers.map(versListe), suivis);
+    const ecart = comparerListes(stockes, fichiers.map(versListe), suivis, illisibles);
     const inattendus = ecart.disparus.filter((id) => !this.acceptes.has(id));
     if (tropDeDisparus({ ...ecart, disparus: inattendus })) {
       this.disparusEnMasse = ecart.disparus;

@@ -119,6 +119,42 @@ describe('lecture du Drive suivi', () => {
     }
   });
 
+  // Audit complémentaire, n° 3 : un dossier inaccessible ne bloque plus tous les autres.
+  const RACCOURCI = 'application/vnd.google-apps.shortcut';
+  const refus = (statut: number): Rep => ({ status: statut, body: { error: { code: statut, errors: [{ reason: statut === 404 ? 'notFound' : 'insufficientFilePermissions' }] } } });
+  const avecRaccourci = (cible: (q: boolean) => Rep) => faux((u) => {
+    if (u.pathname.endsWith('/files/R')) return { body: { name: 'Mes cours', mimeType: DOSSIER } };
+    if (u.pathname.endsWith('/files/T')) return cible(false);
+    if (parent(u) === 'T') return cible(true);
+    if (parent(u) === 'S') return { body: { files: [{ id: 'raccourci', name: 'Lien fictif', mimeType: RACCOURCI, shortcutDetails: { targetId: 'T', targetMimeType: DOSSIER } }] } };
+    return { body: { files: [{ id: 'S', name: 'S2', mimeType: DOSSIER }, { id: 'vrai', name: 'cours.pdf', mimeType: 'application/pdf' }] } };
+  });
+  for (const [quoi, cible] of [
+    ['supprimé', () => refus(404)],
+    ['plus partagé', () => refus(403)],
+    ['à la corbeille (il paraît vide)', (q: boolean) => (q ? { body: { files: [] } } : { body: { id: 'T', name: 'T', mimeType: DOSSIER, trashed: true } })],
+  ] as const) it(`raccourci vers un dossier ${quoi} : laissé de côté et nommé, le reste du Drive est lu`, async () => {
+    const r = await listerFichiers([{ id: 'R' }], avecRaccourci(cible).deps);
+    expect(r.fichiers.map((f) => f.id)).toEqual(['vrai']);
+    expect(r.illisibles).toEqual([{ racine: 'R', chemin: 'S2 / Lien fictif', nom: 'Mes cours / S2 / Lien fictif' }]);
+  });
+  it('raccourci vers un dossier vraiment vide : rien à signaler', async () => {
+    const r = await listerFichiers([{ id: 'R' }], avecRaccourci((q) => (q ? { body: { files: [] } } : { body: { id: 'T', name: 'T', mimeType: DOSSIER, trashed: false } })).deps);
+    expect(r.illisibles).toEqual([]);
+  });
+  it('panne de réseau dans le dossier visé : toujours une erreur, jamais un dossier laissé de côté', async () => {
+    for (const statut of [0, 500, 429]) await expect(listerFichiers([{ id: 'R' }], avecRaccourci(() => (statut ? { status: statut } : { reseau: true })).deps)).rejects.toMatchObject({ classe: 'passagere' });
+    await expect(listerFichiers([{ id: 'R' }], avecRaccourci(() => ({ status: 401 })).deps)).rejects.toMatchObject({ classe: 'session' });
+  });
+  for (const [quoi, reponse] of [['supprimé', refus(404)], ['à la corbeille', { body: { name: 'Perdu', mimeType: DOSSIER, trashed: true } }]] as const) it(`dossier suivi ${quoi} : laissé de côté, les autres dossiers suivis sont lus`, async () => {
+    const { deps } = faux((u) => (u.pathname.endsWith('/files/PERDU') ? reponse : u.pathname.endsWith('/files/R') ? { body: { name: 'R', mimeType: DOSSIER } }
+      : { body: { files: [{ id: 'vrai', name: 'cours.pdf', mimeType: 'application/pdf' }] } }));
+    const r = await listerFichiers([{ id: 'PERDU', nom: 'Dossier fictif / S2' }, { id: 'R', nom: null }], deps);
+    expect(r.fichiers.map((f) => f.id)).toEqual(['vrai']);
+    expect(r.noms).toEqual({ R: 'R' });
+    expect(r.illisibles).toEqual([{ racine: 'PERDU', chemin: '', nom: 'Dossier fictif / S2' }]);
+  });
+
   it('dossier suivi nommé « S2 » : son nom complet comprend ses dossiers parents ; un parent illisible arrête la remontée', async () => {
     const { deps } = faux((u) => {
       if (u.pathname.endsWith('/files/R')) return { body: { name: 'S2', mimeType: DOSSIER, parents: ['P1'] } };

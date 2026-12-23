@@ -12,12 +12,19 @@ export interface Ecart {
   reapparus: string[];
 }
 export const SEUIL_DISPARUS = 10;
+// Dossier que Google refuse d'ouvrir (supprimé, à la corbeille ou plus partagé) : laissé de côté, le reste du Drive est lu.
+export interface DossierIllisible { racine: string; chemin: string; nom: string } // `chemin` vide : le dossier suivi lui-même ; `nom` : nom complet, pour l'alerte
+export const dansDossier = (f: { racine: string; chemin: string }, d: DossierIllisible): boolean =>
+  f.racine === d.racine && (!d.chemin || f.chemin === d.chemin || f.chemin.startsWith(`${d.chemin} / `));
+export const messageIllisibles = (l: DossierIllisible[]): string =>
+  `${l.length > 1 ? 'Dossiers du Drive inaccessibles, laissés' : 'Dossier du Drive inaccessible, laissé'} de côté (supprimé, déplacé ou partage retiré ?) : ${l.map((d) => `« ${d.nom} »`).join(', ')}. Rien n'a été modifié pour les fiches de ${l.length > 1 ? 'ces dossiers' : 'ce dossier'} ; les autres dossiers sont lus normalement.`;
 
 // Un fichier sans empreinte (raccourci, Google Docs) se compare par sa date de modification.
 const change = (s: FichierSuivi, l: FichierListe): boolean => (s.md5 && l.md5 ? s.md5 !== l.md5 : s.modifie !== l.modifie);
 
-// `suivis` : les dossiers suivis lus à l'instant. Un fichier d'un dossier que je ne suis plus n'a pas disparu : il reste tel quel.
-export function comparerListes(stockes: FichierSuivi[], liste: FichierListe[], suivis?: Set<string>): Ecart {
+// `suivis` : les dossiers suivis lus à l'instant. Un fichier d'un dossier que je ne suis plus, ou d'un dossier laissé de côté, n'a pas disparu :
+// il reste tel quel.
+export function comparerListes(stockes: FichierSuivi[], liste: FichierListe[], suivis?: Set<string>, illisibles: DossierIllisible[] = []): Ecart {
   const parId = new Map(stockes.map((s) => [s.drive, s]));
   const vus = new Set(liste.map((l) => l.id));
   const e: Ecart = { nouveaux: [], modifies: [], deplaces: [], rattaches: [], disparus: [], reapparus: [] };
@@ -38,7 +45,7 @@ export function comparerListes(stockes: FichierSuivi[], liste: FichierListe[], s
     } else e.nouveaux.push(l);
   }
   const rattachesIds = new Set(e.rattaches.map((r) => r.ancien));
-  e.disparus = absents.filter((s) => s.disparu === null && !rattachesIds.has(s.id) && (!suivis || suivis.has(s.racine))).map((s) => s.id);
+  e.disparus = absents.filter((s) => s.disparu === null && !rattachesIds.has(s.id) && (!suivis || suivis.has(s.racine)) && !illisibles.some((d) => dansDossier(s, d))).map((s) => s.id);
   return e;
 }
 

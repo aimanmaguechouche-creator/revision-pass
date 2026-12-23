@@ -179,6 +179,35 @@ describe('vérification du Drive et rangement des fiches', () => {
     expect(await r.verifier()).toBe('fait');
     expect(m.alertes.join()).toMatch(/inaccessible/);
   });
+  it('dossier laissé de côté : ses fiches ne sont pas comptées comme disparues, l\'alerte le nomme, les autres fiches arrivent ; elle s\'en va à son retour', async () => {
+    const { m, r, d } = mondeDrive();
+    const LIEN = `${COUR} / Biologie cellulaire approfondie / Cours / Lien fictif`;
+    m.ajouter('ici', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 5));
+    m.ajouter('parti', 'FC actu 9 - Chapitre fictif.pdf', fichier(9, 5));
+    for (let i = 0; i < 12; i++) m.ajouter(`lien${i}`, `QE_${i}_sujet.pdf`, fichier(1, 1), { chemin: `${LIEN}${i % 2 ? ' / QE' : ''}` });
+    for (let i = 0; i < 12; i++) { m.ajouter(`autre${i}`, `QE_${i}_sujet.pdf`, fichier(1, 1), { md5: `autre-${i}` }); m.fichiers.get(`autre${i}`)!.f.racine = 'R2'; }
+    const tout = d.lister;
+    const noms = { R: 'Mes cours', R2: 'Autre dossier' };
+    d.lister = async () => ({ ...(await tout()), noms, illisibles: [] });
+    await r.verifier();
+    const avant = structuredClone(m.store);
+    m.fichiers.delete('parti');
+    m.ajouter('neuve', 'FC actu 4 - Chapitre fictif.pdf', fichier(4, 5));
+    d.lister = async () => ({ fichiers: (await tout()).fichiers.filter((f) => f.racine === 'R' && !f.chemin.startsWith(LIEN)), noms: { R: noms.R },
+      illisibles: [{ racine: 'R', chemin: LIEN, nom: `Mes cours / ${LIEN}` }, { racine: 'R2', chemin: '', nom: 'Autre dossier' }] });
+    expect(await r.verifier()).toBe('fait');
+    expect(r.disparusEnMasse).toEqual([]);
+    expect(m.store.get('neuve')?.statut).toBe('range');
+    expect([...m.store.values()].filter((f) => f.disparu !== null).map((f) => f.id)).toEqual(['parti']); // une vraie disparition est toujours vue
+    for (const [id, f] of avant) if (id !== 'parti') expect(m.store.get(id)).toEqual(f);
+    const alerte = m.alertes.find((x) => x.startsWith('dossier-inaccessible'))!;
+    expect(alerte).toContain(`« Mes cours / ${LIEN} »`);
+    expect(alerte).toContain('« Autre dossier »');
+    d.lister = async () => ({ ...(await tout()), noms, illisibles: [] });
+    await r.verifier();
+    expect(m.alertes.join()).not.toMatch(/inaccessible/);
+    expect([...m.store.values()].filter((f) => f.disparu !== null)).toHaveLength(1);
+  });
   it('fichier disparu : marqué « disparu », rien d\'effacé ; redéposé ailleurs avec la même empreinte : rattaché sans rien relire', async () => {
     const { m, r } = mondeDrive();
     m.ajouter('p1', 'FC actu 3 - Chapitre fictif 1sur2.pdf', fichier(3, 5, '1sur2'), { md5: 'M1' });
