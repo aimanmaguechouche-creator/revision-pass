@@ -440,7 +440,7 @@ export class Generateur {
     const court = new Map(existantes.map((x, i) => [`c${i + 1}`, x.id])); // identifiants courts, le temps d'un appel
     const notions = new Set(cible ?? p.notions.keys());
     const r = await this.appeler(id, {
-      tache: 'flashcards', approfondie: true, consigne: consigneCartes(profil), schema: schemaCartes(paquets),
+      tache: 'flashcards', approfondie: true, consigne: consigneCartes(profil, cible ? null : p.pages.filter((x) => x.lignes.length).length), schema: schemaCartes(paquets),
       parties: [{ text: [
         `Matière : ${matiere(g.matiere)!.nom}. Chapitre ${g.chapitre} : ${c?.titre ?? ''}.`,
         this.texteDuCours([p]),

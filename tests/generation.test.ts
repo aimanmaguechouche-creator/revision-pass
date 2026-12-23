@@ -133,6 +133,14 @@ describe('génération des flashcards', () => {
     expect(m.cartes().filter((c) => c.etoiles === 3)).toHaveLength(3);
     expect(m.g()).toMatchObject({ travail: null, manquantes: [], bilans: [{ pages: 3, cartes: 6, appels: { 1: 2, 2: 0, 3: 0 } }] });
   });
+  it('ordre de grandeur : calculé à chaque envoi sur les pages qui ont du texte ; le site ne coupe jamais', async () => {
+    const m = monde({ parties: [3, 2], types: { 3: 'image' } }); // une page de schéma dans la première partie : lue par Gemini, sans texte
+    m.repondre = (genre, texte) => (genre !== 'cartes' ? undefined : { cartes: [...texte.matchAll(/⟦N(\d+) /g)].map((x) => carte(texte, Number(x[1]))).concat(Array.from({ length: 40 }, (_, i) => ({ ...carte(texte, 1), recto: `Autre ${m.appels.length}-${i} ?`, notions: [] }) as never)) });
+    await finir(m.neuf(), m);
+    const ecritures = m.appels.filter((a) => a.genre === 'cartes');
+    expect(ecritures.map((a) => /Ordre de grandeur pour ces (\d+) pages.* (\d+) en tout\./.exec(a.dem.consigne)?.slice(1))).toEqual([['2', '10'], ['2', '10']]);
+    expect(m.cartes().filter((c) => c.etat === 'active')).toHaveLength(88); // 8 à étoiles et 80 autres : toutes gardées
+  });
   it('notion à étoiles oubliée : une génération ciblée sur elle seulement', async () => {
     const m = monde();
     m.repondre = (genre, texte) => (genre === 'cartes' ? { cartes: [1, 3, 4, 5, 6].map((n) => carte(texte, n)), dejaCouvertes: [] } : undefined);
@@ -140,6 +148,7 @@ describe('génération des flashcards', () => {
     expect(m.appels.map((a) => a.genre)).toEqual(['cartes', 'ciblee', 'relecture']);
     expect(m.appels[1]!.texte).toMatch(/N2 \(/);
     expect(m.appels[1]!.texte.split('=== CARTES DÉJÀ')[1]).not.toMatch(/N1 \(/);
+    expect(m.appels[1]!.dem.consigne).not.toContain('Ordre de grandeur');
     expect(couvertes(m.cartes())).toBe(6);
     expect(sansDoublon(m.cartes())).toBe(true);
   });

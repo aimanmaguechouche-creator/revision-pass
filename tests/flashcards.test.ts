@@ -5,7 +5,7 @@ import {
   appliquerAvis, controler, couperLot, detailAffiche, estVisible, generationVide, lireReglagesFlashcards, lotsAFaire, morceauxLatex, nbRelectures, pageDeLaSource, paquetsDe, profilDe, texteAppels, texteAppelsBilan, texteReprise, trierCartes,
   verifierAvis, verifierCartes, versoLong, type Avis, type Carte, type Contexte,
 } from '../src/domain/flashcards';
-import { CONSIGNE_RELECTURE, consigneCartes } from '../src/domain/consignes';
+import { CONSIGNE_RELECTURE, consigneCartes, ordreDeGrandeur } from '../src/domain/consignes';
 import type { InfoPage } from '../src/domain/pages';
 
 const carte = (o: Partial<Carte> = {}): Carte => ({
@@ -213,25 +213,31 @@ describe('réponses trop longues', () => {
   });
 });
 it('consignes : réponse au strict nécessaire avec un bon et un mauvais exemple, une idée par carte, question qui demande tout', () => {
-  for (const t of [consigneCartes('cours'), CONSIGNE_RELECTURE]) {
+  for (const t of [consigneCartes('cours', 9), CONSIGNE_RELECTURE]) {
     expect(t).toMatch(/strict nécessaire/);
     expect(t).toMatch(/Mauvais : «[^»]{80,}»[^«]*Bon : « La myosine\. »/);
     expect(t).toMatch(/durée respective/);
     expect(t).not.toMatch(/deux termes d'une comparaison|étapes d'un même mécanisme|complète-la avec/); // regroupements trop larges
   }
-  expect(consigneCartes('cours')).toMatch(/Plusieurs idées = plusieurs cartes/);
+  expect(consigneCartes('cours', 9)).toMatch(/Plusieurs idées = plusieurs cartes/);
   expect(CONSIGNE_RELECTURE).toMatch(/garde les deux cartes/);
 });
 it('une relecture pour 100 cartes au plus', () => {
   expect([0, 1, 65, 100, 101, 200, 250].map(nbRelectures)).toEqual([1, 1, 1, 1, 2, 2, 3]);
 });
 
-it('consigne de génération : niveaux définis, aucun nombre de cartes visé', () => {
+// Décision de l'utilisateur du 23/12/2026 (307 cartes pour 37 pages) : elle remplace « aucun nombre dans la consigne ».
+it('consigne de génération : niveaux définis, et un ordre de grandeur selon le nombre de pages, ni limite ni objectif', () => {
+  expect([1, 9, 37].map(ordreDeGrandeur)).toEqual([
+    { essentiel: 2, intermediaire: [3, 4], tout: 5 }, { essentiel: 18, intermediaire: [27, 32], tout: 45 }, { essentiel: 74, intermediaire: [111, 130], tout: 185 },
+  ]);
   for (const p of ['cours', 'methode', 'anatomie'] as const) {
-    const t = consigneCartes(p);
+    const t = consigneCartes(p, 9);
     expect(t).toMatch(/- 1, l'essentiel[\s\S]*- 2, intermédiaire[\s\S]*- 3, détail/);
-    expect(t).toContain('aucun nombre de cartes à atteindre ni à ne pas dépasser');
-    expect(t).not.toMatch(/\d+ (à \d+ )?cartes/);
+    expect(t).toMatch(/pour ces 9 pages[^.]*: environ 18 cartes en essentiel[^.]*, 27 à 32 en intermédiaire \(essentiel compris\), 45 en tout\./);
+    expect(t).toMatch(/ni une limite ni un objectif : moins si les pages sont pauvres, plus si elles ont beaucoup d'étoiles/);
+    expect(consigneCartes(p, 1)).toContain('pour cette page');
+    expect(consigneCartes(p, null)).not.toMatch(/Ordre de grandeur|\d+ cartes/); // notions oubliées : une carte pour chacune, rien d'autre
   }
 });
 

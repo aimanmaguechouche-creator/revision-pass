@@ -114,10 +114,20 @@ const PAQUETS_CONSIGNE = {
     '- « fonctions » : rôle des structures (actions, innervation, mouvements).',
   ].join('\n'),
 } as const;
-export const consigneCartes = (profil: keyof typeof PAQUETS_CONSIGNE): string => [
+// Nombre de cartes pour autant de pages (décision de l'utilisateur, 23/12/2026) : donné à Gemini comme repère, ni limite ni objectif. Le code ne
+// coupe jamais. Une carte à étoiles est montrée à tous les niveaux : elle compte dans l'essentiel.
+export interface NombreCartes { essentiel: number; intermediaire: [number, number]; tout: number }
+export const ordreDeGrandeur = (pages: number): NombreCartes => ({ essentiel: 2 * pages, intermediaire: [3 * pages, Math.round(3.5 * pages)], tout: 5 * pages });
+const consigneNombre = (pages: number): string => {
+  const o = ordreDeGrandeur(pages);
+  return `Ordre de grandeur pour ${pages > 1 ? `ces ${pages} pages` : 'cette page'}, cartes à étoiles comprises : environ ${o.essentiel} cartes en essentiel (les cartes à étoiles et le niveau 1), ${o.intermediaire.join(' à ')} en intermédiaire (essentiel compris), ${o.tout} en tout. Ce n'est ni une limite ni un objectif : moins si les pages sont pauvres, plus si elles ont beaucoup d'étoiles. N'ajoute jamais une carte pour atteindre un nombre. Si tu es nettement au-dessus, tu découpes sans doute trop, ou tu gardes des cartes qui ne le méritent pas.`;
+};
+// `pages` : nombre de pages envoyées qui ont du texte ; null pour les notions oubliées (une carte pour chacune, rien d'autre).
+export const consigneCartes = (profil: keyof typeof PAQUETS_CONSIGNE, pages: number | null): string => [
   'Tu écris des flashcards de révision à partir d\'une fiche de cours de PASS. Utilise UNIQUEMENT ce qui est écrit dans les pages données : n\'ajoute aucune connaissance extérieure.',
   '',
-  'Couverture : toutes les notions utiles des pages, détails compris. N\'en laisse aucune de côté. Il n\'y a aucun nombre de cartes à atteindre ni à ne pas dépasser : c\'est le contenu du cours qui décide.',
+  'Couverture : toutes les notions utiles des pages, détails compris. N\'en laisse aucune de côté.',
+  ...(pages ? [consigneNombre(pages)] : []),
   '',
   'Une carte = une idée. Plusieurs idées = plusieurs cartes, même si elles portent sur le même sujet ou se suivent dans la fiche.',
   '- Seule exception : une vraie liste ou une vraie série, courte, qui s\'apprend d\'un bloc (par exemple les 6 phases de la phase M) tient en entier sur UNE seule carte, un élément par ligne. La question annonce ce qui est attendu (« Quelles sont, dans l\'ordre, les 6 phases de… ? »).',
