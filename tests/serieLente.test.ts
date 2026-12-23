@@ -1,6 +1,7 @@
 // Un seul fichier de la sauvegarde long à partir (audit du 23/12/2026, n° 1) : l'autre appareil comptait ses lectures du Drive, pas le temps. Il
 // prenait l'envoi incomplet avec son dernier numéro, ne voyait jamais sa fin, et l'écrasait sans copie ni question.
 import { describe, expect, it } from 'vitest';
+import { randomBytes } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { agir, ids, jeu, Monde, type Contexte } from './aides/monde';
 
@@ -124,6 +125,84 @@ describe('appareil vraiment disparu en plein envoi', () => {
     await agir(b, [reponse('deB')]);
     await b.sauv.envoyerMaintenant();
     expect([b.sauv.phase, b.sauv.blocage, b.sauv.enAttente]).toEqual(['pret', null, 0]);
+  });
+});
+
+// Trouvé en rejouant les parties au hasard à deux appareils : l'autre a envoyé sa version entre ma lecture du Drive et mon essai suivant.
+describe('l\'autre appareil a envoyé sa version pendant que mon essai restait en route', () => {
+  it('ma dernière demande était arrivée, sa réponse perdue : l\'essai suivant ne recouvre pas ce que l\'autre a envoyé depuis', async () => {
+    const { m, a, b, fin } = await envoiEnRoute();
+    await fin('arrive');
+    await b.sauv.reprendre();
+    await agir(a, [reponse('deA')]);
+    const progression = a.sauv.meta!.idsDrive.progression!;
+    let premier = true;
+    a.fetchHook = async (u, i, suite) => {
+      if (!premier || i?.method !== 'PATCH' || !u.includes(progression)) return suite();
+      premier = false;
+      await suite(); // arrivée, mais A ne le sait pas
+      m.ms += 2 * MINUTE;
+      await b.sauv.reprendre();
+      await agir(b, [reponse('deB')]);
+      await b.sauv.envoyerMaintenant();
+      expect(b.sauv.enAttente).toBe(0);
+      throw new TypeError('coupé');
+    };
+    await a.sauv.envoyerMaintenant();
+    for (let k = 0; k < 3 && a.sauv.phase !== 'conflit'; k++) await a.sauv.reprendre();
+    if (a.sauv.phase === 'conflit') await a.sauv.resoudreConflit('drive');
+    await b.sauv.reprendre();
+    await a.sauv.reprendre();
+    for (const c of [a, b]) expect(await ids(c, 'reponses')).toEqual(expect.arrayContaining(['deA', 'deB']));
+  });
+
+  it('mon premier fichier part deux minutes après ma lecture du Drive : l\'autre a envoyé entre-temps, le choix m\'est demandé', async () => {
+    const { m, a, b, fin } = await envoiEnRoute();
+    await fin('arrive');
+    await b.sauv.reprendre();
+    const a2 = m.recharger(a); // l'app vient d'être ouverte : le fichier est vérifié avant d'être remplacé, et c'est là qu'elle s'endort
+    await a2.sauv.demarrer();
+    await agir(a2, [reponse('deA')]);
+    let premier = true;
+    a2.fetchHook = async (u, i, suite) => {
+      const r = await suite();
+      if (premier && (i?.method ?? 'GET') === 'GET' && /\/files\?/.test(u)) {
+        premier = false;
+        m.ms += 2 * MINUTE;
+        await agir(b, [reponse('deB')]);
+        await b.sauv.envoyerMaintenant();
+      }
+      return r;
+    };
+    await a2.sauv.envoyerMaintenant();
+    for (let k = 0; k < 3 && a2.sauv.phase !== 'conflit'; k++) await a2.sauv.reprendre();
+    expect(a2.sauv.phase).toBe('conflit');
+    expect(partout(m, 'deB') && partout(m, 'deA')).toBe(true);
+  });
+
+  it('mon premier fichier est gros et lent : l\'autre voit déjà que j\'envoie, et attend', async () => {
+    const { m, a, b, fin } = await envoiEnRoute();
+    await fin('arrive');
+    await b.sauv.reprendre();
+    const gros = randomBytes(400_000).toString('base64');
+    await agir(a, [{ store: 'flashcards', put: { id: 'grosse', r: 'r', v: gros } }, reponse('deA')]);
+    const contenu = a.sauv.meta!.idsDrive.contenu!;
+    let vu = 0;
+    a.fetchHook = async (u, i, suite) => {
+      if (i?.method === 'PATCH' && /upload/.test(u) && u.includes(contenu)) {
+        vu++;
+        m.ms += MINUTE; // une minute de Wi-Fi faible, pendant que l'autre travaille
+        await agir(b, [reponse('deB')]);
+        await b.sauv.envoyerMaintenant();
+        expect(b.sauv.enAttente).toBeGreaterThan(0);
+      }
+      return suite();
+    };
+    await a.sauv.envoyerMaintenant();
+    expect([vu, a.sauv.enAttente]).toEqual([1, 0]);
+    await b.sauv.reprendre();
+    expect(b.sauv.phase).toBe('conflit'); // rien n'a été écrasé : le choix m'est demandé, après copie des deux versions
+    expect(partout(m, 'deA') && partout(m, 'deB')).toBe(true);
   });
 });
 

@@ -41,7 +41,7 @@ export class ErreurEdition extends Error {
 }
 
 // Faux : trop tard, l'essai ne part pas (appareil endormi en plein envoi : un autre a pu écrire depuis, voir `envoyerSerie`).
-export type ATemps = () => boolean;
+export type ATemps = () => Promise<boolean>;
 interface Recu { statut: number; entetes: Headers; octets: Uint8Array }
 // Corps de la réponse, morceau par morceau ; `vivant` à chaque morceau reçu : un gros PDF en Wi-Fi lent n'est coupé que s'il n'avance plus.
 async function lireCorps(r: Response, vivant: () => void): Promise<Uint8Array> {
@@ -82,7 +82,7 @@ export class ClientDrive {
   private async appel(url: string, init: RequestInit & { delai?: number; essais?: number; aTemps?: ATemps } = {}): Promise<Recu> {
     const { delai = DELAI_PETIT_MS, essais = ESSAIS, aTemps, ...reste } = init;
     for (let essai = 0; ; essai++) {
-      if (aTemps && !aTemps()) throw new ErreurGoogle('passagere', 0, 'Envoi resté trop longtemps en route : il sera refait après une nouvelle lecture du Drive.');
+      if (aTemps && !(await aTemps())) throw new ErreurGoogle('passagere', 0, 'Envoi resté trop longtemps en route, ou Drive changé entre-temps : il sera refait après une nouvelle lecture du Drive.');
       const jeton = this.d.jeton();
       if (!jeton) throw new ErreurGoogle('session', 401, 'Pas de session Google utilisable.');
       const ctl = new AbortController();

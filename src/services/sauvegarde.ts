@@ -58,6 +58,7 @@ interface Trouve {
   serie: ReturnType<typeof etatSerie>;
   dossierId: string | null;
   corbeille: boolean; // toutes les sauvegardes trouvées sont dans la corbeille de Drive
+  lu: number; // heure de cette lecture du Drive
 }
 
 // Drive plein : minutes avant le nouvel essai automatique, puis toutes les heures (audit du 22/12/2026, n° 15).
@@ -67,6 +68,8 @@ const PLEIN_MIN = [5, 15, 30, 60];
 // sous ce numéro, et sa série peut être lue telle quelle.
 const ESSAI_MAX_MS = 5 * 60_000;
 const SERIE_ABANDONNEE_MS = 10 * 60_000;
+const RELIRE_MS = 10_000; // Drive lu depuis plus longtemps : relu avant d'y écrire
+const GROS_FICHIER = 100 * 1024; // premier fichier plus gros : son numéro part d'abord, pour que l'autre appareil voie tout de suite que j'envoie
 // Pour reconnaître une version du Drive déjà copiée.
 const signature = (t: Trouve): string => FICHIERS.map((f) => { const x = t.courants.choisis[f]; return `${x?.id}/${x?.props?.rev}/${x?.props?.ctx}`; }).join(' ');
 
@@ -364,6 +367,7 @@ export class Sauvegarde {
   // complet : par propriétés, puis par nom, corbeille comprise. Rapide : seulement les fichiers courants (relecture des révisions).
   private async chercher(complet: boolean): Promise<Trouve> {
     const { drive, espace } = this.d;
+    const lu = this.d.horloge();
     let trouves = (await drive.chercher(this.requete(`appProperties has { key='ty' and value='courant' }`))).filter((f) => f.props?.type === 'courant' && f.props.fichier && f.props.ed === espace.edition);
     let dossier: MetaDrive | undefined;
     let modeNom = false;
@@ -398,7 +402,7 @@ export class Sauvegarde {
       await this.rafraichirMeta();
     }
     const dossierId = dossier?.id ?? (complet ? null : this.meta?.idsDrive.dossier) ?? choisis[0]?.parents?.[0] ?? null;
-    const t: Trouve = { courants, serie: etatSerie(courants.choisis), dossierId, corbeille: choisis.length > 0 && choisis.every((c) => c.corbeille) };
+    const t: Trouve = { courants, serie: etatSerie(courants.choisis), dossierId, corbeille: choisis.length > 0 && choisis.every((c) => c.corbeille), lu };
     return t;
   }
   // Un fichier trouvé par son nom n'a plus ses propriétés (autre projet Google) : on lit son en-tête pour connaître sa révision.
@@ -640,7 +644,7 @@ export class Sauvegarde {
     let r: ApercuSauvegarde | null = null;
     await this.proteger('aperçu', async () => {
       const donnees = await this.lireCopie(await this.d.drive.chercher(`'${echapper(idCopie)}' in parents and trashed = false`));
-      r = this.apercu(donnees, { courants: { choisis: {}, doublons: [] }, serie: { presents: 3, revMax: 0, complete: true, contexteDeLaRevMax: null }, dossierId: null, corbeille: false });
+      r = this.apercu(donnees, { courants: { choisis: {}, doublons: [] }, serie: { presents: 3, revMax: 0, complete: true, contexteDeLaRevMax: null }, dossierId: null, corbeille: false, lu: 0 });
     });
     return r;
   }
@@ -842,6 +846,17 @@ export class Sauvegarde {
     return d.id;
   }
 
+  // Un fichier courant porte-t-il autre chose que ce que j'ai lu, ou que ce que je viens d'envoyer ?
+  private async changesParUnAutre(ids: Meta['idsDrive'], t: Trouve, rev: number): Promise<boolean> {
+    const connus = [...Object.values(t.courants.choisis), ...t.courants.doublons];
+    const changes = await Promise.all(FICHIERS.map(async (f) => {
+      const vu = connus.find((x) => x.id === ids[f])?.props;
+      if (!vu) return false;
+      const p = await this.d.drive.lireMeta(ids[f]!).then((x) => x.props, (e) => { if (e instanceof ErreurGoogle && e.classe === 'definitive') return null; throw e; });
+      return !!p && !(p.ctx === this.meta!.ctx && p.rev === rev) && (p.rev !== vu.rev || p.ctx !== vu.ctx);
+    }));
+    return changes.includes(true);
+  }
   private async envoyerSerie(tables: Tables, meta: Meta, t: Trouve, o: { rev: number; rst?: string; seulement?: FichierSauvegarde[] }): Promise<void> {
     const ids: Meta['idsDrive'] = { ...meta.idsDrive };
     const parent = await this.assurerDossier(t, ids);
@@ -849,17 +864,33 @@ export class Sauvegarde {
     await this.envoyerImages(tables['images-ajoutees'] ?? [], imagesEnvoyees, ids, parent);
     const choisis = t.courants.choisis;
     // iPad endormi en plein envoi : au réveil, l'autre appareil a pu lire le début de la série, ou envoyer la sienne. Un essai trop tardif ne part
-    // donc pas : l'envoi suivant relit d'abord le Drive.
+    // donc pas, ni un essai qui recouvrirait un fichier changé par l'autre depuis ma lecture : l'envoi suivant relit d'abord le Drive.
     let repere = this.d.horloge();
     let essai = repere;
-    const aTemps: ATemps = () => { const h = this.d.horloge(); if (h - repere > ESSAI_MAX_MS) return false; essai = h; return true; };
+    let lu = t.lu;
+    const aTemps: ATemps = async () => {
+      if (this.d.horloge() - repere > ESSAI_MAX_MS) return false;
+      if (this.d.horloge() - lu > RELIRE_MS) {
+        const h = this.d.horloge();
+        if (await this.changesParUnAutre(ids, t, o.rev)) return false;
+        lu = h;
+      }
+      essai = this.d.horloge();
+      return true;
+    };
     for (const f of o.seulement ?? FICHIERS) {
       const version = f === 'contenu' ? meta.versionContenu : f === 'traits' ? meta.versionTraits : 0;
       const envoyee = f === 'contenu' ? meta.contenuEnvoye : f === 'traits' ? meta.traitsEnvoyes : 0;
       const manque = !ids[f] && !choisis[f];
       if (!ids[f] && choisis[f]) ids[f] = choisis[f]!.id;
       const props = this.proprietes(f, o.rev, { ...(o.rst ? { rst: o.rst } : {}), ...(f === 'progression' ? { cv: meta.versionContenu, tv: meta.versionTraits } : {}) });
-      const complet = async (): Promise<void> => void (await this.envoyerUnFichier(f, await this.octets(await this.enveloppe(f, tables, meta, o.rev, o.rst)), props, parent, ids, aTemps));
+      const complet = async (): Promise<void> => {
+        const octets = await this.octets(await this.enveloppe(f, tables, meta, o.rev, o.rst));
+        if (f === 'contenu' && !o.rst && ids[f] && octets.length > GROS_FICHIER) {
+          await this.d.drive.majProprietes(ids[f]!, props, aTemps).catch((e) => { if (!(e instanceof ErreurGoogle && e.classe === 'definitive')) throw e; });
+        }
+        await this.envoyerUnFichier(f, octets, props, parent, ids, aTemps);
+      };
       if (f === 'progression' || version > envoyee || manque || o.rst || (choisis[f]?.props?.fmt ?? FORMAT_ACTUEL) < FORMAT_ACTUEL) {
         await complet();
       } else {
