@@ -25,6 +25,7 @@ async function monde(cartes: Carte[] = [1, 2, 3, 4, 5].map((n) => carteDe(`c${n}
     rouvrir: async () => { m.base = new BaseLocale('b', idb); m.r = neuf(); await m.r.recharger(); },
     lignes: async () => ({ niveaux: await m.base.lireTout('niveaux-cartes'), seances: await m.base.lireTout('seances') }),
     repondre: (n: Maitrise, ms = 1000) => { const s = m.courante(); return m.r.repondre(s.id, m.carte()!, n, ms); },
+    refaire: (ms = 0) => { const s = m.courante(); return m.r.refaire(s.id, s.tour, ms); }, // « Refaire les … cartes »
     courante: () => { const x = m.r.enCours(cible) ?? null; if (!x) throw new Error('pas de séance'); return x.seance; },
     carte: () => m.r.enCours(cible)?.reste[0],
     retour: (id: string) => { const h = m.r.historique(id); const j = retour(h, e.vacances); return j === null ? null : isoDe(j); },
@@ -62,7 +63,7 @@ describe('une réponse', () => {
     expect(blocs[0]!.flatMap((o) => ('put' in o ? [o.store] : []))).toEqual(['niveaux-cartes', 'seances', 'seances']);
     await m.repondre(1);
     await m.rouvrir();
-    expect(m.r.enCours(CHAPITRE)).toMatchObject({ reste: ['c3', 'c4', 'c5', 'c2'], place: { faits: 2, total: 5, numero: 3, aRevoir: 1 }, seance: { ms: 2000 } });
+    expect(m.r.enCours(CHAPITRE)).toMatchObject({ reste: ['c3', 'c4', 'c5'], revoir: ['c2'], place: { faits: 2, total: 5, numero: 3, aRevoir: 1 }, seance: { ms: 2000 } });
     expect(m.retour('c1')).toBe('2027-01-16');
   });
   it('écriture refusée (iPad plein, base fermée) : ni niveau ni avancée, en mémoire comme dans la base ; je peux recommencer', async () => {
@@ -199,11 +200,13 @@ describe('annuler la dernière réponse', () => {
   it('la même carte notée 1 puis revue : annuler remet la première note et sa place « à revoir »', async () => {
     const m = await monde([carteDe('c1'), carteDe('c2')]);
     await m.commencer();
-    await m.repondre(1); // c1 revient après c2
+    await m.repondre(1); // c1 revient au tour 2
     await m.repondre(4);
+    await m.refaire();
     await m.repondre(3); // c1, fin
+    expect(m.r.enCours(CHAPITRE)).toBeNull();
     await m.r.annuler();
-    expect(m.r.enCours(CHAPITRE)).toMatchObject({ reste: ['c1'], place: { faits: 2, total: 2, aRevoir: 1 } });
+    expect(m.r.enCours(CHAPITRE)).toMatchObject({ reste: ['c1'], revoir: [], place: { tour: 2, faits: 0, total: 1, aRevoir: 0 } });
     expect(m.r.historique('c1')).toEqual([[jourDe('2027-01-12'), 1, 1]]);
   });
 });
@@ -242,6 +245,209 @@ describe('cartes supprimées, restaurées, modifiées pendant la séance', () =>
     expect(m.r.seance(s.id)).toMatchObject({ faits: 1, file: [] });
     expect(m.r.seance(s.id)!.fin).not.toBeNull();
     expect([...(await m.lignes()).seances].filter((x) => x.fin === null)).toHaveLength(1);
+  });
+});
+
+// Décision du 23/12/2026 : je ne m'arrête que lorsque toutes les cartes sont réussies.
+describe('les tours', () => {
+  const vue = (m: Awaited<ReturnType<typeof monde>>, c: Cible = CHAPITRE) => { const x = m.r.enCours(c); return x && [x.place.tour, x.reste, x.revoir]; };
+  // Fin du tour 1 : c2 « Pas du tout », c4 « Partiellement », les autres réussies.
+  async function finDuTour1(cible: Cible = CHAPITRE) {
+    const m = await monde();
+    await m.commencer(cible);
+    for (const n of [4, 1, 3, 2, 4] as const) await m.repondre(n);
+    return m;
+  }
+  it('app fermée au milieu d\'un tour, puis sur l\'écran de fin de tour : je reprends au même endroit', async () => {
+    const m = await monde();
+    await m.commencer();
+    for (const n of [4, 1, 3] as const) await m.repondre(n);
+    await m.rouvrir();
+    expect(vue(m)).toEqual([1, ['c4', 'c5'], ['c2']]);
+    await m.repondre(2);
+    await m.repondre(4);
+    await m.rouvrir();
+    expect(vue(m)).toEqual([1, [], ['c2', 'c4']]);
+    expect(m.r.enCours(CHAPITRE)!.place).toMatchObject({ reussies: 3, aRevoir: 2 });
+    expect(m.r.aReprendre().map((x) => x.seance.id)).toEqual(['s1']);
+    m.e.t += 3 * JOUR; // même trois jours plus tard
+    await m.rouvrir();
+    expect(vue(m)).toEqual([1, [], ['c2', 'c4']]);
+    await m.refaire(700);
+    await m.rouvrir();
+    expect(vue(m)).toEqual([2, ['c2', 'c4'], []]);
+    await m.repondre(3);
+    await m.rouvrir();
+    expect(vue(m)).toEqual([2, ['c4'], []]);
+    expect(m.r.enCours(CHAPITRE)!.place).toMatchObject({ tour: 2, numero: 2, total: 2 });
+    await m.repondre(4);
+    expect(m.r.enCours(CHAPITRE)).toBeNull();
+    expect(m.r.seance('s1')).toMatchObject({ tour: 2, faits: 5, niv: [1, 1, 1, 2], ms: 7700 });
+    expect(m.r.seance('s1')!.fin).not.toBeNull();
+  });
+  it('les dates ne changent pas : la moins bonne note du jour compte, quel que soit le tour', async () => {
+    const m = await finDuTour1();
+    await m.refaire();
+    await m.repondre(1); // c2, encore ratée
+    await m.repondre(4); // c4 : « Partiellement » puis réussie
+    expect(m.retour('c4')).toBe('2027-01-14');
+    await m.refaire();
+    expect(vue(m)).toEqual([3, ['c2'], []]);
+    await m.repondre(4); // réussie au tour 3
+    expect(m.retour('c2')).toBe('2027-01-13');
+    expect(m.r.historique('c2')).toEqual([[jourDe('2027-01-12'), 1, 1]]);
+    expect(m.r.matiere('bca', jourDe('2027-01-13')!).dues.map((c) => c.id)).toEqual(['c2']);
+  });
+  it('annuler à la fin d\'un tour, puis sur la première carte du suivant : niveau, date, tour et place reviennent, même après une réouverture', async () => {
+    const m = await finDuTour1();
+    await m.rouvrir();
+    await m.r.annuler();
+    expect(vue(m)).toEqual([1, ['c5'], ['c2', 'c4']]);
+    expect(m.r.historique('c5')).toEqual([]);
+    await m.repondre(2); // finalement ratée
+    expect(vue(m)).toEqual([1, [], ['c2', 'c4', 'c5']]);
+    await m.refaire();
+    expect(vue(m)).toEqual([2, ['c2', 'c4', 'c5'], []]);
+    await m.rouvrir();
+    expect(m.r.annulable()).toMatchObject({ carte: 'c5', niveau: 2 });
+    await m.r.annuler();
+    expect(vue(m)).toEqual([1, ['c5'], ['c2', 'c4']]);
+    expect(m.r.historique('c5')).toEqual([]);
+    expect(m.r.enCours(CHAPITRE)!.place).toMatchObject({ tour: 1, numero: 5, total: 5 });
+    expect(m.courante().niv).toEqual([1, 1, 1, 1]);
+    expect(m.r.annulable()).toBeNull();
+  });
+  it('« Refaire les cartes » touché deux fois : un seul tour commence ; refusé au milieu d\'un tour ou pour un tour déjà passé', async () => {
+    const m = await finDuTour1();
+    const s = m.courante();
+    const [a, b] = await Promise.all([m.r.refaire(s.id, 1), m.r.refaire(s.id, 1)]);
+    expect([a?.tour, b]).toEqual([2, null]);
+    expect(await m.r.refaire(s.id, 1)).toBeNull();
+    expect(await m.r.refaire(s.id, 2)).toBeNull(); // il reste des cartes dans le tour 2
+    expect(vue(m)).toEqual([2, ['c2', 'c4'], []]);
+  });
+  it('« Refaire les cartes » refusé par la base (iPad plein) : l\'écran de fin de tour reste, et je peux recommencer', async () => {
+    const m = await finDuTour1();
+    m.e.panne = () => { throw new Error('plein'); };
+    await expect(m.refaire()).rejects.toThrow('plein');
+    expect(vue(m)).toEqual([1, [], ['c2', 'c4']]);
+    m.e.panne = null;
+    await m.refaire();
+    expect(vue(m)).toEqual([2, ['c2', 'c4'], []]);
+  });
+  it('entre deux tours : carte supprimée ou refaite, elle sort ; modifiée ou restaurée, elle reste', async () => {
+    const m = await finDuTour1();
+    await m.supprimer('c2');
+    m.cartes.set('c4', { ...m.cartes.get('c4')!, verso: 'corrigé', modifiee: 5 });
+    expect(vue(m)).toEqual([1, [], ['c4']]);
+    expect(m.r.enCours(CHAPITRE)!.place).toMatchObject({ reussies: 3, aRevoir: 1 });
+    await m.restaurer('c2');
+    expect(vue(m)).toEqual([1, [], ['c2', 'c4']]);
+    await m.supprimer('c2');
+    m.cartes.set('n2', carteDe('n2')); // la nouvelle version de c2, écrite par « Refaire les flashcards »
+    await m.refaire();
+    expect(vue(m)).toEqual([2, ['c4'], []]);
+    await m.repondre(4);
+    expect(m.r.enCours(CHAPITRE)).toBeNull();
+  });
+  it('toutes les cartes à refaire supprimées sur l\'écran de fin de tour : la séance ne se reprend plus', async () => {
+    const m = await finDuTour1();
+    await m.supprimer('c2');
+    await m.supprimer('c4');
+    expect(m.r.enCours(CHAPITRE)).toBeNull();
+    expect(m.r.aReprendre()).toEqual([]);
+    expect(await m.r.refaire('s1', 1)).toBeNull();
+    await m.commencer();
+    expect((await m.lignes()).seances.filter((x) => x.fin === null).map((x) => x.id)).toEqual(['s2']);
+    expect(m.r.seance('s1')).toMatchObject({ faits: 5, tour: 1, revoir: [] });
+  });
+  it('« Terminer » au milieu du tour 2, ou sur l\'écran de fin de tour : les notes déjà données sont gardées', async () => {
+    const m = await finDuTour1();
+    await m.refaire();
+    await m.repondre(4);
+    const avant = (await m.lignes()).niveaux;
+    await m.r.terminer('s1', 300);
+    await m.rouvrir();
+    expect((await m.lignes()).niveaux).toEqual(avant);
+    expect(m.r.seance('s1')).toMatchObject({ faits: 5, niv: [1, 1, 1, 2], tour: 2, vus: 1, ms: 6300, file: [], revoir: [] });
+    expect(m.r.enCours(CHAPITRE)).toBeNull();
+    const m2 = await finDuTour1();
+    await m2.r.terminer('s1');
+    expect(m2.r.seance('s1')).toMatchObject({ faits: 5, tour: 1, vus: 5 });
+    expect(m2.retour('c2')).toBe('2027-01-13');
+  });
+  it('paquet par matière et partie : même règle ; un paquet laissé à la fin d\'un tour ne se reprend que le même jour', async () => {
+    const partie: Cible = { ...CHAPITRE, p: 1 };
+    const mp = await finDuTour1(partie);
+    await mp.refaire();
+    expect(vue(mp, partie)).toEqual([2, ['c2', 'c4'], []]);
+    const m = await monde();
+    await m.base.ecrire(['c1', 'c2', 'c3'].map((id) => ({ store: 'niveaux-cartes', put: { id, h: [[jourDe('2027-01-08'), 3, 4]] } })));
+    await m.rouvrir();
+    await m.commencer(MATIERE);
+    expect(vue(m, MATIERE)![1]).toEqual(['c1', 'c2', 'c3', 'c4', 'c5']);
+    for (const n of [1, 4, 2, 4, 4] as const) await m.repondre(n);
+    expect(vue(m, MATIERE)).toEqual([1, [], ['c1', 'c3']]);
+    await m.refaire();
+    await m.rouvrir();
+    expect(vue(m, MATIERE)).toEqual([2, ['c1', 'c3'], []]); // vues aujourd'hui, elles restent pourtant dans ce tour
+    await m.repondre(1);
+    await m.repondre(4);
+    expect(vue(m, MATIERE)).toEqual([2, [], ['c1']]);
+    m.e.t += JOUR;
+    expect(m.r.enCours(MATIERE)).toBeNull();
+  });
+  it('second onglet (lecture seule) : le tour suivant ne commence pas', async () => {
+    const m = await finDuTour1();
+    m.e.lectureSeule = true;
+    expect(await m.refaire()).toBeNull();
+    expect(vue(m)).toEqual([1, [], ['c2', 'c4']]);
+  });
+});
+
+// Séance ouverte avec la version publiée le 23/12/2026 (809c3c9), lignes telles qu'elle les écrivait.
+describe('mise à jour pendant une séance', () => {
+  const J = jourDe('2027-01-12')!;
+  const ligne = { id: 'v1', g: 'chapitre', m: 'bca', c: 1, p: null, jour: J, debut: T - 10 * MIN, dernier: T - MIN, ms: 3000, fin: null };
+  async function avecAncienne() {
+    const m = await monde();
+    const avant = { ...ligne, file: ['c3', 'c4', 'c1', 'c5'], revoir: ['c1'], faits: 2, niv: [1, 1, 0, 0] };
+    const s = { ...ligne, file: ['c4', 'c1', 'c5'], revoir: ['c1'], faits: 3, niv: [1, 1, 1, 0] };
+    await m.base.ecrire([
+      ...([['c1', 1, 1], ['c2', 2, 2], ['c3', 3, 4]] as const).map(([id, n, i]) => ({ store: 'niveaux-cartes', put: { id, h: [[J, n, i]] } })),
+      { store: 'seances', put: s }, { store: 'seances', put: { id: 'derniere', seance: 'v1', carte: 'c3', niveau: 3, h: null, avant } },
+    ]);
+    await m.rouvrir();
+    return m;
+  }
+  it('elle continue à la même carte, aucune réponse perdue ; les ratées attendent le tour 2', async () => {
+    const m = await avecAncienne();
+    expect(m.r.enCours(CHAPITRE)).toMatchObject({ reste: ['c4', 'c5'], revoir: ['c1', 'c2'], place: { tour: 1, numero: 4, total: 5, reussies: 1 } });
+    expect((await m.lignes()).seances.find((s) => s.id === 'v1')).not.toHaveProperty('tour'); // rien n'est réécrit à la lecture
+    await m.repondre(4);
+    await m.rouvrir();
+    await m.repondre(4);
+    expect(m.r.enCours(CHAPITRE)).toMatchObject({ reste: [], revoir: ['c1', 'c2'] });
+    await m.refaire();
+    await m.repondre(3);
+    await m.repondre(3);
+    expect(m.r.seance('v1')).toMatchObject({ faits: 5, niv: [1, 1, 1, 2], tour: 2 });
+    expect(m.r.seance('v1')!.fin).not.toBeNull();
+    expect((await m.lignes()).niveaux).toHaveLength(5);
+  });
+  it('la dernière réponse d\'avant la mise à jour s\'annule toujours', async () => {
+    const m = await avecAncienne();
+    await m.r.annuler();
+    expect(m.r.enCours(CHAPITRE)).toMatchObject({ reste: ['c3', 'c4', 'c5'], revoir: ['c1', 'c2'], place: { numero: 3, total: 5 } });
+    expect(m.r.historique('c3')).toEqual([]);
+    await m.repondre(4);
+    expect(m.carte()).toBe('c4');
+  });
+  it('« Terminer » : elle garde ses notes', async () => {
+    const m = await avecAncienne();
+    await m.r.terminer('v1');
+    expect(m.r.seance('v1')).toMatchObject({ faits: 3, niv: [1, 1, 1, 0], file: [], revoir: [] });
+    expect((await m.lignes()).niveaux).toHaveLength(3);
   });
 });
 
@@ -312,6 +518,7 @@ describe('début et fin des séances', () => {
     const m = await monde();
     await m.commencer();
     for (let k = 0; k < 5; k++) await m.repondre(2);
+    await m.r.terminer(m.courante().id); // sur l'écran de fin du tour 1
     m.e.t = T + 2 * JOUR;
     await m.commencer(MATIERE);
     expect(m.r.enCours(MATIERE)!.reste).toHaveLength(5);
@@ -341,7 +548,7 @@ describe('J éclair', () => {
   // Une journée où tout est noté 1 ou 2, puis les soirs suivants.
   async function soirs() {
     const m = await monde([carteDe('c1'), carteDe('c2'), b(1), b(2), b(3)]);
-    for (const c of [CHAPITRE, { ...CHAPITRE, m: 'biostat' as const }]) { await m.commencer(c); while (m.r.enCours(c)) await m.repondre(2); }
+    for (const c of [CHAPITRE, { ...CHAPITRE, m: 'biostat' as const }]) { await m.commencer(c); while (m.carte()) await m.repondre(2); await m.r.terminer(m.courante().id); }
     m.e.t = T + H;
     return m;
   }
@@ -376,6 +583,17 @@ describe('J éclair', () => {
     expect(m.r.eclair()).toEqual({ etat: 'fait', m: 'biostat' });
     await m.r.annuler(); // annuler la dernière réponse rouvre le J éclair
     expect(m.r.eclair()).toMatchObject({ etat: 'encours' });
+  });
+  it('tours : arrêt à 20 minutes au milieu du tour 2 ; ces cartes ne sont pas des « non vues »', async () => {
+    const m = await soirs();
+    const s = (await m.commencer(eclair('biostat')))!;
+    for (const n of [1, 2, 3] as const) await m.repondre(n, MIN);
+    expect(m.r.eclair()).toMatchObject({ etat: 'encours', vue: { reste: [], revoir: ['b1', 'b2'] } });
+    await m.rouvrir();
+    await m.refaire(MIN);
+    await m.repondre(1, ECLAIR_MS - 4 * MIN);
+    expect(m.r.seance(s.id)).toMatchObject({ faits: 3, tour: 2, file: [], revoir: [], ms: ECLAIR_MS });
+    expect(m.r.eclair()).toEqual({ etat: 'fait', m: 'biostat' });
   });
   it('interrupteur éteint : plus de J éclair', async () => {
     const m = await soirs();

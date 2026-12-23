@@ -2,13 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Carte } from '../src/domain/flashcards';
 import { jourDe, plages, VACANCES_PAR_DEFAUT, type Entree } from '../src/domain/revision';
-import { apresReponse, contenuEclair, duChapitre, eclairDuJour, jourDeSeance, paquetMatiere, partiesCommencees, place, restantes, terminee, ECLAIR_MS, type Etat, type Seance } from '../src/domain/seance';
+import { apresReponse, aRefaire, contenuEclair, duChapitre, eclairDuJour, jourDeSeance, moderne, nbTours, paquetMatiere, partiesCommencees, place, restantes, terminee, tourSuivant, ECLAIR_MS, type Etat, type Seance } from '../src/domain/seance';
 import { carteDe } from './aides/cartes';
 
 const j = (iso: string): number => jourDe(iso)!;
 const J = j('2027-01-12');
 const etat = (cartes: Carte[], suivis: Record<string, Entree[]> = {}, plus: Partial<Etat> = {}): Etat => ({ cartes, suivis: new Map(Object.entries(suivis)), seances: [], visible: (c) => c.etat === 'active' && c.detail <= 2, vacances: [], ...plus });
-const seance = (plus: Partial<Seance> = {}): Seance => ({ id: 's', g: 'chapitre', m: 'bca', c: 1, p: null, jour: J, debut: 0, dernier: 0, file: ['c1', 'c2', 'c3', 'c4', 'c5'], revoir: [], faits: 0, niv: [0, 0, 0, 0], ms: 0, fin: null, ...plus });
+const seance = (plus: Partial<Seance> = {}): Seance => ({ id: 's', g: 'chapitre', m: 'bca', c: 1, p: null, jour: J, debut: 0, dernier: 0, file: ['c1', 'c2', 'c3', 'c4', 'c5'], revoir: [], faits: 0, tour: 1, vus: 0, niv: [0, 0, 0, 0], ms: 0, fin: null, ...plus });
 const ids = (l: Carte[]): string[] => l.map((c) => c.id);
 const cinq = [1, 2, 3, 4, 5].map((n) => carteDe(`c${n}`));
 const parId = (l: Carte[]): Map<string, Carte> => new Map(l.map((c) => [c.id, c]));
@@ -41,40 +41,101 @@ describe('séance par chapitre', () => {
   });
 });
 
-describe('place dans la séance', () => {
-  const repondre = (s: Seance, n: 1 | 2 | 3 | 4, ms = 1000): Seance => apresReponse(s, restantes(s, etat(cinq), parId(cinq)), n, { maintenant: 1000, jour: J, ms: s.ms + ms });
-  const p = (s: Seance) => place(s, restantes(s, etat(cinq), parId(cinq)));
-  it('« 1 sur 5 » au départ ; une carte notée 1 revient 3 cartes plus tard, sans changer le total', () => {
+describe('les tours (décision du 23/12/2026) : une séance s\'arrête quand toutes les cartes sont réussies', () => {
+  const lu = (s: Seance, l = cinq) => ({ reste: restantes(s, etat(l), parId(l)), revoir: aRefaire(s, etat(l), parId(l)) });
+  const repondre = (s: Seance, n: 1 | 2 | 3 | 4, ms = 1000): Seance => apresReponse(s, lu(s), n, { maintenant: 1000, jour: J, ms: s.ms + ms });
+  const refaire = (s: Seance, ms = s.ms): Seance => tourSuivant(s, lu(s).revoir, { maintenant: 2000, ms });
+  const p = (s: Seance) => { const x = lu(s); return place(s, x.reste, x.revoir); };
+  it('tour 1 : une carte notée 1 ou 2 ne revient pas 3 cartes plus tard, elle attend le tour suivant ; « 3 réussies, 2 à revoir »', () => {
     let s = seance();
-    expect(p(s)).toEqual({ faits: 0, total: 5, numero: 1, aRevoir: 0 });
+    expect(p(s)).toEqual({ tour: 1, faits: 0, total: 5, numero: 1, reussies: 0, aRevoir: 0 });
     s = repondre(s, 1);
-    expect(s.file).toEqual(['c2', 'c3', 'c4', 'c1', 'c5']);
-    expect(p(s)).toEqual({ faits: 1, total: 5, numero: 2, aRevoir: 1 });
-    s = [3, 3, 3].reduce((x, n) => repondre(x, n as 3), s);
-    expect(s.file[0]).toBe('c1');
-    expect(p(s)).toEqual({ faits: 4, total: 5, numero: 4, aRevoir: 1 });
-    s = repondre(s, 1); // encore ratée : elle revient encore, comptée une seule fois
-    expect(s).toMatchObject({ file: ['c5', 'c1'], revoir: ['c1'], faits: 4, niv: [1, 0, 3, 0] });
-    s = repondre(s, 4);
-    expect(p(s)).toEqual({ faits: 5, total: 5, numero: 5, aRevoir: 1 });
-    s = repondre(s, 4);
-    expect(s).toMatchObject({ file: [], revoir: [], faits: 5, niv: [1, 0, 3, 1], fin: 1000, ms: 7000 });
+    expect(s).toMatchObject({ file: ['c2', 'c3', 'c4', 'c5'], revoir: ['c1'], fin: null });
+    expect(p(s)).toEqual({ tour: 1, faits: 1, total: 5, numero: 2, reussies: 0, aRevoir: 1 });
+    for (const n of [3, 2, 4, 3] as const) s = repondre(s, n);
+    expect(s).toMatchObject({ file: [], revoir: ['c1', 'c3'], tour: 1, faits: 5, niv: [1, 1, 2, 1], fin: null }); // fin de tour : pas la fin de la séance
+    expect(p(s)).toEqual({ tour: 1, faits: 5, total: 5, numero: 5, reussies: 3, aRevoir: 2 });
   });
-  it('dernière carte notée 1 : elle revient tout de suite, la séance ne se termine pas', () => {
-    const s = repondre(seance({ file: ['c5'], faits: 4 }), 1);
-    expect(s).toMatchObject({ file: ['c5'], fin: null, faits: 5 });
+  it('tours suivants : seulement les cartes dont la dernière note est 1 ou 2, jusqu\'à ce que toutes soient réussies ; le bilan garde les notes du tour 1', () => {
+    let s = refaire(([1, 3, 2, 4, 3] as const).reduce((x, n) => repondre(x, n), seance()));
+    expect(s).toMatchObject({ file: ['c1', 'c3'], revoir: [], tour: 2, vus: 0, fin: null });
+    expect(p(s)).toEqual({ tour: 2, faits: 0, total: 2, numero: 1, reussies: 0, aRevoir: 0 });
+    s = repondre(s, 4);
+    expect(p(s)).toEqual({ tour: 2, faits: 1, total: 2, numero: 2, reussies: 1, aRevoir: 0 });
+    s = repondre(s, 1); // « Partiellement » au tour 1, « Pas du tout » au tour 2
+    expect(p(s)).toMatchObject({ tour: 2, reussies: 1, aRevoir: 1 });
+    s = refaire(s);
+    expect(s).toMatchObject({ file: ['c3'], tour: 3 });
+    s = repondre(s, 3);
+    expect(s).toMatchObject({ file: [], revoir: [], tour: 3, faits: 5, niv: [1, 1, 2, 1], fin: 1000, ms: 8000 });
+    expect(nbTours(s)).toBe(3);
+  });
+  it('tout réussi au tour 1 : la séance est finie, un seul tour', () => {
+    const s = ([3, 4, 3, 4, 3] as const).reduce((x, n) => repondre(x, n), seance());
+    expect([s.fin, nbTours(s), s.niv]).toEqual([1000, 1, [0, 0, 3, 2]]);
+  });
+  it('« Terminer » : un tour commencé compte, un tour où je n\'ai rien répondu non', () => {
+    const t2 = refaire(([1, 1, 3, 3, 3] as const).reduce((x, n) => repondre(x, n), seance()));
+    expect(nbTours(terminee(t2, [], 5))).toBe(1);
+    expect(nbTours(terminee(repondre(t2, 3), [], 5))).toBe(2);
+  });
+  it('carte ratée puis supprimée ou refaite entre deux tours : elle ne revient pas, et ne compte pas comme réussie', () => {
+    const s = ([1, 2, 3, 3, 3] as const).reduce((x, n) => repondre(x, n), seance());
+    const l = cinq.filter((c) => c.id !== 'c1');
+    const x = lu(s, l);
+    expect(place(s, x.reste, x.revoir)).toMatchObject({ reussies: 3, aRevoir: 1 });
+    expect(tourSuivant(s, x.revoir, { maintenant: 1, ms: 0 }).file).toEqual(['c2']);
+  });
+  it('dernière carte réussie alors que la seule ratée a été supprimée : la séance est finie', () => {
+    const l = cinq.filter((c) => c.id !== 'c1');
+    const s = seance({ file: ['c5'], revoir: ['c1'], faits: 4, vus: 4 });
+    expect(apresReponse(s, lu(s, l), 4, { maintenant: 7, jour: J, ms: 0 })).toMatchObject({ fin: 7, revoir: [] });
+  });
+  it('commencer un tour ne touche ni au jour ni à l\'heure de la dernière réponse : reprise un autre jour, elle compte pour ce jour-là', () => {
+    const s = seance({ file: [], revoir: ['c1'], faits: 5, vus: 5, dernier: Date.parse('2027-01-12T18:00:00Z') });
+    const t2 = tourSuivant(s, ['c1'], { maintenant: Date.parse('2027-01-13T18:00:00Z'), ms: 0 });
+    expect(jourDeSeance(t2, Date.parse('2027-01-13T18:00:05Z'))).toBe(J + 1);
   });
   it('carte supprimée, refaite ou cachée par le niveau de détail : elle sort, le total baisse', () => {
     const l = cinq.map((c) => (c.id === 'c1' ? { ...c, etat: 'archivee' as const } : c.id === 'c3' ? { ...c, detail: 3 as const } : c)).filter((c) => c.id !== 'c4');
-    const s = seance({ faits: 2, file: ['c1', 'c2', 'c3', 'c4', 'c5'] });
+    const s = seance({ faits: 2, vus: 2, file: ['c1', 'c2', 'c3', 'c4', 'c5'] });
     const r = restantes(s, etat(l), parId(l));
     expect(r).toEqual(['c2', 'c5']);
-    expect(place(s, r)).toMatchObject({ total: 4, numero: 3 });
+    expect(place(s, r, [])).toMatchObject({ total: 4, numero: 3 });
   });
-  it('paquet d\'une matière : une carte revue ailleurs le même jour en sort, sauf si elle doit y revenir', () => {
-    const s = seance({ g: 'matiere', c: null, file: ['c1', 'c2', 'c3'], revoir: ['c2'] });
-    expect(restantes(s, etat(cinq, { c1: [[J, 3, 4]], c2: [[J, 1, 1]], c3: [[J - 3, 3, 4]] }), parId(cinq))).toEqual(['c2', 'c3']);
-    expect(restantes({ ...s, g: 'chapitre', c: 1 }, etat(cinq, { c1: [[J, 3, 4]] }), parId(cinq))).toEqual(['c1', 'c2', 'c3']);
+  it('paquet d\'une matière : une carte revue ailleurs le même jour en sort au tour 1 ; aux tours suivants, toutes ont été vues aujourd\'hui et restent', () => {
+    const s = seance({ g: 'matiere', c: null, file: ['c1', 'c3'], revoir: ['c2'] });
+    const e = etat(cinq, { c1: [[J, 3, 4]], c2: [[J, 1, 1]], c3: [[J - 3, 3, 4]] });
+    expect([restantes(s, e, parId(cinq)), aRefaire(s, e, parId(cinq))]).toEqual([['c3'], ['c2']]);
+    expect(restantes({ ...s, tour: 2, file: ['c1', 'c2'] }, e, parId(cinq))).toEqual(['c1', 'c2']);
+    expect(restantes({ ...s, g: 'chapitre', c: 1 }, e, parId(cinq))).toEqual(['c1', 'c3']);
+  });
+});
+
+// Version publiée le 23/12/2026 (809c3c9) : pas de tour, et une carte notée 1 restait dans la file, 3 cartes plus loin.
+describe('séance commencée avec la version d\'avant les tours', () => {
+  const ancienne = (plus: Partial<Seance>): Seance => { const { tour: _t, vus: _v, ...s } = seance({ debut: Date.parse('2027-01-12T17:00:00Z'), ...plus }); return s as Seance; };
+  it('les réponses restent comptées ; ratées et « Partiellement » attendent la fin du tour 1', () => {
+    const s = ancienne({ file: ['c4', 'c1', 'c5'], revoir: ['c1'], faits: 3, niv: [1, 1, 1, 0] });
+    const e = etat(cinq, { c1: [[J, 1, 1]], c2: [[J, 2, 2]], c3: [[J, 3, 4]] });
+    const m = moderne(s, e);
+    expect(m).toEqual({ ...s, file: ['c4', 'c5'], revoir: ['c1', 'c2'], tour: 1, vus: 3 });
+    expect(moderne(m, e)).toBe(m);
+    expect(place(m, m.file, m.revoir)).toEqual({ tour: 1, faits: 3, total: 5, numero: 4, reussies: 1, aRevoir: 2 });
+  });
+  it('il ne restait que des ratées : elle s\'ouvre sur la fin du tour 1', () => {
+    expect(moderne(ancienne({ file: ['c1'], revoir: ['c1'], faits: 5, niv: [1, 0, 4, 0] }), etat(cinq, { c1: [[J, 1, 1]] }))).toMatchObject({ file: [], revoir: ['c1'], tour: 1, vus: 5 });
+  });
+  it('« Partiellement » d\'un autre jour, d\'une autre partie ou jamais donné dans cette séance : pas repris', () => {
+    const l = [...cinq, carteDe('d1', { partie: 2 })];
+    const e = etat(l, { c1: [[J - 1, 2, 2]], c2: [[J, 2, 2]], d1: [[J, 2, 2]] });
+    expect(moderne(ancienne({ p: 1, file: ['c3'], faits: 2, niv: [0, 1, 1, 0] }), e).revoir).toEqual(['c2']);
+    expect(moderne(ancienne({ file: ['c3'], faits: 2, niv: [0, 0, 2, 0] }), e).revoir).toEqual([]);
+  });
+  it('déjà terminée : son bilan ne change pas, le nombre de tours reste inconnu', () => {
+    const s = moderne(ancienne({ file: [], faits: 5, niv: [1, 0, 3, 1], fin: 9 }), etat(cinq));
+    expect(s).toMatchObject({ fin: 9, faits: 5, niv: [1, 0, 3, 1], file: [], revoir: [] });
+    expect(nbTours(s)).toBe(0);
   });
 });
 
@@ -184,10 +245,16 @@ describe('J éclair (section 9.7)', () => {
     expect(eclairDuJour(etat(cartes, faibles, { vacances: [[J - 1, J]] }), J + 1)).toMatchObject({ etat: 'pret' });
   });
   it('20 minutes : la séance s\'arrête à la fin de la carte en cours et garde les cartes pas vues', () => {
-    const s = seance({ g: 'eclair', c: null, ms: ECLAIR_MS - 5000, file: ['c1', 'c2', 'c3', 'c4'], revoir: ['c3'], faits: 7 });
-    expect(apresReponse(s, s.file, 3, { maintenant: 9, jour: J, ms: ECLAIR_MS - 1 }).fin).toBeNull();
-    expect(apresReponse(s, s.file, 1, { maintenant: 9, jour: J, ms: ECLAIR_MS + 1 })).toMatchObject({ fin: 9, file: ['c2', 'c4'], revoir: [], faits: 8 }); // c1 et c3 : déjà vues
-    expect(apresReponse(seance({ ms: ECLAIR_MS }), ['c1', 'c2'], 3, { maintenant: 9, jour: J, ms: ECLAIR_MS * 2 }).fin).toBeNull(); // seulement le J éclair
+    const s = seance({ g: 'eclair', c: null, ms: ECLAIR_MS - 5000, file: ['c1', 'c2', 'c4'], revoir: ['c3'], faits: 7, vus: 7 });
+    const lu = { reste: s.file, revoir: s.revoir };
+    expect(apresReponse(s, lu, 3, { maintenant: 9, jour: J, ms: ECLAIR_MS - 1 }).fin).toBeNull();
+    expect(apresReponse(s, lu, 1, { maintenant: 9, jour: J, ms: ECLAIR_MS + 1 })).toMatchObject({ fin: 9, file: ['c2', 'c4'], revoir: [], faits: 8 }); // c1 et c3 : déjà vues
+    expect(apresReponse(seance({ ms: ECLAIR_MS }), { reste: ['c1', 'c2'], revoir: [] }, 3, { maintenant: 9, jour: J, ms: ECLAIR_MS * 2 }).fin).toBeNull(); // seulement le J éclair
+    // Au milieu du tour 2 : il s'arrête aussi, et ces cartes ne sont pas des « non vues ». Le temps passé sur l'écran de fin de tour compte.
+    const t2 = seance({ g: 'eclair', c: null, tour: 2, file: ['c1', 'c2'], faits: 7, vus: 1 });
+    expect(apresReponse(t2, { reste: t2.file, revoir: [] }, 1, { maintenant: 9, jour: J, ms: ECLAIR_MS })).toMatchObject({ fin: 9, file: [], revoir: [], tour: 2 });
+    expect(tourSuivant({ ...t2, file: [], revoir: ['c1'] }, ['c1'], { maintenant: 9, ms: ECLAIR_MS })).toMatchObject({ fin: 9, file: [], revoir: [], ms: ECLAIR_MS });
+    expect(tourSuivant({ ...t2, g: 'chapitre', c: 1, file: [], revoir: ['c1'] }, ['c1'], { maintenant: 9, ms: ECLAIR_MS })).toMatchObject({ fin: null, tour: 3 });
     expect(terminee(seance(), ['c1'], 5)).toMatchObject({ file: [], fin: 5 });
   });
 });

@@ -11,10 +11,12 @@ export interface Seance extends Cible {
   jour: number; // jour de révision pour lequel les réponses comptent
   debut: number;
   dernier: number; // heure de la dernière réponse
-  file: string[]; // cartes qui restent, dans l'ordre ; J éclair terminé : les cartes pas vues, qui passent en tête du suivant
-  revoir: string[]; // cartes notées 1, déjà comptées dans `faits`, qui reviennent dans cette séance
-  faits: number;
-  niv: [number, number, number, number]; // première réponse de chaque carte, par niveau
+  file: string[]; // cartes qui restent dans ce tour, dans l'ordre ; J éclair terminé : les cartes pas vues, qui passent en tête du suivant
+  revoir: string[]; // cartes notées 1 ou 2 dans ce tour : elles attendent le suivant
+  faits: number; // cartes vues au moins une fois (tour 1)
+  tour: number; // tour en cours, à partir de 1 ; `tour` et `vus` manquent dans une séance d'avant le 23/12/2026 : voir `moderne`
+  vus: number; // réponses données dans ce tour
+  niv: [number, number, number, number]; // notes du tour 1, par niveau
   ms: number; // temps actif
   fin: number | null;
   ab?: true; // J éclair commencé un autre soir et jamais terminé : la même matière revient
@@ -37,35 +39,53 @@ export interface Etat {
   vacances: Plage[];
 }
 
-// ---- place dans la séance ------------------------------------------------------------------------------------------------------
-const RETOUR_DANS = 3; // une carte notée 1 revient environ 3 cartes plus tard
+// ---- les tours, et la place dans la séance ----------------------------------------------------------------------------------------
+// Tour 1 : toutes les cartes. Une carte notée 1 ou 2 attend le tour suivant, et ainsi de suite jusqu'à ce que toutes soient réussies (décision du
+// 23/12/2026). Fin d'un tour : `file` est vide, `revoir` non, et rien ne bouge avant « Refaire les … cartes ».
 export const ECLAIR_MS = 20 * 60_000;
-// Cartes qui restent vraiment : une carte supprimée, refaite ou cachée sort de la séance ; dans le paquet d'une matière, une carte déjà revue
-// ailleurs le même jour aussi.
-export function restantes(s: Seance, e: Pick<Etat, 'suivis' | 'visible'>, parId: ReadonlyMap<string, Carte>): string[] {
-  return s.file.filter((id) => {
-    const c = parId.get(id);
-    return !!c && e.visible(c) && (s.g !== 'matiere' || s.revoir.includes(id) || (e.suivis.get(id)?.at(-1)?.[0] ?? -Infinity) < s.jour);
-  });
+type Lecture = Pick<Etat, 'suivis' | 'visible'>;
+// Cartes qui restent vraiment dans le tour : une carte supprimée, refaite ou cachée sort de la séance ; dans le paquet d'une matière, une carte
+// déjà revue ailleurs le même jour aussi (au tour 1 : ensuite, toutes ont été vues aujourd'hui).
+export const restantes = (s: Seance, e: Lecture, parId: ReadonlyMap<string, Carte>): string[] => s.file.filter((id) => {
+  const c = parId.get(id);
+  return !!c && e.visible(c) && (s.g !== 'matiere' || s.tour > 1 || (e.suivis.get(id)?.at(-1)?.[0] ?? -Infinity) < s.jour);
+});
+export const aRefaire = (s: Seance, e: Pick<Etat, 'visible'>, parId: ReadonlyMap<string, Carte>): string[] => s.revoir.filter((id) => { const c = parId.get(id); return !!c && e.visible(c); });
+export interface Place { tour: number; faits: number; total: number; numero: number; reussies: number; aRevoir: number } // tout, dans ce tour
+export function place(s: Seance, reste: string[], revoir: string[]): Place {
+  const total = s.vus + reste.length;
+  return { tour: s.tour, faits: s.vus, total, numero: Math.min(total, s.vus + (reste.length ? 1 : 0)), reussies: Math.max(0, s.vus - s.revoir.length), aRevoir: revoir.length };
 }
-export interface Place { faits: number; total: number; numero: number; aRevoir: number }
-export function place(s: Seance, reste: string[]): Place {
-  const aRevoir = reste.filter((id) => s.revoir.includes(id)).length;
-  const total = s.faits + reste.length - aRevoir;
-  return { faits: s.faits, total, numero: Math.min(total, s.faits + (reste[0] && !s.revoir.includes(reste[0]) ? 1 : 0)), aRevoir };
-}
-export function apresReponse(s: Seance, reste: string[], niveau: Maitrise, x: { maintenant: number; jour: number; ms: number }): Seance {
+// `reste` et `revoir` : les cartes encore là (`restantes`, `aRefaire`).
+export function apresReponse(s: Seance, { reste, revoir }: { reste: string[]; revoir: string[] }, niveau: Maitrise, x: { maintenant: number; jour: number; ms: number }): Seance {
   const [carte, ...suite] = reste as [string, ...string[]];
-  const premiere = !s.revoir.includes(carte);
   const niv: Seance['niv'] = [...s.niv];
-  if (premiere) niv[niveau - 1]!++;
-  if (niveau === 1) suite.splice(RETOUR_DANS, 0, carte);
-  const revoir = [...s.revoir.filter((id) => id !== carte && suite.includes(id)), ...(niveau === 1 ? [carte] : [])];
-  const n: Seance = { ...s, jour: x.jour, dernier: x.maintenant, ms: x.ms, file: suite, revoir, faits: s.faits + (premiere ? 1 : 0), niv };
-  return !suite.length || (s.g === 'eclair' && x.ms >= ECLAIR_MS) ? terminee(n, suite, x.maintenant) : n;
+  if (s.tour === 1) niv[niveau - 1]!++;
+  const ratee = niveau <= 2;
+  const n: Seance = { ...s, jour: x.jour, dernier: x.maintenant, ms: x.ms, file: suite, revoir: ratee ? [...s.revoir, carte] : s.revoir, faits: s.faits + (s.tour === 1 ? 1 : 0), vus: s.vus + 1, niv };
+  return (!suite.length && !ratee && !revoir.length) || (s.g === 'eclair' && x.ms >= ECLAIR_MS) ? terminee(n, suite, x.maintenant) : n;
 }
-// Ligne gardée d'une séance terminée ; un J éclair garde les cartes jamais vues, pour le suivant.
-export const terminee = (s: Seance, reste: string[], fin: number): Seance => ({ ...s, fin, file: s.g === 'eclair' ? reste.filter((id) => !s.revoir.includes(id)) : [], revoir: [] });
+// « Refaire les … cartes ». `dernier` reste l'heure de la dernière réponse : c'est elle qui dit pour quel jour comptent les suivantes.
+export function tourSuivant(s: Seance, revoir: string[], x: { maintenant: number; ms: number }): Seance {
+  const n: Seance = { ...s, ms: x.ms };
+  return s.g === 'eclair' && x.ms >= ECLAIR_MS ? terminee(n, [], x.maintenant) : { ...n, file: revoir, revoir: [], tour: s.tour + 1, vus: 0 };
+}
+// Ligne gardée d'une séance terminée ; un J éclair garde les cartes jamais vues, pour le suivant (au-delà du tour 1, toutes l'ont été).
+export const terminee = (s: Seance, reste: string[], fin: number): Seance => ({ ...s, fin, file: s.g === 'eclair' && s.tour === 1 ? reste : [], revoir: [] });
+// Tours où j'ai répondu au moins une fois ; 0 : séance terminée avant les tours, on ne sait pas.
+export const nbTours = (s: Seance): number => (s.vus ? s.tour : Math.max(0, s.tour - 1));
+// Séance écrite par la version d'avant les tours (23/12/2026) : une carte notée 1 y restait dans la file. Les réponses données restent comptées ;
+// les ratées passent à la fin du tour 1, avec les « Partiellement », que la séance ne nommait pas : retrouvées dans leur historique.
+export function moderne(s: Seance, e: Etat): Seance {
+  if (typeof s.tour === 'number') return s;
+  if (s.fin !== null) return { ...s, tour: 0, vus: 0 };
+  const debut = jourRevision(s.debut);
+  const partielles = s.niv[1] ? dansLOrdre(e, e.cartes.filter((c) => {
+    const der = e.suivis.get(c.id)?.at(-1);
+    return der?.[1] === 2 && der[0] >= debut && c.matiere === s.m && (s.c === null || c.chapitre === s.c) && (s.p === null || c.partie === s.p) && e.visible(c) && !s.file.includes(c.id);
+  })) : [];
+  return { ...s, file: s.file.filter((id) => !s.revoir.includes(id)), revoir: [...s.revoir, ...partielles.map((c) => c.id)], tour: 1, vus: s.faits };
+}
 
 // ---- contenu des séances ---------------------------------------------------------------------------------------------------------
 const jamaisVue = (e: Etat, c: Carte): boolean => !e.suivis.get(c.id)?.length;

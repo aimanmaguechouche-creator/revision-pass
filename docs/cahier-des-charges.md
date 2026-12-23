@@ -1170,14 +1170,14 @@ Je n'ai pas accès aux corrigés des Séances SupMédical. Le site les génère,
 
 | Niveau | Retour de la carte |
 |---|---|
-| 1 | dans la même séance, puis le lendemain |
-| 2 | 2 jours |
+| 1 | au tour suivant de la séance, puis le lendemain |
+| 2 | au tour suivant de la séance, puis dans 2 jours |
 | 3 | 4 jours au moins (voir le calcul) |
 | 4 | 7 jours au moins (voir le calcul) |
 
 - Calcul de l'intervalle suivant, selon le niveau donné :
-  - **Niveau 1** : la carte revient dans la même séance (environ 3 cartes plus tard), puis **1 jour**, même si je la réussis à ce second passage ;
-  - **Niveau 2** : **2 jours** ;
+  - **Niveau 1** : la carte revient au **tour suivant** de la séance (section 9.5), puis **1 jour**, même si je la réussis à un tour suivant ;
+  - **Niveau 2** : au tour suivant aussi, puis **2 jours**, même si je la réussis ensuite ;
   - **Niveau 3** : le plus grand de **4 jours** et de **l'intervalle précédent × 2** ;
   - **Niveau 4** : le plus grand de **7 jours** et de **l'intervalle précédent × 2,5**.
 - Intervalles arrondis au jour le plus proche (7 × 2,5 = 17,5, donc 18 jours). **Plafond de 30 jours.** Une nouvelle carte part d'un intervalle précédent de 0.
@@ -1185,7 +1185,7 @@ Je n'ai pas accès aux corrigés des Séances SupMédical. Le site les génère,
 - **Règles de calcul** (décisions du 23/12/2026) :
   - **Jour de révision** : il change à **4 h du matin, heure de Paris**. Une séance compte en entier pour le jour où elle a commencé. Reprise après une vraie pause (2 h ou plus) un autre jour, ses réponses comptent pour le jour de la reprise. Les dates se comptent en **jours du calendrier**, jamais en tranches de 24 h (changement d'heure du 28 mars).
   - **Carte révisée avant sa date** : « l'intervalle précédent » est le nombre de jours **vraiment écoulés** depuis la dernière réponse, pas celui qui était prévu. Un chapitre refait trois jours de suite et noté « Tout à fait maîtrisé » reste à 7 jours. Les jours de vacances ne comptent pas (section 10.5 bis). **Réussie en avance (niveaux 3 et 4), elle ne revient jamais plus tôt que prévu** : son retour est le plus tardif entre le nouveau calcul et la date déjà prévue. Exemple : notée 4 le 1er février avec un intervalle de 30 jours, elle est prévue le 3 mars ; revue le 4 février et notée 3 ou 4, elle revient toujours le 3 mars. Notée 1 ou 2, elle revient dans 1 ou 2 jours. Les quatre boutons annoncent cette date.
-  - **Carte vue plusieurs fois le même jour** : la **moins bonne** note du jour compte, et la date prévue à comparer est celle d'**avant cette journée**.
+  - **Carte vue plusieurs fois le même jour**, dans plusieurs tours ou plusieurs séances : la **moins bonne** note du jour compte, et la date prévue à comparer est celle d'**avant cette journée**.
   - **Carte jamais vue** : elle entre dans le paquet du jour seulement si sa **partie** du chapitre est **commencée** (une de ses cartes déjà notée). Avant, elle est comptée à part (« 32 nouvelles »). Une séance sur tout le chapitre arrêtée avant la partie 2 ne commence pas la partie 2. Chapitre refait : une partie commencée le reste, une partie pas commencée ne le devient pas.
 - **Historique** : une ligne par carte (un jour, un niveau et un intervalle par jour où elle a été vue), jamais une ligne par réponse, pour que le fichier « progression » reste sous 2 Mo. La date de retour n'est pas enregistrée : elle se recalcule.
 
@@ -1200,8 +1200,16 @@ Je n'ai pas accès aux corrigés des Séances SupMédical. Le site les génère,
 - **« Gérer les cartes »** (la liste d'un chapitre, avec « Modifier » et « Supprimer ») reste très discret : un petit lien tout en bas de l'onglet, où je choisis ensuite le chapitre, et un petit lien dans la page du chapitre. Aucun appui sur un chapitre n'ouvre cette liste.
 - **Retour** : quitter ou terminer une séance ramène là d'où je l'ai lancée, l'onglet Flashcards ou la page du chapitre, même si l'app a été fermée entre-temps.
 - **Cartes « Douteuses » ou « À vérifier »** : je les vérifie pendant la première séance, où elles passent en tête avec leur mention. Une fois la réponse affichée : **« Carte correcte »** (la mention s'en va, rien d'autre ne change), « Modifier » et « Supprimer ». Une carte validée ainsi compte comme tranchée par moi : « Refaire les flashcards » la garde.
+- **Les tours** (décision du 23/12/2026, remplace le retour « environ 3 cartes plus tard ») : une séance ne s'arrête que lorsque **toutes les cartes sont réussies**. Même règle pour un chapitre, une partie, le paquet par matière et le J éclair :
+  1. **tour 1** : toutes les cartes. Une carte notée « Pas du tout » ou « Partiellement » attend le tour suivant ;
+  2. **fin d'un tour** : un écran dit « 40 réussies, 10 à revoir », avec un gros bouton « Refaire les 10 cartes » et un bouton « Terminer » ;
+  3. **tour suivant** : seulement les cartes dont la **dernière** note est « Pas du tout » ou « Partiellement », et ainsi de suite jusqu'à ce que toutes soient « Maîtrisé » ou « Tout à fait » ;
+  4. pendant un tour : « Tour 2 · 3 sur 10 » ;
+  5. **bilan final** : les notes du premier tour, le nombre de cartes réussies du premier coup et le nombre de tours ;
+  6. les tours ne changent **aucune date** : la moins bonne note du jour compte (section 9.4). Les boutons annoncent la vraie date, et une phrase dit pourquoi quand la carte a déjà été notée ce jour-là ;
+  7. app fermée au milieu d'un tour ou sur l'écran de fin de tour : je reprends au même endroit, aussi hors ligne. « Terminer » garde toutes les notes déjà données. « Annuler la dernière réponse » marche aussi à la fin d'un tour et sur la première carte du suivant.
 - **Déroulement** (étape 10, décisions du 23/12/2026) :
-  - page du chapitre : dès que les cartes sont prêtes, **« Réviser les flashcards »** est le bouton principal. Séance en cours : « Reprendre la séance (12 sur 34) ». Chapitre en plusieurs parties : je peux n'en réviser qu'**une**. Séance sur tout le chapitre : les cartes jamais vues passent une partie après l'autre, chacune avec ses douteuses et ses formules en tête, puis viennent les cartes déjà vues ;
+  - page du chapitre : dès que les cartes sont prêtes, **« Réviser les flashcards »** est le bouton principal. Séance en cours : « Reprendre la séance (12 sur 34) », « (tour 2, 3 sur 10) » ou « (10 cartes à refaire) ». Chapitre en plusieurs parties : je peux n'en réviser qu'**une**. Séance sur tout le chapitre : les cartes jamais vues passent une partie après l'autre, chacune avec ses douteuses et ses formules en tête, puis viennent les cartes déjà vues ;
   - les quatre niveaux affichent le **prochain retour**, avec les couleurs de la maquette. Seule animation : la carte qui se retourne. Pas de raccourci clavier ;
   - chaque réponse est enregistrée **aussitôt** sur l'iPad, en un seul bloc avec la place dans la séance : app fermée, je reprends sur la même carte. Le second appui d'un double appui est ignoré ;
   - envoi sur le Drive : **une fois par minute au plus** pendant une séance, et tout de suite à la fin ou si je quitte l'app. Hors ligne, tout marche et l'envoi attend le réseau ;
@@ -1222,7 +1230,7 @@ Je n'ai pas accès aux corrigés des Séances SupMédical. Le site les génère,
 - Contenu, pour la matière du jour, **depuis son dernier J éclair** (14 jours au plus ; pour son premier J éclair, les 14 derniers jours) :
   1. flashcards de **maîtrise 1 et 2** vues sur cette période, étoilées en premier (environ 15 min) ;
   2. **relecture du carnet** : entrées de la matière ajoutées sur cette période, carnet d'erreurs et carnet de révision (environ 5 min).
-- Chronomètre : la séance s'arrête à la fin de la carte en cours. Les cartes non vues passent en tête du J éclair suivant. Tant que le carnet n'existe pas (étape 11), les 20 minutes sont pour les cartes.
+- Chronomètre : la séance s'arrête à la fin de la carte en cours, même au milieu d'un tour (section 9.5). Les cartes non vues passent en tête du J éclair suivant ; celles d'un deuxième tour ont déjà été vues. Tant que le carnet n'existe pas (étape 11), les 20 minutes sont pour les cartes.
 - **Tour** (décision du 23/12/2026) : un soir manqué, ou commencé sans être terminé, ne perd pas le tour : la même matière revient le lendemain. Une matière sans rien à revoir est sautée. Les jours de vacances ne comptent pas dans les 14 jours.
 - Une carte revue dans le J éclair ne réapparaît pas le même jour dans le paquet par matière.
 - La veille d'une **colle** du tutorat, le J éclair porte sur les **chapitres de la colle** (section 10.6) et inclut leur carnet.

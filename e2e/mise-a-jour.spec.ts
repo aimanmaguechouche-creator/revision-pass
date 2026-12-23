@@ -5,6 +5,7 @@ import { extname, join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { creerPdf } from '../tests/aides/pdf';
 import { fichier } from '../tests/aides/fiches';
+import { carteDe } from '../tests/aides/cartes';
 
 // Audit complémentaire, n° 2 : une vraie mise à jour (service worker et caches du navigateur, bandeau touché), puis un vrai hors ligne
 // (serveur éteint) : une fiche déjà gardée dans l'iPad doit toujours s'ouvrir. PDF fictif, aucun contenu de cours.
@@ -109,6 +110,55 @@ test('après une vraie mise à jour, une fiche gardée s\'ouvre toujours hors co
     // 3. Vrai hors ligne.
     eteindre(s);
     await laFicheSOuvre(page, s);
+  } finally {
+    s.serveur.closeAllConnections();
+    s.serveur.close();
+  }
+});
+
+// Étape 10 : app fermée puis rouverte en mode avion (serveur éteint), au milieu d'un tour puis sur l'écran de fin de tour. Cartes fictives.
+test('flashcards en mode avion : la séance se reprend au même endroit, au milieu d\'un tour comme à la fin', async ({ page }) => {
+  test.setTimeout(60_000);
+  const s = await publier();
+  try {
+    await page.goto(s.url);
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await page.evaluate((cartes) => new Promise<void>((ok, ko) => {
+      const o = indexedDB.open('revision-pass-preview');
+      o.onerror = () => ko(o.error);
+      o.onsuccess = () => {
+        const t = o.result.transaction('flashcards', 'readwrite');
+        for (const c of cartes) t.objectStore('flashcards').put(c);
+        t.oncomplete = () => { o.result.close(); ok(); };
+        t.onerror = () => ko(t.error);
+      };
+    }), [1, 2, 3].map((n) => carteDe(`c${n}`)) as unknown as Record<string, unknown>[]);
+    eteindre(s);
+    const rouvrir = async (): Promise<void> => { await page.goto('about:blank'); await page.goto(`${s.url}#/flashcards/bca/1/seance/onglet`); };
+    const place = page.locator('[data-place]');
+    const repondre = async (niveau: number): Promise<void> => {
+      await page.waitForTimeout(420);
+      await page.locator('[data-voir-reponse]').click();
+      await page.waitForTimeout(420);
+      await page.locator(`[data-niveau="${niveau}"]`).click();
+      await expect(page.locator('[data-niveau]')).toHaveCount(0);
+    };
+    await rouvrir();
+    await page.locator('[data-commencer]').click();
+    await repondre(1);
+    await rouvrir();
+    await expect(place).toHaveText('Tour 1 · 2 sur 3');
+    await repondre(4);
+    await repondre(2);
+    await rouvrir();
+    await expect(page.locator('[data-reussies]')).toHaveText('1 réussie, 2 à revoir');
+    await page.waitForTimeout(420);
+    await page.locator('[data-tour-suivant]').click();
+    await repondre(3);
+    await rouvrir();
+    await expect(place).toHaveText('Tour 2 · 2 sur 2');
+    await repondre(3);
+    await expect(page.locator('[data-tours]')).toHaveText('1 réussie du premier coup · 2 tours');
   } finally {
     s.serveur.closeAllConnections();
     s.serveur.close();

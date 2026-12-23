@@ -5,7 +5,7 @@ import type { Carte, Paquet } from '../domain/flashcards';
 import type { IdMatiere } from '../domain/matieres';
 import { jourRevision, noter, vacancesLe, type Entree, type Intervalles, type Maitrise, type Plage, type Regles, type Suivi } from '../domain/revision';
 import {
-  apresReponse, clePartie, duChapitre, eclairDuJour, jourDeSeance, memeCible, paquetMatiere, partiesCommencees, place, restantes, terminee,
+  apresReponse, aRefaire, clePartie, duChapitre, eclairDuJour, jourDeSeance, memeCible, moderne, paquetMatiere, partiesCommencees, place, restantes, terminee, tourSuivant,
   type Cible, type Derniere, type Etat, type EtatEclair, type PaquetMatiere, type Place, type Seance,
 } from '../domain/seance';
 import { ErreurBase, type Op } from './base';
@@ -25,12 +25,13 @@ export interface DepsRevision {
   notifier: () => void;
 }
 const lisible = (l: Record<string, unknown>): boolean => Array.isArray(l.h) && (l.h as unknown[]).every((e) => Array.isArray(e) && e.length >= 3 && e.every((x) => typeof x === 'number'));
-export interface EnCours { seance: Seance; reste: string[]; place: Place; jour: number }
+// `reste` : cartes encore à voir dans ce tour ; `revoir` : celles du tour suivant. `reste` vide et pas `revoir` : fin d'un tour.
+export interface EnCours { seance: Seance; reste: string[]; revoir: string[]; place: Place; jour: number }
 export const CHANGE_AILLEURS = 'Tes données ont changé entre-temps : cette action n\'a pas été enregistrée. Vérifie la carte, puis recommence.';
 
 export class Revision {
   private suivis = new Map<string, Suivi>();
-  private seances = new Map<string, Seance>();
+  private seances = new Map<string, Seance>(); // telles que dans la base, parfois écrites par une version d'avant : à lire par `seance`
   derniere: Derniere | null = null;
   charge = false;
   version = 0; // augmente à chaque changement : les écrans savent qu'il faut se redessiner
@@ -55,11 +56,11 @@ export class Revision {
   commencee = (m: IdMatiere, c: number, p: number): boolean => partiesCommencees(this.etat()).has(clePartie(m, c, p));
   regles = (): Regles => ({ intervalles: this.d.intervalles(), vacances: this.d.vacances() });
   aujourdhui = (): number => jourRevision(this.d.horloge());
-  seance = (id: string): Seance | undefined => this.seances.get(id);
+  seance = (id: string): Seance | undefined => { const s = this.seances.get(id); return s && (typeof s.tour === 'number' ? s : moderne(s, this.etat())); };
   private reste(s: Seance): string[] {
     return restantes(s, { suivis: { get: (id: string) => this.suivis.get(id)?.h } as Etat['suivis'], visible: this.d.visible }, this.d.cartes());
   }
-  // Séance commencée, à reprendre à la même carte. Un paquet par matière ou un J éclair ne se reprend que le même jour : il change chaque jour.
+  // Séance commencée, à reprendre à la même carte ou à la fin du même tour. Un paquet par matière ou un J éclair ne se reprend que le même jour : il change chaque jour.
   enCours(cible: Cible): EnCours | null {
     for (const s of this.seances.values()) {
       if (s.fin !== null || !memeCible(s, cible)) continue;
@@ -73,12 +74,13 @@ export class Revision {
     return [...this.seances.values()].filter((s) => s.fin === null && s.g !== 'eclair').map((s) => this.voir(s.id)!).filter((x) => !this.perimee(x)).sort((a, b) => b.seance.dernier - a.seance.dernier);
   }
   voir(id: string): EnCours | null {
-    const seance = this.seances.get(id);
+    const seance = this.seance(id);
     if (!seance) return null;
     const reste = this.reste(seance);
-    return { seance, reste, place: place(seance, reste), jour: jourDeSeance(seance, this.d.horloge()) };
+    const revoir = aRefaire(seance, { visible: this.d.visible }, this.d.cartes());
+    return { seance, reste, revoir, place: place(seance, reste, revoir), jour: jourDeSeance(seance, this.d.horloge()) };
   }
-  private perimee(x: EnCours): boolean { return !x.reste.length || (x.seance.g !== 'chapitre' && x.jour !== x.seance.jour); }
+  private perimee(x: EnCours): boolean { return (!x.reste.length && !x.revoir.length) || (x.seance.g !== 'chapitre' && x.jour !== x.seance.jour); }
   chapitre = (m: IdMatiere, c: number, p: number | null = null): Carte[] => duChapitre(this.etat(), m, c, p);
   matiere = (m: IdMatiere, jour = this.aujourdhui()): PaquetMatiere => paquetMatiere(this.etat(), m, jour);
   eclair(jour = this.aujourdhui()): EtatEclair | { etat: 'desactive' } | { etat: 'encours'; m: IdMatiere; vue: EnCours } {
@@ -132,11 +134,15 @@ export class Revision {
       const cartes = this.contenu(cible);
       if (!cartes.length) return null;
       const t = this.d.horloge();
-      const s: Seance = { id: this.d.nouvelId(), g: cible.g, m: cible.m, c: cible.c, p: cible.p, jour: jourRevision(t), debut: t, dernier: t, file: cartes.map((c) => c.id), revoir: [], faits: 0, niv: [0, 0, 0, 0], ms: 0, fin: null };
+      const s: Seance = { id: this.d.nouvelId(), g: cible.g, m: cible.m, c: cible.c, p: cible.p, jour: jourRevision(t), debut: t, dernier: t, file: cartes.map((c) => c.id), revoir: [], faits: 0, tour: 1, vus: 0, niv: [0, 0, 0, 0], ms: 0, fin: null };
       const ops: Op[] = [];
       const apres: (() => void)[] = [];
       // La même séance encore ouverte, et celles qu'on ne peut plus reprendre, se ferment. Un J éclair d'un autre soir n'est pas « terminé ».
-      for (const x of this.seances.values()) if (x.fin === null && (memeCible(x, cible) || this.perimee(this.voir(x.id)!))) apres.push(this.cloturer(x, ops, x.g === 'eclair'));
+      for (const x of this.seances.values()) {
+        if (x.fin !== null) continue;
+        const vue = this.voir(x.id)!;
+        if (memeCible(x, cible) || this.perimee(vue)) apres.push(this.cloturer(vue.seance, ops, x.g === 'eclair'));
+      }
       ops.push(this.poser(s), ...(this.derniere ? [{ store: 'seances', supprimer: 'derniere' }] : []));
       await this.ecrire(ops, () => { apres.forEach((f) => f()); this.seances.set(s.id, s); this.derniere = null; });
       return s;
@@ -150,7 +156,7 @@ export class Revision {
       if (!vue || vue.seance.fin !== null || vue.reste[0] !== carte) return null;
       const s = vue.seance;
       const suivi = this.suivis.get(carte) ?? null;
-      const n = apresReponse(s, vue.reste, niveau, { maintenant: this.d.horloge(), jour: vue.jour, ms: s.ms + ms });
+      const n = apresReponse(s, vue, niveau, { maintenant: this.d.horloge(), jour: vue.jour, ms: s.ms + ms });
       const h = noter(suivi?.h ?? [], vue.jour, niveau, this.regles());
       const nouveau: Suivi = { id: carte, h };
       const derniere: Derniere = { id: 'derniere', seance: id, carte, niveau, h: suivi?.h ?? null, avant: s };
@@ -158,6 +164,17 @@ export class Revision {
         this.inchangee(s), { store: 'niveaux-cartes', id: carte, attendu: suivi as unknown as Record<string, unknown> | null },
         { store: 'niveaux-cartes', put: nouveau as unknown as Record<string, unknown> }, this.poser(n), { store: 'seances', put: derniere as unknown as Record<string, unknown> },
       ], () => { this.suivis.set(carte, nouveau); this.seances.set(id, n); this.derniere = derniere; });
+      return n;
+    });
+  }
+  // « Refaire les … cartes », à la fin d'un tour. `tour` : celui affiché ; un second appui, ou un écran dépassé, ne change rien. La dernière
+  // réponse reste annulable : elle ramène à la fin du tour d'avant.
+  refaire(id: string, tour: number, ms = 0): Promise<Seance | null> {
+    return this.seule(async () => {
+      const vue = this.voir(id);
+      if (!vue || vue.seance.fin !== null || vue.seance.tour !== tour || vue.reste.length || !vue.revoir.length) return null;
+      const n = tourSuivant(vue.seance, vue.revoir, { maintenant: this.d.horloge(), ms: vue.seance.ms + ms });
+      await this.ecrire([this.inchangee(vue.seance), this.poser(n)], () => void this.seances.set(id, n));
       return n;
     });
   }
@@ -188,7 +205,7 @@ export class Revision {
   // « Terminer » : la séance ne se reprend plus. Sans aucune réponse, elle ne laisse aucune trace.
   terminer(id: string, ms = 0): Promise<Seance | null> {
     return this.seule(async () => {
-      const s = this.seances.get(id);
+      const s = this.seance(id);
       if (!s || s.fin !== null) return null;
       const ops: Op[] = [this.inchangee(s)];
       const n: Seance | null = s.faits ? { ...terminee(s, this.reste(s), this.d.horloge()), ms: s.ms + ms } : null;
