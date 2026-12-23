@@ -14,6 +14,8 @@ class Monde {
   httpCache = new Map<string, string>(); // copies gardées par le navigateur (max-age=600)
   caches = new Map<string, Map<string, string>>(); // Cache Storage
   skipWaiting = 0;
+  demandes: string[] = []; // tout ce qui part vers le réseau
+  coupe: ((url: string) => boolean) | null = null; // réseau coupé pour ces adresses
   publier(fichiers: Record<string, string>): void {
     this.serveur = new Map(Object.entries(fichiers).map(([u, t]) => [abs(u), t]));
   }
@@ -24,12 +26,13 @@ class Monde {
 }
 
 // Charge le service worker d'une version donnée dans le monde simulé ; renvoie l'installation à lancer.
-function serviceWorker(m: Monde, build: string, essentiel: string[], mode: 'stable' | 'preview' = 'preview'): { installer: () => Promise<void>; activer: () => Promise<void> } {
+function serviceWorker(m: Monde, build: string, essentiel: string[], mode: 'stable' | 'preview' = 'preview', lecteur: string[] = []): { installer: () => Promise<void>; activer: () => Promise<void> } {
   const code = readFileSync('src/sw.template.js', 'utf8')
     .replace('__CACHE__', `pass-${mode}-${build}`)
     .replace('__PREFIXE_CACHE__', `pass-${mode}-`)
     .replace('__ESSENTIEL__', JSON.stringify(essentiel))
     .replace('__RESTE__', '[]')
+    .replace('__LECTEUR__', JSON.stringify(lecteur))
     .replace('__MODE__', mode);
   const ecouteurs: Record<string, (e: unknown) => void> = {};
   class Req { url: string; cache: string; constructor(u: string | Req, o: { cache?: string } = {}) { this.url = abs(typeof u === 'string' ? u : u.url); this.cache = o.cache ?? (typeof u === 'string' ? 'default' : u.cache); } }
@@ -37,6 +40,10 @@ function serviceWorker(m: Monde, build: string, essentiel: string[], mode: 'stab
   const fetchSimule = async (r: string | Req): Promise<Response> => {
     const req = typeof r === 'string' ? new Req(r) : r;
     const copie = req.cache === 'reload' || req.cache === 'no-store' ? undefined : m.httpCache.get(req.url);
+    if (copie === undefined) {
+      m.demandes.push(req.url);
+      if (m.coupe?.(req.url)) throw new TypeError('réseau coupé');
+    }
     const texte = copie ?? m.serveur.get(req.url);
     if (texte === undefined) return new Response('404', { status: 404 });
     if (req.cache !== 'no-store') m.httpCache.set(req.url, texte);
@@ -47,6 +54,7 @@ function serviceWorker(m: Monde, build: string, essentiel: string[], mode: 'stab
     m.caches.set(nom, c);
     return {
       match: async (r: string | Req) => (c.has(cle(r)) ? new Response(c.get(cle(r))) : undefined),
+      keys: async () => [...c.keys()].map((u) => new Req(u)),
       put: async (r: string | Req, rep: Response) => { c.set(cle(r), await rep.text()); },
       add: async (r: string | Req) => { const rep = await fetchSimule(r); if (!rep.ok) throw new TypeError('échec'); c.set(cle(r), await rep.text()); },
       addAll: async (rs: (string | Req)[]) => {
@@ -145,5 +153,103 @@ describe('service worker : mise à jour sans écran noir', () => {
     m.caches.set('pass-stable-Z', new Map([[abs('./'), page('index-absent.js')]]));
     await version(m, 'B', 'index-B.js').installer();
     expect(m.skipWaiting).toBe(0);
+  });
+});
+
+// Audit complémentaire, n° 2 : après chaque mise à jour, les fiches déjà gardées dans l'iPad ne s'ouvraient plus hors connexion, parce que
+// pdf.js (gardé à l'ouverture du premier PDF seulement) partait avec l'ancien cache.
+describe('service worker : le lecteur de PDF survit à une mise à jour', () => {
+  const L1 = ['./assets/pdf-1.js', './assets/pdf.worker.min-1.mjs'];
+  const L2 = ['./assets/pdf-2.js', './assets/pdf.worker.min-2.mjs'];
+  const POLICE = './pdfjs/standard_fonts/fictive.pfb';
+  const est = (u: string): boolean => /pdf/.test(u.slice(BASE.length));
+  const publier = (m: Monde, build: string, lecteur: string[], donnees: string[] = [POLICE]) => {
+    m.publier({ './': page(`index-${build}.js`), './index.html': page(`index-${build}.js`), [`./assets/index-${build}.js`]: `// programme ${build}`,
+      ...Object.fromEntries([...lecteur, ...donnees].map((f) => [f, `${f} servi par ${build}`])) });
+    return serviceWorker(m, build, ['./', './index.html', `./assets/index-${build}.js`], 'preview', lecteur);
+  };
+  // Une fiche a été ouverte : le service worker a gardé ces fichiers-là.
+  const ouvrirUneFiche = (m: Monde, build: string, fichiers: string[]): void => { for (const f of fichiers) m.caches.get(`pass-preview-${build}`)!.set(abs(f), m.serveur.get(abs(f))!); };
+  const garde = (m: Monde, build: string): string[] => [...m.caches.get(`pass-preview-${build}`)!.keys()].filter(est).sort();
+  const tous = (l: string[]): string[] => [...l, POLICE].map(abs).sort();
+  const versionA = async (m: Monde, fiche = true) => {
+    const a = publier(m, 'A', L1);
+    await a.installer();
+    await a.activer();
+    if (fiche) ouvrirUneFiche(m, 'A', [...L1, POLICE]);
+    m.demandes = [];
+  };
+
+  it('même pdf.js : recopié tel quel, sans rien télécharger', async () => {
+    const m = new Monde();
+    await versionA(m);
+    const b = publier(m, 'B', L1);
+    m.coupe = est; // même si le réseau tombe à ce moment-là
+    await b.installer();
+    await b.activer();
+    expect(m.demandes.filter(est)).toEqual([]);
+    expect([...m.caches.keys()]).toEqual(['pass-preview-B']);
+    expect(garde(m, 'B')).toEqual(tous(L1));
+    expect(m.caches.get('pass-preview-B')!.get(abs(POLICE))).toBe(`${POLICE} servi par A`);
+  });
+
+  it('nouveau pdf.js : les nouveaux programmes et les données déjà utilisées sont téléchargés avant la mise à jour', async () => {
+    const m = new Monde();
+    await versionA(m);
+    const b = publier(m, 'B', L2);
+    await b.installer();
+    await b.activer();
+    expect(garde(m, 'B')).toEqual(tous(L2));
+    for (const f of [...L2, POLICE]) expect(m.caches.get('pass-preview-B')!.get(abs(f))).toBe(`${f} servi par B`);
+  });
+
+  it('réseau coupé pendant ce téléchargement : mise à jour refusée, l\'ancienne version reste entière, puis elle réussit au retour du réseau', async () => {
+    const m = new Monde();
+    await versionA(m);
+    const avant = new Map(m.caches.get('pass-preview-A'));
+    const b = publier(m, 'B', L2);
+    m.coupe = (u) => u.endsWith('.mjs');
+    await expect(b.installer()).rejects.toThrow('réseau coupé');
+    expect(m.caches.get('pass-preview-A')).toEqual(avant);
+    expect(m.skipWaiting).toBe(0);
+    m.coupe = null;
+    await publier(m, 'B', L2).installer();
+    await b.activer();
+    expect(garde(m, 'B')).toEqual(tous(L2));
+  });
+
+  it('donnée qui n\'existe plus dans le nouveau pdf.js : sautée, la mise à jour se fait quand même', async () => {
+    const m = new Monde();
+    await versionA(m);
+    await publier(m, 'B', L2, []).installer();
+    expect(garde(m, 'B')).toEqual(L2.map(abs).sort());
+  });
+
+  it('aucun PDF jamais ouvert : rien de plus à télécharger', async () => {
+    const m = new Monde();
+    await versionA(m, false);
+    for (const lecteur of [L1, L2]) await publier(m, 'B', lecteur).installer();
+    expect(m.demandes.filter(est)).toEqual([]);
+    expect(garde(m, 'B')).toEqual([]);
+  });
+
+  it('premier PDF ouvert alors que la nouvelle version attend déjà : le lecteur est gardé aussi', async () => {
+    const m = new Monde();
+    await versionA(m, false);
+    const b = publier(m, 'B', L1);
+    await b.installer();
+    ouvrirUneFiche(m, 'A', [...L1, POLICE]);
+    await b.activer();
+    expect(garde(m, 'B')).toEqual(tous(L1));
+  });
+
+  it('version active cassée : la réparation s\'active même si le lecteur n\'a pas pu être téléchargé', async () => {
+    const m = new Monde();
+    await versionA(m);
+    m.caches.get('pass-preview-A')!.delete(abs('./assets/index-A.js'));
+    const b = publier(m, 'B', L2);
+    m.coupe = est;
+    await b.installer();
+    expect(m.skipWaiting).toBe(1);
   });
 });

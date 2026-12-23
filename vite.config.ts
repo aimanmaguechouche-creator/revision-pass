@@ -79,16 +79,19 @@ function pwa(): Plugin {
         .map((f) => './' + relative(dist, f).split('\\').join('/'))
         .filter((f) => !['./sw.js', './version.json'].includes(f))
         // pdf.js (code, worker et environ 210 fichiers de polices) : mis en cache à l'ouverture du premier PDF seulement, pour
-        // qu'une mise à jour du site reste rapide (le service worker garde chaque fichier lu, section 2.4).
-        .filter((f) => !f.startsWith('./pdfjs/') && !/^\.\/assets\/pdf[.-]/.test(f));
+        // qu'une mise à jour du site reste rapide (le service worker garde chaque fichier lu, section 2.4). Une mise à jour
+        // recopie ceux que l'appareil a déjà (`LECTEUR`, src/sw.template.js).
+        .filter((f) => !f.startsWith('./pdfjs/'));
+      const lecteur = tous.filter((f) => /^\.\/assets\/pdf[.-]/.test(f));
       // D'abord le minimum pour ouvrir le site, puis le reste petit à petit (section 2.4).
-      const essentiel = tous.filter((f) => /\.(m?js|css|woff2)$/.test(f) || f === './index.html' || f === './manifest.webmanifest');
-      const reste = tous.filter((f) => !essentiel.includes(f));
+      const essentiel = tous.filter((f) => (/\.(m?js|css|woff2)$/.test(f) && !lecteur.includes(f)) || f === './index.html' || f === './manifest.webmanifest');
+      const reste = tous.filter((f) => !essentiel.includes(f) && !lecteur.includes(f));
       const sw = readFileSync('src/sw.template.js', 'utf8')
         .replace('__CACHE__', `pass-${mode}-${build}`)
         .replace('__PREFIXE_CACHE__', `pass-${mode}-`)
         .replace('__ESSENTIEL__', JSON.stringify(['./', ...essentiel]))
         .replace('__RESTE__', JSON.stringify(reste))
+        .replace('__LECTEUR__', JSON.stringify(lecteur))
         .replace('__MODE__', mode);
       writeFileSync(join(dist, 'sw.js'), sw);
     },
