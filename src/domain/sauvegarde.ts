@@ -270,7 +270,7 @@ export type Decision = 'question-premiere' | 'creer' | 'proposer-restauration' |
 export function decider(e: EntreeDecision): Decision {
   if (e.revDrive === null) return e.vide && !e.premiereConfirmee ? 'question-premiere' : 'creer';
   if (e.serieIncomplete && !e.driveEstNotre) return 'attendre-serie';
-  if (e.jamaisSynchronise) return e.vide ? 'proposer-restauration' : 'conflit';
+  if (e.jamaisSynchronise) return e.vide ? 'proposer-restauration' : e.driveEstNotre ? 'rien' : 'conflit'; // le tout premier envoi de cet appareil, coupé : il reprend
   if (e.revDrive > e.revEnvoyee && !e.driveEstNotre) return e.enAttente ? 'conflit' : 'mettre-a-jour';
   return 'rien';
 }
@@ -334,7 +334,7 @@ export const nomCopieAffiche = (nom: string): string => nom.replace(/\b(\d{2})h(
 
 // Ce que contient une sauvegarde, en français correct : « 1 réglage », « 2 réglages » (0 et 1 : singulier).
 const NOMS_COMPTES: Record<string, [string, string]> = {
-  questions: ['question', 'questions'], flashcards: ['flashcard', 'flashcards'], 'images-ajoutees': ['image ajoutée', 'images ajoutées'], traits: ['trait', 'traits'],
+  questions: ['question', 'questions'], flashcards: ['flashcard', 'flashcards'], generations: ['chapitre avec flashcards', 'chapitres avec flashcards'], 'images-ajoutees': ['image ajoutée', 'images ajoutées'], traits: ['trait', 'traits'],
   lignes: ['ligne du tableau de suivi', 'lignes du tableau de suivi'], jours: ['J', 'J'], reponses: ['réponse', 'réponses'], 'niveaux-cartes': ['niveau de carte', 'niveaux de cartes'],
   reglages: ['réglage', 'réglages'], corbeille: ['élément dans la corbeille', 'éléments dans la corbeille'], inconnus: ['donnée d\'une version plus récente', 'données d\'une version plus récente'],
 };

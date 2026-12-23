@@ -5,7 +5,7 @@ import { definition, magasinsRecreables, magasinsSauvegardes, NOMS_MAGASINS } fr
 import { FORMAT_ACTUEL, type Tables } from '../domain/sauvegarde';
 import { suiviParDefaut, type SuiviSoirs } from '../domain/soir';
 
-export const VERSION_BASE = 2; // numéro de la base IndexedDB (schéma des magasins : on n'y ajoute que des magasins)
+export const VERSION_BASE = 3; // numéro de la base IndexedDB (schéma des magasins : on n'y ajoute que des magasins)
 export type CodeBase = 'lecture-seule' | 'base-trop-recente' | 'format-trop-recent' | 'place' | 'ouverture' | 'modifie';
 export class ErreurBase extends Error {
   constructor(public code: CodeBase, message: string) {
@@ -50,13 +50,14 @@ export interface Meta {
   copieVersionEnAttente: { libelle: string } | null;
   soirs: SuiviSoirs; // tâches du soir (section 6.4) : propre à l'appareil
   derniereVerification: number | null; // dernière vérification complète du Drive suivi
+  serieVue: { signature: string; depuis: number } | null; // envoi incomplet d'un autre appareil, vu sans aucun changement depuis cette heure
 }
 const nouveauCtx = (): string => crypto.randomUUID().slice(0, 8);
 export const metaParDefaut = (): Meta => ({
   revisionLocale: 0, revisionEnvoyee: 0, versionContenu: 0, versionTraits: 0, contenuEnvoye: 0, traitsEnvoyes: 0, formatDonnees: FORMAT_ACTUEL,
   ctx: nouveauCtx(), derniereVersionVue: null, premiereConfirmee: false, restaurationEnCours: null, comptesDernierDrive: null, idsDrive: {},
   derniereSauvegarde: null, dernierEnvoiTraits: 0, alertesVues: [], imagesEnvoyees: [], misDeCote: [], dernierOp: null, copieVersionEnAttente: null,
-  soirs: suiviParDefaut(), derniereVerification: null,
+  soirs: suiviParDefaut(), derniereVerification: null, serieVue: null,
 });
 
 export type Op =
@@ -96,6 +97,18 @@ export class BaseLocale {
       r.onupgradeneeded = () => {
         const db = r.result;
         for (const n of NOMS_MAGASINS) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' });
+        // Une version plus ancienne a pu lire une sauvegarde plus récente et garder ses lignes dans « inconnus » : le magasin existe
+        // maintenant, elles y reviennent (sinon ces vieilles lignes remplaceraient les vraies à l'envoi suivant).
+        const inconnus = r.transaction!.objectStore('inconnus');
+        const lus = inconnus.getAll() as IDBRequest<{ id: string; fichier?: string; nom?: string; lignes?: unknown[] }[]>;
+        lus.onsuccess = () => {
+          for (const l of lus.result) {
+            const d = l.nom ? definition(l.nom) : undefined;
+            if (!d || d.classe !== 'sauvegarde' || d.fichier !== l.fichier || !Array.isArray(l.lignes)) continue;
+            for (const x of l.lignes) r.transaction!.objectStore(l.nom!).put(x);
+            inconnus.delete(l.id);
+          }
+        };
       };
       r.onblocked = () => this.emettre('bloquee'); // une ancienne version est encore ouverte : on attend, sans rien écrire
       r.onerror = () => {
@@ -265,11 +278,19 @@ export class BaseLocale {
     });
   }
 
+  // Vider la corbeille n'est pas une perte : le nombre d'éléments attendus par le garde-fou des 20 % baisse d'autant, dans la même
+  // transaction. Pour que ce nombre reste exact, elle attend que tout soit envoyé (ce qui n'est pas parti n'y est pas compté).
   async purgerCorbeille(maintenant: number, jours = 30): Promise<number> {
     const lignes = (await this.lireTout('corbeille')).filter((c) => typeof c.date === 'number' && maintenant - (c.date as number) > jours * 86_400_000);
     if (!lignes.length) return 0;
-    await this.tx(['corbeille'], 'readwrite', async (t) => { for (const l of lignes) t.objectStore('corbeille').delete(l.id as IDBValidKey); });
-    return lignes.length;
+    return this.tx(['corbeille', 'meta'], 'readwrite', async (t) => {
+      const lire = async (cle: string): Promise<number | null> => ((await requete(t.objectStore('meta').get(cle))) as { valeur: number | null } | undefined)?.valeur ?? null;
+      const comptes = await lire('comptesDernierDrive');
+      if (comptes !== null && (await lire('revisionLocale') ?? 0) > (await lire('revisionEnvoyee') ?? 0)) return 0;
+      for (const l of lignes) t.objectStore('corbeille').delete(l.id as IDBValidKey);
+      if (comptes !== null) t.objectStore('meta').put({ id: 'comptesDernierDrive', valeur: Math.max(0, comptes - lignes.length) });
+      return lignes.length;
+    });
   }
   // Restaure un élément de la corbeille dans son magasin d'origine (une seule transaction, comptée comme une modification).
   async restaurerDeCorbeille(cle: string): Promise<boolean> {

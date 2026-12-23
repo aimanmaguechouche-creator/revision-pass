@@ -45,6 +45,7 @@ test.describe('navigation', () => {
       await expect(page.locator('.nav-onglets a[aria-current="page"]')).toHaveText(nom);
       // L'onglet Cours a son contenu depuis l'étape 5 (liste des matières) ; les autres sont encore vides.
       if (nom === 'Cours') await expect(page.locator('[data-matiere]')).toHaveCount(8);
+      else if (nom === 'Flashcards') await expect(page.locator('.vide')).toContainText('Aucune flashcard pour l\'instant');
       else await expect(page.locator('.vide')).toContainText('vide pour l\'instant');
     }
   });
@@ -152,6 +153,7 @@ test.describe('réglages', () => {
   test('« Valeurs par défaut » demande confirmation et ne touche pas aux données', async ({ page }) => {
     await page.goto('/#/reglages/flashcards');
     await page.evaluate(() => localStorage.setItem('donnee-test', 'intacte'));
+    await expect(page.locator('[data-curseur="general"]')).toBeVisible(); // rubrique chargée : le bouton, en dessous, ne bouge plus
     await page.getByRole('button', { name: 'Valeurs par défaut' }).click();
     await expect(page.getByText('Remettre les réglages de cette rubrique')).toBeVisible();
     await page.getByRole('button', { name: 'Annuler' }).click();

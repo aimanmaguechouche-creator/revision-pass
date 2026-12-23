@@ -28,6 +28,25 @@ describe('base du navigateur (IndexedDB)', () => {
     expect((await base.lireMeta()).revisionLocale).toBe(1); // « secrets » (jamais sauvegardé) ne compte pas comme une modification à envoyer
   });
 
+  it('base de l\'étape 5 (version 2) : « generations » s\'ajoute ; ses lignes gardées dans « inconnus » y reviennent, le reste ne bouge pas', async () => {
+    const idb = new IDBFactory();
+    await new Promise<void>((ok) => {
+      const r = idb.open('revision-pass', 2);
+      r.onupgradeneeded = () => { for (const n of NOMS_MAGASINS.filter((x) => x !== 'generations')) r.result.createObjectStore(n, { keyPath: 'id' }); };
+      r.onsuccess = () => {
+        const t = r.result.transaction(['flashcards', 'inconnus'], 'readwrite');
+        t.objectStore('flashcards').put({ id: 'f1', r: 'Recto' });
+        t.objectStore('inconnus').put({ id: 'contenu:generations', fichier: 'contenu', nom: 'generations', lignes: [{ id: 'bca:1', faites: [] }] });
+        t.objectStore('inconnus').put({ id: 'contenu:futur', fichier: 'contenu', nom: 'futur', lignes: [{ id: 'z' }] });
+        t.oncomplete = () => { r.result.close(); ok(); };
+      };
+    });
+    const base = new BaseLocale('revision-pass', idb);
+    expect(await base.lireTout('generations')).toEqual([{ id: 'bca:1', faites: [] }]);
+    expect((await base.lireTout('inconnus')).map((x) => x.id)).toEqual(['contenu:futur']);
+    expect(await base.lireTout('flashcards')).toEqual([{ id: 'f1', r: 'Recto' }]);
+  });
+
   it('une action écrit tout ce qu\'elle modifie en UNE transaction : si une partie échoue, rien n\'est écrit', async () => {
     const { base } = neuve();
     await base.ecrire([{ store: 'flashcards', put: { id: 'f1' } }]);

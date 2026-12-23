@@ -1,7 +1,7 @@
 // Onglet Cours (étape 5, sections 7.1 à 7.4) : liste des matières, page d'une matière (chapitres, vidéos à classer, fonds de schéma
 // en anatomie), page d'un chapitre (sommaire des parties, vidéos rattachées, raccourcis, fichiers d'origine) et lecteur PDF.
 // Tout texte venu du Drive, d'un PDF ou de moi s'affiche avec textContent, jamais comme du HTML (section 2.4).
-import { construireChapitres, sommaire, type Chapitre, type FichierSuivi } from '../domain/chapitres';
+import { construireChapitres, NOUVELLE_PAS_LUE, nouvellePasLue, sommaire, type Chapitre, type FichierSuivi } from '../domain/chapitres';
 import {
   aDesFonds, chapitresDe, dateCourte, fichiersDuChapitre, fondsDeMatiere, fondsDuChapitre, lienDrive, libelleEdition, nombreDeFonds, nomLisible, nomTelechargement,
   ouvrirChapitre, pageDePartie, premierePage, sectionsDeMatiere, videosDeMatiere,
@@ -13,6 +13,8 @@ import { consigner } from '../services/journal';
 import { apercuDuFond, lecture } from '../services/lectureCours';
 import { ErreurLecture } from '../services/lecturePdf';
 import { h, vider } from './dom';
+import { blocFlashcards } from './flashcards';
+import { redessinPrudent } from './redessin';
 import { icone } from './icones';
 import { partager, preparerPdf } from './partage';
 
@@ -25,13 +27,14 @@ const routeChapitre = (c: Chapitre): RouteCours => ({ vue: 'chapitre', matiere: 
 
 // Ce qui change l'affichage : sans changement, rien n'est redessiné (une saisie en cours n'est jamais interrompue).
 function signature(f: FichierSuivi[]): string {
-  return f.map((x) => [x.id, x.statut, x.genre, x.matiere, x.disparu, x.nomAffiche, x.rattache, x.md5, x.modifie, x.nom, x.identification?.numero, x.identification?.titre, x.identification?.partie.n, x.identification?.edition, x.pages?.length, x.couverture].join('|')).join('\n');
+  return f.map((x) => [x.id, x.statut, x.genre, x.matiere, x.disparu, x.nomAffiche, x.rattache, x.md5, x.modifie, x.nom, x.identification?.numero, x.identification?.titre, x.identification?.partie.n, x.identification?.edition, x.pages?.length, x.couverture, nouvellePasLue(x)].join('|')).join('\n');
 }
 
 export function ecranCours(route: RouteCours | undefined): EcranCours {
   const ecran = h('section', { class: 'ecran ecran-cours', 'data-ecran': 'cours' });
   let nettoyerVue: (() => void) | null = null;
   let sig = '';
+  let absente: { charge: boolean } | null = null; // lecteur sans sa fiche : la liste n'était pas encore lue (app rouverte sur cette page), ou elle n'y est plus
   let saisie = false; // un nom en cours de saisie : pas de redessin
   let chapitres: Chapitre[] = [];
   let fichiers: FichierSuivi[] = [];
@@ -86,8 +89,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
   // ---- vidéos : nom lisible, rattachement ----------------------------------------------------------------------------------
   async function enregistrer(f: FichierSuivi, patch: Partial<FichierSuivi>): Promise<void> {
     try {
-      const courant = etatCours().fichiersSuivis.find((x) => x.id === f.id) ?? f; // l'état le plus récent, jamais une copie ancienne
-      await modifierFichier({ ...courant, ...patch });
+      await modifierFichier(f, patch);
     } catch (e) {
       consigner('onglet Cours', e);
       ecran.prepend(h('p', { class: 'message alerte-texte', role: 'alert' }, e instanceof Error ? e.message : 'Enregistrement impossible.'));
@@ -131,7 +133,11 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     } else {
       const sel = h('select', { class: 'champ petit', 'aria-label': `Rattacher « ${nomLisible(f)} » à un chapitre`, 'data-rattacher': '' },
         h('option', { value: '', selected: true }, 'Rattacher à un chapitre…'), ...cibles.map((c) => h('option', { value: String(c.numero) }, titreChapitre(c))));
-      sel.addEventListener('change', () => { if (sel.value) void enregistrer(f, { rattache: Number(sel.value) }); });
+      sel.addEventListener('change', () => {
+        if (!sel.value) return;
+        sel.blur(); // choix fait : un menu qui garde le curseur retiendrait le dessin (`redessinPrudent`), et la vidéo ne bougerait pas
+        void enregistrer(f, { rattache: Number(sel.value) });
+      });
       actions.push(sel);
     }
     return h('li', { class: 'ligne-video', 'data-video': f.id }, h('span', { class: 'icone-video' }, icone('Video', 18)), nomRenommable(f, 'nom-video'), h('span', { class: 'date-video' }, dateCourte(f.modifie)), h('span', { class: 'actions-video' }, ...actions));
@@ -183,6 +189,10 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     const retour = { route: routeMatiere(m), texte: matiere(m)!.court };
     const marques = [c.incomplete === true ? h('span', { class: 'mention', 'data-incomplete': '' }, 'incomplète') : null, libelleEdition(c) ? h('span', { class: 'mention' }, libelleEdition(c)!) : null];
     ecran.append(entete(titreChapitre(c), retour, marques));
+    // Les flashcards d'abord (demande de l'utilisateur, 22/12/2026).
+    const flashcards = blocFlashcards(c);
+    arretsObservateurs.push(flashcards.nettoyer);
+    ecran.append(flashcards.element);
     // Résultats (étape 12) : la ligne discrète existe déjà, avec ce qu'on sait aujourd'hui.
     ecran.append(h('p', { class: 'detail ligne-resultats', 'data-resultats': '' }, 'Pas encore de résultats pour ce chapitre.'));
     ecran.append(h('div', { class: 'actions' }, lien(premierePage(c), [icone('FileText', 18), 'Lire la fiche'], { class: 'bouton accent', 'data-lire': '' })));
@@ -217,7 +227,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
         const b = h('button', { class: 'bouton petit', type: 'button', disabled: true, 'data-telecharger-fichier': f.id, 'aria-label': `Télécharger « ${f.nom} »` }, icone('Download', 15), 'Préparation…');
         b.addEventListener('click', () => { const fichier = pret.get(f.id); if (fichier) void partager(fichier); });
         const d = h('a', { class: 'bouton petit', href: lienDrive(f.drive), target: '_blank', rel: 'noopener noreferrer', 'data-ouvrir-drive-fichier': f.id }, icone('ExternalLink', 15), 'Ouvrir dans le Drive');
-        liste.append(h('li', {}, h('span', { class: 'fichier-nom' }, f.nom), b, d));
+        liste.append(h('li', {}, h('span', { class: 'fichier-nom' }, f.nom), nouvellePasLue(f) ? h('span', { class: 'mention', 'data-nouvelle-version': f.id }, NOUVELLE_PAS_LUE) : null, b, d));
         return b;
       });
       void (async () => {
@@ -249,7 +259,8 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     const retourTexte = f && f.genre === 'fond' ? 'Fonds de schéma' : c && pageChapitre ? 'Chapitre' : matiere(r.matiere)!.court;
     ecran.className = 'ecran ecran-cours ecran-lecteur';
     if (!f) {
-      ecran.append(entete(matiere(r.matiere)!.court, { route: retourRoute, texte: retourTexte }), h('p', { class: 'vide' }, 'Cette fiche n\'est pas (ou plus) dans la liste des fichiers du site.'));
+      ecran.append(entete(matiere(r.matiere)!.court, { route: retourRoute, texte: retourTexte }), h('p', { class: 'vide', 'data-fiche-absente': '' }, etatCours().charge ? 'Cette fiche n\'est pas (ou plus) dans la liste des fichiers du site.' : 'Ouverture de la fiche…'));
+      absente = { charge: etatCours().charge };
       return;
     }
     const titre = c ? titreChapitre(c) : nomLisible(f);
@@ -257,7 +268,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     const debut = (): Node[] => ([
       h('a', { class: 'retour', href: ancreCours(retourRoute), 'data-retour': '' }, icone('ChevronLeft', 18), retourTexte),
       h('h1', { class: 'lecteur-titre' }, titre),
-      c && !pageChapitre ? h('a', { class: 'bouton petit', href: ancreCours(routeChapitre(c)), 'data-details-chapitre': '' }, 'Vidéos et raccourcis') : null,
+      c && !pageChapitre ? h('a', { class: 'bouton accent lecteur-chapitre', href: ancreCours(routeChapitre(c)), 'data-details-chapitre': '' }, icone('Layers', 18), 'Flashcards, vidéos et raccourcis') : null,
     ] as (Node | null)[]).filter((x): x is Node => !!x);
     const zone = h('div', { class: 'lecteur-zone', 'data-zone-lecteur': '' });
     ecran.append(zone);
@@ -277,8 +288,10 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
         lect = l;
         await l.ouvrir();
         if (!vivant) return;
-        if (pdf.ancienne || pdf.source === 'archive') {
-          l.element.prepend(h('p', { class: 'lecteur-note', 'data-note-lecteur': '' }, pdf.source === 'archive'
+        if (nouvellePasLue(f) || pdf.ancienne || pdf.source === 'archive') {
+          l.element.prepend(h('p', { class: 'lecteur-note', 'data-note-lecteur': '' }, nouvellePasLue(f)
+            ? 'Une nouvelle version est sur le Drive, pas encore lue par le site : tu lis l\'ancienne en attendant.'
+            : pdf.source === 'archive'
             ? 'Ce fichier n\'est plus sur le Drive : tu lis sa copie d\'archive.'
             : 'Hors ligne : tu lis la version gardée sur l\'iPad, elle a peut-être été mise à jour depuis.'));
         }
@@ -310,6 +323,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     fichiers = etat.fichiersSuivis;
     chapitres = construireChapitres(fichiers);
     sig = signature(fichiers);
+    absente = null;
     if (!route) vueMatieres();
     else if (route.vue === 'matiere') vueMatiere(route.matiere);
     else if (route.vue === 'fonds') (aDesFonds(route.matiere) ? vueFonds(route.matiere) : vueMatiere(route.matiere));
@@ -318,16 +332,19 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
   }
   function majSiBesoin(): void {
     if (saisie) return;
-    if (route?.vue === 'lecteur') return; // le lecteur ouvert n'est jamais redessiné sous mes yeux
+    if (route?.vue === 'lecteur' && !absente) return; // le lecteur ouvert n'est jamais redessiné sous mes yeux
+    if (absente && absente.charge !== etatCours().charge) return dessiner();
     if (signature(etatCours().fichiersSuivis) === sig) return;
     dessiner();
   }
   dessiner();
-  const arret = surChangementCours(majSiBesoin);
+  const prudent = redessinPrudent(ecran, majSiBesoin); // jamais sous mon doigt (audit du 22/12/2026, n° 13)
+  const arret = surChangementCours(prudent.redessiner);
   return {
     element: ecran,
     nettoyer: () => {
       arret();
+      prudent.nettoyer();
       for (const a of arretsObservateurs.splice(0)) a();
       for (const u of urlsApercu.splice(0)) URL.revokeObjectURL(u);
     },

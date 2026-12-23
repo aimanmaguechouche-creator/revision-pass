@@ -10,6 +10,8 @@ export function creerPdf(pages: PageFictive[]): Uint8Array {
   const catalogue = ajouter('');
   const arbre = ajouter('');
   const police = ajouter('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  // Étoiles des fiches : le signe « µ » dans une police Wingdings (« texte ✪✪ » dans une ligne).
+  const symboles = ajouter('<< /Type /Font /Subtype /Type1 /BaseFont /AAAAAA+Wingdings-Regular /Encoding /WinAnsiEncoding >>');
   // Image grise 8 × 8 : étirée sur toute la page.
   const pixels = 'c0'.repeat(64);
   const image = ajouter(`<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${pixels.length + 1} >>\nstream\n${pixels}>\nendstream`);
@@ -20,11 +22,14 @@ export function creerPdf(pages: PageFictive[]): Uint8Array {
     ops.push('BT /F1 11 Tf 14 TL');
     if (p.texteInvisible) ops.push('3 Tr');
     ops.push('50 800 Td');
-    for (const l of p.lignes) ops.push(`(${latin1(l)}) Tj T*`);
+    for (const l of p.lignes) {
+      const [, texte, signes] = /^(.*?)(✪*)$/.exec(l)!;
+      ops.push(`(${latin1(texte!)}) Tj${signes ? ` /F2 11 Tf (${'\u00b5'.repeat(signes.length)}) Tj /F1 11 Tf` : ''} T*`);
+    }
     ops.push('ET');
     const flux = ops.join('\n');
     const contenu = ajouter(`<< /Length ${flux.length} >>\nstream\n${flux}\nendstream`);
-    kids.push(ajouter(`<< /Type /Page /Parent ${arbre} 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${police} 0 R >> /XObject << /Im1 ${image} 0 R >> >> /Contents ${contenu} 0 R >>`));
+    kids.push(ajouter(`<< /Type /Page /Parent ${arbre} 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${police} 0 R /F2 ${symboles} 0 R >> /XObject << /Im1 ${image} 0 R >> >> /Contents ${contenu} 0 R >>`));
   }
   objets[catalogue - 1] = `<< /Type /Catalog /Pages ${arbre} 0 R >>`;
   objets[arbre - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;

@@ -91,15 +91,63 @@ test('première utilisation, sauvegarde, effacement des données locales de la v
   await expect(page.locator('ul.dossiers')).toContainText('Biologie cellulaire');
 });
 
+test('nuage redessiné entre l\'appui et le relâchement du doigt : le toucher n\'est pas perdu', async ({ page }) => {
+  const drive = new FauxDrive();
+  await simuler(page, drive);
+  // Le Drive ne répond qu'une fois le doigt posé sur le nuage.
+  let repondre = (): void => undefined;
+  const doigtPose = new Promise<void>((ok) => { repondre = ok; });
+  await page.route('https://www.googleapis.com/drive/v3/files?**', async (r) => { await doigtPose; await r.fallback(); });
+  await connecter(page);
+  await expect(nuage(page)).not.toHaveAttribute('aria-label', /en attente de ta réponse/);
+  const b = (await nuage(page).locator('svg').boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  repondre();
+  await expect(nuage(page)).toHaveAttribute('aria-label', /en attente de ta réponse/);
+  await page.mouse.up();
+  await expect(nuage(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText('c\'est bien ta première utilisation ?')).toBeVisible();
+});
+
 test('un second onglet est en lecture seule : il n\'écrit rien et le dit', async ({ page, context }) => {
   const drive = new FauxDrive();
   await simuler(page, drive);
   await connecter(page);
+  await ouvrirPanneau(page);
+  await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
+  await expect(etat(page)).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+  const base = () => page.evaluate(() => new Promise<string>((ok, ko) => {
+    const o = indexedDB.open('revision-pass-preview');
+    o.onerror = () => ko(o.error);
+    o.onsuccess = () => {
+      const noms = [...o.result.objectStoreNames];
+      const t = o.result.transaction(noms);
+      const tout: Record<string, unknown> = {};
+      for (const n of noms) { const q = t.objectStore(n).getAll(); q.onsuccess = () => { tout[n] = q.result; }; }
+      t.oncomplete = () => { o.result.close(); ok(JSON.stringify(tout)); };
+    };
+  }));
+  const ecritures = () => drive.journal.filter((j) => j.methode !== 'GET').length;
+  // Le premier onglet finit d'abord son travail (copies du jour et de la semaine) : plus rien ne bouge pendant une seconde.
+  await expect(async () => {
+    const [b, n] = [await base(), ecritures()];
+    await page.waitForTimeout(1000);
+    expect([await base(), ecritures()]).toEqual([b, n]);
+  }).toPass({ timeout: 15_000 });
+  const avant = await base();
+  const envois = ecritures();
   const autre = await context.newPage();
   await simuler(autre, drive);
-  await autre.goto('/');
+  await autre.goto('/#/reglages/compte');
   await expect(autre.locator('[data-bandeau-base]')).toContainText('déjà ouvert dans un autre onglet', { timeout: 10_000 });
   await expect(page.locator('[data-bandeau-base]')).toBeHidden();
+  // Un changement essayé dans le second onglet est refusé : la base du navigateur et le Drive restent exactement les mêmes.
+  await autre.getByLabel('Marge de sécurité').fill('9');
+  await expect(autre.locator('[data-enregistre="non"]')).toContainText('lecture seule');
+  await autre.close({ runBeforeUnload: false });
+  expect(await base()).toBe(avant);
+  expect(ecritures()).toBe(envois);
 });
 
 test('hors ligne : l\'indicateur est orange avec le nombre de modifications en attente, puis tout repart au retour du réseau', async ({ page, context }) => {
@@ -198,6 +246,63 @@ test('import : le bouton de confirmation s\'appelle « Confirmer l\'import » et
   await expect(page.locator('[data-copie]').filter({ hasText: 'Avant import' })).toHaveCount(1);
   const titres = await page.locator('.copie-titre strong').allInnerTexts();
   for (const t of titres) expect(t).toMatch(/ \d{2}h\d{2} — /);
+});
+
+// Audit du 22/12/2026, n° 4.
+test('export : prêt aussi quand l\'app est rouverte sur cette rubrique, et toujours avec mes dernières modifications', async ({ page }) => {
+  await demarrerPret(page, new FauxDrive());
+  await page.goto('/#/reglages/sauvegardes');
+  const lien = page.locator('a[download]');
+  await expect(lien).toBeVisible({ timeout: 10_000 });
+  await page.reload();
+  await expect(lien).toBeVisible({ timeout: 10_000 });
+  // Touché pendant que le fichier se refait : rien ne se télécharge, l'écran le dit, et je touche encore.
+  const exporter = async (): Promise<string> => {
+    let texte = '';
+    await expect(async () => {
+      const [d] = await Promise.all([page.waitForEvent('download', { timeout: 1_500 }), lien.click()]);
+      texte = readFileSync((await d.path())!, 'utf8');
+    }).toPass({ timeout: 10_000 });
+    return texte;
+  };
+  await page.goto('/#/reglages/cours');
+  await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
+  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await expect(page.locator('.fichier-nom')).toHaveCount(1);
+  // Une vérification du Drive lente : elle se termine quand la rubrique « Sauvegardes et données » est déjà affichée, fichier prêt.
+  let finir = (): void => undefined;
+  const lente = new Promise<void>((ok) => { finir = ok; });
+  await page.route((u) => (u.searchParams.get('q') ?? '').includes("'1AbCdEfGhIjKlMnOpQrStUv' in parents"), async (r) => { await lente; await r.fallback(); });
+  await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
+  await page.goto('/#/reglages/sauvegardes');
+  await expect(lien).toBeVisible();
+  const avant = await exporter();
+  expect(avant).not.toContain('FC actu chapitre 1.pdf');
+  await page.getByLabel('Nom de la copie').fill('je tape un nom'); // la rubrique ne se redessine pas pendant la frappe
+  finir();
+  const ancien = await lien.getAttribute('href');
+  await expect(lien).not.toHaveAttribute('href', ancien!, { timeout: 15_000 });
+  expect(await exporter()).toContain('FC actu chapitre 1.pdf');
+  await expect(page.getByLabel('Nom de la copie')).toHaveValue('je tape un nom');
+});
+
+test('restauration sans réseau : l\'écran dit que rien n\'a été changé, jamais « Copie restaurée »', async ({ page }) => {
+  await simuler(page, new FauxDrive());
+  await connecter(page);
+  await ouvrirPanneau(page);
+  await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
+  await expect(etat(page)).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+  await page.goto('/#/reglages/sauvegardes');
+  await page.getByLabel('Nom de la copie').fill('essai');
+  await page.getByRole('button', { name: 'Créer la copie' }).click();
+  const message = page.locator('[data-message-sauvegardes]');
+  await expect(message).toHaveText('Copie « essai » créée sur ton Drive.', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Afficher mes copies' }).click();
+  const copie = page.locator('[data-copie]').filter({ hasText: 'essai' });
+  await copie.getByRole('button', { name: 'Restaurer', exact: true }).click();
+  await page.route('https://www.googleapis.com/**', (r) => r.abort());
+  await page.getByRole('button', { name: 'Restaurer cette copie' }).click();
+  await expect(message).toHaveText(/Google n'a pas répondu.*Rien n'a été changé\.$/, { timeout: 25_000 });
 });
 
 test('l\'app rouverte sans adresse de page revient à la dernière page ouverte, pas à l\'Accueil', async ({ page }) => {

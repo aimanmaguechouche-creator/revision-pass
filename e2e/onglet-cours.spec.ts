@@ -150,7 +150,14 @@ test('onglet Cours : matières, chapitres, lecteur (pages à la demande, texte, 
     maxi = Math.max(maxi, await dessinees(page).count());
   }
   expect(maxi).toBeLessThanOrEqual(5);
-  const num = Number(await champ.inputValue());
+  // Page quittée pendant son dessin : simplement libérée, jamais notée « n'a pas pu être dessinée ».
+  await expect(page.locator('.lecteur-page[data-etat="erreur"]')).toHaveCount(0);
+  // Le numéro affiché rejoint la page réellement à l'écran (calculée ici d'après les positions), même quand la machine est chargée.
+  const num = await page.locator('[data-defilement]').evaluate((d) => {
+    const repere = d.scrollTop + d.clientHeight * 0.35;
+    return Number([...d.querySelectorAll<HTMLElement>('.lecteur-page')].filter((c) => c.offsetTop <= repere).at(-1)!.dataset.page);
+  });
+  await expect(champ).toHaveValue(String(num));
   expect(num).toBeGreaterThan(30);
 
   // Zoom : la page courante reste à l'écran, le pourcentage change, les pages sont redessinées à la nouvelle taille.
@@ -267,13 +274,19 @@ test('vidéos : nom lisible, rattachement à un chapitre, lien Drive ; tout est 
   const lien = page.locator('[data-video]').filter({ hasText: 'Cours de Mme X' }).locator('[data-ouvrir-drive]');
   await expect(lien).toHaveAttribute('href', /^https:\/\/drive\.google\.com\/file\/d\/.+\/view$/);
   await expect(lien).toHaveAttribute('target', '_blank');
-  await page.locator('[data-video]').filter({ hasText: 'Cours de Mme X' }).locator('[data-rattacher]').selectOption('4');
+  // Sur l'iPad, le menu garde le curseur après mon choix (audit complémentaire, n° 11) : la vidéo change de place tout de suite quand même.
+  const menu = page.locator('[data-video]').filter({ hasText: 'Cours de Mme X' }).locator('[data-rattacher]');
+  await menu.focus();
+  await menu.selectOption('4');
   await expect(page.locator('[data-videos] [data-video]')).toHaveCount(1);
 
   // Dans la page du chapitre ; après un rechargement de l'app, rien n'est perdu.
   await aller(page, '#/cours/bca/4');
   await expect(page.locator('[data-videos-chapitre] [data-video]')).toHaveCount(1);
   await expect(page.locator('[data-videos-chapitre]')).toContainText('Cours de Mme X, chapitre 4');
+  // Fichiers d'origine téléchargés d'abord : WebKit signale comme une erreur un téléchargement coupé par le rechargement.
+  await expect(page.locator('[data-fichiers-origine] [data-telecharger-fichier]').first()).toBeEnabled({ timeout: 15_000 });
+  await expect(page.locator('[data-fichiers-origine]')).not.toContainText('Préparation…', { timeout: 15_000 });
   await page.reload();
   await expect(page.locator('[data-videos-chapitre] [data-video]')).toHaveCount(1, { timeout: 15_000 });
   await expect(page.locator('[data-videos-chapitre]')).toContainText('Cours de Mme X, chapitre 4');
@@ -362,4 +375,155 @@ test('lecteur : fiche gardée sur l\'iPad (lue sans réseau), message clair sans
   await page.locator('[data-reessayer]').click();
   await expect(page.locator('[data-total-pages]')).toHaveText('/ 10', { timeout: 30_000 });
   expect(erreurs.filter((e) => !/favicon|Failed to load resource|net::ERR|googleapis/.test(e))).toEqual([]);
+});
+
+test('nouvelle version d\'une fiche pas encore lisible : le chapitre reste, avec la mention « nouvelle version pas encore lue », puis elle est lue', async ({ page }) => {
+  const drive = new FauxDrive();
+  coursFictifs(drive);
+  await simuler(page, drive, []);
+  await connecterEtActualiser(page, 8);
+  const f = drive.parNom('FC actu 4 - Chapitre fictif.pdf')[0]!;
+  const deposer = (contenu: Uint8Array, date: string): void => { f.contenu = contenu; f.modifiedTime = date; };
+  const actualiser = async (): Promise<void> => {
+    await aller(page, '#/reglages/cours');
+    await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Actualiser', exact: true })).toBeEnabled({ timeout: 30_000 });
+  };
+  await aller(page, '#/cours/bca/4'); // l'ancienne version est gardée sur l'iPad
+  await expect(page.locator('[data-telecharger-fichier]')).toBeEnabled({ timeout: 15_000 });
+
+  deposer(new TextEncoder().encode('pas un PDF'), '2027-01-10T09:00:00Z');
+  await actualiser();
+  await expect(page.locator('[data-attente="nouvelle-version"]')).toContainText('nouvelle version pas encore lue (déposée le 10/01/2027 10:00) : PDF illisible');
+  await aller(page, '#/cours/bca/4');
+  await expect(page.locator('[data-nouvelle-version]')).toHaveText('nouvelle version pas encore lue');
+  await expect(page.locator('[data-telecharger-fichier]')).toBeEnabled({ timeout: 15_000 }); // l'ancienne s'ouvre encore
+  await page.goto('/#/cours/bca');
+  await page.locator('[data-chapitre-cours="4"]').click();
+  await expect(page.locator('[data-total-pages]')).toHaveText('/ 61', { timeout: 20_000 });
+  await expect(page.locator('[data-note-lecteur]')).toContainText('tu lis l\'ancienne en attendant');
+
+  deposer(pdf(fichier(4, 6)), '2027-01-11T09:00:00Z');
+  await actualiser();
+  await expect(page.locator('[data-attente]')).toHaveCount(0);
+  await aller(page, '#/cours/bca/4');
+  await expect(page.locator('[data-telecharger-fichier]')).toBeEnabled({ timeout: 15_000 });
+  await expect(page.locator('[data-nouvelle-version]')).toHaveCount(0);
+});
+
+test('plus de 10 fichiers disparus : le site demande, « C\'est normal » laisse arriver les nouvelles fiches ; ne plus suivre un dossier ne demande rien', async ({ page }) => {
+  const drive = new FauxDrive();
+  coursFictifs(drive);
+  const s2 = [...drive.fichiers.values()].find((f) => f.name === 'Biologie cellulaire approfondie')!;
+  const sujets = drive.ajouter({ name: 'QE', mimeType: DOSSIER, parents: [s2.id] });
+  for (let i = 0; i < 11; i++) drive.ajouter({ name: `QE_${i}_sujet.pdf`, mimeType: 'application/pdf', parents: [sujets.id], contenu: new Uint8Array([i]) });
+  const AUTRE = '1ZzCdEfGhIjKlMnOpQrStUv';
+  drive.ajouter({ id: AUTRE, name: 'Autre dossier', mimeType: DOSSIER });
+  for (let i = 0; i < 12; i++) drive.ajouter({ name: `Autre ${i}.pdf`, mimeType: 'application/pdf', parents: [AUTRE], contenu: new Uint8Array([i, i]) });
+  await simuler(page, drive, []);
+  await connecterEtActualiser(page, 19);
+  const actualiser = page.getByRole('button', { name: 'Actualiser', exact: true });
+  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${AUTRE}`);
+  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await expect(page.locator('.fichier')).toHaveCount(31);
+  await actualiser.click();
+  await expect(page.getByText('Vérification terminée.')).toBeVisible({ timeout: 30_000 });
+
+  // 1. Dossier que je ne suis plus : ni question ni alerte.
+  const bca = [...drive.fichiers.values()].find((f) => f.name === 'Cours' && f.parents.includes(s2.id))!;
+  await page.getByRole('button', { name: 'Ne plus suivre' }).nth(1).click();
+  await expect(page.locator('.fichier')).toHaveCount(19);
+  drive.ajouter({ name: 'FC actu 5 - Chapitre fictif.pdf', mimeType: 'application/pdf', parents: [bca.id], contenu: pdf(fichier(5, 4)) });
+  await actualiser.click();
+  await expect(page.locator('[data-chapitre="bca:5"]')).toBeAttached({ timeout: 30_000 });
+  await expect(page.locator('[data-disparus-masse]')).toHaveCount(0);
+
+  // 2. Dossier de 11 fichiers retiré par son propriétaire : la vérification s'arrête et demande.
+  drive.fichiers.delete(sujets.id);
+  drive.ajouter({ name: 'FC actu 6 - Chapitre fictif.pdf', mimeType: 'application/pdf', parents: [bca.id], contenu: pdf(fichier(6, 4)) });
+  await actualiser.click();
+  await expect(page.getByText('Vérification arrêtée : beaucoup de fichiers ont disparu d\'un coup.')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-disparus-masse]')).toContainText('11 fichiers ne sont plus dans tes dossiers suivis');
+  await page.getByRole('button', { name: 'C\'est normal : continuer sans ces 11 fichiers' }).click();
+  await expect(page.getByText('Vérification terminée.')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-disparus-masse]')).toHaveCount(0);
+  await aller(page, '#/cours/bca');
+  await expect(page.locator('[data-chapitre-cours]')).toHaveCount(4); // 3, 4, 5 et 6
+});
+
+test('app rouverte pendant la lecture d\'une fiche : la fiche se rouvre toute seule, à la même page', async ({ page }) => {
+  const drive = new FauxDrive();
+  coursFictifs(drive);
+  await simuler(page, drive, []);
+  await connecterEtActualiser(page, 8);
+  await aller(page, '#/cours/bca');
+  await page.locator('[data-chapitre-cours="4"]').click();
+  await expect(page.locator('.lecteur-page[data-page="1"] canvas')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[data-nuage]')).toHaveAttribute('data-etat', 'ok', { timeout: 15_000 });
+  const adresse = page.url();
+  await page.reload();
+  await expect(page.locator('.lecteur-page[data-page="1"] canvas')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-fiche-absente]')).toHaveCount(0);
+  // Une fiche qui n'existe pas (ou plus) : le message reste clair, sans attendre pour rien.
+  await page.goto(adresse.replace(/lire\/[^/]+/, 'lire/INCONNUE'));
+  await page.reload();
+  await expect(page.locator('[data-fiche-absente]')).toHaveText('Cette fiche n\'est pas (ou plus) dans la liste des fichiers du site.', { timeout: 15_000 });
+});
+
+test('page du chapitre pendant une vérification : le doigt posé sur « Lire la fiche » n\'est pas perdu', async ({ page }) => {
+  const drive = new FauxDrive();
+  coursFictifs(drive);
+  await simuler(page, drive, []);
+  await connecterEtActualiser(page, 8);
+  const s2 = [...drive.fichiers.values()].find((f) => f.name === 'Biologie cellulaire approfondie')!;
+  const bca = [...drive.fichiers.values()].find((f) => f.name === 'Cours' && f.parents.includes(s2.id))!;
+  for (const n of [5, 6]) drive.ajouter({ name: `FC actu ${n} - Chapitre fictif.pdf`, mimeType: 'application/pdf', parents: [bca.id], contenu: pdf(fichier(n, 4)) });
+  let lus = 0;
+  await page.route('https://www.googleapis.com/**alt=media**', async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.fallback(); lus++; });
+  await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
+  await aller(page, '#/cours/bca/3');
+  const x = page.locator('[data-lire]');
+  await x.scrollIntoViewIfNeeded();
+  const b = (await x.boundingBox())!;
+  const tenu = (await x.elementHandle())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await expect.poll(() => lus, { timeout: 20_000 }).toBeGreaterThan(1);
+  await page.waitForTimeout(800);
+  expect(await tenu.evaluate((e) => e.isConnected)).toBe(true);
+  await page.mouse.up();
+  await expect(page.locator('.lecteur-page canvas').first()).toBeVisible({ timeout: 20_000 });
+});
+
+test('un dossier suivi devient inaccessible : il est nommé, ses fiches restent, et les nouvelles fiches des autres dossiers arrivent', async ({ page }) => {
+  const drive = new FauxDrive();
+  coursFictifs(drive);
+  const AUTRE = '1ZzCdEfGhIjKlMnOpQrStUv';
+  drive.ajouter({ id: AUTRE, name: 'Dossier fictif bientôt perdu', mimeType: DOSSIER });
+  for (let i = 0; i < 3; i++) drive.ajouter({ name: `Autre ${i}.pdf`, mimeType: 'application/pdf', parents: [AUTRE], contenu: new Uint8Array([i, i]) });
+  await simuler(page, drive, []);
+  await connecterEtActualiser(page, 8);
+  const actualiser = page.getByRole('button', { name: 'Actualiser', exact: true });
+  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${AUTRE}`);
+  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await expect(page.locator('.fichier')).toHaveCount(11);
+  await actualiser.click();
+  await expect(page.getByText('Vérification terminée.')).toBeVisible({ timeout: 30_000 });
+
+  drive.fichiers.get(AUTRE)!.trashed = true; // mis à la corbeille par son propriétaire
+  const bca = [...drive.fichiers.values()].find((f) => f.name === 'Cours')!;
+  drive.ajouter({ name: 'FC actu 5 - Chapitre fictif.pdf', mimeType: 'application/pdf', parents: [bca.id], contenu: pdf(fichier(5, 4)) });
+  await actualiser.click();
+  await expect(page.locator('[data-chapitre="bca:5"]')).toBeAttached({ timeout: 30_000 });
+  await expect(page.locator('.etat-liste')).toContainText('Dossier du Drive inaccessible, laissé de côté (supprimé, déplacé ou partage retiré ?) : « Dossier fictif bientôt perdu »');
+  await expect(page.locator('.fichier')).toHaveCount(12); // 9 lus, et les 3 du dossier perdu toujours affichés
+  const disparus = await page.evaluate(() => new Promise((ok) => {
+    const o = indexedDB.open('revision-pass-preview');
+    o.onsuccess = () => { const q = o.result.transaction('fichiers-drive').objectStore('fichiers-drive').getAll(); q.onsuccess = () => { o.result.close(); ok(q.result.map((f) => f.disparu)); }; };
+  }));
+  expect(disparus).toEqual(Array(12).fill(null));
+
+  drive.fichiers.get(AUTRE)!.trashed = false; // il revient
+  await actualiser.click();
+  await expect(page.locator('.etat-liste')).not.toContainText('inaccessible', { timeout: 30_000 });
 });

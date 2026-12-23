@@ -31,6 +31,35 @@ export interface Reglage {
 
 export const REGLAGES: Reglage[] = [
   {
+    id: 'relecture-cartes',
+    rubrique: 'fonctions',
+    nom: 'Relecture automatique des cartes',
+    explication: 'Après chaque génération, Gemini relit les cartes et corrige ou signale les douteuses avant que tu les voies. Double à peu près le nombre d\'appels.',
+    gemini: true,
+    mots: ['flashcards', 'relire', 'vérifier', 'douteuse'],
+  },
+  {
+    id: 'detail-general',
+    rubrique: 'flashcards',
+    nom: 'Niveau de détail affiché',
+    explication: 'Choisit les cartes affichées dans toutes les matières. Toutes les cartes sont créées de toute façon, et les notions à étoiles sont toujours affichées.',
+    mots: ['curseur', 'cran', 'essentiel', 'intermédiaire', 'tout le cours'],
+  },
+  {
+    id: 'detail-matieres',
+    rubrique: 'flashcards',
+    nom: 'Niveau de détail par matière',
+    explication: 'Remplace le réglage général pour une matière. Le curseur de la page d\'un chapitre l\'emporte sur les deux.',
+    mots: ['curseur', 'cran', 'matière', 'anatomie'],
+  },
+  {
+    id: 'corbeille',
+    rubrique: 'sauvegardes',
+    nom: 'Corbeille',
+    explication: 'Les cartes supprimées depuis moins de 30 jours. « Restaurer » les remet dans leur chapitre.',
+    mots: ['supprimé', 'récupérer', 'restaurer', 'carte'],
+  },
+  {
     id: 'google-client',
     rubrique: 'compte',
     nom: 'Identifiant client Google',

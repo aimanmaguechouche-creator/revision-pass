@@ -24,6 +24,17 @@ function monde(o: { cache?: EntreeCachePdf; enLigne?: boolean; drive?: (id: stri
 const entree = (o: Partial<EntreeCachePdf> = {}): EntreeCachePdf => ({ id: 'F1', md5: 'M1', modifie: '2027-01-01T00:00:00Z', taille: 100, octets: octets(100, 7), date: 1, ...o });
 
 describe('lecture d\'une fiche : cache, Drive, archive', () => {
+  it('nouvelle version pas encore lue : l\'ancienne vient du cache ou de l\'archive, jamais les octets de la nouvelle ; sinon le message le dit', async () => {
+    const f = fiche({ raison: 'nouvelle version pas encore lue (déposée le 02/01/2027 10:00) : PDF illisible' });
+    const a = monde({ cache: entree() });
+    expect(await a.l.obtenir(f)).toMatchObject({ source: 'cache', ancienne: false });
+    const b = monde();
+    expect(await b.l.obtenir({ ...f, archive: 'ARCH' })).toMatchObject({ source: 'archive' });
+    expect(b.m.appels).toEqual(['ARCH']);
+    const c = monde();
+    await expect(c.l.obtenir(f)).rejects.toThrow(/nouvelle version.*pas encore pu la lire/);
+    expect(c.m.appels).toEqual([]);
+  });
   it('téléchargée une fois, gardée dans le cache, puis relue sans réseau', async () => {
     const { m, l } = monde();
     const a = await l.obtenir(fiche());

@@ -21,6 +21,11 @@ export const miseAJourBloquee = (): boolean => activites.size > 0;
 
 let disponible = false;
 let registration: ServiceWorkerRegistration | null = null;
+let dejaInstallee = false; // un service worker gardait déjà cette page à son ouverture
+// À la toute première ouverture, le service worker passe lui aussi un instant par « en attente » : ce n'est pas une nouvelle version. Une
+// vraie mise à jour publiée pendant cette première session est vue quand même, par `version.json`.
+export const nouvelleVersionEnAttente = (r: Pick<ServiceWorkerRegistration, 'waiting'> | null, dejaInstallee: boolean, controlee: boolean): boolean => !!r?.waiting && dejaInstallee && controlee;
+const enAttente = (): boolean => nouvelleVersionEnAttente(registration, dejaInstallee, !!navigator.serviceWorker?.controller);
 const ecouteurs = new Set<() => void>();
 function notifier(): void {
   ecouteurs.forEach((f) => f());
@@ -45,7 +50,7 @@ async function verifier(): Promise<void> {
       if (versionDifferente(BUILD, publiee.build)) signalerDisponible();
     }
     await registration?.update();
-    if (registration?.waiting && navigator.serviceWorker.controller) signalerDisponible();
+    if (enAttente()) signalerDisponible();
   } catch (e) {
     consigner('mise à jour', e); // réseau coupé en route : sans gravité, on réessaiera au prochain retour
   }
@@ -53,10 +58,11 @@ async function verifier(): Promise<void> {
 
 export async function demarrerMiseAJour(): Promise<void> {
   if ('serviceWorker' in navigator && import.meta.env.PROD) {
+    dejaInstallee = !!navigator.serviceWorker.controller;
     try {
       registration = await navigator.serviceWorker.register('./sw.js');
       const surWaiting = (): void => {
-        if (registration?.waiting && navigator.serviceWorker.controller) signalerDisponible();
+        if (enAttente()) signalerDisponible();
       };
       surWaiting();
       registration.addEventListener('updatefound', () => {

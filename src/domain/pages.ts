@@ -14,10 +14,10 @@ export function normaliser(t: string): string {
   return t.normalize('NFC').replace(/\ufb01/g, 'fi').replace(/\ufb02/g, 'fl').replace(/\ufb00/g, 'ff').replace(/\ufb03/g, 'ffi').replace(/\ufb04/g, 'ffl')
     .replace(/[\s\u00a0]+/g, ' ').trim();
 }
-const gabarit = (ligne: string): string => normaliser(ligne).replace(/\d+/g, '#').toLowerCase();
+export const gabarit = (ligne: string): string => normaliser(ligne).replace(/\d+/g, '#').toLowerCase();
 const nombres = (ligne: string): number[] => [...normaliser(ligne).matchAll(/\d+/g)].map((m) => Number(m[0]));
 // Filigrane retiré du texte extrait (section 6.3).
-const FILIGRANES = [/supm[ée]dical\s+lille/gi];
+export const FILIGRANES = [/supm[ée]dical\s+lille/gi];
 const LONGUEUR_BORD = 160; // un en-tête ou un pied de page est une ligne courte
 const BORD = 3; // lignes du haut et du bas de chaque page où chercher l'en-tête et le pied de page
 

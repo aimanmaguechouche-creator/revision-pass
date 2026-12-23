@@ -36,10 +36,13 @@ export function lireReglagesGoogle(): ReglagesGoogle {
     return { ...VIDE, dossiers: [] };
   }
 }
-export function ecrireReglagesGoogle(r: ReglagesGoogle): void {
+// Renvoie false si le navigateur a refusé l'écriture : l'écran ne dit alors jamais « Enregistré ».
+export function ecrireReglagesGoogle(r: ReglagesGoogle): boolean {
   try {
     localStorage.setItem(CLE, JSON.stringify(r));
+    return true;
   } catch (e) {
     consigner('réglages Google', e);
+    return false;
   }
 }

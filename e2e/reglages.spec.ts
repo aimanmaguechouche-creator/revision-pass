@@ -1,0 +1,266 @@
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { FauxDrive } from '../tests/aides/fauxDrive';
+
+// Les réglages ne se perdent jamais : gardés après une fermeture complète de l'app, et jamais écrasés pendant le démarrage,
+// même quand Google répond lentement (test iPad du 22/12/2026). Google, le Drive et Gemini sont simulés.
+test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
+const CLIENT = '123456789-testtesttest.apps.googleusercontent.com';
+const DOSSIER = 'application/vnd.google-apps.folder';
+const RACINE = '1AbCdEfGhIjKlMnOpQrStUv';
+const FAUX_GIS = `
+window.google = { accounts: { oauth2: { initTokenClient(cfg) {
+  return { requestAccessToken() { setTimeout(() => cfg.callback({ access_token: 'tok', expires_in: 3600 }), 0); } };
+} } } };`;
+const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+const MODELES = [['gemini-helium', 'Gemini Helium'], ['gemini-4-hydrogen', 'Gemini 4 Hydrogen']];
+
+class Monde {
+  drive = new FauxDrive();
+  listes = 0; // demandes de la liste des modèles
+  private porte: Promise<void> | null = null;
+  private ouvrirPorte: () => void = () => undefined;
+  retenirGoogle(): void { this.porte = new Promise((ok) => { this.ouvrirPorte = ok; }); }
+  laisserPasser(): void { this.ouvrirPorte(); this.porte = null; }
+  async installer(c: BrowserContext): Promise<void> {
+    await c.route('https://accounts.google.com/gsi/client', (r) => r.fulfill({ contentType: 'application/javascript', body: FAUX_GIS }));
+    await c.route('https://www.googleapis.com/**', async (r) => {
+      const req = r.request();
+      if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
+      if (this.porte) await this.porte;
+      const rep = await this.drive.fetch(req.url(), { method: req.method(), headers: req.headers(), body: req.postDataBuffer() ? new Uint8Array(req.postDataBuffer()!) : undefined });
+      await r.fulfill({ status: rep.status, headers: { ...Object.fromEntries(rep.headers), ...CORS }, body: Buffer.from(await rep.arrayBuffer()) }).catch(() => undefined); // page fermée entre-temps
+    });
+    await c.route('https://generativelanguage.googleapis.com/**', async (r) => {
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
+      this.listes++;
+      return r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ models: MODELES.map(([id, nom]) => ({ name: `models/${id}`, displayName: nom, supportedGenerationMethods: ['generateContent'] })) }) });
+    });
+  }
+}
+const aller = async (page: Page, ancre: string): Promise<void> => { await page.evaluate((a) => { location.hash = a; }, ancre); };
+const sauvegardee = (page: Page) => expect(page.locator('[data-nuage]')).toHaveAttribute('data-etat', 'ok', { timeout: 15_000 });
+const enregistre = (page: Page) => page.locator('[data-enregistre="oui"]', { hasText: /^Enregistré$/ });
+// Le signe précédent est caché avant chaque changement : celui qui apparaît est bien le sien.
+async function changerSur(page: Page, f: () => Promise<unknown>): Promise<void> {
+  await page.evaluate(() => { const s = document.querySelector<HTMLElement>('[data-enregistre]'); if (s) s.hidden = true; });
+  await f();
+  await expect(enregistre(page)).toBeVisible();
+}
+async function preparer(context: BrowserContext, page: Page): Promise<Monde> {
+  const m = new Monde();
+  m.drive.ajouter({ id: RACINE, name: 'PREPA 2026-2027', mimeType: DOSSIER });
+  await m.installer(context);
+  await page.goto('/#/reglages/compte');
+  await page.getByLabel('Identifiant client Google').fill(CLIENT);
+  await page.getByLabel('Identifiant client Google').blur();
+  await page.getByRole('button', { name: 'Se connecter à Google' }).click();
+  await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
+  await page.locator('[data-nuage]').click();
+  await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
+  await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+  await aller(page, '#/reglages/compte');
+  await page.getByLabel('Clé Gemini', { exact: true }).fill('AIza' + 'x'.repeat(35));
+  await page.getByRole('button', { name: 'Enregistrer la clé' }).first().click();
+  await expect(page.locator('[data-modele]')).toHaveCount(2);
+  return m;
+}
+// Fermeture complète de l'app, puis réouverture (la page est détruite, la base du navigateur reste).
+async function rouvrir(context: BrowserContext, page: Page, ancre: string): Promise<Page> {
+  await page.close();
+  const p = await context.newPage();
+  await p.goto(`/${ancre}`);
+  return p;
+}
+
+test('démarrage lent de Google : les vrais réglages s\'affichent tout de suite, et en changer un n\'efface pas les autres', async ({ context, page }) => {
+  const m = await preparer(context, page);
+  await page.getByLabel('Marge de sécurité').fill('5');
+  await page.getByLabel('Marge de sécurité').blur();
+  await sauvegardee(page);
+
+  m.retenirGoogle();
+  let p = await rouvrir(context, page, '#/reglages/compte');
+  await expect.soft(p.locator('[data-modele]')).toHaveCount(2);
+  await expect.soft(p.getByLabel('Marge de sécurité')).toHaveValue('5');
+  await p.getByLabel('Plafond de la version de test').fill('12');
+  await p.getByLabel('Plafond de la version de test').blur();
+  m.laisserPasser();
+  await sauvegardee(p);
+  p = await rouvrir(context, p, '#/reglages/compte');
+  await sauvegardee(p);
+  await expect(p.getByLabel('Plafond de la version de test')).toHaveValue('12');
+  await expect.soft(p.locator('[data-modele]')).toHaveCount(2);
+  await expect.soft(p.getByLabel('Marge de sécurité')).toHaveValue('5');
+});
+
+test('app fermée sans quitter le champ : le nombre tapé est quand même gardé', async ({ context, page }) => {
+  await preparer(context, page);
+  await changerSur(page, () => page.getByLabel('Marge de sécurité').fill('7'));
+  const p = await rouvrir(context, page, '#/reglages/compte');
+  await sauvegardee(p);
+  await expect(p.getByLabel('Marge de sécurité')).toHaveValue('7');
+});
+
+test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et reste après une fermeture complète', async ({ context, page }) => {
+  const m = await preparer(context, page);
+  const dossier = (nom: string, parent: string) => m.drive.ajouter({ name: nom, mimeType: DOSSIER, parents: [parent] }).id;
+  const cours = dossier('Cours', dossier('Biologie cellulaire approfondie', dossier('S2', dossier('Supmed', RACINE))));
+  m.drive.ajouter({ name: 'FC actu 3 - Chapitre fictif.pdf', mimeType: 'application/pdf', parents: [cours], contenu: new Uint8Array([1]) });
+  const changer = (f: () => Promise<unknown>): Promise<void> => changerSur(page, f);
+  // Compte et Gemini
+  const nombres: [string, string][] = [['Marge de sécurité', '4'], ['Plafond de la version de test', '15'], ['Par jour gemini-helium', '18'], ['Par minute gemini-helium', '3'], ['Jetons par minute gemini-helium', '1000'], ['Plafond mensuel en euros', '1'], ['Tarif entrée gemini-helium', '0.5'], ['Tarif sortie gemini-helium', '2']];
+  for (const [nom, v] of nombres) await changer(() => page.getByLabel(nom, { exact: true }).fill(v));
+  await changer(() => page.getByLabel('Niveau de gemini-4-hydrogen').selectOption('2'));
+  await changer(() => page.getByLabel('Niveau de départ : Flashcards').selectOption('2'));
+  await changer(() => page.getByRole('button', { name: 'Descendre gemini-helium' }).click());
+  await changer(() => page.getByLabel(/^Vérificateur/).check());
+  await changer(() => page.getByLabel(/^Dictée/).check());
+  await changer(() => page.getByLabel('Méthode de connexion').selectOption('redirection'));
+  await changer(() => page.getByLabel('Méthode de connexion').selectOption('fenetre'));
+  // Mes cours et le Drive
+  await aller(page, '#/reglages/cours');
+  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${RACINE}`);
+  await changer(() => page.getByRole('button', { name: 'Suivre ce dossier' }).click());
+  await expect(page.locator('[data-dossier-matiere]')).toHaveCount(1);
+  await changer(() => page.locator('[data-dossier-matiere] select').selectOption('biostat'));
+  const annales = page.getByLabel(/: annales$/).first();
+  const etaitCoche = await annales.isChecked();
+  await changer(() => annales.click());
+  // Flashcards, puis Fonctions par onglet
+  await aller(page, '#/reglages/flashcards');
+  await changer(() => page.locator('[data-curseur="general"]').fill('1'));
+  await changer(() => page.locator('[data-curseur="biostat"]').fill('3'));
+  await aller(page, '#/reglages/fonctions/flashcards');
+  await changer(() => page.locator('[data-relecture]').click());
+
+  const p = await rouvrir(context, page, '#/reglages/compte');
+  for (const [nom, v] of nombres) await expect(p.getByLabel(nom, { exact: true })).toHaveValue(v);
+  await expect(p.locator('[data-modele]').first()).toHaveAttribute('data-modele', 'gemini-4-hydrogen');
+  await expect(p.getByLabel('Niveau de gemini-4-hydrogen')).toHaveValue('2');
+  await expect(p.getByLabel('Niveau de départ : Flashcards')).toHaveValue('2');
+  await expect(p.getByLabel(/^Vérificateur/)).toBeChecked();
+  await expect(p.getByLabel(/^Dictée/)).toBeChecked();
+  await expect(p.getByLabel('Identifiant client Google')).toHaveValue(CLIENT);
+  await expect(p.getByLabel('Méthode de connexion')).toHaveValue('fenetre');
+  await expect(p.getByLabel('Clé Gemini', { exact: true })).toHaveAttribute('placeholder', 'Clé enregistrée sur cet appareil');
+  await aller(p, '#/reglages/cours');
+  await expect(p.locator('[data-dossier]')).toHaveCount(1);
+  await expect(p.locator('[data-dossier-matiere] select')).toHaveValue('biostat');
+  expect(await p.getByLabel(/: annales$/).first().isChecked()).toBe(!etaitCoche);
+  await aller(p, '#/reglages/flashcards');
+  await expect(p.locator('[data-curseur="general"]')).toHaveValue('1');
+  await expect(p.locator('[data-curseur="biostat"]')).toHaveValue('3');
+  await aller(p, '#/reglages/fonctions/flashcards');
+  await expect(p.locator('[data-relecture]')).not.toBeChecked();
+  // « Valeurs par défaut » remet vraiment la rubrique « Compte et Gemini », sans vider la liste des modèles ni toucher la clé.
+  await aller(p, '#/reglages/compte');
+  await p.getByRole('button', { name: 'Valeurs par défaut' }).click();
+  await p.getByRole('button', { name: 'Confirmer', exact: true }).click();
+  await expect(p.locator('.rubrique-pied .message')).toContainText('remis à leur valeur par défaut');
+  await expect(p.getByLabel('Marge de sécurité')).toHaveValue('2');
+  await expect(p.getByLabel('Plafond de la version de test')).toHaveValue('20');
+  await expect(p.locator('[data-modele]').first()).toHaveAttribute('data-modele', 'gemini-helium');
+  await expect(p.getByLabel('Clé Gemini', { exact: true })).toHaveAttribute('placeholder', 'Clé enregistrée sur cet appareil');
+});
+
+test('limites des modèles : 250000 jetons par minute s\'affiche en entier', async ({ context, page }, info) => {
+  await preparer(context, page);
+  const champ = page.getByLabel('Jetons par minute gemini-helium', { exact: true });
+  await expect(champ).toHaveValue('250000');
+  // Largeur du nombre dessiné, comparée à la place dans la case (avec les petites flèches de certains navigateurs).
+  const place = await champ.evaluate((e: HTMLInputElement) => {
+    const s = getComputedStyle(e);
+    const c = document.createElement('canvas').getContext('2d')!;
+    c.font = `${s.fontSize} ${s.fontFamily}`;
+    return e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - 16 - c.measureText('1000000').width;
+  });
+  expect(place).toBeGreaterThanOrEqual(0);
+  await page.locator('[data-reglage="limites-gemini"]').screenshot({ path: info.outputPath('limites.png') });
+  // Le tableau ne déborde pas de l'écran pour autant.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});
+
+// Remet la base dans l'état laissé par le défaut : réglages Gemini écrasés par les valeurs par défaut (et l'ancien plafond de 4).
+const effacerModeles = (page: Page): Promise<void> => page.evaluate(() => new Promise<void>((ok, ko) => {
+  const r = indexedDB.open('revision-pass-preview');
+  r.onerror = () => ko(r.error);
+  r.onsuccess = () => {
+    const t = r.result.transaction(['reglages'], 'readwrite');
+    t.objectStore('reglages').put({ id: 'gemini', valeur: { classement: [], limites: {}, voix: [], conversation: [], marge: 6, plafondTest: 4 } });
+    t.oncomplete = () => { r.result.close(); ok(); };
+  };
+}));
+
+test('modèles effacés : mon ancien choix est retrouvé dans une copie de la sauvegarde, ce que j\'ai réglé depuis est gardé', async ({ context, page }) => {
+  const m = await preparer(context, page);
+  await page.getByRole('button', { name: 'Descendre gemini-helium' }).click();
+  await expect(page.locator('[data-modele]').first()).toHaveAttribute('data-modele', 'gemini-4-hydrogen');
+  await aller(page, '#/reglages/sauvegardes');
+  await page.getByLabel('Nom de la copie').fill('Bonne');
+  await page.getByRole('button', { name: 'Créer la copie' }).click();
+  await expect(page.locator('body')).toContainText('Copie « Bonne » créée', { timeout: 15_000 });
+  await effacerModeles(page);
+  const listes = m.listes;
+  const p = await rouvrir(context, page, '#/reglages/compte');
+  await expect(p.locator('[data-note-modeles]')).toContainText('retrouvé dans ta sauvegarde', { timeout: 15_000 });
+  await expect(p.locator('[data-modele]')).toHaveCount(2);
+  await expect(p.locator('[data-modele]').first()).toHaveAttribute('data-modele', 'gemini-4-hydrogen');
+  await expect(p.getByLabel('Marge de sécurité')).toHaveValue('6');
+  await expect(p.getByLabel('Plafond de la version de test')).toHaveValue('20');
+  await expect(p.locator('[data-usage="gemini-helium"]')).toContainText('0 appel');
+  expect(m.listes).toBe(listes);
+});
+
+test('modèles effacés et aucune copie ne les contient : les modèles par défaut sont présélectionnés, sans redemander la clé', async ({ context, page }) => {
+  const m = await preparer(context, page);
+  for (const f of m.drive.fichiers.values()) if (/copie/i.test(JSON.stringify(f.appProperties ?? {}))) f.trashed = true;
+  await effacerModeles(page);
+  const p = await rouvrir(context, page, '#/reglages/compte');
+  await expect(p.locator('[data-note-modeles]')).toContainText('modèles par défaut ont été présélectionnés', { timeout: 15_000 });
+  await expect(p.locator('[data-modele]')).toHaveCount(2);
+});
+
+test('sauvegarde plus récente sur le Drive, rubrique « Flashcards » ouverte : les réglages reçus s\'affichent, jamais « Lecture… » sans fin', async ({ context, page, browser }) => {
+  const m = await preparer(context, page);
+  await aller(page, '#/reglages/flashcards');
+  await sauvegardee(page);
+  await changerSur(page, () => page.locator('[data-curseur="general"]').fill('1'));
+  await expect(page.locator('[data-nuage]')).not.toHaveAttribute('data-etat', 'ok');
+  await sauvegardee(page);
+  await page.goto('about:blank'); // ce navigateur est fermé pendant que l'autre travaille
+  // Un autre navigateur reprend la sauvegarde et change un réglage d'une autre rubrique : ceux des flashcards restent identiques.
+  const autre = await browser.newContext({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
+  await m.installer(autre);
+  const b = await autre.newPage();
+  await b.goto('/#/reglages/compte');
+  await b.getByLabel('Identifiant client Google').fill(CLIENT);
+  await b.getByLabel('Identifiant client Google').blur();
+  await b.getByRole('button', { name: 'Se connecter à Google' }).click();
+  await b.locator('[data-nuage]').click();
+  await b.getByRole('button', { name: /^Restaurer/ }).click();
+  await sauvegardee(b);
+  await changerSur(b, () => b.getByLabel('Marge de sécurité').fill('8'));
+  await expect(b.locator('[data-nuage]')).not.toHaveAttribute('data-etat', 'ok');
+  await sauvegardee(b);
+  await autre.close();
+
+  const p = await rouvrir(context, page, '#/reglages/flashcards');
+  await sauvegardee(p);
+  await expect(p.locator('[data-curseur="general"]')).toHaveValue('1'); // la rubrique ouverte pendant la mise à jour
+  await aller(p, '#/reglages/compte');
+  await expect(p.getByLabel('Marge de sécurité')).toHaveValue('8'); // la mise à jour est bien arrivée
+});
+
+test('second onglet en lecture seule : les vrais réglages sont montrés, un changement est refusé clairement et n\'écrase rien', async ({ context, page }) => {
+  await preparer(context, page);
+  await changerSur(page, () => page.getByLabel('Marge de sécurité').fill('5'));
+  const second = await context.newPage();
+  await second.goto('/#/reglages/compte');
+  await expect(second.getByLabel('Marge de sécurité')).toHaveValue('5');
+  await second.getByLabel('Marge de sécurité').fill('9');
+  await expect(second.locator('[data-enregistre="non"]')).toContainText('lecture seule');
+  await second.close();
+  const p = await rouvrir(context, page, '#/reglages/compte');
+  await expect(p.getByLabel('Marge de sécurité')).toHaveValue('5');
+  await expect(p.locator('[data-modele]')).toHaveCount(2);
+});

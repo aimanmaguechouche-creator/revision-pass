@@ -1,11 +1,14 @@
 // Blocs des réglages liés à Google : connexion (rubrique « Compte et Gemini ») et dossiers suivis (« Mes cours et le Drive »).
 import { AUTORISATIONS, MESSAGE_SESSION_EXPIREE } from '../domain/google';
 import { REGLAGES } from '../domain/reglages';
+import { messageIllisibles } from '../domain/verification';
 import { ajouterDossier, actualiserListe, lireListe, retirerDossier, surChangementFichiers } from '../services/fichiers';
 import {
   changerDeCompte, chargerGis, connecter, essayerUnAutreCompte, getReglagesGoogle, lireEtatGoogle, modifierReglagesGoogle, reconnecter, surChangementGoogle,
 } from '../services/google';
 import { h, vider } from './dom';
+import { enregistrement } from './enregistre';
+import { redessinPrudent } from './redessin';
 
 // Ces boutons demandent eux-mêmes le jeton dans leur geste : le renouvellement automatique doit leur laisser la place.
 const GESTE = { 'data-geste': '' };
@@ -22,6 +25,9 @@ const bouton = (texte: string, f: () => void, accent = false, attrs: Record<stri
   return b;
 };
 
+// Réglages Google : écrits aussitôt dans le stockage du navigateur (puis copiés dans la base) ; le signe dit si c'est fait.
+const signer = (garde: boolean): void => void enregistrement(garde ? Promise.resolve() : Promise.reject(new Error('stockage du navigateur refusé')), 'réglages Google');
+
 // ---- connexion ------------------------------------------------------------------------------------------
 export function blocConnexion(): { element: HTMLElement; nettoyer: () => void } {
   const zone = h('div', { class: 'bloc-google', 'data-bloc': 'connexion' });
@@ -31,14 +37,16 @@ export function blocConnexion(): { element: HTMLElement; nettoyer: () => void } 
     vider(zone);
 
     const champ = h('input', { class: 'champ', type: 'text', value: s.clientId, placeholder: '123456789-abc….apps.googleusercontent.com', 'aria-label': 'Identifiant client Google', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
-    champ.addEventListener('change', () => modifierReglagesGoogle((r) => { r.clientId = champ.value.trim(); }));
+    const garderId = (): void => { if (champ.value.trim() !== getReglagesGoogle().clientId) signer(modifierReglagesGoogle((r) => { r.clientId = champ.value.trim(); })); };
+    champ.addEventListener('change', garderId);
+    champ.addEventListener('input', () => { if (/^[\w-]+\.apps\.googleusercontent\.com$/.test(champ.value.trim())) garderId(); }); // collé en entier : gardé sans attendre de quitter le champ
     zone.append(ligne('google-client', champ));
 
     const selecteur = h('select', { class: 'champ', 'aria-label': 'Méthode de connexion' },
       h('option', { value: 'fenetre' }, 'Fenêtre de connexion'),
       h('option', { value: 'redirection' }, 'Redirection (secours)'));
     selecteur.value = s.methode;
-    selecteur.addEventListener('change', () => modifierReglagesGoogle((r) => { r.methode = selecteur.value === 'redirection' ? 'redirection' : 'fenetre'; }));
+    selecteur.addEventListener('change', () => signer(modifierReglagesGoogle((r) => { r.methode = selecteur.value === 'redirection' ? 'redirection' : 'fenetre'; })));
     zone.append(ligne('google-methode', selecteur));
 
     let statut: string;
@@ -71,11 +79,9 @@ export function blocConnexion(): { element: HTMLElement; nettoyer: () => void } 
   };
   chargerGis();
   dessiner();
-  // On ne redessine pas pendant qu'on tape l'identifiant : le champ garde le focus.
-  const arret = surChangementGoogle(() => {
-    if (zone.isConnected && document.activeElement?.tagName !== 'INPUT') dessiner();
-  });
-  return { element: zone, nettoyer: arret };
+  const r = redessinPrudent(zone, dessiner); // jamais pendant qu'on tape l'identifiant
+  const arret = surChangementGoogle(r.redessiner);
+  return { element: zone, nettoyer: () => { arret(); r.nettoyer(); } };
 }
 
 // ---- dossiers suivis et liste des fichiers ---------------------------------------------------------------
@@ -93,7 +99,7 @@ export function blocDossiers(): { element: HTMLElement; nettoyer: () => void } {
     const ajouter = bouton('Suivre ce dossier', () => {
       const r = ajouterDossier(champ.value);
       message = r.message;
-      if (r.ok) champ.value = '';
+      if (r.ok) { champ.value = ''; signer(r.garde !== false); }
       dessiner();
     }, true);
     zone.append(ligne('dossiers-suivis', champ, ajouter));
@@ -102,7 +108,7 @@ export function blocDossiers(): { element: HTMLElement; nettoyer: () => void } {
     if (!reg.dossiers.length) zone.append(h('p', { class: 'vide' }, 'Aucun dossier suivi pour l\'instant. Colle le lien d\'un dossier du Drive ci-dessus.'));
     else {
       zone.append(h('ul', { class: 'dossiers' }, ...reg.dossiers.map((d) => {
-        const retirer = bouton('Ne plus suivre', () => { retirerDossier(d.id); message = 'Dossier retiré de la liste. Rien n\'a été modifié sur ton Drive.'; dessiner(); });
+        const retirer = bouton('Ne plus suivre', () => { signer(retirerDossier(d.id)); message = 'Dossier retiré de la liste. Rien n\'a été modifié sur ton Drive.'; dessiner(); });
         return h('li', { 'data-dossier': d.id }, h('span', { class: 'dossier-nom' }, d.nom ?? 'Dossier (nom lu à la prochaine lecture)'), retirer);
       })));
     }
@@ -113,7 +119,7 @@ export function blocDossiers(): { element: HTMLElement; nettoyer: () => void } {
       l.etat === 'lecture' ? `Lecture en cours… ${l.dossiersLus} dossier${l.dossiersLus > 1 ? 's' : ''} parcouru${l.dossiersLus > 1 ? 's' : ''}`
       : l.etat === 'attente-session' ? (g.etat === 'mauvais-compte' ? g.message : `${MESSAGE_SESSION_EXPIREE}. La lecture reprend toute seule après la reconnexion.`)
       : l.etat === 'echec' ? `${l.erreur} La dernière liste connue reste affichée ; elle n'est pas vide pour autant.`
-      : l.etat === 'a-jour' && l.derniere ? `Lu à ${l.derniere.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} : ${l.fichiers.length} fichier${l.fichiers.length > 1 ? 's' : ''}`
+      : l.etat === 'a-jour' && l.derniere ? `Lu à ${l.derniere.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} : ${l.fichiers.length} fichier${l.fichiers.length > 1 ? 's' : ''}${l.illisibles.length ? `. ${messageIllisibles(l.illisibles)}` : ''}`
       : '';
     const actu = bouton('Actualiser la liste', () => { void actualiserListe(); }, false, { 'data-geste': '' });
     if (reg.dossiers.length) zone.append(ligne('liste-fichiers', h('span', { class: 'etat-liste', 'data-etat': l.etat, role: 'status' }, texteEtat), actu));

@@ -15,16 +15,27 @@ export interface ReglagesGemini {
   dictee: { actif: boolean; modele: string | null };
   limites: Record<string, Limites>;
   marge: number; // marge de sécurité du budget du jour
+  plafondTest: number; // version de test : appels par jour et par modèle au plus (section 2.3 bis, point 9)
+  plafondRegle: 2; // réglages écrits depuis que le plafond par défaut est de 20 (avant : 4, enregistré même sans l'avoir choisi)
   secours: { plafondMensuel: number; tarifs: Record<string, { entree: number; sortie: number }> }; // € par million de jetons
 }
+export const PLAFOND_TEST = 20; // choix de l'utilisateur, 22/12/2026
 export const reglagesGeminiParDefaut = (): ReglagesGemini => ({
   classement: [], depart: departParDefaut(), voix: [], conversation: [], verificateur: { actif: false, modeles: [] }, dictee: { actif: false, modele: null },
-  limites: {}, marge: 2, secours: { plafondMensuel: 2, tarifs: {} },
+  limites: {}, marge: 2, plafondTest: PLAFOND_TEST, plafondRegle: 2, secours: { plafondMensuel: 2, tarifs: {} },
 });
+
+// Modèles légers (« Flash-Lite ») : jamais pour écrire ou relire mes cartes (décision du 22/12/2026), seulement pour la lecture des pages.
+export const estLeger = (id: string): boolean => /(^|[-_\s])lite\b/i.test(id);
+// `principaux` : seulement les modèles du niveau de départ des flashcards (principal, sauf si je l'ai réglé plus bas). Les autres ne servent qu'avec mon accord.
+export const modelesPourCartes = (r: ReglagesGemini, principaux = false): ModeleClasse[] => r.classement.filter((m) => !estLeger(m.id) && (!principaux || m.niveau <= r.depart.flashcards));
 
 const cle = (t: string): string => sansAccents(t).replace(/^models\//, '').replace(/[\s_]+/g, '-');
 export const trouver = (p: ModelePrefere, dispo: ModeleDispo[]): ModeleDispo | undefined =>
   dispo.find((m) => p.noms.some((n) => cle(n) === cle(m.id) || cle(n) === cle(m.nom)));
+// Nom affiché d'un modèle, même quand la liste de Google n'est pas encore chargée (carte écrite par un modèle retiré depuis : son identifiant).
+export const nomModele = (id: string, dispo: ModeleDispo[]): string =>
+  dispo.find((m) => m.id === id)?.nom ?? [...TEXTE_PREFERES, ...VOIX_PREFERES].find((p) => p.noms.some((n) => cle(n) === cle(id)))?.noms[0] ?? id;
 // Ne garder que les modèles qui savent générer du contenu (ou converser en direct, pour la liste « conversation »).
 export const genereDuContenu = (m: ModeleDispo): boolean => m.methodes.includes('generateContent');
 
@@ -51,6 +62,19 @@ export function preselectionner(r: ReglagesGemini, dispo: ModeleDispo[]): Reglag
   return n;
 }
 
+// Réglages perdus puis retrouvés dans une copie : seul ce qui est vide ou encore à sa valeur par défaut est repris, jamais ce que j'ai réglé depuis.
+export function completer(r: ReglagesGemini, ancien: ReglagesGemini): ReglagesGemini {
+  const d = reglagesGeminiParDefaut();
+  const garder = <T>(actuel: T, defaut: T, vieux: T): T => (JSON.stringify(actuel) === JSON.stringify(defaut) ? vieux : actuel);
+  return {
+    classement: garder(r.classement, d.classement, ancien.classement), depart: garder(r.depart, d.depart, ancien.depart),
+    voix: garder(r.voix, d.voix, ancien.voix), conversation: garder(r.conversation, d.conversation, ancien.conversation),
+    verificateur: garder(r.verificateur, d.verificateur, ancien.verificateur), dictee: garder(r.dictee, d.dictee, ancien.dictee),
+    limites: { ...ancien.limites, ...r.limites }, marge: garder(r.marge, d.marge, ancien.marge), plafondTest: garder(r.plafondTest, d.plafondTest, ancien.plafondTest), plafondRegle: 2,
+    secours: garder(r.secours, d.secours, ancien.secours),
+  };
+}
+
 // Lecture prudente d'un réglage enregistré (donnée d'une version plus ancienne ou abîmée : valeurs par défaut).
 export function lireReglagesGemini(brut: unknown): ReglagesGemini {
   const d = reglagesGeminiParDefaut();
@@ -65,6 +89,8 @@ export function lireReglagesGemini(brut: unknown): ReglagesGemini {
     dictee: { actif: !!r.dictee?.actif, modele: typeof r.dictee?.modele === 'string' ? r.dictee.modele : null },
     limites: typeof r.limites === 'object' && r.limites ? r.limites : {},
     marge: typeof r.marge === 'number' && r.marge >= 0 ? r.marge : d.marge,
+    plafondTest: typeof r.plafondTest === 'number' && r.plafondTest >= 0 && !(r.plafondTest === 4 && r.plafondRegle !== 2) ? r.plafondTest : d.plafondTest,
+    plafondRegle: 2,
     secours: { plafondMensuel: typeof r.secours?.plafondMensuel === 'number' ? r.secours.plafondMensuel : 2, tarifs: r.secours?.tarifs ?? {} },
   };
 }
@@ -77,3 +103,11 @@ export function deplacer<T>(liste: T[], i: number, sens: -1 | 1): T[] {
   [n[i], n[j]] = [n[j]!, n[i]!];
   return n;
 }
+
+// Version de test : la clé et son quota sont partagés avec la version stable, donc un plafond par modèle s'ajoute aux limites de Google.
+export const avecPlafondTest = (r: ReglagesGemini): ReglagesGemini => ({
+  ...r, limites: Object.fromEntries([...new Set([...Object.keys(r.limites), ...r.classement.map((m) => m.id)])].map((id) => {
+    const l = r.limites[id] ?? { parMinute: null, jetonsMinute: null, parJour: null };
+    return [id, { ...l, parJour: Math.min(l.parJour ?? Infinity, r.plafondTest) }];
+  })),
+});

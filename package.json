@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans": "5.3.1",
+    "katex": "0.19.1",
     "lucide": "1.94.0",
     "pdfjs-dist": "6.5.438"
   }

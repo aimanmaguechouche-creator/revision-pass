@@ -19,6 +19,7 @@ export const MAGASINS = {
   // fichier « contenu »
   questions: S('contenu'),
   flashcards: S('contenu', true),
+  generations: S('contenu'), // génération des flashcards par chapitre (étape 9) : pages déjà traitées, pages lues par Gemini, travail en cours, appels
   'images-ajoutees': S('contenu'),
   'fichiers-drive': S('contenu'), // état de traitement de chaque fichier du Drive suivi (identification, pages, archive, disparition) // images que j'ai ajoutées : seule la référence va dans « contenu », les octets dans leur propre fichier
   // fichier « traits »
@@ -55,5 +56,6 @@ export const CLES_LOCALES: Record<string, DefinitionMagasin & { pourquoi: string
   'pass.google.retour': { classe: 'jamais', pourquoi: 'mode de retour de la connexion par redirection' },
   'pass.page': { classe: 'jamais', pourquoi: 'dernière page ouverte, pour rouvrir l\'app là où elle était (réouverture, retour de la connexion Google) ; propre à l\'appareil' },
   'pass.google.jeton': { classe: 'jamais', pourquoi: 'jeton d\'accès Google (environ 1 h) gardé entre deux ouvertures pour ne pas rouvrir la fenêtre de connexion à chaque fois ; secret, jamais dans une sauvegarde, effacé dès qu\'il expire' },
+  'pass.brouillons': { classe: 'jamais', pourquoi: 'texte tapé dans une carte et pas encore enregistré ; propre à l\'appareil, effacé dès « Enregistrer » ou « Annuler »' },
   'pass.journal': { classe: 'jamais', pourquoi: 'journal d\'erreurs de l\'appareil (diagnostic)' },
 };

@@ -1,12 +1,12 @@
 // Vérification du Drive suivi et rangement des fiches (sections 6.1 à 6.5 bis). Une liste incomplète n'est jamais comparée,
 // rien n'est téléchargé si rien n'a changé, une disparition ne supprime jamais rien, chaque fichier traité est écrit en un
 // bloc : un import coupé (app mise en pause par iPadOS) reprend où il s'était arrêté à la vérification suivante.
-import type { FichierSuivi, VersionAncienne } from '../domain/chapitres';
+import { NOUVELLE_PAS_LUE, nouvellePasLue, type FichierSuivi, type VersionAncienne } from '../domain/chapitres';
 import { identifier, indicesDuNom, lireCouverture, sansLegende, type Couverture, type Identification } from '../domain/fiches';
 import type { FichierDrive } from '../domain/google';
 import { analyserPages, compterMots, lecture, type PageBrute } from '../domain/pages';
 import { classer, type ReglagesMatieres } from '../domain/rangement';
-import { comparerListes, messageDisparus, tropDeDisparus, type FichierListe } from '../domain/verification';
+import { comparerListes, messageDisparus, messageIllisibles, tropDeDisparus, type DossierIllisible, type Ecart, type FichierListe } from '../domain/verification';
 import type { Op } from './base';
 import { ErreurGoogle } from './drive';
 import { ErreurGemini } from './gemini';
@@ -25,12 +25,14 @@ export const REGLES = 5;
 const aTitreAvecLegende = (s: FichierSuivi): boolean => !!s.identification?.titre && sansLegende(s.identification.titre) !== s.identification.titre;
 const aRelire = (s: FichierSuivi): boolean => (s.regles ?? 1) < (s.statut === 'a-confirmer' ? 4 : 3) || ((s.regles ?? 1) < 5 && aTitreAvecLegende(s));
 export type Resultat = 'fait' | 'passagere'; // « passagère » : réseau, jeton expiré… la vérification sera refaite
+type ResultatFichier = Resultat | 'panne'; // « panne » : ce fichier seulement ; « passagère » : tout le monde, la vérification s'arrête
 // Fichiers lus par Gemini avant le 20/12/2026 : sa réponse n'était gardée que sous forme d'identification.
 const couvDepuisIdentification = (i: Identification | null): Couverture | null => i && { reconnue: true, matiere: null, numero: i.numero, titre: i.titre, edition: i.edition, partie: { ...i.partie }, plages: [...i.plages], actualisation: false };
 export interface PdfOuvert { pages: PageBrute[]; jpeg: (n: number) => Promise<Uint8Array>; fermer: () => Promise<void> }
 export interface DepsRangement {
-  lister: () => Promise<{ fichiers: FichierDrive[]; noms: Record<string, string> }>;
+  lister: () => Promise<{ fichiers: FichierDrive[]; noms: Record<string, string>; illisibles?: DossierIllisible[] }>;
   telecharger: (idDrive: string) => Promise<Uint8Array>;
+  sonder: (idDrive: string) => Promise<unknown>; // petite demande sur un fichier : Google répond-il ?
   ouvrirPdf: (octets: Uint8Array) => Promise<PdfOuvert>;
   lireCouvertureGemini: (jpeg: Uint8Array, nbPages: number) => Promise<{ couverture: Couverture; modele: string }>;
   lireTout: () => Promise<FichierSuivi[]>;
@@ -39,16 +41,32 @@ export interface DepsRangement {
   archiver: ((f: FichierSuivi, octets: Uint8Array, canCopy: boolean | null) => Promise<string | null>) | null; // null : version de test
   horloge: () => number;
   alerter: (id: string, texte: string) => void;
+  retirerAlerte: (id: string) => void;
   sessionExpiree: () => void;
   journal: (source: string, e: unknown) => void;
 }
 export interface Progres { phase: 'repos' | 'liste' | 'fichiers'; faits: number; total: number; nom: string }
 
 const versListe = (f: FichierDrive): FichierListe => ({ id: f.id, nom: f.nom, chemin: f.chemin, racine: f.racine, mime: f.mime, modifie: f.modifie, taille: f.taille, md5: f.md5, canCopy: f.canCopy });
+// Nouvelle version que le site n'a pas pu lire (panne, PDF abîmé, téléchargement refusé) : l'ancienne reste rangée telle quelle, avec ma
+// correction, et cette mention. Son empreinte n'est pas changée : la nouvelle est donc retentée à chaque vérification (audit du 22/12/2026, n° 1).
+const mentionNouvelle = (f: FichierDrive, motif: string): string =>
+  `${NOUVELLE_PAS_LUE} (déposée le ${new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' }).format(new Date(f.modifie))}) : ${motif}`;
+// Ce que je décide moi-même pour une fiche : si cela change pendant sa lecture, ma décision passe avant.
+const decision = (f: FichierSuivi | null): string => JSON.stringify(f && [f.statut, f.confirme, f.matiere, f.identification]);
+const memeContenu = (s: FichierSuivi, f: FichierDrive): boolean => (s.md5 && f.md5 ? s.md5 === f.md5 : s.modifie === f.modifie);
+const PAGE_ILLISIBLE = 'première page illisible par Gemini';
 const MOTS_FOND = 80; // un fond de schéma : un dessin, peu de texte
 
 export class Rangement {
   progres: Progres = { phase: 'repos', faits: 0, total: 0, nom: '' };
+  // Plus de 10 fichiers disparus d'un coup : la vérification s'arrête et attend ma réponse (section 6.4 ; audit du 22/12/2026, n° 9).
+  disparusEnMasse: string[] = [];
+  private acceptes = new Set<string>();
+  // Un fichier que Google ne donne pas alors qu'il répond pour le reste est laissé de côté, repris à la fin, puis en dernier à la vérification
+  // suivante : il ne bloque jamais les autres (audit du 22/12/2026, n° 12). `laisses` : les noms de ceux qui restent, pour l'écran.
+  laisses: string[] = [];
+  private enPanne = new Set<string>();
   private enCours: Promise<Resultat> | null = null;
   constructor(private d: DepsRangement, private surProgres: () => void = () => undefined) {}
 
@@ -62,14 +80,59 @@ export class Rangement {
     return this.enCours;
   }
 
+  // « C'est normal » : la vérification suivante marque ces fichiers « disparus » (rien n'est supprimé) et continue. D'autres disparitions en
+  // masse, elles, redemanderont.
+  accepterDisparus(): void {
+    this.acceptes = new Set(this.disparusEnMasse);
+  }
+
+  // Toute écriture d'une fiche passe ici, une à la fois, à partir de ce qui est enregistré à cet instant : une vérification longue
+  // n'écrase jamais ce que j'ai fait entre-temps (audit du 22/12/2026, n° 2).
+  private file: Promise<unknown> = Promise.resolve();
+  enFile<T>(f: () => Promise<T>): Promise<T> {
+    const p = this.file.then(f, f);
+    this.file = p.catch(() => undefined);
+    return p;
+  }
+  private async actuel(f: FichierDrive, vu: FichierSuivi | null): Promise<FichierSuivi | null> {
+    return (await this.d.lireTout()).find((x) => (vu ? x.id === vu.id : x.drive === f.id)) ?? null;
+  }
+  // `vu` : la fiche telle qu'elle était quand sa lecture a commencé. « change » : je l'ai confirmée, corrigée ou ignorée depuis, rien n'est écrit.
+  private poser(r: FichierSuivi, f: FichierDrive, vu: FichierSuivi | null): Promise<'fait' | 'change'> {
+    return this.enFile(async () => {
+      const a = await this.actuel(f, vu);
+      if (a && decision(a) !== decision(vu)) return 'change';
+      // Un nom lisible ou un rattachement saisi pendant la lecture n'empêche rien : il est repris.
+      const saisi = a && { ...(a.nomAffiche !== undefined ? { nomAffiche: a.nomAffiche } : {}), ...(a.rattache !== undefined ? { rattache: a.rattache } : {}) };
+      await this.d.ecrire([{ store: 'fichiers-drive', put: { ...r, ...saisi } as unknown as Record<string, unknown> }]);
+      return 'fait';
+    });
+  }
+
   private etape(p: Partial<Progres>): void {
     this.progres = { ...this.progres, ...p };
     this.surProgres();
   }
 
+  // La panne touche-t-elle tout le monde (réseau, session, limite de demandes) ? Dans le doute, une petite demande à Google le dit.
+  private async panneGenerale(e: unknown, id: string): Promise<boolean> {
+    if (e instanceof ErreurGoogle) {
+      if (e.classe !== 'passagere') return e.classe === 'session';
+      if (e.statut === 429 || (e.statut === 403 && !(e as { fichierSeul?: boolean }).fichierSeul)) return true;
+    }
+    try {
+      await this.d.sonder(id);
+      return false;
+    } catch (e2) {
+      if (e2 instanceof ErreurGoogle && e2.classe === 'session') this.d.sessionExpiree();
+      return !(e2 instanceof ErreurGoogle && e2.classe === 'definitive'); // un refus est une réponse : Google est là
+    }
+  }
+
   private async verifierVraiment(): Promise<Resultat> {
+    this.laisses = [];
     this.etape({ phase: 'liste', faits: 0, total: 0, nom: '' });
-    let lu: { fichiers: FichierDrive[]; noms: Record<string, string> };
+    let lu: Awaited<ReturnType<DepsRangement['lister']>>;
     try {
       lu = await this.d.lister();
     } catch (e) {
@@ -82,27 +145,12 @@ export class Rangement {
       else this.d.journal('vérification du Drive', e);
       return 'passagere';
     }
-    const stockes = await this.d.lireTout();
-    const ecart = comparerListes(stockes, lu.fichiers.map(versListe));
-    if (tropDeDisparus(ecart)) {
-      this.d.alerter('disparus-masse', messageDisparus(ecart.disparus.length));
-      return 'fait';
-    }
-    const parId = new Map(stockes.map((s) => [s.id, s]));
-    const maintenant = this.d.horloge();
-    const ops: Op[] = [];
-    const nouveauxDisparus = ecart.disparus.map((id) => parId.get(id)!);
-    for (const s of nouveauxDisparus) ops.push({ store: 'fichiers-drive', put: { ...s, disparu: maintenant } as unknown as Record<string, unknown> });
-    for (const id of ecart.reapparus) ops.push({ store: 'fichiers-drive', put: { ...parId.get(id)!, disparu: null } as unknown as Record<string, unknown> });
-    for (const { ancien, nouveau } of ecart.rattaches) {
-      const s = parId.get(ancien)!;
-      ops.push({ store: 'fichiers-drive', put: { ...s, drive: nouveau.id, nom: nouveau.nom, chemin: nouveau.chemin, racine: nouveau.racine, canCopy: nouveau.canCopy, disparu: null } as unknown as Record<string, unknown> });
-    }
-    for (const l of ecart.deplaces) {
-      const s = stockes.find((x) => x.drive === l.id)!;
-      ops.push({ store: 'fichiers-drive', put: { ...s, nom: l.nom, chemin: l.chemin, racine: l.racine, canCopy: l.canCopy, ...(ecart.reapparus.includes(s.id) ? { disparu: null } : {}) } as unknown as Record<string, unknown> });
-    }
-    if (ops.length) await this.d.ecrire(ops);
+    const illisibles = lu.illisibles ?? [];
+    if (illisibles.length) this.d.alerter('dossier-inaccessible', messageIllisibles(illisibles));
+    else this.d.retirerAlerte('dossier-inaccessible');
+    const compare = await this.enFile(() => this.comparer(lu.fichiers, new Set(Object.keys(lu.noms)), illisibles));
+    if (!compare) return 'fait';
+    const { stockes, ecart, nouveauxDisparus } = compare;
     if (nouveauxDisparus.length) {
       const noms = nouveauxDisparus.map((s) => `« ${s.nom} »`).join(', ');
       this.d.alerter(`disparus-${nouveauxDisparus.map((s) => s.id).join('-').slice(0, 60)}`, `${nouveauxDisparus.length > 1 ? `${nouveauxDisparus.length} fichiers ont disparu` : 'Un fichier a disparu'} du Drive suivi : ${noms}. Rien n'est supprimé dans le site ; sa copie d'archive sert à sa place.`);
@@ -141,30 +189,92 @@ export class Rangement {
       const raison = `doublon de « ${principal.nom} » (même contenu) : seul l'autre est lu`;
       if (ancien && ancien.statut === 'autre' && ancien.raison === raison && ancien.regles === REGLES && ancien.nom === f.nom) continue;
       const cls = classer(f, nomRacine(f.racine), this.d.reglages());
-      const r: FichierSuivi = { ...this.base(f, ancien), genre: cls.genre, matiere: cls.matiere, annee: cls.annee, statut: 'autre', raison };
-      await this.d.ecrire([{ store: 'fichiers-drive', put: r as unknown as Record<string, unknown> }]);
+      await this.poser({ ...this.base(f, ancien), genre: cls.genre, matiere: cls.matiere, annee: cls.annee, statut: 'autre', raison }, f, ancien);
     }
     // Copies d'archive qui ont échoué (hors ligne, pas encore de dossier de sauvegardes) : refaites, sans relire la fiche.
     const sansArchive = this.d.archiver ? stockes.filter((s) => s.disparu === null && vus.has(s.drive) && !s.archive && (s.statut === 'range' || s.statut === 'a-confirmer')
       && !candidats.some((c) => c.ancien?.id === s.id)) : [];
     this.etape({ phase: 'fichiers', faits: 0, total: candidats.length + sansArchive.length });
-    for (const [i, c] of candidats.entries()) {
-      this.etape({ faits: i, nom: c.f.nom });
-      const r = await this.traiter(c.f, c.ancien, nomRacine(c.f.racine));
+    const lire = async (c: (typeof candidats)[number]): Promise<ResultatFichier> => {
+      this.etape({ nom: c.f.nom });
+      const r = await this.unFichier(c.f, c.ancien, nomRacine(c.f.racine));
+      if (r === 'fait') this.enPanne.delete(c.f.id);
+      if (r === 'panne') this.enPanne.add(c.f.id);
+      return r;
+    };
+    const ordre = [...candidats.filter((c) => !this.enPanne.has(c.f.id)), ...candidats.filter((c) => this.enPanne.has(c.f.id))];
+    let rates: typeof candidats = [];
+    let deSuite = 0;
+    for (const [i, c] of ordre.entries()) {
+      this.etape({ faits: i });
+      const r = await lire(c);
       if (r === 'passagere') return 'passagere';
+      if (r === 'fait') { deSuite = 0; continue; }
+      rates.push(c);
+      if (++deSuite >= 3 && i < ordre.length - 1) return 'passagere'; // plus rien ne se télécharge, même si Google répond : inutile d'essayer chaque fichier
+    }
+    if (rates.length < ordre.length) {
+      const restent: typeof candidats = [];
+      for (const c of rates) {
+        const r = await lire(c);
+        if (r === 'passagere') return 'passagere';
+        if (r === 'panne') restent.push(c);
+      }
+      rates = restent;
     }
     for (const [i, s] of sansArchive.entries()) {
       this.etape({ faits: candidats.length + i, nom: s.nom });
       const f = vus.get(s.drive)!;
       try {
         const archive = await this.d.archiver!(s, await this.d.telecharger(f.id), f.canCopy);
-        if (archive) await this.d.ecrire([{ store: 'fichiers-drive', put: { ...s, archive } as unknown as Record<string, unknown> }]);
+        if (archive) await this.enFile(async () => {
+          const a = await this.actuel(f, s);
+          if (a && !a.archive && memeContenu(a, f)) await this.d.ecrire([{ store: 'fichiers-drive', put: { ...a, archive } as unknown as Record<string, unknown> }]);
+        });
       } catch (e) {
         if (e instanceof ErreurGoogle && e.classe === 'session') { this.d.sessionExpiree(); return 'passagere'; }
         this.d.journal('archive des cours', e);
+        if (await this.panneGenerale(e, f.id)) return 'passagere';
       }
     }
-    return 'fait';
+    this.laisses = rates.map((c) => c.f.nom);
+    return rates.length ? 'passagere' : 'fait';
+  }
+
+  // Compare la liste du Drive à celle du site, et enregistre les disparitions, les retours et les déplacements. `null` : rien n'est modifié.
+  private async comparer(fichiers: FichierDrive[], suivis: Set<string>, illisibles: DossierIllisible[]): Promise<{ stockes: FichierSuivi[]; ecart: Ecart; nouveauxDisparus: FichierSuivi[] } | null> {
+    const stockes = await this.d.lireTout();
+    const ecart = comparerListes(stockes, fichiers.map(versListe), suivis, illisibles);
+    const inattendus = ecart.disparus.filter((id) => !this.acceptes.has(id));
+    if (tropDeDisparus({ ...ecart, disparus: inattendus })) {
+      this.disparusEnMasse = ecart.disparus;
+      this.d.alerter('disparus-masse', messageDisparus(ecart.disparus.length));
+      return null;
+    }
+    this.disparusEnMasse = [];
+    this.d.retirerAlerte('disparus-masse');
+    const parId = new Map(stockes.map((s) => [s.id, s]));
+    const maintenant = this.d.horloge();
+    const ops: Op[] = [];
+    const nouveauxDisparus = ecart.disparus.map((id) => parId.get(id)!);
+    for (const s of nouveauxDisparus) ops.push({ store: 'fichiers-drive', put: { ...s, disparu: maintenant } as unknown as Record<string, unknown> });
+    for (const id of ecart.reapparus) ops.push({ store: 'fichiers-drive', put: { ...parId.get(id)!, disparu: null } as unknown as Record<string, unknown> });
+    for (const { ancien, nouveau } of ecart.rattaches) {
+      const s = parId.get(ancien)!;
+      ops.push({ store: 'fichiers-drive', put: { ...s, drive: nouveau.id, nom: nouveau.nom, chemin: nouveau.chemin, racine: nouveau.racine, canCopy: nouveau.canCopy, disparu: null } as unknown as Record<string, unknown> });
+    }
+    for (const l of ecart.deplaces) {
+      const s = stockes.find((x) => x.drive === l.id)!;
+      ops.push({ store: 'fichiers-drive', put: { ...s, nom: l.nom, chemin: l.chemin, racine: l.racine, canCopy: l.canCopy, ...(nouvellePasLue(s) ? { raison: null } : {}), ...(ecart.reapparus.includes(s.id) ? { disparu: null } : {}) } as unknown as Record<string, unknown> });
+    }
+    // L'ancien fichier est revenu à la place de la nouvelle version : plus rien n'attend d'être lu.
+    const changes = new Set([...ecart.modifies, ...ecart.deplaces].map((l) => l.id));
+    const listes = new Set(fichiers.map((f) => f.id));
+    for (const s of stockes) if (nouvellePasLue(s) && listes.has(s.drive) && !changes.has(s.drive)) ops.push({ store: 'fichiers-drive', put: { ...s, raison: null, disparu: null } as unknown as Record<string, unknown> });
+    if (ops.length) await this.d.ecrire(ops);
+    const signales = nouveauxDisparus.filter((s) => !this.acceptes.has(s.id)); // ceux que j'ai déjà acceptés ne sont pas signalés une deuxième fois
+    this.acceptes.clear();
+    return { stockes, ecart, nouveauxDisparus: signales };
   }
 
   private base(f: FichierDrive, ancien: FichierSuivi | null): FichierSuivi {
@@ -179,10 +289,35 @@ export class Rangement {
     };
   }
 
+  // Un fichier de la liste, à partir de ce qui est enregistré maintenant (`vu` : au début de la vérification). Si je décide quelque chose
+  // pendant sa lecture, il est repris une fois avec ma décision.
+  private async unFichier(f: FichierDrive, vu: FichierSuivi | null, nomRacine: string): Promise<ResultatFichier> {
+    let depart = vu;
+    for (let essai = 0; essai < 3; essai++) {
+      const a = await this.actuel(f, vu);
+      if (a?.confirme && decision(a) !== decision(depart)) {
+        if (memeContenu(a, f)) return 'fait'; // décidé à l'instant pour ce fichier-là : rien à relire
+        if (a.statut === 'autre') return this.ignorer(f, a); // ignoré pendant qu'une nouvelle version arrivait : elle l'est aussi
+      }
+      depart = a;
+      const r = await this.traiter(f, a, nomRacine);
+      if (r !== 'change') return r;
+    }
+    return 'fait'; // la vérification suivante le reprendra
+  }
+  private ignorer(f: FichierDrive, a: FichierSuivi): Promise<Resultat> {
+    return this.enFile<Resultat>(async () => {
+      const anciennes = a.pages ? [...a.anciennes, { md5: a.md5, modifie: a.modifie, pages: a.pages, archive: a.archive, remplaceeLe: this.d.horloge() }] : a.anciennes;
+      const r: FichierSuivi = { ...a, md5: f.md5, modifie: f.modifie, taille: f.taille, nom: f.nom, chemin: f.chemin, racine: f.racine, canCopy: f.canCopy, pages: null, archive: null, anciennes };
+      await this.d.ecrire([{ store: 'fichiers-drive', put: r as unknown as Record<string, unknown> }]);
+      return 'fait';
+    });
+  }
+
   // Un fichier : classé, lu si besoin, identifié, archivé, puis écrit en un bloc.
-  private async traiter(f: FichierDrive, ancien: FichierSuivi | null, nomRacine: string): Promise<Resultat> {
+  private async traiter(f: FichierDrive, ancien: FichierSuivi | null, nomRacine: string): Promise<ResultatFichier | 'change'> {
     const cls = classer(f, nomRacine, this.d.reglages());
-    const nouvelleVersion = !!ancien && (ancien.md5 && f.md5 ? ancien.md5 !== f.md5 : ancien.modifie !== f.modifie);
+    const nouvelleVersion = !!ancien && !memeContenu(ancien, f);
     const r = this.base(f, ancien);
     Object.assign(r, { genre: cls.genre, matiere: cls.matiere, annee: cls.annee });
     // Nouvelle version d'un fichier déjà lu : l'ancienne est gardée (ses flashcards resteront rattachées, étape 16), rien n'est effacé.
@@ -194,34 +329,41 @@ export class Rangement {
     // Fiche que j'ai confirmée ou corrigée, relue seulement parce que les règles de lecture ont changé : quoi qu'il arrive
     // (fichier plus à lire, téléchargement refusé, PDF illisible), mon rangement n'est jamais remplacé.
     const relectureSeule = !!ancien && ancien.confirme && ancien.statut === 'range' && ancien.genre === 'fiche' && !nouvelleVersion;
-    const garderAncien = async (pages?: FichierSuivi['pages']): Promise<Resultat> => {
-      const garde: FichierSuivi = { ...ancien!, nom: f.nom, chemin: f.chemin, racine: f.racine, canCopy: f.canCopy, ...(pages ? { pages } : {}), regles: REGLES };
-      await this.d.ecrire([{ store: 'fichiers-drive', put: garde as unknown as Record<string, unknown> }]);
-      return 'fait';
-    };
+    const garderAncien = (pages?: FichierSuivi['pages']): Promise<'fait' | 'change'> =>
+      this.poser({ ...ancien!, nom: f.nom, chemin: f.chemin, racine: f.racine, canCopy: f.canCopy, ...(pages ? { pages } : {}), regles: REGLES }, f, ancien);
     if (relectureSeule && !cls.aLire) return garderAncien();
     if (!cls.aLire) {
       r.raison = cls.raison;
       // Rien de changé pour un fichier non lu : rien n'est réécrit (pas de sauvegarde inutile à chaque vérification).
       if (ancien && !nouvelleVersion && ancien.regles === REGLES && ancien.statut === 'autre' && ancien.raison === r.raison && ancien.matiere === r.matiere && ancien.nom === r.nom && ancien.chemin === r.chemin) return 'fait';
-      await this.d.ecrire([{ store: 'fichiers-drive', put: r as unknown as Record<string, unknown> }]);
-      return 'fait';
+      return this.poser(r, f, ancien);
     }
+    // Nouvelle version pas lue : l'ancienne reste en place jusqu'à ce qu'elle le soit.
+    const remplace = nouvelleVersion && ancien?.statut === 'range' && !!ancien.pages;
+    const garderVersion = async (motif: string): Promise<'fait' | 'change'> => {
+      const garde: FichierSuivi = { ...ancien!, nom: f.nom, chemin: f.chemin, racine: f.racine, canCopy: f.canCopy, raison: mentionNouvelle(f, motif) };
+      return JSON.stringify(garde) === JSON.stringify(ancien) ? 'fait' : this.poser(garde, f, ancien);
+    };
+    if (remplace && ancien.raison === mentionNouvelle(f, PAGE_ILLISIBLE)) return garderVersion(PAGE_ILLISIBLE); // cette version-là a déjà été lue par Gemini, sans résultat : pas de nouvel appel
     let octets: Uint8Array;
     try {
       octets = await this.d.telecharger(f.id);
     } catch (e) {
-      if (e instanceof ErreurGoogle && e.classe === 'definitive') return relectureSeule ? garderAncien() : this.ecrireSignale(r, `téléchargement refusé par Google (code ${e.statut})`);
+      if (e instanceof ErreurGoogle && e.classe === 'definitive') {
+        const motif = `téléchargement refusé par Google (code ${e.statut})`;
+        return relectureSeule ? garderAncien() : remplace ? garderVersion(motif) : this.ecrireSignale(r, f, ancien, motif);
+      }
       if (e instanceof ErreurGoogle && e.classe === 'session') this.d.sessionExpiree();
       else this.d.journal('téléchargement d\'une fiche', e);
-      return 'passagere';
+      if (remplace) await garderVersion('téléchargement interrompu');
+      return (await this.panneGenerale(e, f.id)) ? 'passagere' : 'panne';
     }
     let pdf: PdfOuvert;
     try {
       pdf = await this.d.ouvrirPdf(octets);
     } catch (e) {
       this.d.journal('lecture d\'un PDF', e);
-      return relectureSeule ? garderAncien() : this.ecrireSignale(r, 'PDF illisible');
+      return relectureSeule ? garderAncien() : remplace ? garderVersion('PDF illisible') : this.ecrireSignale(r, f, ancien, 'PDF illisible');
     }
     try {
       const info = analyserPages(pdf.pages);
@@ -245,7 +387,7 @@ export class Rangement {
         // Même fichier déjà lu par Gemini (relecture après une correction des règles) : sa réponse est reprise, jamais redemandée.
         const dejaLue = ancien && !nouvelleVersion && ancien.modele ? ancien.couvGemini ?? couvDepuisIdentification(ancien.identification) : null;
         if (!couv.reconnue && !dejaLue && ancien && !nouvelleVersion && ancien.modele) {
-          return this.ecrireSignale(r, 'première page déjà lue par Gemini sans résultat utilisable : à vérifier (Gemini n\'est pas rappelé)');
+          return this.ecrireSignale(r, f, ancien, 'première page déjà lue par Gemini sans résultat utilisable : à vérifier (Gemini n\'est pas rappelé)');
         }
         if (!couv.reconnue && dejaLue) {
           couv = dejaLue;
@@ -261,12 +403,13 @@ export class Rangement {
             r.couvGemini = g.couverture;
             r.lecture = r.lecture === 'texte' ? 'mixte' : r.lecture;
           } catch (e) {
-            if (e instanceof ErreurGemini && (e.code === 'invalide' || e.code === 'tronquee')) return this.ecrireSignale(r, 'première page illisible par Gemini');
+            if (e instanceof ErreurGemini && (e.code === 'invalide' || e.code === 'tronquee')) return remplace ? await garderVersion(PAGE_ILLISIBLE) : await this.ecrireSignale(r, f, ancien, PAGE_ILLISIBLE);
             if (!(e instanceof ErreurGemini)) this.d.journal('lecture de la première page', e);
+            const motif = e instanceof ErreurGemini ? e.message : 'lecture par Gemini impossible pour l\'instant';
+            if (remplace) return await garderVersion(motif);
             r.statut = 'attente-gemini';
-            r.raison = e instanceof ErreurGemini ? e.message : 'lecture par Gemini impossible pour l\'instant';
-            await this.d.ecrire([{ store: 'fichiers-drive', put: r as unknown as Record<string, unknown> }]);
-            return 'fait';
+            r.raison = motif;
+            return await this.poser(r, f, ancien);
           }
         }
         r.couverture = !!couv?.reconnue;
@@ -302,14 +445,12 @@ export class Rangement {
         else this.d.journal('archive des cours', e); // refaite à la vérification suivante
       }
     }
-    await this.d.ecrire([{ store: 'fichiers-drive', put: r as unknown as Record<string, unknown> }]);
-    return 'fait';
+    return this.poser(r, f, ancien);
   }
 
-  private async ecrireSignale(r: FichierSuivi, raison: string): Promise<Resultat> {
+  private ecrireSignale(r: FichierSuivi, f: FichierDrive, ancien: FichierSuivi | null, raison: string): Promise<'fait' | 'change'> {
     r.statut = 'signale';
     r.raison = raison;
-    await this.d.ecrire([{ store: 'fichiers-drive', put: r as unknown as Record<string, unknown> }]);
-    return 'fait';
+    return this.poser(r, f, ancien);
   }
 }

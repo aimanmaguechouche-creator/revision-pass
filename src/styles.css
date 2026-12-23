@@ -140,11 +140,16 @@ button, input, textarea { font: inherit; color: inherit; }
 /* Sauvegarde (étape 3) : nuage de la barre du bas, panneau, rubrique « Sauvegardes et données » */
 button.nav-lien { border: 0; background: transparent; font: inherit; cursor: pointer; }
 .nav-nuage { position: relative; padding: 9px 11px; }
+/* L'icône est redessinée à chaque changement d'état : si l'appui portait sur elle, Safari perdrait le toucher. */
+.nav-nuage > * { pointer-events: none; }
 .nav-nuage[data-etat='ok'] { color: var(--juste); }
 .nav-nuage[data-etat='encours'], .nav-nuage[data-etat='attente'], .nav-nuage[data-etat='hors-ligne'] { color: var(--accent); }
 .nav-nuage[data-etat='bloquee'] { color: var(--faux); }
 .nuage-nombre { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--sur-accent); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; }
 .nuage-nombre[hidden] { display: none; }
+.signe-enregistre { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + var(--haut-visible, 0px) + 34px); max-width: calc(100vw - 32px); z-index: 30; background: var(--bloc); color: var(--titre); border: 1px solid var(--accent); border-radius: 999px; padding: 8px 18px; font-size: 15px; box-shadow: 0 6px 20px #0008; pointer-events: none; }
+.signe-enregistre[hidden] { display: none; }
+.signe-enregistre.erreur { border-color: var(--erreur, #b3261e); border-radius: 14px; }
 .panneau-sauvegarde { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(66px + env(safe-area-inset-bottom)); width: min(440px, calc(100vw - 24px)); max-height: 70vh; overflow: auto; z-index: 20; background: var(--bloc); border: 1px solid var(--bordure); border-radius: 14px; padding: 14px 16px; box-shadow: 0 8px 30px #0008; }
 .panneau-sauvegarde[hidden] { display: none; }
 .panneau-sauvegarde p { margin: 8px 0; }
@@ -177,6 +182,7 @@ a.bouton { display: inline-block; text-decoration: none; }
 .diagnostic-resultat { overflow-x: auto; margin: 8px 0 18px; }
 .tableau td { overflow-wrap: anywhere; }
 .tableau .champ.court { width: 7ch; }
+.tableau .champ.jetons { width: 13ch; }
 .repli > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
 
 /* Étape 5 : onglet Cours (matières, chapitres, vidéos, fonds de schéma) et lecteur PDF */
@@ -232,3 +238,28 @@ a.bouton { display: inline-block; text-decoration: none; }
 .lecteur-bouton { border: 0; background: var(--element); cursor: pointer; }
 .actions .bouton { display: inline-flex; align-items: center; gap: 8px; }
 
+
+/* Flashcards (étape 9) */
+.bloc-flashcards { margin: 14px 0 18px; }
+.bloc-flashcards progress { width: 100%; max-width: 480px; accent-color: var(--accent); }
+a.lecteur-chapitre { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.encadre { background: var(--bloc); border: 1px solid var(--bordure); border-radius: 12px; padding: 12px 16px; margin: 10px 0; }
+.encadre p { margin: 0 0 8px; }
+.encadre > :last-child { margin-bottom: 0; }
+.lien { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.liste-manquantes { margin: 6px 0; padding-left: 18px; font-size: 14px; }
+.curseur-ligne { display: inline-flex; align-items: center; gap: 12px; }
+.curseur { width: 150px; accent-color: var(--accent); }
+.curseur-nom { min-width: 13ch; }
+.interrupteur { width: 24px; height: 24px; accent-color: var(--accent); }
+.flashcards { list-style: none; margin: 8px 0 18px; padding: 0; display: grid; gap: 12px; }
+.flashcard { background: var(--bloc); border: 1px solid var(--bordure); border-radius: 12px; padding: 14px 16px; min-width: 0; overflow-wrap: anywhere; }
+.flashcard-marques { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.etoiles { color: var(--accent); letter-spacing: .1em; }
+.flashcard-recto { color: var(--titre); font-weight: 600; white-space: pre-line; }
+.flashcard-verso { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--bordure); white-space: pre-line; }
+.flashcard-pied { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; margin-top: 8px; }
+.flashcard-pied .actions { margin: 0; }
+.formule { display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: middle; font-size: 1.1em; padding: 0 2px; }
+.formule mfrac > * { padding: .14em .1em; }
+.zone-carte { display: block; width: 100%; margin: 4px 0 10px; color: var(--texte); resize: vertical; }

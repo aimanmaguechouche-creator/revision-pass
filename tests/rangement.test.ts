@@ -97,6 +97,7 @@ function mondeDrive() {
   const m = {
     fichiers, store, telecharges: [] as string[], ecritures: 0, alertes: [] as string[], archives: [] as string[], gemini: [] as number[],
     listeEnPanne: null as null | Error,
+    sondes: 0, sondeEnPanne: null as null | Error,
     geminiRepond: null as null | ((n: number) => Couverture),
     ajouter(id: string, nom: string, pages: { lignes: string[]; images: number }[], o: { chemin?: string; md5?: string; filigrane?: boolean; scan?: boolean } = {}) {
       const octets = creerPdf(pages.map((p, i) => ({ lignes: o.scan && i === 0 ? [] : p.lignes, image: o.filigrane || p.images > 1 || (o.scan && i === 0) })));
@@ -106,6 +107,7 @@ function mondeDrive() {
   const d: DepsRangement = {
     lister: async () => { if (m.listeEnPanne) throw m.listeEnPanne; return { fichiers: [...fichiers.values()].map((x) => x.f), noms: { R: 'Drive PASS 2026/2027' } }; },
     telecharger: async (id) => { m.telecharges.push(id); return fichiers.get(id)!.octets; },
+    sonder: async () => { m.sondes++; if (m.sondeEnPanne) throw m.sondeEnPanne; },
     ouvrirPdf: async (octets) => {
       const tache = getDocument({ data: octets.slice(), standardFontDataUrl: polices });
       const doc = await tache.promise;
@@ -122,6 +124,7 @@ function mondeDrive() {
     archiver: async (f) => { m.archives.push(f.id); return `archive-${f.id}`; },
     horloge: () => Date.parse('2027-01-12T18:00:00Z'),
     alerter: (id, t) => m.alertes.push(`${id}: ${t}`),
+    retirerAlerte: (id) => { m.alertes = m.alertes.filter((a) => !a.startsWith(`${id}:`)); },
     sessionExpiree: () => undefined,
     journal: (s, e) => { throw new Error(`journal inattendu : ${s} ${String(e)}`); },
   };
@@ -176,6 +179,35 @@ describe('vérification du Drive et rangement des fiches', () => {
     expect(await r.verifier()).toBe('fait');
     expect(m.alertes.join()).toMatch(/inaccessible/);
   });
+  it('dossier laissé de côté : ses fiches ne sont pas comptées comme disparues, l\'alerte le nomme, les autres fiches arrivent ; elle s\'en va à son retour', async () => {
+    const { m, r, d } = mondeDrive();
+    const LIEN = `${COUR} / Biologie cellulaire approfondie / Cours / Lien fictif`;
+    m.ajouter('ici', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 5));
+    m.ajouter('parti', 'FC actu 9 - Chapitre fictif.pdf', fichier(9, 5));
+    for (let i = 0; i < 12; i++) m.ajouter(`lien${i}`, `QE_${i}_sujet.pdf`, fichier(1, 1), { chemin: `${LIEN}${i % 2 ? ' / QE' : ''}` });
+    for (let i = 0; i < 12; i++) { m.ajouter(`autre${i}`, `QE_${i}_sujet.pdf`, fichier(1, 1), { md5: `autre-${i}` }); m.fichiers.get(`autre${i}`)!.f.racine = 'R2'; }
+    const tout = d.lister;
+    const noms = { R: 'Mes cours', R2: 'Autre dossier' };
+    d.lister = async () => ({ ...(await tout()), noms, illisibles: [] });
+    await r.verifier();
+    const avant = structuredClone(m.store);
+    m.fichiers.delete('parti');
+    m.ajouter('neuve', 'FC actu 4 - Chapitre fictif.pdf', fichier(4, 5));
+    d.lister = async () => ({ fichiers: (await tout()).fichiers.filter((f) => f.racine === 'R' && !f.chemin.startsWith(LIEN)), noms: { R: noms.R },
+      illisibles: [{ racine: 'R', chemin: LIEN, nom: `Mes cours / ${LIEN}` }, { racine: 'R2', chemin: '', nom: 'Autre dossier' }] });
+    expect(await r.verifier()).toBe('fait');
+    expect(r.disparusEnMasse).toEqual([]);
+    expect(m.store.get('neuve')?.statut).toBe('range');
+    expect([...m.store.values()].filter((f) => f.disparu !== null).map((f) => f.id)).toEqual(['parti']); // une vraie disparition est toujours vue
+    for (const [id, f] of avant) if (id !== 'parti') expect(m.store.get(id)).toEqual(f);
+    const alerte = m.alertes.find((x) => x.startsWith('dossier-inaccessible'))!;
+    expect(alerte).toContain(`« Mes cours / ${LIEN} »`);
+    expect(alerte).toContain('« Autre dossier »');
+    d.lister = async () => ({ ...(await tout()), noms, illisibles: [] });
+    await r.verifier();
+    expect(m.alertes.join()).not.toMatch(/inaccessible/);
+    expect([...m.store.values()].filter((f) => f.disparu !== null)).toHaveLength(1);
+  });
   it('fichier disparu : marqué « disparu », rien d\'effacé ; redéposé ailleurs avec la même empreinte : rattaché sans rien relire', async () => {
     const { m, r } = mondeDrive();
     m.ajouter('p1', 'FC actu 3 - Chapitre fictif 1sur2.pdf', fichier(3, 5, '1sur2'), { md5: 'M1' });
@@ -201,6 +233,61 @@ describe('vérification du Drive et rangement des fiches', () => {
     await r.verifier();
     expect(m.alertes.join()).toMatch(/11 fichiers du Drive suivi ont disparu/);
     expect([...m.store.values()]).toEqual(avant);
+  });
+  // Audit du 22/12/2026, n° 9 : l'arrêt ne dure que jusqu'à ma réponse.
+  const QE = `${COUR} / Biologie cellulaire approfondie / QE`;
+  const masse = async (n: number) => {
+    const x = mondeDrive();
+    for (let i = 0; i < n; i++) x.m.ajouter(`f${i}`, `QE_${i}_sujet.pdf`, fichier(1, 1), { chemin: QE });
+    x.m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 5));
+    await x.r.verifier();
+    return x;
+  };
+  it('plus de 10 fichiers disparus : « c\'est normal » les note disparus sans rien supprimer, et les nouvelles fiches arrivent', async () => {
+    const { m, r } = await masse(12);
+    const avant = structuredClone(m.store);
+    for (let i = 0; i < 12; i++) m.fichiers.delete(`f${i}`);
+    m.ajouter('p2', 'FC actu 4 - Chapitre fictif.pdf', fichier(4, 5));
+    for (let k = 0; k < 2; k++) await r.verifier();
+    expect(r.disparusEnMasse).toHaveLength(12);
+    expect(m.store).toEqual(avant); // sans réponse : rien n'est modifié
+    r.accepterDisparus();
+    await r.verifier();
+    expect(m.store.get('p2')?.statut).toBe('range');
+    for (const [id, f] of avant) expect(m.store.get(id)).toEqual(id.startsWith('f') ? { ...f, disparu: expect.any(Number) } : f);
+    expect(r.disparusEnMasse).toEqual([]);
+    expect(m.alertes).toEqual([]); // ni l'alerte d'arrêt, ni une deuxième alerte pour ce que j'ai accepté
+  });
+  it('après « c\'est normal », une autre disparition en masse redemande', async () => {
+    const { m, r } = await masse(24);
+    for (let i = 0; i < 12; i++) m.fichiers.delete(`f${i}`);
+    await r.verifier();
+    r.accepterDisparus();
+    for (let i = 12; i < 24; i++) m.fichiers.delete(`f${i}`); // le partage est retiré avant la vérification suivante
+    await r.verifier();
+    expect(r.disparusEnMasse).toHaveLength(24);
+    expect([...m.store.values()].filter((f) => f.disparu !== null)).toEqual([]);
+  });
+  it('les fichiers reviennent tout seuls : l\'alerte s\'en va', async () => {
+    const { m, r } = await masse(12);
+    const tous = new Map(m.fichiers);
+    m.fichiers.clear();
+    await r.verifier();
+    expect(m.alertes).toHaveLength(1);
+    for (const [k, v] of tous) m.fichiers.set(k, v);
+    await r.verifier();
+    expect([m.alertes, r.disparusEnMasse]).toEqual([[], []]);
+  });
+  for (const n of [3, 12]) it(`dossier de ${n} fichiers que je ne suis plus : aucune alerte, rien n'est modifié, les autres dossiers continuent`, async () => {
+    const { m, r, d } = await masse(n);
+    for (let i = 0; i < n; i++) { m.fichiers.get(`f${i}`)!.f.racine = 'QE'; m.store.get(`f${i}`)!.racine = 'QE'; }
+    const avant = structuredClone(m.store);
+    d.lister = async () => ({ fichiers: [...m.fichiers.values()].map((x) => x.f).filter((f) => f.racine === 'R'), noms: { R: 'Drive PASS 2026/2027' } });
+    m.ajouter('p2', 'FC actu 4 - Chapitre fictif.pdf', fichier(4, 5));
+    await r.verifier();
+    expect(m.alertes).toEqual([]);
+    expect(m.store.get('p2')?.statut).toBe('range');
+    for (const [id, f] of avant) expect(m.store.get(id)).toEqual(f);
   });
   it('nouvelle version d\'une fiche : relue et rangée, l\'ancienne version est gardée (rien n\'est effacé)', async () => {
     const { m, r } = mondeDrive();
@@ -296,6 +383,183 @@ describe('vérification du Drive et rangement des fiches', () => {
     await r.verifier();
     expect(m.store.get('p1')).toMatchObject({ statut: 'range', confirme: true, identification: { numero: 3, partie: { n: 1 } } });
   });
+  // Audit du 22/12/2026, n° 1 : la nouvelle version ne peut pas être lue sur le moment.
+  const corrige = { numero: 9, titre: 'Chapitre corrigé', edition: '2026-2027', partie: { n: 1, total: 2, fin: false }, plages: [] };
+  const luParGemini = (): Couverture => ({ reconnue: true, matiere: null, numero: 3, titre: 'Lu par Gemini', edition: '2026-2027', partie: { n: null, total: null, fin: false }, plages: [], actualisation: false });
+  const chapitres = (m: ReturnType<typeof mondeDrive>['m']): number[] => construireChapitres([...m.store.values()]).map((c) => c.numero);
+  for (const cas of ['Gemini en panne', 'PDF abîmé', 'téléchargement refusé', 'téléchargement interrompu'] as const) for (const confirmee of [true, false]) {
+    it(`nouvelle version pas encore lisible (${cas}), fiche ${confirmee ? 'corrigée par moi' : 'rangée toute seule'} : l'ancienne reste avec son rangement et une mention, puis la nouvelle est lue`, async () => {
+      const { m, r, d } = mondeDrive();
+      d.journal = () => undefined;
+      const scan = cas === 'Gemini en panne';
+      m.geminiRepond = luParGemini;
+      m.ajouter('x', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 3), { md5: 'A', scan });
+      await r.verifier();
+      if (confirmee) m.store.set('x', { ...m.store.get('x')!, confirme: true, identification: corrige });
+      const avant = m.store.get('x')!;
+      expect(chapitres(m)).toEqual([confirmee ? 9 : 3]);
+
+      m.ajouter('x', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 4), { md5: 'B', scan });
+      const [ouvrir, tel] = [d.ouvrirPdf, d.telecharger];
+      if (scan) m.geminiRepond = null;
+      if (cas === 'PDF abîmé') d.ouvrirPdf = async () => { throw new Error('abîmé'); };
+      if (cas === 'téléchargement refusé') d.telecharger = async () => { throw new ErreurGoogle('definitive', 403, 'x'); };
+      if (cas === 'téléchargement interrompu') d.telecharger = async () => { throw new ErreurGoogle('passagere', 0, 'x'); };
+      for (let k = 0; k < 2; k++) await r.verifier();
+      const pendant = m.store.get('x')!;
+      expect(pendant).toEqual({ ...avant, raison: expect.stringMatching(/^nouvelle version pas encore lue \(déposée le 01\/01\/2027 01:00\) : ./) });
+      expect(chapitres(m)).toEqual([confirmee ? 9 : 3]);
+      const n = m.ecritures;
+      await r.verifier();
+      expect(m.ecritures).toBe(n); // rien de neuf : rien n'est réécrit
+
+      m.geminiRepond = luParGemini; d.ouvrirPdf = ouvrir; d.telecharger = tel;
+      await r.verifier();
+      const apres = m.store.get('x')!;
+      expect(apres).toMatchObject({ md5: 'B', confirme: false, statut: confirmee ? 'a-confirmer' : 'range', identification: { numero: confirmee ? 9 : 3 } });
+      expect(apres.pages).toHaveLength(avant.pages!.length + 1);
+      expect(apres.anciennes.map((v) => v.md5)).toEqual(['A']); // l'ancienne version, une seule fois
+    });
+  }
+  // Audit du 22/12/2026, n° 2 : ce que je fais pendant une vérification n'est jamais écrasé par la copie lue à son début.
+  describe('décision prise pendant une vérification', () => {
+    const decider = (m: ReturnType<typeof mondeDrive>['m'], id: string, patch: Partial<FichierSuivi>): void => void m.store.set(id, { ...m.store.get(id)!, ...patch });
+    const CORRECTION: Partial<FichierSuivi> = { statut: 'range', confirme: true, raison: null, identification: corrige };
+    const IGNORE: Partial<FichierSuivi> = { statut: 'autre', confirme: true, raison: 'ignoré par moi' };
+    // Une fiche rangée, puis sa nouvelle version ; `pendant` s'exécute une fois, au milieu de la lecture.
+    async function nouvelle(quand: 'téléchargement' | 'archive', pendant: (m: ReturnType<typeof mondeDrive>['m']) => void) {
+      const x = mondeDrive();
+      x.m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 5), { md5: 'A' });
+      await x.r.verifier();
+      x.m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 6), { md5: 'B' });
+      let fait = false;
+      const une = (): void => { if (!fait) { fait = true; pendant(x.m); } };
+      const [tel, arch] = [x.d.telecharger, x.d.archiver!];
+      if (quand === 'téléchargement') x.d.telecharger = async (id) => { une(); return tel(id); };
+      else x.d.archiver = async (f, o, c) => { une(); return arch(f, o, c); };
+      await x.r.verifier();
+      expect(fait).toBe(true);
+      return x;
+    }
+    for (const quand of ['téléchargement', 'archive'] as const) {
+      it(`corrigée pendant l'étape « ${quand} » de sa nouvelle version : ma correction est gardée, et la nouvelle version est bien lue`, async () => {
+        const { m } = await nouvelle(quand, (x) => decider(x, 'p1', CORRECTION));
+        expect(m.store.get('p1')).toMatchObject({ md5: 'B', statut: 'a-confirmer', identification: { numero: 9 }, raison: 'nouvelle version : ta correction précédente est gardée, à confirmer' });
+        expect(m.store.get('p1')!.anciennes.map((v) => v.md5)).toEqual(['A']);
+      });
+      it(`ignorée pendant l'étape « ${quand} » de sa nouvelle version : elle reste ignorée, aux vérifications suivantes aussi`, async () => {
+        const { m, r } = await nouvelle(quand, (x) => decider(x, 'p1', IGNORE));
+        await r.verifier();
+        expect(m.store.get('p1')).toMatchObject({ md5: 'B', ...IGNORE });
+        expect(m.store.get('p1')!.anciennes.map((v) => v.md5)).toEqual(['A']);
+      });
+    }
+    it('corrigée pendant la copie d\'archive en attente : gardée, avec l\'archive', async () => {
+      const { m, r, d } = mondeDrive();
+      const arch = d.archiver!;
+      d.archiver = async () => null;
+      m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 5));
+      await r.verifier();
+      d.archiver = async (f, o, c) => { decider(m, 'p1', CORRECTION); return arch(f, o, c); };
+      await r.verifier();
+      expect(m.store.get('p1')).toMatchObject({ ...CORRECTION, archive: 'archive-p1' });
+    });
+    it('corrigée pendant qu\'une autre fiche est lue avant elle : gardée, sans la relire', async () => {
+      const { m, r, d } = mondeDrive();
+      m.ajouter('a', 'FC actu 4 - Chapitre fictif.pdf', fichier(4, 3), { md5: 'A4' });
+      m.ajouter('b', 'FC actu 3 partie 2 - Chapitre fictif.pdf', fichier(3, 5, '1sur2'));
+      await r.verifier();
+      expect(m.store.get('b')!.statut).toBe('a-confirmer');
+      decider(m, 'b', { regles: 1 }); // à relire, comme après une correction des règles de lecture
+      m.ajouter('a', 'FC actu 4 - Chapitre fictif.pdf', fichier(4, 4), { md5: 'A4bis' });
+      const tel = d.telecharger;
+      m.telecharges.length = 0;
+      d.telecharger = async (id) => { if (id === 'a') decider(m, 'b', CORRECTION); return tel(id); };
+      await r.verifier();
+      expect(m.store.get('b')).toMatchObject(CORRECTION);
+      expect(m.telecharges).toEqual(['a']);
+    });
+    it('nom lisible donné à un fond de schéma pendant sa relecture : gardé', async () => {
+      const { m, r, d } = mondeDrive();
+      const chemin = `${COUR} / Anatomie par module / Tête et cou / Schémas`;
+      m.ajouter('s', 'Fonds de schéma crâne.pdf', [{ lignes: ['Fond fictif'], images: 2 }], { chemin, md5: 'A' });
+      await r.verifier();
+      m.ajouter('s', 'Fonds de schéma crâne.pdf', [{ lignes: ['Fond fictif bis'], images: 2 }], { chemin, md5: 'B' });
+      const tel = d.telecharger;
+      d.telecharger = async (id) => { decider(m, 's', { nomAffiche: 'Crâne' }); return tel(id); };
+      await r.verifier();
+      expect(m.store.get('s')).toMatchObject({ md5: 'B', nomAffiche: 'Crâne' });
+    });
+    it('écriture lente : ma décision et celle de la vérification passent l\'une après l\'autre', async () => {
+      const { m, r, d } = mondeDrive();
+      const ecrire = d.ecrire;
+      d.ecrire = async (ops) => { await new Promise((f) => setTimeout(f, 5)); return ecrire(ops); }; // la base du navigateur prend du temps
+      m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 5), { md5: 'A' });
+      await r.verifier();
+      m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 6), { md5: 'B' });
+      const arch = d.archiver!;
+      let moi: Promise<void> | null = null;
+      d.archiver = async (f, o, c) => { const a = await arch(f, o, c); moi ??= r.enFile(() => d.ecrire([{ store: 'fichiers-drive', put: { ...m.store.get('p1')!, ...CORRECTION } as unknown as Record<string, unknown> }])); return a; };
+      await r.verifier();
+      await moi;
+      expect(m.store.get('p1')).toMatchObject({ md5: 'B', identification: { numero: 9 } });
+    });
+  });
+  it('fiche dont la nouvelle version n\'est pas lue : elle disparaît du Drive, puis revient avec l\'ancien contenu : plus « disparue » du tout', async () => {
+    const { m, r, d } = mondeDrive();
+    m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 5), { md5: 'A' });
+    await r.verifier();
+    const ancienne = m.fichiers.get('p1')!;
+    const tel = d.telecharger;
+    d.telecharger = async () => new Uint8Array([1, 2, 3]); // nouvelle version illisible
+    d.journal = () => undefined; // l'échec de lecture est noté dans le journal
+    m.ajouter('p1', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 6), { md5: 'B' });
+    await r.verifier();
+    expect(m.store.get('p1')!.raison).toMatch(/^nouvelle version pas encore lue/);
+    m.fichiers.delete('p1');
+    await r.verifier();
+    expect(m.store.get('p1')!.disparu).not.toBeNull();
+    d.telecharger = tel;
+    m.fichiers.set('p1', ancienne);
+    await r.verifier();
+    expect(m.store.get('p1')).toMatchObject({ md5: 'A', statut: 'range', disparu: null, raison: null });
+  });
+  it('nouvelle version dont Gemini a déjà dit que la première page est illisible : jamais redemandée, sauf si le fichier change encore', async () => {
+    const { m, r, d } = mondeDrive();
+    m.geminiRepond = luParGemini;
+    m.ajouter('x', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 3), { md5: 'A', scan: true });
+    await r.verifier();
+    m.ajouter('x', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 4), { md5: 'B', scan: true });
+    const lire = d.lireCouvertureGemini;
+    let appels = 0;
+    d.lireCouvertureGemini = async () => { appels++; throw new ErreurGemini('invalide', 'x'); };
+    for (let k = 0; k < 3; k++) await r.verifier();
+    expect(appels).toBe(1);
+    expect(chapitres(m)).toEqual([3]);
+    m.ajouter('x', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 5), { md5: 'C', scan: true });
+    m.fichiers.get('x')!.f.modifie = '2027-01-03T09:00:00Z';
+    d.lireCouvertureGemini = lire;
+    await r.verifier();
+    expect(m.store.get('x')).toMatchObject({ md5: 'C', statut: 'range', raison: null });
+  });
+  it('l\'ancien fichier revient à la place de la nouvelle version : la mention disparaît', async () => {
+    const { m, r, d } = mondeDrive();
+    d.journal = () => undefined;
+    m.ajouter('x', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 3), { md5: 'A' });
+    await r.verifier();
+    const avant = m.store.get('x')!;
+    const ancien = m.fichiers.get('x')!;
+    m.ajouter('x', 'FC actu 3 - Chapitre fictif.pdf', fichier(3, 4), { md5: 'B' });
+    const ouvrir = d.ouvrirPdf;
+    d.ouvrirPdf = async () => { throw new Error('abîmé'); };
+    await r.verifier();
+    expect(m.store.get('x')!.raison).toMatch(/pas encore lue/);
+    m.fichiers.set('x', ancien);
+    d.ouvrirPdf = ouvrir;
+    await r.verifier();
+    expect(m.store.get('x')).toEqual(avant);
+  });
+
   it('doublons (même contenu sous deux noms ou deux identifiants) : un seul fichier lu et rangé, l\'autre marqué « doublon »', async () => {
     const { m, r } = mondeDrive();
     m.ajouter('t1', 'FC actu 4 transports membranaires pages 1 a 7.pdf', fichier(4, 7), { md5: 'MEME' });
@@ -450,5 +714,93 @@ describe('vérification du Drive et rangement des fiches', () => {
     (r as unknown as { d: DepsRangement }).d.journal = (s) => j.push(s);
     await r.verifier();
     expect(m.store.get('b')).toMatchObject({ statut: 'signale', raison: 'PDF illisible' });
+  });
+});
+
+// Audit du 22/12/2026, n° 12 : un fichier que Google ne donne pas ne bloque plus les suivants ; une panne qui touche tout le monde arrête tout.
+describe('un fichier en panne', () => {
+  const PANNE = (statut = 500) => new ErreurGoogle('passagere', statut, 'x');
+  const NOMS = ['a', 'b', 'c', 'd', 'e', 'f'];
+  function monde(enPanne: Record<string, Error>, apres?: (id: string) => void) {
+    const x = mondeDrive();
+    NOMS.forEach((id, i) => x.m.ajouter(id, `FC actu ${i + 1} - Chapitre fictif.pdf`, fichier(i + 1, 2)));
+    const donner = x.d.telecharger;
+    x.d.journal = () => undefined;
+    x.d.telecharger = async (id) => { const o = await donner(id); apres?.(id); if (enPanne[id]) throw enPanne[id]; return o; };
+    return { ...x, enPanne, ranges: () => NOMS.filter((id) => x.m.store.get(id)?.statut === 'range') };
+  }
+  it('les suivants sont lus, il est repris à la fin, et l\'écran dit lequel reste', async () => {
+    const { m, r, ranges, enPanne } = monde({ b: PANNE() });
+    expect(await r.verifier()).toBe('passagere'); // la vérification sera refaite pour lui
+    expect(ranges()).toEqual(['a', 'c', 'd', 'e', 'f']);
+    expect(m.telecharges).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'b']);
+    expect(r.laisses).toEqual(['FC actu 2 - Chapitre fictif.pdf']);
+    // Vérification suivante : lui seul, jamais les autres.
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect(m.telecharges).toEqual(['b']);
+    delete enPanne.b;
+    expect(await r.verifier()).toBe('fait');
+    expect([ranges(), r.laisses]).toEqual([NOMS, []]);
+  });
+  it('panne de courte durée : le fichier est lu dès la reprise, à la fin de la même vérification', async () => {
+    const pannes: Record<string, Error> = { b: PANNE(0) };
+    const { r, ranges } = monde(pannes, (id) => { if (id === 'f') delete pannes.b; });
+    expect(await r.verifier()).toBe('fait');
+    expect([ranges(), r.laisses]).toEqual([NOMS, []]);
+  });
+  for (const [nom, panne, sonde] of [
+    ['réseau coupé', PANNE(0), PANNE(0)], ['Google en panne', PANNE(503), PANNE(503)],
+    ['session expirée', new ErreurGoogle('session', 401, 'x'), null], ['limite de demandes (429)', PANNE(429), null], ['limite de demandes (403)', PANNE(403), null],
+    ['session expirée pendant l\'essai', PANNE(0), new ErreurGoogle('session', 401, 'x')],
+  ] as const) it(`${nom} : tout s'arrête au premier fichier`, async () => {
+    const x = monde(Object.fromEntries(NOMS.slice(1).map((id) => [id, panne])));
+    x.m.sondeEnPanne = sonde;
+    let expirees = 0;
+    x.d.sessionExpiree = () => { expirees++; };
+    expect(await x.r.verifier()).toBe('passagere');
+    expect(x.m.telecharges).toEqual(['a', 'b']);
+    expect([x.ranges(), x.r.laisses, expirees]).toEqual([['a'], [], nom.startsWith('session') ? 1 : 0]);
+  });
+  it('fichier trop téléchargé (quota de ce fichier seul) : les suivants sont lus', async () => {
+    const { r, ranges } = monde({ b: Object.assign(PANNE(403), { fichierSeul: true }) });
+    await r.verifier();
+    expect(ranges()).toEqual(['a', 'c', 'd', 'e', 'f']);
+  });
+  it('aucun téléchargement ne passe alors que Google répond : arrêt après trois, et ceux-là passent en dernier la fois suivante', async () => {
+    const { m, r, ranges } = monde({ a: PANNE(), b: PANNE(), c: PANNE() });
+    expect(await r.verifier()).toBe('passagere');
+    expect(m.telecharges).toEqual(['a', 'b', 'c']);
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect(m.telecharges.slice(0, 3)).toEqual(['d', 'e', 'f']);
+    expect(ranges()).toEqual(['d', 'e', 'f']);
+  });
+  it('trois fichiers en panne, seuls à vérifier : ils sont nommés à l\'écran, et le reste de la vérification se fait', async () => {
+    const { m, d, r, enPanne } = monde({});
+    const archiver = d.archiver!;
+    d.archiver = async (f, o, c) => { if (f.id === 'a') throw PANNE(); return archiver(f, o, c); };
+    await r.verifier();
+    d.archiver = archiver;
+    for (const id of ['x', 'y', 'z']) { m.ajouter(id, `FC actu ${id}.pdf`, fichier(9, 2)); enPanne[id] = PANNE(); }
+    expect(await r.verifier()).toBe('passagere');
+    expect(r.laisses).toEqual(['FC actu x.pdf', 'FC actu y.pdf', 'FC actu z.pdf']);
+    expect(m.archives).toContain('a');
+  });
+  it('copies d\'archive en attente : panne générale, arrêt à la première ; fichier seul en panne, les suivantes sont faites', async () => {
+    const { m, d, r, enPanne } = monde({});
+    const archiver = d.archiver!;
+    d.archiver = async () => { throw PANNE(); };
+    await r.verifier();
+    d.archiver = archiver;
+    Object.assign(enPanne, Object.fromEntries(NOMS.map((id) => [id, PANNE(0)])));
+    m.sondeEnPanne = PANNE(0);
+    m.telecharges.length = 0;
+    expect(await r.verifier()).toBe('passagere');
+    expect(m.telecharges).toEqual(['a']);
+    for (const id of NOMS.slice(1)) delete enPanne[id];
+    m.sondeEnPanne = null;
+    await r.verifier();
+    expect(m.archives).toEqual(['b', 'c', 'd', 'e', 'f']);
   });
 });
