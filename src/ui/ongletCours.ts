@@ -133,7 +133,11 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     } else {
       const sel = h('select', { class: 'champ petit', 'aria-label': `Rattacher « ${nomLisible(f)} » à un chapitre`, 'data-rattacher': '' },
         h('option', { value: '', selected: true }, 'Rattacher à un chapitre…'), ...cibles.map((c) => h('option', { value: String(c.numero) }, titreChapitre(c))));
-      sel.addEventListener('change', () => { if (sel.value) void enregistrer(f, { rattache: Number(sel.value) }); });
+      sel.addEventListener('change', () => {
+        if (!sel.value) return;
+        sel.blur(); // choix fait : un menu qui garde le curseur retiendrait le dessin (`redessinPrudent`), et la vidéo ne bougerait pas
+        void enregistrer(f, { rattache: Number(sel.value) });
+      });
       actions.push(sel);
     }
     return h('li', { class: 'ligne-video', 'data-video': f.id }, h('span', { class: 'icone-video' }, icone('Video', 18)), nomRenommable(f, 'nom-video'), h('span', { class: 'date-video' }, dateCourte(f.modifie)), h('span', { class: 'actions-video' }, ...actions));

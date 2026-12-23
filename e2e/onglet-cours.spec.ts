@@ -274,7 +274,10 @@ test('vidéos : nom lisible, rattachement à un chapitre, lien Drive ; tout est 
   const lien = page.locator('[data-video]').filter({ hasText: 'Cours de Mme X' }).locator('[data-ouvrir-drive]');
   await expect(lien).toHaveAttribute('href', /^https:\/\/drive\.google\.com\/file\/d\/.+\/view$/);
   await expect(lien).toHaveAttribute('target', '_blank');
-  await page.locator('[data-video]').filter({ hasText: 'Cours de Mme X' }).locator('[data-rattacher]').selectOption('4');
+  // Sur l'iPad, le menu garde le curseur après mon choix (audit complémentaire, n° 11) : la vidéo change de place tout de suite quand même.
+  const menu = page.locator('[data-video]').filter({ hasText: 'Cours de Mme X' }).locator('[data-rattacher]');
+  await menu.focus();
+  await menu.selectOption('4');
   await expect(page.locator('[data-videos] [data-video]')).toHaveCount(1);
 
   // Dans la page du chapitre ; après un rechargement de l'app, rien n'est perdu.
