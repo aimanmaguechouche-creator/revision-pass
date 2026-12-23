@@ -212,14 +212,13 @@ describe('réponses trop longues', () => {
     expect(lire({ avis: 'a-decouper' })).toMatchObject({ avis: 'bonne' });
   });
 });
-it('consignes : réponse au strict nécessaire avec un bon et un mauvais exemple, une idée par carte, question qui demande tout', () => {
+it('consignes : réponse au strict nécessaire avec un bon et un mauvais exemple, question qui demande tout', () => {
   for (const t of [consigneCartes('cours', 9), CONSIGNE_RELECTURE]) {
     expect(t).toMatch(/strict nécessaire/);
     expect(t).toMatch(/Mauvais : «[^»]{80,}»[^«]*Bon : « La myosine\. »/);
     expect(t).toMatch(/durée respective/);
     expect(t).not.toMatch(/deux termes d'une comparaison|étapes d'un même mécanisme|complète-la avec/); // regroupements trop larges
   }
-  expect(consigneCartes('cours', 9)).toMatch(/Plusieurs idées = plusieurs cartes/);
   expect(CONSIGNE_RELECTURE).toMatch(/garde les deux cartes/);
 });
 // Décisions de l'utilisateur du 23/12/2026.
@@ -228,6 +227,12 @@ it('consigne : une carte vaut la peine d\'être révisée et peut servir à un Q
   expect(t).toMatch(/vaut la peine d'être révisé plusieurs fois et peut servir à répondre à un QCM du concours/);
   expect(t).toMatch(/Pas une carte par phrase[^\n]*détail secondaire[^\n]*déjà compris dans une autre carte/);
   expect(t).not.toMatch(/toutes les notions utiles|détails compris|N'en laisse aucune/);
+});
+it('consigne : deux ou trois faits très liés sur une carte, si une seule question les demande tous et si la réponse reste courte', () => {
+  const t = consigneCartes('cours', 9);
+  expect(t).toMatch(/Deux ou trois faits très liés tiennent sur UNE seule carte, si une seule question les demande tous et si la réponse reste courte/);
+  expect(t).toMatch(/idées sans lien direct = des cartes séparées/);
+  expect(t).not.toMatch(/Plusieurs idées = plusieurs cartes|a sa propre carte/); // découpage trop fin : 307 cartes pour 37 pages
 });
 it('une relecture pour 100 cartes au plus', () => {
   expect([0, 1, 65, 100, 101, 200, 250].map(nbRelectures)).toEqual([1, 1, 1, 1, 2, 2, 3]);
