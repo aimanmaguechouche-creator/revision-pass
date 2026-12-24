@@ -226,9 +226,9 @@ export const gemini = new ClientGemini({
   journal: (message) => consigner('Gemini', { message }),
   nom: (id) => nomModele(id, modelesDispo),
 });
-export async function lireCouvertureParGemini(jpeg: Uint8Array, nbPages: number, priorite: 1 | 4 = 4) {
+export async function lireCouvertureParGemini(jpeg: Uint8Array, nbPages: number, priorite: 1 | 4 = 4, dejaRates: readonly string[] = []) {
   const r = await gemini.generer({
-    tache: 'lecture-page', priorite, consigne: CONSIGNE_COUVERTURE, schema: SCHEMA_COUVERTURE, extraction: true,
+    tache: 'lecture-page', priorite, consigne: CONSIGNE_COUVERTURE, schema: SCHEMA_COUVERTURE, extraction: true, autreModele: dejaRates,
     parties: [{ inlineData: { mimeType: 'image/jpeg', data: enBase64(jpeg) } }],
     verifier: (j) => couvertureDepuisGemini(j, nbPages),
   });
@@ -270,7 +270,7 @@ export async function diagnostiquer(f: FichierSuivi, avecGemini: boolean): Promi
         erreurGemini = e instanceof Error ? e.message : 'lecture par Gemini impossible';
       }
     }
-    const id = identifier(indicesDuNom(f.nom), couv?.reconnue ? couv : null, f.annee, f.matiere);
+    const id = identifier(indicesDuNom(f.nom), couv?.reconnue ? couv : null, f.annee, f.matiere, pages);
     return { pages, lecture: lecture(pages), couverture: couv?.reconnue ? couv : null, parGemini, identification: id.identification, doutes: id.doutes, erreurGemini, premierePage: (pdf.pages[0]?.lignes ?? []).slice(0, 40) };
   } finally {
     await pdf.fermer().catch(() => undefined);
@@ -335,7 +335,7 @@ export const rangement = new Rangement({
   telecharger: (id) => driveClient.telecharger(id, 60_000),
   sonder: (id) => driveClient.lireMeta(id),
   ouvrirPdf: ouvrirPdfPourLecture,
-  lireCouvertureGemini: (j, n) => lireCouvertureParGemini(j, n),
+  lireCouvertureGemini: (j, n, rates) => lireCouvertureParGemini(j, n, 4, rates),
   lireTout: async () => fichiersSuivis.map((f) => structuredClone(f)),
   ecrire,
   reglages: () => reglagesMatieres,
@@ -350,6 +350,11 @@ export const rangement = new Rangement({
 // « C'est normal : continuer sans ces fichiers », après plus de 10 disparitions d'un coup.
 export function accepterDisparus(): Promise<Resultat> {
   rangement.accepterDisparus();
+  return verifierMaintenant();
+}
+// « Réessayer » : ce fichier est relu, première page redemandée à Gemini comprise.
+export function reessayerFichier(f: FichierSuivi): Promise<Resultat> {
+  rangement.redemander(f.id);
   return verifierMaintenant();
 }
 export async function verifierMaintenant(): Promise<Resultat> {

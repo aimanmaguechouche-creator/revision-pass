@@ -32,7 +32,7 @@ const routeChapitre = (c: Chapitre): RouteCours => ({ vue: 'chapitre', matiere: 
 
 // Ce qui change l'affichage : sans changement, rien n'est redessiné (une saisie en cours n'est jamais interrompue).
 function signature(f: FichierSuivi[]): string {
-  return f.map((x) => [x.id, x.statut, x.genre, x.matiere, x.disparu, x.nomAffiche, x.rattache, x.md5, x.modifie, x.nom, x.identification?.numero, x.identification?.titre, x.identification?.partie.n, x.identification?.edition, x.pages?.length, x.couverture, nouvellePasLue(x)].join('|')).join('\n');
+  return f.map((x) => [x.id, x.statut, x.genre, x.matiere, x.disparu, x.nomAffiche, x.rattache, x.md5, x.modifie, x.nom, x.identification?.numero, x.identification?.titre, x.identification?.partie.n, x.dernierePartie, x.identification?.edition, x.pages?.length, x.couverture, nouvellePasLue(x)].join('|')).join('\n');
 }
 
 export function ecranCours(route: RouteCours | undefined): EcranCours {

@@ -24,7 +24,7 @@ function afficherResultat(d: Diagnostic): HTMLElement {
     c ? h('p', {}, `Première page lue${d.parGemini ? ` par Gemini (${d.parGemini})` : ' par son texte'} : ${[c.matiere, c.numero !== null ? `fiche n°${c.numero}` : null, c.titre, c.edition, c.partie.n !== null ? `partie ${c.partie.n}${c.partie.fin ? ' (fin)' : ''}` : null].filter(Boolean).join(' · ')}`)
       : h('p', {}, 'Première page : pas reconnue comme une couverture de fiche.'),
     d.erreurGemini ? h('p', { class: 'alerte-texte' }, `Gemini : ${d.erreurGemini}`) : null,
-    c?.plages.length ? h('p', {}, `Plages annoncées : ${c.plages.map((p) => `partie ${p.n} pages ${p.debut} à ${p.fin}`).join(' ; ')}`) : null,
+    c?.plages.length ? h('p', {}, `Plages annoncées : ${c.plages.map((p) => `partie ${p.n} pages ${p.debut ?? '(début)'} à ${p.fin ?? '(fin)'}`).join(' ; ')}`) : null,
     i ? h('p', {}, `Identification : fiche n°${i.numero} « ${i.titre} », édition ${i.edition}, partie ${i.partie.n ?? '?'}.`) : h('p', {}, 'Identification : impossible sans confirmation.'),
     d.doutes.length ? h('p', { class: 'alerte-texte' }, `Doutes : ${d.doutes.join(' ; ')}`) : null,
     d.premierePage.length ? h('details', {}, h('summary', {}, 'Texte lu sur la première page'), h('ol', { class: 'liste-simple', 'data-premiere-page': '' }, ...d.premierePage.map((l) => h('li', {}, l)))) : null,

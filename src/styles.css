@@ -342,3 +342,5 @@ button.niveau { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .seance-fin { max-width: 690px; margin: 24px auto 0; }
 .seance-fin h2 { font-size: 22px; }
 .seance-fin .bilan { margin: 14px 0; }
+.champ.court.edition { width: 13ch; }
+.case-derniere { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }

@@ -1,9 +1,9 @@
 // Fichiers du Drive suivi et chapitres en plusieurs parties (sections 6.4 et 6.5 bis). Un chapitre se recalcule toujours
 // à partir des fichiers enregistrés (un calcul ne modifie jamais rien d'enregistré).
-import type { Couverture, Genre, Identification } from './fiches';
+import type { Couverture, Genre, Identification, Plage } from './fiches';
 import type { Annee, IdMatiere } from './matieres';
 import { ANNEE_ANCIENNE, ANNEE_COURANTE, ANNEE_PRECEDENTE } from './matieres';
-import { partRetrouvee, type InfoPage } from './pages';
+import { ecartHabituel, partRetrouvee, type InfoPage } from './pages';
 import { lienDe, numeroReuni, type Lien } from './memeCours';
 import { aDesVersions, enSommeil, lireNumero, memesTitres, memeTitre, nomChapitre, numeroVersion, rangNumero, titreIdentique, titresProches, type ChoixVersion, type Occupation } from './versions';
 
@@ -41,6 +41,8 @@ export interface FichierSuivi {
   // Ajoutés à l'étape 5 (vidéos et fonds de schéma, sections 6.7, 7.2 et 7.4) : ce que j'ai saisi moi-même, jamais remplacé par la relecture du Drive.
   nomAffiche?: string | null; // nom lisible que je donne à une vidéo ou à un fond de schéma (ne vaut que dans le site)
   rattache?: number | null; // numéro du chapitre (de la même matière) auquel j'ai rattaché cette vidéo
+  modelesRates?: { version: string; modeles: string[] }; // modèles Gemini qui ont mal lu la première page de cette version du fichier : plus rappelés pour elle
+  dernierePartie?: number | null; // « C'est la seule partie (ou la dernière) » : le numéro de cette partie. Une partie suivante qui arrive passe avant.
 }
 
 // Fiche rangée dont le Drive a une nouvelle version que le site n'a pas encore pu lire : l'ancienne sert en attendant.
@@ -110,6 +112,30 @@ const segments = (pos: number[]): { debut: number; fin: number }[] => {
   return r;
 };
 
+// Plages annoncées sur la première page (« Partie 2 (pages 14 à 20 + 24 à 31) ») : numéros imprimés, situés dans le fichier par l'écart habituel
+// entre numéro et position. null : aucune, ou hors du fichier. La partie que j'ai dite dernière va jusqu'à la fin du fichier.
+// `sures` : situées par des numéros vraiment imprimés sur les pages.
+function situer(f: FichierSuivi): { plages: Plage[]; sures: boolean } | null {
+  const { plages } = f.identification!;
+  const nb = f.pages?.length ?? 0;
+  const bout = f.dernierePartie != null && plages.every((p) => p.n <= f.dernierePartie!) ? plages.map((p) => p.n).lastIndexOf(f.dernierePartie) : -1;
+  const avecEcart = (e: number) => plages.map((pl, k) => ({ n: pl.n, debut: pl.debut + e, fin: k === bout ? nb : pl.fin + e })).filter((pl) => pl.debut >= 1 && pl.fin <= nb && pl.debut <= pl.fin);
+  if (!plages.length) return null;
+  // Écart introuvable ou plages qui débordent avec lui : les numéros annoncés sont pris comme positions.
+  const l = avecEcart(ecartHabituel(f.pages ?? []));
+  if (l.length === plages.length) return { plages: l, sures: (f.pages ?? []).some((p) => p.numero !== null) };
+  const positions = avecEcart(0);
+  return positions.length === plages.length ? { plages: positions, sures: false } : null;
+}
+// Pages sans texte (scannées) : la première page dit à quelle partie est chacune, quand le contenu ne peut pas le dire (moins de la moitié des
+// pages ont du texte). Seulement pour les fichiers lus depuis les règles 6 (24/12/2026) : le découpage des fiches rangées avant ne change pas.
+function annonceDesPages(f: FichierSuivi): { partie: (page: number) => number | undefined; sure: boolean } | null {
+  const pages = (f.pages ?? []).slice(f.couverture ? 1 : 0);
+  const s = (f.regles ?? 1) >= 6 && pages.filter((p) => p.sig ?? p.empreinte).length * 2 < pages.length ? situer(f) : null;
+  if (!s || !s.plages.some((p) => p.n === f.identification!.partie.n) || s.plages.every((p) => p.n === f.identification!.partie.n)) return null;
+  return { partie: (page) => s.plages.find((p) => page >= p.debut && page <= p.fin)?.n, sure: s.sures };
+}
+
 // Parties d'une édition, par le CONTENU des pages (section 6.5 bis) : chaque page d'un fichier est rattachée au premier fichier
 // (dans l'ordre d'arrivée) qui la contient. Ainsi, des fichiers cumulatifs (chaque fichier reprend les précédents) comme des
 // fichiers séparés (un fichier par partie, numéroté à partir de 1) donnent les bonnes plages ; les numéros imprimés ne servent pas.
@@ -151,6 +177,16 @@ function partiesDUneEdition(fichiers: FichierSuivi[], edition: string): { partie
     // reprend les précédents dans l'ordre), au-delà elle est nouvelle (pages nouvelles scannées en fin de fichier).
     const debut = l.f.couverture ? 1 : 0;
     const pagesDe = (j: number): number => (j === i ? Infinity : lus[j]!.sigs.length - (lus[j]!.f.couverture ? 1 : 0));
+    const annonce = annonceDesPages(l.f);
+    const rienAComparer = !!annonce || (i === 0 && lus.slice(1).every((x) => annonceDesPages(x.f))); // les pages annoncées suffisent
+    if (annonce) for (let k = debut; k < o.length; k++) {
+      const n = o[k] === null ? annonce.partie(k + 1) : undefined;
+      if (n === undefined) continue;
+      const memes = lus.map((_, j) => j).filter((j) => j <= i && groupe(j) === n);
+      o[k] = memes.find((j) => lus[j]!.sigs.length > k) ?? memes.at(-1) ?? i;
+    }
+    // Rien ne le prouve (ce fichier n'a peut-être que sa partie) : le site le dit, sinon des pages pourraient manquer sans que je le sache.
+    if (annonce && !annonce.sure && lus.length > 1) aVerifier.push(`${l.f.nom} : pages sans texte ni numéro, parties situées seulement par la première page : plages à vérifier`);
     const pris = new Map<number, number>();
     for (const x of o.slice(debut)) if (x !== null) pris.set(x, (pris.get(x) ?? 0) + 1);
     for (let k = debut; k < o.length; k++) {
@@ -166,7 +202,7 @@ function partiesDUneEdition(fichiers: FichierSuivi[], edition: string): { partie
     }
     const lisibles = l.sigs.slice(debut).filter(Boolean).length;
     // Seulement s'il y a quelque chose à comparer : une fiche courte en un seul fichier n'a aucune page « déjà vue » à chercher.
-    if (lus.length > 1 && o.length - debut > 0 && lisibles < (o.length - debut) / 2) aVerifier.push(`${l.f.nom} : peu de pages avec du texte, impossible de reconnaître les pages déjà vues : plages à vérifier`);
+    if (lus.length > 1 && !rienAComparer && o.length - debut > 0 && lisibles < (o.length - debut) / 2) aVerifier.push(`${l.f.nom} : peu de pages avec du texte, impossible de reconnaître les pages déjà vues : plages à vérifier`);
   });
   // Règle de l'utilisateur (21/12/2026) : un fichier d'une autre partie qui a exactement les mêmes pages qu'une partie déjà
   // arrivée, sans aucune page nouvelle (« Partie2sur2 » = « Partie1sur2 » actualisé, passages en bleu), est la nouvelle
@@ -216,17 +252,9 @@ function partiesDUneEdition(fichiers: FichierSuivi[], edition: string): { partie
   });
   // Le document affiché : celui de la dernière partie.
   const doc = lus[docs.reduce((a, b) => ((partieDe[b] ?? 0) >= (partieDe[a] ?? 0) ? b : a))]!.f;
-  // Plages annoncées sur la première page (« Partie 2 (pages 14 à 20 + 24 à 31) ») : numéros imprimés, situés par l'écart
-  // habituel entre numéro et position. Un seul document : elles font foi ; sinon elles comblent les parties sans fichier.
-  const plages = doc.identification!.plages;
-  const nb = doc.pages?.length ?? 0;
-  const ecarts = new Map<number, number>();
-  (doc.pages ?? []).forEach((p, i) => { if (p.numero !== null) ecarts.set(i + 1 - p.numero, (ecarts.get(i + 1 - p.numero) ?? 0) + 1); });
-  const situer = (e: number) => plages.map((pl) => ({ n: pl.n, debut: pl.debut + e, fin: pl.fin + e })).filter((pl) => pl.debut >= 1 && pl.fin <= nb && pl.debut <= pl.fin);
-  const ecart = [...ecarts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
-  // Écart introuvable ou plages qui débordent avec lui : les numéros annoncés sont pris comme positions.
-  const situees = situer(ecart).length === plages.length ? situer(ecart) : situer(0);
-  if (situees.length && situees.length === plages.length) {
+  // Plages annoncées sur la première page. Un seul document : elles font foi ; sinon elles comblent les parties sans fichier.
+  const situees = situer(doc)?.plages;
+  if (situees) {
     const seul = docs.length === 1;
     const avec = new Set(parties.map((p) => p.n));
     if (seul) { const annoncees = new Set(situees.map((pl) => pl.n)); parties = parties.filter((p) => !annoncees.has(p.n)); }
@@ -236,7 +264,7 @@ function partiesDUneEdition(fichiers: FichierSuivi[], edition: string): { partie
       parties.push({ n, etape: null, edition, fichier: doc.id, document: doc.id, debut: premier!.debut, fin: premier!.fin, nouvelles: situees.filter((pl) => pl.n === n).reduce((t, pl) => t + pl.fin - pl.debut + 1, 0),
         ...(suite.length ? { suite: suite.map((pl) => ({ debut: pl.debut, fin: pl.fin })) } : {}) });
     }
-  } else if (plages.length) aVerifier.push(`${doc.nom} : plages de la première page hors du fichier`);
+  } else if (doc.identification!.plages.length) aVerifier.push(`${doc.nom} : plages de la première page hors du fichier`);
   parties.sort((a, b) => a.n - b.n);
   // Une partie arrivée en plusieurs fichiers : chaque fichier est une étape de cette partie (son CM, ses pages).
   for (const n of new Set(parties.map((p) => p.n))) {
@@ -263,7 +291,8 @@ function unChapitre(matiere: IdMatiere, numero: number, liste: FichierSuivi[]): 
   const total = Math.max(0, ...parEdition.map((x) => x.total ?? 0)) || null;
   const fin = parEdition.some((x) => x.fin);
   const maxN = Math.max(0, ...parties.keys(), ...parEdition.map((x) => x.atteinte));
-  const incomplete = fin ? false : total !== null ? maxN < total : null;
+  const derniere = liste.some((f) => f.dernierePartie != null && f.dernierePartie >= maxN); // dit par moi : passe avant le nombre de parties annoncé
+  const incomplete = fin || derniere ? false : total !== null ? maxN < total : null;
   return {
     cle: `${matiere}:${numero}`,
     matiere,

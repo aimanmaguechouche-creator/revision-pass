@@ -228,3 +228,79 @@ describe('première page en plusieurs lignes (vrais fichiers de biologie cellula
     expect(couvertureDepuisGemini({ couverture: true, fin: false, plages: [], numero: 3, partie: null, total: null, titre: 'Titre fictif □ Tombé deux fois au concours', matiere: null, edition: '2025-2026' }, 10)?.titre).toBe('Titre fictif');
   });
 });
+
+describe('test iPad du 24/12/2026 : noms « FC actualisée - N°… » et parties annoncées sans plage complète', () => {
+  const L1 = 'Partie 1 : jusqu\'à la page 4 incluse';
+  const L2 = 'Partie 2 : de la page 5 jusqu\'à la fin';
+  const page1 = (...l: string[]) => ['2024-2025', 'Matière fictive', 'Fiche de cours n°3', 'Chapitre fictif', ...l, 'Prépa Fictive - Tél : 03 20 00 00 07'];
+  const pages = (nb: number) => analyserPages(fichier(3, nb));
+  const nom2 = indicesDuNom('FC actualisée - N°3 - Partie 2 sur 2 - Chapitre Titre fictif.pdf');
+
+  it('noms : numéro, partie et titre, sans « actualisée », « N° » ni « Chapitre »', () => {
+    expect(indicesDuNom('FC actualisée - N°12 - Chapitre Titre.pdf')).toEqual({ genre: 'fiche', numero: 12, partie: { n: null, total: null, fin: false }, titre: 'Titre', pages: null });
+    expect(indicesDuNom('FC actualisée - N°3 - Partie 1 - Chapitre Titre.pdf')).toEqual({ genre: 'fiche', numero: 3, partie: { n: 1, total: null, fin: false }, titre: 'Titre', pages: null });
+    expect(nom2).toEqual({ genre: 'fiche', numero: 3, partie: { n: 2, total: 2, fin: false }, titre: 'Titre fictif', pages: null });
+    for (const v of ['FC actualisée - N°12 - Chapitre Titre.pdf'.normalize('NFD'), 'FC Actualisee - n° 12 - chapitre Titre.pdf', 'FC actualisée – Nº12 – Chapitre : Titre.pdf', 'FC_actualisée_-_N°12_-_Chapitre_Titre.pdf'])
+      expect(indicesDuNom(v), v).toMatchObject({ numero: 12, titre: 'Titre' });
+  });
+  it('noms : les formats d\'avant ne changent pas', () => {
+    expect(indicesDuNom('FC actu 2 - Titre fictif 2sur4.pdf')).toMatchObject({ numero: 2, partie: { n: 2, total: 4 }, titre: 'Titre fictif' });
+    expect(indicesDuNom('FC actu Titre sans numéro.pdf')).toMatchObject({ numero: null, titre: 'Titre sans numéro' });
+    expect(indicesDuNom('Fiche de cours n°7 - Titre.pdf')).toMatchObject({ numero: 7, titre: 'Titre' });
+  });
+  it('le texte de la première page : les deux formulations, dans les deux ordres, sur une ligne ou coupées', () => {
+    for (const l of [[L1, L2], [L2, L1], [`${L1} ${L2}`], [`${L1} ; ${L2}`], ['Partie 1 : jusqu’à la page 4', 'incluse', 'Partie 2 : de la page 5 jusqu’à la', 'fin'], ['PARTIE - 1 (jusqu\'à la page 4 incluse)', 'PARTIE - 2 (de la page 5 à la fin)']]) {
+      const c = lireCouverture(page1(...l));
+      expect(c, l.join('|')).toMatchObject({ reconnue: true, numero: 3, titre: 'Chapitre fictif', partie: { n: 2, total: null, fin: false } });
+      expect([...c.plages].sort((a, b) => a.n - b.n), l.join('|')).toEqual([{ n: 1, debut: null, fin: 4 }, { n: 2, debut: 5, fin: null }]);
+    }
+  });
+  it('une marque à part (« Partie 1/2 ») dit la partie du fichier, pas la liste', () => {
+    expect(lireCouverture(page1('Partie 1/2', L1, L2)).partie).toEqual({ n: 1, total: 2, fin: false });
+  });
+  it('le titre après la liste des parties est bien lu', () => {
+    expect(lireCouverture(['2024-2025', 'Fiche de cours n°3', 'Partie 1 : jusqu\'à la page 4', 'incluse', L2, 'Chapitre fictif']).titre).toBe('Chapitre fictif');
+  });
+  it('le nom dit « Partie 2 sur 2 », la première page liste les deux : partie 2 sur 2, sans doute, avec les pages de chacune', () => {
+    const id = identifier(nom2, lireCouverture(page1(L1, L2)), 'ancienne', 'biostat', pages(8));
+    expect(id.doutes).toEqual([]);
+    // Page de garde non numérotée : la page 1 imprimée est la première après elle.
+    expect(id.identification).toEqual({ numero: 3, titre: 'Chapitre fictif', edition: '2024-2025', partie: { n: 2, total: 2, fin: false }, plages: [{ n: 1, debut: 1, fin: 4 }, { n: 2, debut: 5, fin: 8 }] });
+  });
+  it('plages habituelles : la partie du nom est dans la liste, aucun désaccord ; absente de la liste, le doute reste', () => {
+    const c = lireCouverture(couverture({ numero: 3, titre: 'Chapitre fictif', plages: [[1, 1, 4], [2, 5, 8]] }).lignes);
+    expect(identifier(indicesDuNom('FC actu 3 - Chap partie 1.pdf'), c, 'courante')).toMatchObject({ doutes: [], identification: { partie: { n: 1 } } });
+    expect(identifier(indicesDuNom('FC actu 3 - Chap partie 3.pdf'), c, 'courante').doutes).toHaveLength(1);
+  });
+  it('le fichier ne contient que sa partie (pages imprimées 5 à 8) : celles de la partie 1 ne sont pas inventées', () => {
+    const seules = analyserPages([couverture({ numero: 3, titre: 'Chapitre fictif' }), ...[5, 6, 7, 8].map((n) => tapee(n))]);
+    expect(identifier(nom2, lireCouverture(page1(L1, L2)), 'ancienne', null, seules).identification!.plages).toEqual([{ n: 2, debut: 5, fin: 8 }]);
+  });
+  it('une seule partie annoncée (« jusqu\'à la page 10 incluse ») : aucune plage, toutes les pages du fichier sont à elle', () => {
+    const c = lireCouverture(page1('Partie 1 : jusqu\'à la page 10 incluse'));
+    expect(c).toMatchObject({ partie: { n: 1, fin: false }, plages: [] });
+    expect(lireCouverture(page1(L2))).toMatchObject({ partie: { n: 2, fin: false }, plages: [] });
+  });
+
+  const brute = { couverture: true, edition: '2024-2025', matiere: null, numero: 3, titre: 'Chapitre fictif', partie: null as number | null, total: null, fin: false, plages: [] as unknown[] };
+  it('réponse de Gemini : début ou fin absents acceptés (la réponse entière était refusée)', () => {
+    const plages = [{ partie: 1, debut: null, fin: 4 }, { partie: 2, debut: 5, fin: null }];
+    for (const partie of [null, 1, 2]) {
+      const c = couvertureDepuisGemini({ ...brute, partie, plages }, 9)!;
+      expect(c).toMatchObject({ reconnue: true, plages: [{ n: 1, debut: null, fin: 4 }, { n: 2, debut: 5, fin: null }] });
+      expect(identifier(nom2, c, 'ancienne', null, pages(8))).toMatchObject({ doutes: [], identification: { partie: { n: 2, total: 2 }, plages: [{ n: 1, debut: 1, fin: 4 }, { n: 2, debut: 5, fin: 8 }] } });
+    }
+    expect(couvertureDepuisGemini({ ...brute, partie: 1, plages: [{ partie: 1, fin: 4 }, { partie: 2, debut: 5 }] }, 9)?.plages).toHaveLength(2);
+  });
+  it('réponse de Gemini, une seule partie : toutes les pages, même si la page annoncée dépasse le fichier ou s\'arrête avant', () => {
+    for (const nb of [8, 14]) expect(couvertureDepuisGemini({ ...brute, partie: 1, plages: [{ partie: 1, debut: null, fin: 10 }] }, nb), `${nb} pages`).toMatchObject({ reconnue: true, partie: { n: 1 }, plages: [] });
+    expect(couvertureDepuisGemini({ ...brute, partie: 1, plages: [{ partie: 1, debut: 1, fin: 10 }] }, 14)).toMatchObject({ plages: [] });
+    expect(couvertureDepuisGemini({ ...brute, partie: 3, plages: [{ partie: 3, debut: 9, fin: 14 }] }, 14)).toMatchObject({ plages: [{ n: 3, debut: 9, fin: 14 }] });
+  });
+  it('réponse de Gemini : la partie est lue dans la seule plage annoncée, même quand cette plage ne sert pas', () => {
+    for (const p of [{ partie: 2, debut: 1, fin: 14 }, { partie: 2, debut: null, fin: 14 }, { partie: 2, debut: 5, fin: null }]) expect(couvertureDepuisGemini({ ...brute, plages: [p] }, 14), JSON.stringify(p)).toMatchObject({ partie: { n: 2 }, plages: [] });
+  });
+  it('réponse de Gemini : une valeur absurde reste refusée', () => {
+    for (const p of [{ partie: 1, debut: 'un', fin: 4 }, { partie: 1, debut: 0, fin: 4 }, { partie: null, debut: null, fin: 4 }, { partie: 1, debut: 6, fin: 4 }, null]) expect(couvertureDepuisGemini({ ...brute, plages: [p, { partie: 2, debut: 5, fin: 9 }] }, 9), JSON.stringify(p)).toBeNull();
+  });
+});

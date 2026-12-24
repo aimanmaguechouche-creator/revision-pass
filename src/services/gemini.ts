@@ -12,6 +12,7 @@ import { modelesPourCartes, type ModeleDispo, type ReglagesGemini } from '../dom
 export const API_GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 export type CodeErreurGemini = 'sans-cle' | 'sans-modele' | 'attente' | 'refus' | 'invalide' | 'tronquee' | 'hors-ligne' | 'interrompue' | 'plafond' | 'sans-principal' | RaisonPanne;
 export class ErreurGemini extends Error {
+  inutilisables?: string[]; // demande `autreModele` : les modèles dont la réponse n'a pas servi, à redonner à la demande suivante
   constructor(public code: CodeErreurGemini, message: string, public reprise: number | null = null) {
     super(message);
   }
@@ -34,6 +35,7 @@ export interface Demande<T> {
   echecsPermis?: number; // appels ratés au plus pour cette demande, tous modèles confondus (hors coupures du réseau)
   essaiEspace?: boolean; // déjà trop d'appels ratés : un seul envoi, sauf s'il ne reste que la réserve (voir `pourEssaiEspace`)
   principaux?: boolean; // seulement les meilleurs modèles : les autres attendent mon accord
+  autreModele?: readonly string[]; // première page d'une fiche : réponse inutilisable, un seul autre essai, avec un autre modèle (ici : ceux déjà essayés pour elle)
   sansLeger?: boolean; // écriture et relecture des cartes : jamais un modèle Flash-Lite, mieux vaut attendre
   // Montré à l'écran : modèle utilisé (et pourquoi pas un meilleur), ou attente avant un nouvel essai ('' : elle est finie).
   surEtat?: (texte: string, modele: boolean, surcharge: boolean) => void;
@@ -274,9 +276,19 @@ export class ClientGemini {
   }
 
   private async executer<T>(dem: Demande<T>): Promise<Reponse<T>> {
+    const inutilisables = [...(dem.autreModele ?? [])];
+    try {
+      return await this.essayer(dem, inutilisables);
+    } catch (e) {
+      // Deuxième essai impossible pour l'instant (panne, app quittée, quota) : la vraie raison, et le modèle à ne plus rappeler pour cette page.
+      if (dem.autreModele && e instanceof ErreurGemini) e.inutilisables = inutilisables;
+      throw e;
+    }
+  }
+  private async essayer<T>(dem: Demande<T>, inutilisables: string[]): Promise<Reponse<T>> {
     const cles = await this.d.cles();
     if (!cles.normale) throw new ErreurGemini('sans-cle', 'Aucune clé Gemini : saisis-la dans Réglages > Compte et Gemini.');
-    let invalides = 0;
+    let invalides = dem.autreModele?.length ?? 0;
     let injoignables = 0; // modèles abandonnés à cause du réseau
     let nouvelEssai = null as { modele: string; texte: string } | null; // après une surcharge : dit jusqu'à la réponse
     let lents = 0; // modèles abandonnés parce que trop longs à répondre
@@ -287,7 +299,9 @@ export class ClientGemini {
     const rater = async (): Promise<void> => { rates++; await dem.surEchec?.(true, true); };
     const tropDeRates = (): boolean => rates >= (dem.echecsPermis ?? Infinity);
     for (;;) {
-      const tous = this.d.reglages();
+      const choisis = this.d.reglages();
+      const autres = dem.autreModele ? choisis.classement.filter((m) => !inutilisables.includes(m.id)) : [];
+      const tous = autres.length ? { ...choisis, classement: autres } : choisis;
       const r = dem.sansLeger ? { ...tous, classement: modelesPourCartes(tous, dem.principaux) } : tous;
       if (dem.principaux && !r.classement.length && modelesPourCartes(tous).length) throw new ErreurGemini('sans-principal', 'Aucun des meilleurs modèles (niveau « principal ») n\'est choisi dans Réglages > Compte et Gemini.');
       const u = await this.usage();
@@ -386,6 +400,8 @@ export class ClientGemini {
       if (lue.fin === 'MAX_TOKENS' || lue.fin === 'CONTINUATION') {
         echec('réponse coupée (trop longue)');
         await rater();
+        inutilisables.push(modele);
+        if (dem.autreModele && ++invalides < 2) continue;
         throw new ErreurGemini('tronquee', 'Réponse de Gemini coupée (trop longue) : la demande doit être redécoupée.');
       }
       let json: unknown = null;
@@ -394,6 +410,7 @@ export class ClientGemini {
       if (resultat !== null) return { resultat, modele, niveau: choix.niveau };
       echec('réponse inutilisable');
       await rater();
+      inutilisables.push(modele);
       if (++invalides >= 2) throw new ErreurGemini('invalide', 'Gemini a répondu deux fois de façon inutilisable : le fichier est signalé.');
       if (tropDeRates()) throw new ErreurGemini('plafond', 'La réponse de Gemini était inutilisable.'); // un seul essai : pas une raison de renoncer
     }

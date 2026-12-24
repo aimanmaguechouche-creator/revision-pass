@@ -1,5 +1,6 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
+import { calme } from '../tests/aides/calme';
 import { FauxDrive } from '../tests/aides/fauxDrive';
 import { fichier } from '../tests/aides/fiches';
 import { creerPdf } from '../tests/aides/pdf';
@@ -70,6 +71,7 @@ async function simuler(page: Page, drive: FauxDrive, g: Gemini, erreurs: string[
 async function recharger(page: Page): Promise<void> {
   await expect(page.locator('[data-fichiers-origine] [data-telecharger-fichier]').first()).toBeEnabled({ timeout: 15_000 });
   await expect(page.locator('[data-nuage]')).toHaveAttribute('data-etat', 'ok', { timeout: 15_000 });
+  await calme(page);
   await page.reload();
 }
 const aller = async (page: Page, ancre: string): Promise<void> => { await page.evaluate((a) => { location.hash = a; }, ancre); };

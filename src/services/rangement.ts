@@ -2,7 +2,7 @@
 // rien n'est téléchargé si rien n'a changé, une disparition ne supprime jamais rien, chaque fichier traité est écrit en un
 // bloc : un import coupé (app mise en pause par iPadOS) reprend où il s'était arrêté à la vérification suivante.
 import { NOUVELLE_PAS_LUE, nouvellePasLue, type FichierSuivi, type VersionAncienne } from '../domain/chapitres';
-import { identifier, indicesDuNom, lireCouverture, sansLegende, type Couverture, type Identification } from '../domain/fiches';
+import { identifier, indicesDuNom, lireCouverture, partieEnDesaccord, sansLegende, type Couverture, type Identification } from '../domain/fiches';
 import type { FichierDrive } from '../domain/google';
 import { analyserPages, compterMots, lecture, type PageBrute } from '../domain/pages';
 import { classer, type Classement, type ReglagesMatieres } from '../domain/rangement';
@@ -21,9 +21,14 @@ import { ErreurGemini } from './gemini';
 // (les fiches déjà rangées par les règles 3 n'ont rien à y gagner).
 // 5 (21/12/2026) : la légende de la première page (« Tombé une fois au concours », carrés vides) sort des titres ; seules les
 // fiches dont le titre enregistré contient cette légende sont relues (une fois, sans Gemini).
-export const REGLES = 5;
+// 6 (24/12/2026) : parties annoncées sans plage complète (« jusqu'à la page 4 incluse »), noms « FC actualisée - N°12 - Chapitre … », deuxième
+// modèle pour une première page illisible. Relus une fois : les fichiers signalés pour leur première page, et ceux à confirmer pour leur partie
+// ou parce que seul leur nom avait servi. Les fiches rangées et mes corrections ne sont pas relues.
+export const REGLES = 6;
 const aTitreAvecLegende = (s: FichierSuivi): boolean => !!s.identification?.titre && sansLegende(s.identification.titre) !== s.identification.titre;
-const aRelire = (s: FichierSuivi): boolean => (s.regles ?? 1) < (s.statut === 'a-confirmer' ? 4 : 3) || ((s.regles ?? 1) < 5 && aTitreAvecLegende(s));
+const profiteDesRegles6 = (s: FichierSuivi): boolean => (s.statut === 'signale' && /^première page (?:illisible|déjà lue) par Gemini/.test(s.raison ?? ''))
+  || (s.statut === 'a-confirmer' && /partie différente dans le nom|première page non reconnue/.test(s.raison ?? ''));
+const aRelire = (s: FichierSuivi): boolean => (s.regles ?? 1) < (s.statut === 'a-confirmer' ? 4 : 3) || ((s.regles ?? 1) < 5 && aTitreAvecLegende(s)) || ((s.regles ?? 1) < 6 && profiteDesRegles6(s));
 export type Resultat = 'fait' | 'passagere'; // « passagère » : réseau, jeton expiré… la vérification sera refaite
 type ResultatFichier = Resultat | 'panne'; // « panne » : ce fichier seulement ; « passagère » : tout le monde, la vérification s'arrête
 // Fichiers lus par Gemini avant le 20/12/2026 : sa réponse n'était gardée que sous forme d'identification.
@@ -34,7 +39,8 @@ export interface DepsRangement {
   telecharger: (idDrive: string) => Promise<Uint8Array>;
   sonder: (idDrive: string) => Promise<unknown>; // petite demande sur un fichier : Google répond-il ?
   ouvrirPdf: (octets: Uint8Array) => Promise<PdfOuvert>;
-  lireCouvertureGemini: (jpeg: Uint8Array, nbPages: number) => Promise<{ couverture: Couverture; modele: string }>;
+  // `rates` : modèles dont la réponse n'a pas servi pour cette page, à ne plus rappeler (`ErreurGemini.inutilisables`).
+  lireCouvertureGemini: (jpeg: Uint8Array, nbPages: number, rates: readonly string[]) => Promise<{ couverture: Couverture; modele: string }>;
   lireTout: () => Promise<FichierSuivi[]>;
   ecrire: (ops: Op[]) => Promise<void>;
   reglages: () => ReglagesMatieres;
@@ -55,7 +61,8 @@ const mentionNouvelle = (f: FichierDrive, motif: string): string =>
 // Ce que je décide moi-même pour une fiche : si cela change pendant sa lecture, ma décision passe avant.
 const decision = (f: FichierSuivi | null): string => JSON.stringify(f && [f.statut, f.confirme, f.matiere, f.identification]);
 const memeContenu = (s: FichierSuivi, f: FichierDrive): boolean => (s.md5 && f.md5 ? s.md5 === f.md5 : s.modifie === f.modifie);
-const PAGE_ILLISIBLE = 'première page illisible par Gemini';
+// « (deux essais) » distingue cette mention de celle d'avant les règles 6 : une nouvelle version illisible est ainsi redemandée une fois.
+export const PAGE_ILLISIBLE = 'première page illisible par Gemini (deux essais)';
 const MOTS_FOND = 80; // un fond de schéma : un dessin, peu de texte
 
 export class Rangement {
@@ -68,6 +75,7 @@ export class Rangement {
   laisses: string[] = [];
   private suivis: string[] = []; // noms complets des dossiers suivis, à la dernière lecture de la liste
   private enPanne = new Set<string>();
+  private redemandes = new Set<string>(); // « Réessayer » : fichiers relus à la prochaine vérification, première page redemandée à Gemini comprise
   private enCours: Promise<Resultat> | null = null;
   constructor(private d: DepsRangement, private surProgres: () => void = () => undefined) {}
 
@@ -87,6 +95,10 @@ export class Rangement {
     this.acceptes = new Set(this.disparusEnMasse);
   }
 
+  redemander(id: string): void {
+    this.redemandes.add(id);
+  }
+
   // Toute écriture d'une fiche passe ici, une à la fois, à partir de ce qui est enregistré à cet instant : une vérification longue
   // n'écrase jamais ce que j'ai fait entre-temps (audit du 22/12/2026, n° 2).
   private file: Promise<unknown> = Promise.resolve();
@@ -103,8 +115,8 @@ export class Rangement {
     return this.enFile(async () => {
       const a = await this.actuel(f, vu);
       if (a && decision(a) !== decision(vu)) return 'change';
-      // Un nom lisible ou un rattachement saisi pendant la lecture n'empêche rien : il est repris.
-      const saisi = a && { ...(a.nomAffiche !== undefined ? { nomAffiche: a.nomAffiche } : {}), ...(a.rattache !== undefined ? { rattache: a.rattache } : {}) };
+      // Un nom lisible, un rattachement ou « la dernière partie » saisi pendant la lecture n'empêche rien : il est repris.
+      const saisi = a && { ...(a.dernierePartie !== undefined ? { dernierePartie: a.dernierePartie } : {}), ...(a.nomAffiche !== undefined ? { nomAffiche: a.nomAffiche } : {}), ...(a.rattache !== undefined ? { rattache: a.rattache } : {}) };
       await this.d.ecrire([{ store: 'fichiers-drive', put: { ...r, ...saisi } as unknown as Record<string, unknown> }]);
       return 'fait';
     });
@@ -183,7 +195,7 @@ export class Rangement {
       const [principal, ...autres] = [...groupe].sort((a, b) => rang(a) - rang(b) || a.nom.length - b.nom.length || a.nom.localeCompare(b.nom) || a.id.localeCompare(b.id));
       for (const f of autres) if (!parDrive.get(f.id)?.confirme) doublons.set(f.id, principal!);
     }
-    const aRevoir = stockes.filter((s) => s.disparu === null && vus.has(s.drive) && (s.statut === 'attente-gemini' || s.statut === 'a-lire' || (s.statut === 'autre' && !s.confirme && (s.genre === 'fiche' || s.genre === 'fond'))
+    const aRevoir = stockes.filter((s) => s.disparu === null && vus.has(s.drive) && (this.redemandes.has(s.id) || s.statut === 'attente-gemini' || s.statut === 'a-lire' || (s.statut === 'autre' && !s.confirme && (s.genre === 'fiche' || s.genre === 'fond'))
       || (s.statut === 'autre' && s.raison === 'pas un PDF' && (s.regles ?? 1) < 5) // fichiers non-PDF vus avant les vidéos : reclassés une fois
       || (aRelire(s) && (!s.confirme || (s.genre === 'fiche' && s.statut === 'range')))));
     const candidats: { f: FichierDrive; ancien: FichierSuivi | null }[] = [
@@ -207,6 +219,7 @@ export class Rangement {
       this.etape({ nom: c.f.nom });
       const r = await this.unFichier(c.f, c.ancien, nomRacine(c.f.racine));
       if (r === 'fait') this.enPanne.delete(c.f.id);
+      if (r === 'fait' && c.ancien) this.redemandes.delete(c.ancien.id);
       if (r === 'panne') this.enPanne.add(c.f.id);
       return r;
     };
@@ -294,9 +307,10 @@ export class Rangement {
       genre: 'autre', matiere: null, annee: null, statut: 'autre', raison: null, identification: null, confirme: false, lecture: null, modele: null, pages: null,
       couverture: false, disparu: null, archive: ancien?.archive ?? null, anciennes: ancien?.anciennes ?? [], ajoute: ancien?.ajoute ?? this.d.horloge(),
       regles: REGLES,
-      // Ce que j'ai saisi moi-même (nom lisible, rattachement d'une vidéo) survit à toute relecture du Drive.
+      // Ce que j'ai saisi moi-même (nom lisible, rattachement d'une vidéo, dernière partie) survit à toute relecture du Drive.
       ...(ancien?.nomAffiche !== undefined ? { nomAffiche: ancien.nomAffiche } : {}),
       ...(ancien?.rattache !== undefined ? { rattache: ancien.rattache } : {}),
+      ...(ancien?.dernierePartie !== undefined ? { dernierePartie: ancien.dernierePartie } : {}),
     };
   }
 
@@ -351,11 +365,15 @@ export class Rangement {
     }
     // Nouvelle version pas lue : l'ancienne reste en place jusqu'à ce qu'elle le soit.
     const remplace = nouvelleVersion && ancien?.statut === 'range' && !!ancien.pages;
-    const garderVersion = async (motif: string): Promise<'fait' | 'change'> => {
-      const garde: FichierSuivi = { ...ancien!, nom: f.nom, chemin: f.chemin, racine: f.racine, canCopy: f.canCopy, raison: mentionNouvelle(f, motif) };
+    // Modèles qui ont déjà mal répondu pour cette version du fichier, quand le deuxième essai n'a pas pu avoir lieu.
+    const version = f.md5 ?? f.modifie;
+    const dejaRates = ancien?.modelesRates?.version === version ? ancien.modelesRates.modeles : [];
+    const garderVersion = async (motif: string, rates?: readonly string[]): Promise<'fait' | 'change'> => {
+      const garde: FichierSuivi = { ...ancien!, ...(rates ? { modelesRates: rates.length ? { version, modeles: [...rates] } : undefined } : {}), nom: f.nom, chemin: f.chemin, racine: f.racine, canCopy: f.canCopy, raison: mentionNouvelle(f, motif) };
       return JSON.stringify(garde) === JSON.stringify(ancien) ? 'fait' : this.poser(garde, f, ancien);
     };
-    if (remplace && ancien.raison === mentionNouvelle(f, PAGE_ILLISIBLE)) return garderVersion(PAGE_ILLISIBLE); // cette version-là a déjà été lue par Gemini, sans résultat : pas de nouvel appel
+    const redemandee = !!ancien && this.redemandes.has(ancien.id);
+    if (remplace && !redemandee && ancien.raison === mentionNouvelle(f, PAGE_ILLISIBLE)) return garderVersion(PAGE_ILLISIBLE); // cette version-là a déjà été lue par Gemini, sans résultat : pas de nouvel appel
     let octets: Uint8Array;
     try {
       octets = await this.d.telecharger(f.id);
@@ -396,9 +414,15 @@ export class Rangement {
           r.lecture = lecture(info);
         }
         // Même fichier déjà lu par Gemini (relecture après une correction des règles) : sa réponse est reprise, jamais redemandée.
-        const dejaLue = ancien && !nouvelleVersion && ancien.modele ? ancien.couvGemini ?? couvDepuisIdentification(ancien.identification) : null;
-        if (!couv.reconnue && !dejaLue && ancien && !nouvelleVersion && ancien.modele) {
-          return this.ecrireSignale(r, f, ancien, 'première page déjà lue par Gemini sans résultat utilisable : à vérifier (Gemini n\'est pas rappelé)');
+        const reponse = ancien && !nouvelleVersion && ancien.modele ? ancien.couvGemini ?? couvDepuisIdentification(ancien.identification) : null;
+        const nom = indicesDuNom(f.nom);
+        const duNom = identifier(nom, null, cls.annee, cls.matiere).identification; // première page illisible : une proposition, jamais rangée toute seule
+        // Sauf si je touche « Réessayer », ou, une seule fois, si sa réponse ne listait pas les parties de la page (règles 6).
+        const nouvelAvis = redemandee || (!!reponse && !!ancien && (ancien.regles ?? 1) < 6 && ancien.statut === 'a-confirmer' && partieEnDesaccord(nom, reponse));
+        const dejaLue = nouvelAvis ? null : reponse;
+        const signalee = !!ancien && !nouvelleVersion && ancien.statut === 'signale' && !!ancien.pages; // redemandée maintenant : signalée avant les règles 6, ou « Réessayer »
+        if (!couv.reconnue && !reponse && ancien && !nouvelleVersion && ancien.modele && !redemandee && !signalee) {
+          return this.ecrireSignale(r, f, ancien, 'première page déjà lue par Gemini sans résultat utilisable : à vérifier (Gemini n\'est pas rappelé)', duNom);
         }
         if (!couv.reconnue && dejaLue) {
           couv = dejaLue;
@@ -408,23 +432,39 @@ export class Rangement {
         } else if (!couv.reconnue && info[0] && info[0].type !== 'tapee') {
           // Première page scannée : lue par Gemini (tâche « lecture de page », niveau 3), résultat gardé pour ne jamais refaire l'appel.
           try {
-            const g = await this.d.lireCouvertureGemini(await pdf.jpeg(1), info.length);
+            const g = await this.d.lireCouvertureGemini(await pdf.jpeg(1), info.length, dejaRates);
             couv = g.couverture;
             r.modele = g.modele;
             r.couvGemini = g.couverture;
             r.lecture = r.lecture === 'texte' ? 'mixte' : r.lecture;
           } catch (e) {
-            if (e instanceof ErreurGemini && (e.code === 'invalide' || e.code === 'tronquee')) return remplace ? await garderVersion(PAGE_ILLISIBLE) : await this.ecrireSignale(r, f, ancien, PAGE_ILLISIBLE);
+            const illisible = e instanceof ErreurGemini && (e.code === 'invalide' || e.code === 'tronquee');
             if (!(e instanceof ErreurGemini)) this.d.journal('lecture de la première page', e);
-            const motif = e instanceof ErreurGemini ? e.message : 'lecture par Gemini impossible pour l\'instant';
-            if (remplace) return await garderVersion(motif);
-            r.statut = 'attente-gemini';
-            r.raison = motif;
-            return await this.poser(r, f, ancien);
+            const motif = illisible ? PAGE_ILLISIBLE : e instanceof ErreurGemini ? e.message : 'lecture par Gemini impossible pour l\'instant';
+            const rates = illisible ? [] : (e instanceof ErreurGemini && e.inutilisables) || dejaRates;
+            const aRetenir = rates.length ? { modelesRates: { version, modeles: [...rates] } } : {};
+            if (remplace) return await garderVersion(motif, rates);
+            if (!illisible && (signalee || reponse)) {
+              // Gemini en panne pendant une nouvelle demande : la proposition et ses boutons restent, et je sais pourquoi.
+              const debut = ancien!.raison?.startsWith(PAGE_ILLISIBLE) ? PAGE_ILLISIBLE : 'première page illisible par Gemini'; // signalée avant les règles 6 : un seul modèle essayé
+              const garde: FichierSuivi = { ...ancien!, ...aRetenir, ...(signalee ? { raison: `${debut} ; dernier essai : ${motif}`, identification: ancien!.identification ?? duNom } : {}) };
+              return JSON.stringify(garde) === JSON.stringify(ancien) ? 'fait' : await this.poser(garde, f, ancien);
+            }
+            if (illisible && !reponse) return await this.ecrireSignale(r, f, ancien, `${PAGE_ILLISIBLE}${duNom ? ' : proposition tirée du nom du fichier' : ''}`, duNom);
+            if (!illisible) {
+              r.statut = 'attente-gemini';
+              r.raison = motif;
+              if (rates.length) Object.assign(r, aRetenir, { identification: duNom }); // un modèle a déjà mal répondu : je peux aussi décider sans attendre
+              return await this.poser(r, f, ancien);
+            }
+            couv = reponse; // pas mieux que sa première réponse : elle est gardée
+            r.modele = ancien!.modele;
+            r.couvGemini = reponse;
+            r.lecture = r.lecture === 'texte' ? 'mixte' : r.lecture;
           }
         }
         r.couverture = !!couv?.reconnue;
-        const id = identifier(indicesDuNom(f.nom), couv, cls.annee, cls.matiere);
+        const id = identifier(nom, couv, cls.annee, cls.matiere, info);
         r.identification = id.identification;
         // Anatomie : jamais la fiche de l'année précédente, même si le dossier ne donnait pas l'année.
         if (id.identification && cls.matiere?.startsWith('anat-') && cls.annee === null && id.identification.edition !== '2026-2027') {
@@ -459,9 +499,10 @@ export class Rangement {
     return this.poser(r, f, ancien);
   }
 
-  private ecrireSignale(r: FichierSuivi, f: FichierDrive, ancien: FichierSuivi | null, raison: string): Promise<'fait' | 'change'> {
+  private ecrireSignale(r: FichierSuivi, f: FichierDrive, ancien: FichierSuivi | null, raison: string, proposition: Identification | null = null): Promise<'fait' | 'change'> {
     r.statut = 'signale';
     r.raison = raison;
+    r.identification = proposition;
     return this.poser(r, f, ancien);
   }
 }

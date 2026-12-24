@@ -215,3 +215,49 @@ describe('tâches du soir (horloge simulée, heure de Paris)', () => {
     expect(delaiAvantSoir(t('2027-01-12T17:30:00Z'), P)).toBe(23.5 * 3_600_000 + 1_000);
   });
 });
+
+describe('test iPad du 24/12/2026 : parties annoncées et partie unique', () => {
+  const plages = [{ n: 1, debut: 1, fin: 4 }, { n: 2, debut: 5, fin: 8 }];
+  const sansTexte = (f: FichierSuivi): FichierSuivi => ({ ...f, pages: f.pages!.map((p) => ({ type: 'scannee', numero: null, empreinte: null, mots: 0 })) });
+  const deux = (o: Partial<FichierSuivi> = {}): FichierSuivi => { const f = suivi('b', 'FC actu 3 - Chap 2sur2.pdf', 8, { partie: '2sur2' }); return { ...f, regles: 6, identification: { ...f.identification!, plages }, ...o }; };
+  const un = (): FichierSuivi => ({ ...suivi('a', 'FC actu 3 - Chap 1sur2.pdf', 4, { partie: '1sur2' }), regles: 6 });
+  const parties = (l: FichierSuivi[]) => construireChapitres(l).flatMap((c) => c.parties.map((p) => [p.n, p.fichier, p.document, p.debut, p.fin]));
+
+  it('le fichier de la partie 2 contient aussi la partie 1 : chaque page une seule fois, avec ou sans le fichier de la partie 1', () => {
+    expect(parties([deux()])).toEqual([[1, 'b', 'b', 2, 5], [2, 'b', 'b', 6, 9]]);
+    expect(parties([un(), deux()])).toEqual([[1, 'a', 'b', 2, 5], [2, 'b', 'b', 6, 9]]);
+    expect(construireChapitres([un(), deux()])[0]).toMatchObject({ incomplete: false, aVerifier: [] });
+  });
+  it('pages scannées, sans texte à comparer : les pages annoncées décident, rien n\'est compté deux fois', () => {
+    const b = sansTexte(deux({ identification: { ...deux().identification!, plages: [{ n: 1, debut: 2, fin: 5 }, { n: 2, debut: 6, fin: 9 }] } }));
+    expect(parties([sansTexte(un()), b])).toEqual([[1, 'a', 'b', 2, 5], [2, 'b', 'b', 6, 9]]);
+    // Aucun numéro imprimé pour le prouver (ce fichier ne contient peut-être que sa partie) : le site le dit.
+    expect(construireChapitres([sansTexte(un()), b])[0]!.aVerifier).toEqual([expect.stringMatching(/première page.*à vérifier/)]);
+    const numerotees = { ...b, identification: { ...b.identification!, plages }, pages: b.pages!.map((p, i) => ({ ...p, numero: i || null })) };
+    expect(parties([sansTexte(un()), numerotees])).toEqual([[1, 'a', 'b', 2, 5], [2, 'b', 'b', 6, 9]]);
+    expect(construireChapitres([sansTexte(un()), numerotees])[0]!.aVerifier).toEqual([]);
+    // Rangée avant ces règles : rien ne change.
+    expect(construireChapitres([sansTexte(un()), { ...b, regles: 5 }])[0]!.aVerifier).toHaveLength(2);
+  });
+  it('« C\'est la seule partie (ou la dernière) » : jamais incomplète, toutes les pages du fichier', () => {
+    const f = suivi('a', 'FC actu 3 - Chap 1sur2.pdf', 13, { partie: '1sur2' });
+    f.identification!.plages = [{ n: 1, debut: 1, fin: 10 }];
+    expect(construireChapitres([f])[0]).toMatchObject({ incomplete: true, parties: [{ n: 1, debut: 2, fin: 11 }] });
+    expect(construireChapitres([{ ...f, dernierePartie: 1 }])[0]).toMatchObject({ incomplete: false, parties: [{ n: 1, debut: 2, fin: 14 }] });
+    // Page annoncée au-delà du fichier : pas d'alerte, toutes les pages.
+    const court = { ...f, pages: f.pages!.slice(0, 8) };
+    expect(construireChapitres([{ ...court, dernierePartie: 1 }])[0]).toMatchObject({ aVerifier: [], parties: [{ n: 1, debut: 2, fin: 8 }] });
+  });
+  it('case cochée sur une partie qui n\'est pas la dernière annoncée : aucune page comptée deux fois', () => {
+    const f = { ...suivi('a', 'FC actu 3 - Chap 1sur2.pdf', 12, { partie: '1sur2' }), dernierePartie: 1 };
+    f.identification!.plages = [{ n: 1, debut: 1, fin: 4 }, { n: 2, debut: 5, fin: 12 }];
+    expect(parties([f])).toEqual([[1, 'a', 'a', 2, 5], [2, 'a', 'a', 6, 13]]);
+  });
+  it('une partie suivante arrive quand même : mon choix ne cache pas la suite', () => {
+    const a = { ...suivi('a', 'FC actu 3 - Chap 1sur3.pdf', 5, { partie: '1sur3' }), dernierePartie: 1 };
+    const b = suivi('b', 'FC actu 3 - Chap 2sur3.pdf', 9, { partie: '2sur3' });
+    expect(construireChapitres([a])[0]!.incomplete).toBe(false);
+    expect(construireChapitres([a, b])[0]!.incomplete).toBe(true);
+    expect(construireChapitres([a, { ...b, dernierePartie: 2 }])[0]!.incomplete).toBe(false);
+  });
+});
