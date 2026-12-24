@@ -4,8 +4,19 @@ import type { Op } from '../services/base';
 import type { Chapitre, FichierSuivi } from './chapitres';
 import type { Carte } from './flashcards';
 import { estMatiere, type IdMatiere } from './matieres';
-import type { JourJ, Ligne, PagesLigne } from './methodeJ';
+import { horairesParDefaut, lireHoraires, type JourJ, type Ligne, type PagesLigne, type PeriodeHoraires } from './methodeJ';
+import { lireVacances, type Periode } from './revision';
 import { cartesDesLignes, suitePages, type VuePages } from './pagesLigne';
+
+// ---- réglages -------------------------------------------------------------------------------------------------------------------------------
+export interface ReglagesTableau { limite: number; pause: Periode[]; horaires: PeriodeHoraires[] } // limite : minutes de rattrapage par jour ; pause : pause pédagogique, sans limite
+export const reglagesTableauParDefaut = (): ReglagesTableau => ({ limite: 180, pause: [], horaires: horairesParDefaut() });
+export function lireReglagesTableau(v: unknown): ReglagesTableau {
+  const x = (v ?? {}) as Partial<ReglagesTableau>;
+  const limite = typeof x.limite === 'number' && Number.isInteger(x.limite) && x.limite >= 0 && x.limite <= 600 ? x.limite : 180;
+  const pause = Array.isArray(x.pause) ? lireVacances(x.pause) : [];
+  return { limite, pause, horaires: x.horaires === undefined ? horairesParDefaut() : lireHoraires(x.horaires) };
+}
 
 const brut = (x: object): Record<string, unknown> => x as Record<string, unknown>;
 

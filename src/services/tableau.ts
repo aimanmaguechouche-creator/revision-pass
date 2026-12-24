@@ -24,6 +24,7 @@ export interface DepsTableau {
   numeroPour: (m: IdMatiere, montre: number, edition: string | null) => number; // et l'inverse
   aChoisir: (c: Chapitre) => boolean; // biostatistique : aucune fiche principale cochée
   cartes: () => ReadonlyMap<string, Carte>;
+  versionCartes: () => number; // change à chaque carte écrite ou relue : la liste garde parfois le même objet
   affichee: (c: Carte) => boolean; // active, au niveau de détail affiché, version du cours choisie
   historique: (carte: string) => Entree[];
   dues: (m: IdMatiere, jour: number) => Carte[];
@@ -76,7 +77,7 @@ export class Tableau {
   lignesDuChapitre = (c: Chapitre): Ligne[] => this.toutes().filter((l) => l.m === c.matiere && this.chapitreDe(l)?.cle === c.cle);
   // Tout ce qui dépend des fiches et des cartes, chapitre par chapitre, recalculé seulement quand quelque chose a changé.
   private memoire(): NonNullable<typeof this.cache> {
-    const cles = [this.d.chapitres(), this.d.fichiers(), this.d.cartes()];
+    const cles = [this.d.chapitres(), this.d.fichiers(), this.d.cartes(), this.d.versionCartes()];
     if (this.cache && cles.every((x, i) => x === this.cache!.cles[i])) return this.cache;
     const duChapitre = new Map<string, Carte[]>();
     for (const c of this.d.cartes().values()) { const k = `${c.matiere}:${c.chapitre}`; const l = duChapitre.get(k); if (l) l.push(c); else duChapitre.set(k, [c]); }
@@ -153,13 +154,7 @@ export class Tableau {
   }
   // Cours déjà passé dont j'ai révisé des cartes depuis le CM : son J0 est proposé « fait ».
   dejaRevise(c: Chapitre, plage: Etendue | null, j0: number): boolean {
-    if (!plage) return false;
-    const suite = suitePages(c, this.d.fichiers());
-    const pseudo = { id: '', pages: pagesDe(suite, ...plage) } as Ligne;
-    const vues = new Map([['', { ...SANS_PAGES, etat: 'ok', plage, pages: pseudo.pages } as VuePages]]);
-    const cartes = this.cartesDuChapitre(c);
-    const l = cartesDesLignes(cartes, [pseudo], vues, suite, this.d.fichiers());
-    return cartes.some((x) => l.has(x.id) && this.d.historique(x.id).some((e) => e[0] >= j0));
+    return !!plage && this.cartesFutures(c, plage).some((x) => this.d.historique(x.id).some((e) => e[0] >= j0));
   }
   // Même chapitre déjà ajouté ce jour-là : « Même CM » ou « Nouveau CM » ?
   memeJour = (m: IdMatiere, c: Chapitre | null, titre: string, j0: number): Ligne[] => this.toutes().filter((l) => l.m === m && l.j0 === j0 && (c ? this.chapitreDe(l)?.cle === c.cle : l.c === null && l.titre.trim().toLowerCase() === titre.trim().toLowerCase()));
@@ -214,7 +209,7 @@ export class Tableau {
       const titre = x.titre.trim() || x.chapitre?.titre;
       if (!titre) throw new Error('choisis un chapitre, ou écris son titre.');
       const l: Ligne = { id: x.id, m: x.m, titre, j0: x.j0, ...this.placer(x.m, x.chapitre, x.plage), dif: x.dif, long: x.long, cree: this.d.horloge() };
-      const cartes = x.reponses && x.chapitre && x.plage ? this.cartesFutures(x.chapitre, l, x.plage) : [];
+      const cartes = x.reponses && x.chapitre && x.plage ? this.cartesFutures(x.chapitre, x.plage) : [];
       const jours = x.reponses ? reponsesPassees(l, x.reponses, this.aujourdhui(), this.d.vacances(), (jour) => this.photo(cartes, jour)) : [];
       const demande = x.chapitre && l.pages.length && !this.d.aChoisir(x.chapitre) ? this.d.preparer(x.chapitre, l.id, l.pages) : null;
       await this.ecrire([{ store: 'lignes', id: l.id, attendu: null }, { store: 'lignes', put: enregistrement(l) }, ...jours.map((j): Op => ({ store: 'jours', put: enregistrement(j) })), ...(demande ? [demande] : [])], () => { this.lignes.set(l.id, l); this.poserJours(l.id, jours); });
@@ -222,8 +217,10 @@ export class Tableau {
       return l;
     });
   }
-  private cartesFutures(c: Chapitre, l: Ligne, plage: Etendue): Carte[] {
+  // Les cartes déjà là sur ces pages, avant que la ligne existe.
+  private cartesFutures(c: Chapitre, plage: Etendue): Carte[] {
     const suite = suitePages(c, this.d.fichiers());
+    const l = { id: 'nouvelle', pages: pagesDe(suite, ...plage) } as Ligne;
     const de = cartesDesLignes(this.cartesDuChapitre(c), [l], new Map([[l.id, { ...SANS_PAGES, etat: 'ok', plage, pages: l.pages } as VuePages]]), suite, this.d.fichiers());
     return this.cartesDuChapitre(c).filter((x) => de.has(x.id) && this.d.affichee(x));
   }

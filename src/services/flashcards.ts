@@ -4,7 +4,7 @@ import { attendMonAccord, type AutreFiche, type Chapitre, type FichierSuivi } fr
 import { cleChapitre, detailAffiche, estPassagere, estVisible, lireReglagesFlashcards, paquetsDe, profilDe, reglagesFlashcardsParDefaut, sansAncienneAttente, sansFausseLongueur, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
 import { modelesPourCartes } from '../domain/modeles';
 import { matiere, type IdMatiere } from '../domain/matieres';
-import { cartesVues, generationsVues, pourLaBase, type Lien } from '../domain/memeCours';
+import { cartesVues, generationsVues, numeroPour, pourLaBase, type Lien } from '../domain/memeCours';
 import type { PageElements } from '../domain/texteFiche';
 import { nomChapitre } from '../domain/versions';
 import type { Op } from './base';
@@ -19,12 +19,16 @@ import { lireElements, pageEnJpeg } from './pdf';
 import { ouvrirPdf } from './pdfjs';
 import { intervallesParDefaut, lireIntervalles, lireVacances, plages, VACANCES_PAR_DEFAUT, type Intervalles, type Periode, type Plage, type Suivi } from '../domain/revision';
 import { Revision } from './revision';
+import { Tableau } from './tableau';
+import { lireReglagesTableau, reglagesTableauParDefaut, type ReglagesTableau } from '../domain/tableau';
+import { trouverChapitre } from '../domain/chapitres';
 
 // ---- état en mémoire ---------------------------------------------------------------------------------------------------
 // `cartes` et `generations` : exactement ce qui est dans la base. Tout le reste du site lit `vues()`, où deux fiches d'un même cours (« C'est le même
 // cours », ou une fiche 2026-2027 qui a changé de numéro, domain/memeCours.ts) ne font qu'un chapitre ; sans rien de réuni, ce sont les mêmes objets.
 let cartes = new Map<string, Carte>();
 let generations = new Map<string, Generation>();
+let versionCartes = 0; // change à chaque écriture ou relecture : `cartes` garde parfois le même objet
 let vue: { l: Lien[]; cartes: Map<string, Carte>; generations: Map<string, Generation> } | null = null; // null : à refaire
 function vues(): { cartes: Map<string, Carte>; generations: Map<string, Generation> } {
   const { liens } = etatCours();
@@ -56,13 +60,16 @@ const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   cartes = new Map((await base.lireTout('flashcards')).map((c) => [c.id as string, sansFausseLongueur(c as unknown as Carte)]));
   generations = new Map((await base.lireTout('generations')).map((g) => [g.id as string, sansAncienneAttente(g as unknown as Generation)]));
   vue = null;
+  versionCartes++;
   reglages = lireReglagesFlashcards(await valeur('flashcards'));
   const fonctions = (await valeur('fonctions')) as Fonctions | undefined;
   relecture = fonctions?.relectureCartes !== false;
   jEclair = fonctions?.jEclair !== false;
   intervalles = lireIntervalles(await valeur('intervalles'));
   poserVacances(lireVacances(await valeur('vacances')));
+  reglagesTableau = lireReglagesTableau(await valeur('tableau'));
   await revision.recharger();
+  await tableau.recharger();
   charge = true;
   notifier();
 });
@@ -80,6 +87,7 @@ async function ecrire(vuesOps: Op[]): Promise<void> {
     } else if ('copier' in o) revision.copier(o.copier as string, o.sous as string);
   }
   vue = null;
+  versionCartes++;
   notifier();
 }
 
@@ -89,7 +97,7 @@ export const revision = new Revision({
   ecrire: enregistrer,
   cartes: () => vues().cartes,
   numero: chapitreMontre,
-  visible: (c) => !dort(c.matiere, c.chapitre) && estVisible(c, detailAffiche(reglages, c.matiere, c.chapitre)),
+  visible: (c) => !dort(c.matiere, c.chapitre) && !tableau.endormie(c) && estVisible(c, detailAffiche(reglages, c.matiere, c.chapitre)),
   dort,
   paquets: (m, n) => paquetsDe(profilDe(reglages, m, n)),
   intervalles: () => intervalles,
@@ -98,6 +106,40 @@ export const revision = new Revision({
   peutEcrire: () => charge && !base.lectureSeule,
   horloge: () => Date.now(),
   nouvelId: () => crypto.randomUUID(),
+  ligneDe: (c) => tableau.ligneDe(c),
+  lignesCommencees: () => tableau.commencees(),
+  notifier,
+});
+
+// ---- tableau de suivi (étape 12) : tout passe par `tableau`, seul à écrire les lignes et les J ------------------------------------------------
+let reglagesTableau: ReglagesTableau = reglagesTableauParDefaut();
+export const lesReglagesTableau = (): ReglagesTableau => reglagesTableau;
+export const modifierReglagesTableau = (f: (r: ReglagesTableau) => void): Promise<boolean> => reglagesBase.changer('tableau', lireReglagesTableau, f, (n) => { reglagesTableau = n; notifier(); });
+export const tableau = new Tableau({
+  lire: (x) => base.lireTout(x),
+  lireReglage: async (id) => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur,
+  ecrire,
+  enFile: (f) => reglagesBase.enFile(f),
+  fichiers: () => etatCours().fichiersSuivis,
+  chapitres,
+  trouver: (m, n) => trouverChapitre(chapitres(), m, chapitreMontre(m, n)),
+  numeroPour: (m, n, ed) => numeroPour(etatCours().liens, m, n, ed),
+  aChoisir: (c) => versionAChoisir(c.matiere, c.numero),
+  cartes: () => vues().cartes,
+  versionCartes: () => versionCartes,
+  affichee: (c) => !dort(c.matiere, c.chapitre) && estVisible(c, detailAffiche(reglages, c.matiere, c.chapitre)),
+  historique: (id) => revision.historique(id),
+  dues: (m, jour) => revision.matiere(m, jour).dues,
+  eclair: (jour) => ['pret', 'encours'].includes(revision.eclair(jour).etat),
+  vacances: () => sansJ,
+  pause: () => plages(reglagesTableau.pause),
+  horaires: () => reglagesTableau.horaires,
+  limite: () => reglagesTableau.limite,
+  preparer: (c, id, pages) => generateur.preparerLigne(c.matiere, c.numero, id, pages),
+  oublier: (c, id, pages) => generateur.sansLigne(c.matiere, c.numero, id, pages),
+  lancer: (c) => generateur.lancer(c.cle),
+  peutEcrire: () => charge && !base.lectureSeule,
+  horloge: () => Date.now(),
   notifier,
 });
 
@@ -126,6 +168,7 @@ export async function restaurerCarte(cle: string): Promise<void> {
   sauvegarde.apresModification();
   cartes.set(c.idOrigine as string, sansFausseLongueur(c.enregistrement as unknown as Carte));
   vue = null;
+  versionCartes++;
   notifier();
 }
 
@@ -172,6 +215,8 @@ export const generateur = new Generateur({
   ecrire,
   profil: (m, n) => profilDe(reglages, m, n),
   relecture: () => relecture,
+  pagesLignes: (ids) => tableau.pagesDesLignes(ids),
+  duJour: (ids) => tableau.duJour(ids),
   revisee: revision.revisee,
   commencee: revision.commencee,
   peutTravailler: pretAGenerer,
