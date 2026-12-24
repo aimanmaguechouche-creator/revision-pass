@@ -1,6 +1,6 @@
 // Branchement des flashcards sur le site (étape 9) : cartes et générations relues depuis la base, réglages (niveau de détail,
 // profil, relecture automatique), modifier / supprimer, reprise d'une génération interrompue, écran gardé allumé.
-import type { Chapitre, FichierSuivi } from '../domain/chapitres';
+import { attendMonAccord, type AutreFiche, type Chapitre, type FichierSuivi } from '../domain/chapitres';
 import { cleChapitre, detailAffiche, estPassagere, estVisible, lireReglagesFlashcards, paquetsDe, profilDe, reglagesFlashcardsParDefaut, sansAncienneAttente, sansFausseLongueur, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
 import { modelesPourCartes } from '../domain/modeles';
 import { matiere, type IdMatiere } from '../domain/matieres';
@@ -8,7 +8,7 @@ import { cartesVues, generationsVues, pourLaBase, type Lien } from '../domain/me
 import type { PageElements } from '../domain/texteFiche';
 import { nomChapitre } from '../domain/versions';
 import type { Op } from './base';
-import { chapitreMontre, chapitres, dort, etatCours, gemini, noterOccupation, reunirCours, surChangementCours, versionAChoisir } from './cours';
+import { chapitreMontre, chapitres, choisirVersion, dort, etatCours, gemini, noterOccupation, reunirCours, surChangementCours, versionAChoisir } from './cours';
 import { base, enregistrer, reglagesBase, sauvegarde, surRestauration } from './donnees';
 import { Generateur, type DocumentOuvert } from './generation';
 import { lireEtatGoogle, surChangementGoogle } from './google';
@@ -21,8 +21,8 @@ import { intervallesParDefaut, lireIntervalles, lireVacances, plages, VACANCES_P
 import { Revision } from './revision';
 
 // ---- état en mémoire ---------------------------------------------------------------------------------------------------
-// `cartes` et `generations` : exactement ce qui est dans la base. Tout le reste du site lit `vues()`, où deux fiches que j'ai réunies (« C'est le même
-// cours », domain/memeCours.ts) ne font qu'un chapitre ; sans rien de réuni, ce sont les mêmes objets.
+// `cartes` et `generations` : exactement ce qui est dans la base. Tout le reste du site lit `vues()`, où deux fiches d'un même cours (« C'est le même
+// cours », ou une fiche 2026-2027 qui a changé de numéro, domain/memeCours.ts) ne font qu'un chapitre ; sans rien de réuni, ce sont les mêmes objets.
 let cartes = new Map<string, Carte>();
 let generations = new Map<string, Generation>();
 let vue: { l: Lien[]; cartes: Map<string, Carte>; generations: Map<string, Generation> } | null = null; // null : à refaire
@@ -44,6 +44,8 @@ export const surChangementFlashcards = (f: () => void): (() => void) => { ecoute
 export const etatFlashcards = () => ({ cartes: [...vues().cartes.values()], generations: vues().generations, reglages, relecture, intervalles, vacances, jEclair, charge, enCours: generateur.enCours, detail: generateur.detail, relais: generateur.relais, surcharge: generateur.surcharge });
 export const cartesDe = (m: IdMatiere, n: number): Carte[] => [...vues().cartes.values()].filter((c) => c.matiere === m && c.chapitre === n);
 export const generationDe = (m: IdMatiere, n: number): Generation | null => vues().generations.get(cleChapitre(m, n)) ?? null;
+// Cartes actives rangées sous ces numéros dans la base, même si elles sont montrées sous un autre.
+export const cartesSous = (m: IdMatiere, numeros: readonly number[]): number => [...cartes.values()].filter((c) => c.matiere === m && c.etat === 'active' && numeros.includes(c.chapitre)).length;
 // Mes choix de version sont lus avec les cours : sans eux, une version en sommeil repartirait.
 export const pretAGenerer = (): boolean => charge && etatCours().charge && !base.lectureSeule && sauvegarde.phase === 'pret';
 
@@ -154,10 +156,15 @@ async function ouvrir(f: FichierSuivi): Promise<DocumentOuvert> {
 }
 // Aucun appel : version en sommeil, ou deux versions et aucune choisie (même si la génération a commencé quand il n'y en avait qu'une).
 const enPause = (m: IdMatiere, n: number): boolean => dort(m, n) || versionAChoisir(m, n);
+const chapitreDe = (m: IdMatiere, n: number): Chapitre | undefined => chapitres().find((c) => c.matiere === m && c.numero === n);
+// Elle attendait que je dise quelle fiche garder, et 2026-2027 est arrivée : rien ne repart sans moi (« Continuer »).
+export const attendContinuer = (g: Generation): boolean => attendMonAccord(chapitreDe(g.matiere, g.chapitre), g, etatCours().fichiersSuivis) && !generateur.continuee(g.id);
 export const generateur = new Generateur({
   fichiers: () => etatCours().fichiersSuivis,
-  chapitre: (m, n) => chapitres().find((c) => c.matiere === m && c.numero === n),
+  chapitre: chapitreDe,
+  numero: chapitreMontre,
   dort: enPause,
+  attend: (g) => attendMonAccord(chapitreDe(g.matiere, g.chapitre), g, etatCours().fichiersSuivis),
   ouvrir,
   generer: (d) => gemini.generer(d),
   cartes: () => [...vues().cartes.values()],
@@ -177,12 +184,15 @@ export const generateur = new Generateur({
   notifier: () => { suivreTravail(); notifier(); },
 });
 
-// « C'est le même cours » (toutes les matières sauf la biostatistique) et son annulation. Pendant une génération, le site attend : ses pages en route
-// appartiennent encore à l'une des deux fiches.
+// « C'est le même cours » (`avec` : l'autre fiche) et son annulation (null). Pendant une génération, le site attend : ses pages en route appartiennent
+// encore à l'une des deux fiches.
 export const GENERATION_EN_COURS = 'des flashcards sont en cours de génération pour l\'une de ces deux fiches. Attends la fin, puis recommence.';
-const numerosDe = (c: Chapitre): number[] => [c.numero, ...(c.jumeau ? [c.jumeau.numero] : []), ...(c.memeCours?.numeros ?? [])];
+const numerosDe = (c: Chapitre): number[] => [c.numero, ...(c.jumeau ? [c.jumeau.numero] : []), ...(c.proche ? [c.proche.numero] : []), ...(c.memeCours?.numeros ?? []), ...(c.numeros ?? [])];
 export const enGeneration = (c: Chapitre): boolean => numerosDe(c).some((n) => !!generations.get(cleChapitre(c.matiere, n))?.travail);
-export const direMemeCours = (c: Chapitre, oui: boolean): Promise<boolean> => reunirCours(c, oui, () => (!charge ? 'tes flashcards ne sont pas encore lues, réessaie dans un instant.' : enGeneration(c) ? GENERATION_EN_COURS : null));
+// La fiche principale. Quand les deux années n'ont pas le même numéro, leurs cartes sont rangées à part : le site attend aussi la fin d'une génération.
+export const cocherPrincipale = (c: Chapitre, version: string): Promise<() => Promise<boolean>> =>
+  choisirVersion(c, version, () => (c.numeros?.length && enGeneration(c) ? GENERATION_EN_COURS : null));
+export const direMemeCours = (c: Chapitre, avec: AutreFiche | null): Promise<boolean> => reunirCours(c, avec, () => (!charge ? 'tes flashcards ne sont pas encore lues, réessaie dans un instant.' : enGeneration(c) ? GENERATION_EN_COURS : null));
 
 // Écran gardé allumé pendant la génération (Screen Wake Lock) ; iPadOS le relâche en arrière-plan : redemandé au retour.
 let veille: { release: () => Promise<void>; released: boolean } | null = null;
@@ -206,12 +216,12 @@ function suivreTravail(): void {
   // Quota du jour atteint : alerte dans le nuage, et reprise toute seule à la remise à zéro. Autre arrêt passager : reprise à l'heure notée.
   let prochaine = Infinity;
   for (const g of vues().generations.values()) {
-    const e = enPause(g.matiere, g.chapitre) ? null : g.travail?.erreur; // version en sommeil ou à choisir : ni alerte, ni reprise à prévoir
+    const e = enPause(g.matiere, g.chapitre) || attendContinuer(g) ? null : g.travail?.erreur; // version en sommeil ou à choisir : ni alerte, ni reprise à prévoir
     const id = `flashcards-${g.id}`;
     if (e?.code === 'attente' && e.reprise && !sansModele(e)) {
       prochaine = Math.min(prochaine, e.reprise);
       if (generateur.enCours === g.id) continue;
-      const c = chapitres().find((x) => x.matiere === g.matiere && x.numero === g.chapitre);
+      const c = chapitreDe(g.matiere, g.chapitre);
       sauvegarde.alerterDepuisAilleurs(id, `Flashcards de ${c?.titre ?? `${matiere(g.matiere)?.court}, ${nomChapitre(g.chapitre).toLowerCase()}`} : quota Gemini du jour ${/^Quota/.test(e.message) ? 'atteint' : 'presque atteint'}, reprise ${texteReprise(e.reprise, Date.now())}`);
     } else {
       sauvegarde.retirerAlerte(id);
@@ -239,11 +249,14 @@ export async function demarrerFlashcards(): Promise<void> {
     notifier(); // le bouton « Générer » dépend de cet état
     if (p) reprendre();
   });
-  const gemini = (): string => `${JSON.stringify([etatCours().choixVersions, etatCours().liens])} ${etatCours().charge} ${etatCours().aCle} ${modelesPourCartes(etatCours().reglagesGemini).length > 0} ${modelesPourCartes(etatCours().reglagesGemini, true).length > 0}`;
+  const gemini = (): string => `${JSON.stringify([etatCours().choixVersions, etatCours().mesLiens])} ${etatCours().charge} ${etatCours().aCle} ${modelesPourCartes(etatCours().reglagesGemini).length > 0} ${modelesPourCartes(etatCours().reglagesGemini, true).length > 0}`;
   let avant = gemini();
   surChangementCours(() => {
     const g = gemini();
-    if (g === avant) return;
+    if (g === avant) {
+      if (charge && vue && vue.l !== etatCours().liens) { suivreTravail(); notifier(); } // une fiche 2026-2027 a repris un cours sous un autre numéro : montré, rien n'est lancé
+      return;
+    }
     avant = g;
     suivreTravail();
     notifier();

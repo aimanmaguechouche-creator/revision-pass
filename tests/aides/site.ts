@@ -1,0 +1,87 @@
+// Le site sans écran, pour les tests d'arrivée d'une fiche : vraie base (fake-indexeddb), vrais chapitres, vrai générateur (Gemini simulé), vraie révision,
+// branchés comme dans services/cours.ts et services/flashcards.ts. Textes fictifs.
+import { IDBFactory } from 'fake-indexeddb';
+import { attendMonAccord, construireCours, endormi, aChoisir, type Chapitre, type FichierSuivi } from '../../src/domain/chapitres';
+import { paquetsDe, type Carte, type Generation } from '../../src/domain/flashcards';
+import type { IdMatiere } from '../../src/domain/matieres';
+import { cartesVues, generationsVues, numeroMontre, pourLaBase, type Lien } from '../../src/domain/memeCours';
+import { intervallesParDefaut } from '../../src/domain/revision';
+import type { PageElements } from '../../src/domain/texteFiche';
+import { avecChoix, choixPour, lireChoix, occupationDe, type ChoixVersion } from '../../src/domain/versions';
+import { BaseLocale, type Op } from '../../src/services/base';
+import type { Demande } from '../../src/services/gemini';
+import { Generateur } from '../../src/services/generation';
+import { Revision } from '../../src/services/revision';
+import { phrase } from './fiches';
+
+export async function site(o: { fichiers: FichierSuivi[]; graines?: Record<string, string[]>; idb?: IDBFactory }) {
+  const idb = o.idb ?? new IDBFactory();
+  const base = new BaseLocale('b', idb);
+  const e = { t: Date.parse('2027-01-12T18:00:00Z'), choix: [] as ChoixVersion[], liens: [] as Lien[] };
+  let cartes = new Map<string, Carte>();
+  let generations = new Map<string, Generation>();
+  let fichiers = o.fichiers;
+  const cours = () => construireCours(fichiers, e.choix, [...generations.values()].map(occupationDe).filter((x) => x.fichiers.length), e.liens);
+  const montre = (m: IdMatiere, n: number): number => numeroMontre(cours().liens, m, n);
+  const vues = () => { const { liens } = cours(); return { cartes: cartesVues(liens, cartes), generations: generationsVues(liens, generations) }; };
+  const chapitre = (m: IdMatiere, n: number): Chapitre | undefined => cours().chapitres.find((c) => c.matiere === m && c.numero === n);
+  const dort = (m: IdMatiere, n: number): boolean => endormi(cours().chapitres, e.choix, m, montre(m, n));
+  const attend = (g: Generation): boolean => attendMonAccord(chapitre(g.matiere, g.chapitre), g, fichiers);
+  const appels: { genre: 'cartes' | 'relecture'; texte: string }[] = [];
+  const s = {
+    e, idb, base, appels, vues, chapitre, dort, attend, cours,
+    pendant: null as null | ((genre: string) => void | Promise<void>), // pendant l'appel à Gemini
+    arrivee: async (...l: FichierSuivi[]) => { await base.ecrire(l.map((f) => ({ store: 'fichiers-drive', put: f as unknown as Record<string, unknown> }))); fichiers = [...fichiers.filter((f) => !l.some((x) => x.id === f.id)), ...l]; },
+    cocher: async (c: Chapitre, version: string) => { e.choix = avecChoix(e.choix, choixPour(e.choix, c, version)!); await base.ecrire([{ store: 'reglages', put: { id: 'versions-cours', valeur: e.choix } }]); },
+    relire: async () => {
+      cartes = new Map((await base.lireTout('flashcards')).map((c) => [c.id as string, c as unknown as Carte]));
+      generations = new Map((await base.lireTout('generations')).map((g) => [g.id as string, g as unknown as Generation]));
+      e.choix = lireChoix(((await base.lire('reglages', 'versions-cours')) as { valeur?: unknown } | undefined)?.valeur);
+      const l = (await base.lireTout('fichiers-drive')) as unknown as FichierSuivi[];
+      if (l.length) fichiers = l; else await s.arrivee(...fichiers);
+      await revision.recharger();
+    },
+    lignes: async () => ({ cartes: (await base.lireTout('flashcards')) as unknown as Carte[], generations: (await base.lireTout('generations')) as unknown as Generation[], niveaux: await base.lireTout('niveaux-cartes'), seances: await base.lireTout('seances'), reglages: await base.lireTout('reglages') }),
+    attendre: async () => { for (let i = 0; i < 400; i++) await new Promise((ok) => setImmediate(ok)); if (generateur.enCours) throw new Error('génération sans fin'); },
+    actives: () => [...vues().cartes.values()].filter((c) => c.etat === 'active'),
+  };
+  const ecrire = async (vuesOps: Op[]): Promise<void> => {
+    const ops = pourLaBase(vuesOps, { liens: cours().liens, cartes, generations, fichiers });
+    await base.ecrire(ops);
+    for (const x of structuredClone(ops)) if ('vers' in x) cartes.delete(x.id as string); else if ('put' in x) { if (x.store === 'flashcards') cartes.set(x.put.id as string, x.put as never); if (x.store === 'generations') generations.set(x.put.id as string, x.put as never); }
+  };
+  // Chaque page a deux notions à étoiles, propres à sa graine.
+  const elements = (f: FichierSuivi): PageElements[] => Array.from({ length: f.pages!.length }, (_, i) => {
+    const mots = phrase(`${o.graines?.[f.id]?.[i - 1] ?? `${f.id}n${i}`}`, 3);
+    const el = (t: string, x: number, y: number, police = 'Calibri') => ({ t, x, y, l: t.length * 5, h: 11, police });
+    return { images: 0, traits: [], bleus: [], elements: i ? [1, 2].flatMap((k) => [el(`${mots} notion ${'ab'[k - 1]}`, 50, 740 - 40 * k), el('\uf0b5', 300, 740 - 40 * k, 'AAAAAB+Wingdings-Regular')]) : [] };
+  });
+  const generateur = new Generateur({
+    fichiers: () => fichiers, chapitre, numero: montre, dort: (m, n) => dort(m, n) || aChoisir(cours().chapitres, m, montre(m, n)), attend,
+    ouvrir: async (f) => ({ elements: elements(f), jpeg: async () => new Uint8Array(1), fermer: async () => undefined }),
+    generer: async <T,>(dem: Demande<T>) => {
+      const texte = dem.parties.map((p) => ('text' in p ? p.text : '')).join('\n');
+      const genre = texte.includes('=== CARTES À RELIRE') ? 'relecture' : 'cartes';
+      appels.push({ genre, texte });
+      if (appels.length > 40) throw new Error('trop d\'appels');
+      e.t += 1000;
+      await s.pendant?.(genre);
+      dem.surAppel?.(1, 'modele-1');
+      let page = 0;
+      const r = genre === 'relecture' ? { cartes: (JSON.parse(/=== CARTES À RELIRE ===\n(.*)/.exec(texte)![1]!) as { id: string }[]).map((x) => ({ id: x.id, avis: 'bonne' })) }
+        : { cartes: texte.split('=== CARTES DÉJÀ')[0]!.split('\n').flatMap((l) => { page = Number(/PAGE (\d+)/.exec(l)?.[1] ?? page); const n = /^(.*) ⟦N(\d+) /.exec(l); return n ? [{ paquet: 'cours', recto: `${n[1]} ?`, verso: `réponse ${n[1]}`, detail: 1, notions: [Number(n[2])], page, extrait: '' }] : []; }), dejaCouvertes: [] };
+      const v = dem.verifier(r);
+      if (v === null) throw new Error(`réponse inutilisable : ${JSON.stringify(r)}`);
+      return { resultat: v, modele: 'modele-1', niveau: 1 as const };
+    },
+    cartes: () => [...vues().cartes.values()], generations: () => [...vues().generations.values()], ecrire,
+    profil: () => 'cours', relecture: () => true, peutTravailler: () => true, modelesChoisis: () => true, horloge: () => e.t, nouvelId: () => crypto.randomUUID(),
+    revisee: (id) => revision.revisee(id), commencee: (m, n, p) => revision.commencee(m, n, p), journal: (_c, x) => { throw x; }, notifier: () => undefined,
+  });
+  const revision = new Revision({
+    lire: (x) => base.lireTout(x), ecrire: async (ops) => { await base.ecrire(ops); }, cartes: () => vues().cartes, numero: montre, visible: (c) => c.etat === 'active' && !dort(c.matiere, c.chapitre), dort,
+    paquets: () => paquetsDe('cours'), intervalles: () => intervallesParDefaut(), vacances: () => [], eclair: () => true, peutEcrire: () => true, horloge: () => e.t, nouvelId: () => crypto.randomUUID(), notifier: () => undefined,
+  });
+  await s.relire();
+  return Object.assign(s, { generateur, revision });
+}

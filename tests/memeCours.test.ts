@@ -1,12 +1,12 @@
 // Autres matières que la biostatistique (24/12/2026) : une fiche 2026-2027 du même numéro mais d'un autre cours n'est plus mélangée à celle de
 // 2025-2026 ; dans le doute, « C'est le même cours » les réunit, et s'annule. Rien n'est déplacé ni réécrit. Textes fictifs.
 import { describe, expect, it } from 'vitest';
-import { construireChapitres, nomDuChapitre, toutesLesFiches, trouverChapitre, type FichierSuivi } from '../src/domain/chapitres';
+import { construireChapitres, construireCours, nomDuChapitre, toutesLesFiches, trouverChapitre, type FichierSuivi } from '../src/domain/chapitres';
 import { chapitresDe, fondsDeMatiere, fondsDuChapitre, libelleEdition, ouvertureDirecte, videosDeMatiere } from '../src/domain/cours';
 import { indicesDuNom, identifier, lireCouverture } from '../src/domain/fiches';
 import { generationVide, lotsAFaire, type Carte, type Generation } from '../src/domain/flashcards';
 import { MATIERES, type Annee, type IdMatiere } from '../src/domain/matieres';
-import { avecLien, cartesVues, generationsVues, lireLiens, pourLaBase, sansLien, type Lien } from '../src/domain/memeCours';
+import { avecLien, cartesVues, generationsVues, lireLiens, pourLaBase, sansNumeros, type Lien } from '../src/domain/memeCours';
 import { analyserPages } from '../src/domain/pages';
 import { titresProches, type Occupation } from '../src/domain/versions';
 import type { Op } from '../src/services/base';
@@ -43,7 +43,9 @@ describe('même numéro, titres d\'un autre cours : deux chapitres séparés, ch
     expect(l.map(libelleEdition)).toEqual(['édition 2026-2027', 'édition 2025-2026']);
     expect(l.map((c) => nomDuChapitre(l, 'bca', c.numero))).toEqual(['3. Noyau inventé (2026-2027)', '3. Membranes fictives (2025-2026)']);
     expect(resume(construireChapitres([autre], [], [occ(3, 'p3'), occ(202603, 'c3')]))).toEqual([[202603, 'Noyau inventé', '2026-2027']]);
-    expect(resume(construireChapitres([p3, suivi('c3', 'courante', 3, 'Membranes fictives')], [], [occ(3, 'p3'), occ(202603, 'c3')])).map((x) => x[0])).toEqual([3, 202603]);
+    // Titre corrigé, maintenant identique : un seul cours (règle du 24/12/2026) ; les cartes gardent leur numéro, elles sont seulement montrées ensemble.
+    const reuni = construireCours([p3, suivi('c3', 'courante', 3, 'Membranes fictives')], [], [occ(3, 'p3'), occ(202603, 'c3')]);
+    expect([reuni.chapitres.map((c) => c.numero), reuni.liens]).toEqual([[3], [{ ...lien, montre: 3 }]]);
   });
   it('cartes déjà faites sur les deux fiches quand elles étaient mélangées : elles restent ensemble (rien n\'est déplacé), et le site le dit', () => {
     const l = construireChapitres([p3, autre], [], [occ(3, 'p3', 'c3')]);
@@ -67,11 +69,12 @@ describe('même numéro, titres d\'un autre cours : deux chapitres séparés, ch
 });
 
 describe('titres qui se correspondent : rien ne change', () => {
-  it('2026-2027 actualise 2025-2026 partie par partie, même numéro, aucun champ de plus', () => {
+  it('2026-2027 actualise 2025-2026 partie par partie, même numéro', () => {
     const l = construireChapitres([suivi('p1', 'precedente', 3, 'Membranes fictives', { partie: 'Partie 1' }), suivi('p2', 'precedente', 3, 'Membranes fictives', { partie: 'Partie 2' }), suivi('c1', 'courante', 3, 'LA MEMBRANE FICTIVE', { partie: 'Partie 1' })]);
     expect(l).toHaveLength(1);
     expect(l[0]!.parties.map((p) => [p.n, p.fichier])).toEqual([[1, 'c1'], [2, 'p2']]);
-    expect(Object.keys(l[0]!).sort()).toEqual(['aVerifier', 'cle', 'document', 'editions', 'incomplete', 'matiere', 'numero', 'parties', 'remplaces', 'titre']);
+    expect(Object.keys(l[0]!).sort()).toEqual(['aVerifier', 'choix', 'cle', 'document', 'editions', 'incomplete', 'matiere', 'numero', 'parties', 'remplaces', 'titre', 'version']);
+    expect(l[0]!.choix).toMatchObject({ principale: '2026-2027', remplace: '2025-2026', choisie: null }); // de quoi revenir à l'ancienne dans les réglages (24/12/2026)
     expect(ouvertureDirecte(construireChapitres([p3])[0]!)).toBe(true);
   });
   it('une seule partie au titre mal lu ne sépare pas un cours déjà reconnu', () => {
@@ -99,7 +102,7 @@ describe('dans le doute : séparés, avec un bouton', () => {
     expect(ouvertureDirecte(l[0]!)).toBe(false); // sa page : c'est là que je peux annuler
     expect([trouverChapitre(l, 'bca', 202603), trouverChapitre(l, 'bca', 3)]).toEqual([l[0], l[0]]); // une ancienne adresse y mène
     expect(nomDuChapitre(l, 'bca', 202603)).toBe('3. Les membranes inventées');
-    expect(construireChapitres([p3, proche], [], [], sansLien([lien], 'bca', 3))).toEqual(avant);
+    expect(construireChapitres([p3, proche], [], [], sansNumeros([lien], 'bca', [3]))).toEqual(avant);
   });
   it('mon choix tient : nouvelle partie, cartes des deux côtés, fiche retirée ; il ne touche que ce chapitre et cette matière', () => {
     expect(construireChapitres([p3, proche, suivi('c3b', 'courante', 3, 'Encore un autre titre', { partie: 'Partie 2' })], [], [occ(3, 'p3'), occ(202603, 'c3')], [lien])).toHaveLength(1);
@@ -112,11 +115,14 @@ describe('dans le doute : séparés, avec un bouton', () => {
     expect(l.map((c) => [c.numero, c.memeCours?.numeros, c.aVerifier])).toEqual([[3, [202603, 3], []]]);
     expect(trouverChapitre(l, 'bca', 202603)).toBe(l[0]);
   });
-  it('biostatistique : jamais concernée (elle a son propre choix de version)', () => {
+  // Règle étendue le 24/12/2026 (demande de l'utilisateur) : « C'est le même cours » vaut aussi en biostatistique.
+  it('biostatistique aussi : séparés par défaut, réunis seulement par moi', () => {
     const b = [{ ...p3, matiere: 'biostat' as const }, { ...autre, matiere: 'biostat' as const }];
-    expect(lireLiens([{ ...lien, m: 'biostat' }])).toEqual([]);
-    expect(construireChapitres(b, [], [], [{ ...lien, m: 'biostat' }])).toEqual(construireChapitres(b));
-    expect(construireChapitres(b).every((c) => !c.jumeau && !c.memeCours)).toBe(true);
+    const mien = { ...lien, m: 'biostat' as const };
+    expect(lireLiens([mien])).toEqual([mien]);
+    expect(construireChapitres(b).map((c) => [c.numero, c.jumeau?.numero, c.memeCours])).toEqual([[3, 202603, undefined], [202603, 3, undefined]]);
+    expect(construireChapitres(b, [], [], [mien]).map((c) => [c.numero, c.jumeau, c.memeCours?.numeros])).toEqual([[3, undefined, [202603, 3]]]);
+    expect(construireChapitres(b, [], [], [lien])).toEqual(construireChapitres(b)); // le lien d'une autre matière n'y fait rien
   });
   it('« Fiches rangées » et les vidéos suivent', () => {
     expect(toutesLesFiches([p3, proche]).map((c) => c.numero)).toEqual([3, 202603]);
@@ -126,7 +132,8 @@ describe('dans le doute : séparés, avec un bouton', () => {
   });
   it('choix relu sans jamais planter', () => {
     expect(lireLiens(undefined)).toEqual([]);
-    expect(lireLiens([lien, null, { ...lien, n: 'x' }, { ...lien, m: 'inconnue' }, { ...lien, neufs: 4, avant: 5 }])).toEqual([lien]);
+    expect(lireLiens([lien, null, { ...lien, n: 'x' }, { ...lien, m: 'inconnue' }, { ...lien, neufs: 4, avant: 5 }, { ...lien, neufs: 3 }])).toEqual([lien]);
+    expect(lireLiens([{ m: 'bca', n: 5, neufs: 4, avant: 5, montre: 9 }])).toEqual([{ m: 'bca', n: 5, neufs: 4, avant: 5 }]); // deux numéros différents, et rien de calculé n'est gardé
     expect(avecLien([lien, { ...lien, n: 4, neufs: 202604, avant: 4 }], lien)).toHaveLength(2);
   });
 });

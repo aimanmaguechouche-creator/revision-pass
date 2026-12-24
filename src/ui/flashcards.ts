@@ -1,21 +1,21 @@
 // Flashcards : bloc de la page chapitre (génération, avancement, curseur), onglet Flashcards (lancer ou reprendre une séance), « Gérer les
 // cartes » (liste d'un chapitre, « Modifier / Supprimer »), réglages et corbeille. Tout texte venu de Gemini s'affiche avec textContent (section 2.4).
-import { fichePrincipale, nomDuChapitre, type Chapitre } from '../domain/chapitres';
+import { fichePrincipale, nomDuChapitre, rangDe, trouverChapitre, type Chapitre } from '../domain/chapitres';
 import {
-  cleChapitre, detailAffiche, estPassagere, estVisible, etatParties, modelesIndisponibles, nbEtoilees, NOMS_DETAILS, NOMS_PAQUETS, pageDeLaSource, paquetsDe, profilDe, reglagesFlashcardsParDefaut, texteAppelsBilan, texteReprise, trierCartes, totalAppels,
+  cleChapitre, detailAffiche, estPassagere, estVisible, etatParties, modelesIndisponibles, lieuDeLaSource, nbEtoilees, NOMS_DETAILS, NOMS_PAQUETS, paquetsDe, profilDe, reglagesFlashcardsParDefaut, texteAppelsBilan, texteReprise, trierCartes, totalAppels,
   type Carte, type Detail, type Generation, type Paquet,
   sansModele,
 } from '../domain/flashcards';
 import { heureParis } from '../domain/gemini';
 import { estLeger, modelesPourCartes, nomModele } from '../domain/modeles';
-import { ANNEE_ANCIENNE, MATIERES, matiere, type IdMatiere } from '../domain/matieres';
+import { ANNEE_ANCIENNE, ANNEE_COURANTE, MATIERES, matiere, type IdMatiere } from '../domain/matieres';
 import { nomChapitre, rangNumero } from '../domain/versions';
 import { ANCRE_GERER, ancreCours, ancreFiltre, ancreSeance, type FiltreChapitre, type RouteSeance } from '../domain/routes';
 import { COURTS_MAITRISE, dateLisible, retour } from '../domain/revision';
 import type { PaquetMatiere } from '../domain/seance';
-import { chapitreMontre, choisirVersion, dort, etatCours, lesDeuxVersions, remettreGeminiParDefaut, remettreMatieresParDefaut, surChangementCours } from '../services/cours';
+import { chapitreMontre, dort, etatCours, lesDeuxVersions, remettreGeminiParDefaut, remettreMatieresParDefaut, surChangementCours } from '../services/cours';
 import {
-  cartesDe, cartesSupprimees, etatFlashcards, generateur, generationDe, modifierReglagesFlashcards, pretAGenerer, reglerEclair, reglerRelecture, restaurerCarte, revision, supprimerCarte, surChangementFlashcards,
+  attendContinuer, cartesDe, cartesSupprimees, cocherPrincipale, etatFlashcards, generateur, generationDe, modifierReglagesFlashcards, pretAGenerer, reglerEclair, reglerRelecture, restaurerCarte, revision, supprimerCarte, surChangementFlashcards,
 } from '../services/flashcards';
 import { brouillons, garderBrouillon, type Brouillon } from '../services/brouillons';
 import { base } from '../services/donnees';
@@ -178,7 +178,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
       };
       return dessiner();
     }
-    if (!c.choix && c.version === ANNEE_ANCIENNE) await choisirVersion(c, c.version);
+    if (!c.choix && c.version === ANNEE_ANCIENNE) await cocherPrincipale(c, c.version);
     return lancer(c.numero);
   };
   // `pause` : une autre année est arrivée pendant une génération. Mon choix suffit : celle de la fiche cochée repart toute seule.
@@ -213,6 +213,10 @@ export function blocFlashcards(c: Chapitre): Bloc {
 
     if (question && !g?.travail) contenu.push(quelleVersion());
     else if (g?.travail && c.choix && !fichePrincipale(c)) contenu.push(quelleVersion(true));
+    else if (g?.travail && attendContinuer(g)) contenu.push(h('div', { class: 'encadre', role: 'group', 'aria-label': 'Continuer la génération', 'data-continuer-generation': '' },
+      h('p', {}, h('strong', {}, `La fiche ${ANNEE_COURANTE} est arrivée pendant que cette génération attendait ta réponse.`)),
+      h('p', { class: 'detail' }, 'Ce qui est déjà fait est gardé. Rien n\'est envoyé à Gemini tant que tu n\'as pas touché « Continuer » : la suite sera écrite d\'après la nouvelle fiche.'),
+      h('div', { class: 'actions' }, bouton('Continuer', () => generateur.continuer(g.id), 'accent', { 'data-continuer': '', disabled: !pretAGenerer() }))));
     else if (g?.travail) contenu.push(...avancement(g));
     else if (!etatFlashcards().charge) contenu.push(h('p', { class: 'message' }, 'Chargement…'));
     else if (!parties.length || c.parties.every((p) => !fichiers.find((f) => f.id === p.document)?.pages)) contenu.push(h('p', { class: 'message' }, 'Les pages de cette fiche ne sont pas encore lues : touche « Actualiser » dans Réglages > Mes cours et le Drive.'));
@@ -298,8 +302,9 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
   // Les cartes d'une version du cours que je n'ai pas choisie n'apparaissent nulle part ici.
   const eveillees = (cartes: Carte[]): Carte[] => cartes.filter((c) => c.etat === 'active' && !dort(c.matiere, c.chapitre));
 
-  // Chapitres qui ont des cartes, rangés par matière.
-  const parMatiere = (actives: Carte[]): { m: IdMatiere; nom: string; numeros: number[] }[] => MATIERES.map((m) => ({ m: m.id, nom: m.court, numeros: [...new Set(actives.filter((c) => c.matiere === m.id).map((c) => c.chapitre))].sort((a, b) => rangNumero(a) - rangNumero(b)) })).filter((x) => x.numeros.length);
+  // Chapitres qui ont des cartes, rangés par matière, dans l'ordre des numéros de fiche que je vois.
+  const rang = (m: IdMatiere, n: number): number => { const c = trouverChapitre(lesDeuxVersions(), m, n); return c ? rangDe(c) : rangNumero(n); };
+  const parMatiere = (actives: Carte[]): { m: IdMatiere; nom: string; numeros: number[] }[] => MATIERES.map((m) => ({ m: m.id, nom: m.court, numeros: [...new Set(actives.filter((c) => c.matiere === m.id).map((c) => c.chapitre))].sort((a, b) => rang(m.id, a) - rang(m.id, b)) })).filter((x) => x.numeros.length);
 
   // L'onglet sert à lancer des séances : ce qui est à faire aujourd'hui, le J éclair, puis tous les chapitres. La liste des cartes est à part.
   function vueOnglet(chapitres: Chapitre[]): void {
@@ -386,7 +391,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
   function vueCarte(c: Carte, chapitre: Chapitre | undefined): HTMLElement {
     const li = h('li', { class: 'flashcard', 'data-carte': c.id });
     const f = etatCours().fichiersSuivis.find((x) => x.id === c.source.fichier);
-    const page = pageDeLaSource(c.source, f, generationDe(c.matiere, c.chapitre) ?? undefined);
+    const lieu = lieuDeLaSource(c.source, chapitre, etatCours().fichiersSuivis, generationDe(c.matiere, c.chapitre) ?? undefined);
     const total = f?.identification?.partie.total;
     const source = `${chapitre?.titre ?? nomChapitre(c.chapitre)}, partie ${c.partie}${total ? `/${total}` : ''}, édition ${c.source.edition}`;
     const lire = (): void => {
@@ -397,8 +402,8 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
           h('span', { class: 'mention' }, NOMS_DETAILS[c.detail]), maitrise(c.id)),
         texteCarte(c.recto, 'flashcard-recto'), texteCarte(c.verso, 'flashcard-verso'),
         h('div', { class: 'flashcard-pied' },
-          h('span', { class: 'detail', 'data-source': '' }, `${source} · `, page
-            ? h('a', { class: 'lien', href: ancreCours({ vue: 'lecteur', matiere: c.matiere, chapitre: c.chapitre, fichier: c.source.fichier, page }), 'data-voir-cours': '' }, `page ${page}, voir dans le cours`)
+          h('span', { class: 'detail', 'data-source': '' }, `${source} · `, lieu
+            ? h('a', { class: 'lien', href: ancreCours({ vue: 'lecteur', matiere: c.matiere, chapitre: c.chapitre, ...lieu }), 'data-voir-cours': '' }, `page ${lieu.page}, voir dans le cours`)
             : 'page à vérifier', c.modele ? h('span', { 'data-modele-carte': c.modele }, ` · écrite par ${nomDuModele(c.modele)}`) : null),
           h('span', { class: 'actions' }, bouton('Modifier', modifier, 'petit', { 'data-modifier': '' }),
             bouton('Supprimer', async () => { message = 'Carte supprimée. Elle reste récupérable 30 jours dans Réglages > Sauvegardes et données.'; await supprimerCarte(c.id); maj(); }, 'petit', { 'data-supprimer': '' }))),

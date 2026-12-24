@@ -1,11 +1,10 @@
 // Rubrique « Mes cours et le Drive » (suite de l'étape 2) : bouton « Actualiser », dossiers de matières, import de l'année
 // précédente, fiches rangées, fichiers en attente (à confirmer, signalés, Gemini), fichiers disparus, place de l'archive.
 // Tout texte venu du Drive ou de Gemini s'affiche comme du texte (textContent), jamais comme du HTML.
-import { nombreDeFichiers, nouvellePasLue, sommaire, type FichierSuivi } from '../domain/chapitres';
+import { ficheDe, nombreDeFichiers, nouvellePasLue, sommaire, type FichierSuivi } from '../domain/chapitres';
 import { indicesDuNom } from '../domain/fiches';
-import { dossiersDe, EDITIONS, matiere, MATIERES, situer, type IdMatiere } from '../domain/matieres';
+import { ANNEE_COURANTE, dossiersDe, EDITIONS, matiere, MATIERES, situer, type IdMatiere } from '../domain/matieres';
 import { etatAncienne, importDe, matiereDuDossier } from '../domain/rangement';
-import { lireNumero } from '../domain/versions';
 import { lireListe, surChangementFichiers } from '../services/fichiers';
 import { accepterDisparus, chapitres, etatCours, lesDeuxVersions, modifierFichier, modifierReglagesMatieres, placeArchive, reessayerFichier, surChangementCours, verifierMaintenant } from '../services/cours';
 import { surChangementFlashcards } from '../services/flashcards';
@@ -42,6 +41,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
   let place = '';
   let corrections = new Map<string, HTMLElement>(); // formulaires « Corriger » affichés : gardés tels quels d'un dessin à l'autre, avec ce que j'y ai tapé
   let ficheAChanger: string | null = null; // « Changer » touché dans « Fiches principales »
+  const remplacees = { ouvert: false }; // liste « Remplacées par la fiche 2026-2027 » : repliée par défaut
   let autresOuvertes = false; // fiches sans rien à vérifier : repliées par défaut
   const ecrireFichier = async (f: FichierSuivi, patch: Partial<FichierSuivi>, texte: string, memeProposition = false): Promise<void> => {
     try {
@@ -69,7 +69,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
     const c = etatCours();
     const suivis = getReglagesGoogle().dossiers;
     if (!c.charge) return void zone.append(h('p', { class: 'vide' }, 'Lecture de tes réglages…')); // jamais les valeurs par défaut à la place des vraies
-    const principales = ligneReglage('fiches-principales', listeFichesPrincipales(ficheAChanger, (cle) => { ficheAChanger = cle; dessiner(); }));
+    const principales = ligneReglage('fiches-principales', listeFichesPrincipales(ficheAChanger, (cle) => { ficheAChanger = cle; dessiner(); }, remplacees));
     // Sans dossier suivi, rien d'autre à afficher ici (le bloc « Dossiers suivis » le dit) ; mais c'est le seul endroit où changer de fiche principale.
     if (!suivis.length) return void (chapitres().some((x) => x.choix) && zone.append(principales));
 
@@ -115,24 +115,26 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
         return h('tr', {}, h('td', {}, m.court), caseA('cours'), caseA('qcm'), caseA('annales'));
       })))));
 
-    // 4. Fiches principales (biostatistique), puis fiches rangées : un chapitre = un document, avec ses parties
+    // 4. Fiches principales, puis fiches rangées : un chapitre = un document, avec ses parties
     zone.append(principales);
     const rangees = lesDeuxVersions(); // les deux versions d'un même cours
     const parId = new Map(c.fichiersSuivis.map((f) => [f.id, f]));
     // Les fiches qui ont un « À vérifier » d'abord ; les autres dans une partie repliée.
     const ligneChapitre = (ch: (typeof rangees)[number]): HTMLElement => {
       const doc = parId.get(ch.document.fichier);
-      const n = doc?.identification?.partie.n ?? null;
+      const n = doc?.identification?.partie.n ?? ch.decoupage ?? doc?.dernierePartie ?? null;
       // Fiche déjà rangée : je peux dire que sa dernière partie est arrivée (le site ne le devine pas).
-      const corriger = doc && n !== null && (ch.incomplete !== false || doc.dernierePartie != null) ? ((): HTMLElement => {
+      const corriger = doc && n !== null && (ch.incomplete !== false || !!ch.decoupage || doc.dernierePartie != null) ? ((): HTMLElement => {
         const { element, box } = caseDernierePartie(doc.dernierePartie != null);
         box.addEventListener('change', () => { box.blur(); void ecrireFichier(doc, { dernierePartie: box.checked ? n : null }, box.checked ? `Noté : la partie ${n} de « ${ch.titre} » est la dernière.` : `Noté : la partie ${n} de « ${ch.titre} » n'est peut-être pas la dernière.`); });
         return h('details', { 'data-corriger-fiche': '' }, h('summary', {}, 'Corriger'), h('div', { class: 'actions' }, element));
       })() : null;
       return h('li', { 'data-chapitre': ch.cle },
-        h('strong', {}, `${nomMatiere(ch.matiere)} · Fiche ${lireNumero(ch.numero).fiche} — ${ch.titre}`),
+        h('strong', {}, `${nomMatiere(ch.matiere)} · Fiche ${ficheDe(ch)} — ${ch.titre}`),
         h('span', { class: 'detail' }, ` ${ch.document.edition} · ${nombreDeFichiers(ch) > 1 ? `${nombreDeFichiers(ch)} fichiers (un par partie, pages comptées dans chacun)` : `${ch.document.pages} pages`}${doc?.lecture ? ` · ${LECTURE[doc.lecture]}` : ''}${ch.incomplete ? ' · incomplète' : ''}`),
         ch.parties.length ? h('div', { class: 'detail', 'data-sommaire': '' }, sommaire(ch)) : null,
+        ch.choix?.remplace ? h('div', { class: 'detail', 'data-remplace-annee': '' }, `Remplace la fiche ${ch.choix.remplace}.`) : null,
+        ch.choix?.nouveaux.length && ch.choix.principale !== ANNEE_COURANTE ? h('div', { class: 'detail', 'data-annee-ecartee': '' }, `Fiche ${ANNEE_COURANTE} mise de côté : ta fiche principale est ${ch.choix.principale ?? ch.choix.choisie}.`) : null,
         ...ch.remplaces.map((id) => h('div', { class: 'detail', 'data-remplace': '' }, `Remplacé par une version plus récente : ${parId.get(id)?.nom ?? id}`)),
         ...ch.aVerifier.map((a) => h('div', { class: 'detail alerte-texte' }, `À vérifier : ${a}`)), corriger);
     };

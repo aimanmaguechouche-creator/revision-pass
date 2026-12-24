@@ -13,6 +13,7 @@ function montrer(texte: string, erreur: boolean): void {
   signe.classList.toggle('erreur', erreur);
   signe.classList.remove('annulable');
   delete signe.dataset.messageAnnulable;
+  delete signe.dataset.messageDiscret;
   signe.dataset.enregistre = erreur ? 'non' : 'oui';
   signe.style.setProperty('--haut-visible', `${Math.round(window.visualViewport?.offsetTop ?? 0)}px`); // en haut, pas en bas : le clavier de l'iPad le cacherait
   signe.hidden = false;
@@ -30,6 +31,16 @@ export function messageAnnulable(texte: string, annuler: () => Promise<unknown>)
   signe!.dataset.messageAnnulable = '';
   clearTimeout(minuteur!);
   minuteur = setTimeout(() => { signe!.hidden = true; }, ANNULABLE_MS);
+}
+// Une nouvelle à savoir, sans rien à faire : même signe, un peu plus longtemps, jamais par-dessus « Annuler » ou une erreur (elle attend son tour).
+const DISCRET_MS = 6000;
+export function messageDiscret(texte: string): void {
+  if (signe && !signe.hidden && ('messageAnnulable' in signe.dataset || signe.dataset.enregistre === 'non')) { setTimeout(() => messageDiscret(texte), 1000); return; }
+  montrer(texte, false);
+  signe!.dataset.enregistre = 'info';
+  signe!.dataset.messageDiscret = '';
+  clearTimeout(minuteur!);
+  minuteur = setTimeout(() => { signe!.hidden = true; }, DISCRET_MS);
 }
 // Renvoie true si c'est enregistré (l'erreur est montrée et consignée ici).
 export async function enregistrement(p: Promise<unknown>, source = 'réglages'): Promise<boolean> {

@@ -1,8 +1,7 @@
 // Séance de flashcards (étape 10) : la carte qui se retourne, les 4 niveaux avec le prochain retour, annuler, modifier, supprimer, le bilan.
 // Aucune donnée ici : tout passe par `revision` (services/revision.ts), qui a déjà écrit la réponse quand l'écran avance.
-import { pageDeLaSource, NOMS_PAQUETS, type Carte } from '../domain/flashcards';
-import { nomDuChapitre } from '../domain/chapitres';
-import { lireNumero } from '../domain/versions';
+import { lieuDeLaSource, NOMS_PAQUETS, type Carte } from '../domain/flashcards';
+import { ficheDe, nomDuChapitre, trouverChapitre } from '../domain/chapitres';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { COURTS_MAITRISE, joursAvantRetour, MAITRISES, NOMS_MAITRISE, texteRetour, type Maitrise } from '../domain/revision';
 import { ancreCours, ancreSeance, type RouteSeance } from '../domain/routes';
@@ -126,6 +125,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     const nom = nomDuChapitre(lesDeuxVersions(), m, n);
     return nom.startsWith('Chapitre ') ? nom : nom.replace(/^\d+\. /, '');
   };
+  const numeroFiche = (m: IdMatiere, n: number): number => ficheDe(trouverChapitre(lesDeuxVersions(), m, n) ?? { numero: n });
   // La version de ce cours que je n'ai pas choisie : ni carte ni bilan ici, et sa séance reste ouverte pour plus tard.
   const dormante = (): boolean => route.g === 'chapitre' && dort(route.m, route.c);
   // Quitter ou terminer ramène là d'où la séance a été lancée : la page du chapitre ou l'onglet Flashcards.
@@ -133,7 +133,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   const lienRetour = (): HTMLElement => h('a', { class: 'retour', href: versChapitre ?? '#/flashcards', 'data-quitter': '' }, icone('ChevronLeft', 18), versChapitre ? 'Page du chapitre' : 'Flashcards');
   const lienFin = (classe: string): HTMLElement => h('a', { class: classe, href: versChapitre ?? '#/flashcards', 'data-fini': '' }, versChapitre ? 'Page du chapitre' : 'Retour aux flashcards');
   const sousTitre = (s: Cible): string => `Flashcards · ${matiere(s.m)!.court}${s.g === 'matiere' ? ' · cartes à revoir aujourd\'hui' : s.g === 'eclair' ? ' · 20 minutes au plus' : ''}`;
-  const titre = (s: Cible): string => (s.g === 'eclair' ? 'J éclair' : s.g === 'matiere' ? 'Paquet par matière' : `${lireNumero(s.c!).fiche}. ${titreChapitre(s.m, s.c!)}${s.p !== null ? `, partie ${s.p}` : ''}`);
+  const titre = (s: Cible): string => (s.g === 'eclair' ? 'J éclair' : s.g === 'matiere' ? 'Paquet par matière' : `${numeroFiche(s.m, s.c!)}. ${titreChapitre(s.m, s.c!)}${s.p !== null ? `, partie ${s.p}` : ''}`);
   const entete = (s: Cible | null, ...droite: (Node | null)[]): HTMLElement => h('header', { class: 'entete entete-seance' },
     h('div', { class: 'entete-titre' }, lienRetour(), s ? h('p', { class: 'detail' }, sousTitre(s)) : null, h('h1', {}, s ? titre(s) : 'J éclair')),
     h('div', { class: 'seance-droite' }, ...droite));
@@ -147,9 +147,9 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   function face(c: Carte, dos: boolean): HTMLElement {
     const partie = etatCours().fichiersSuivis.find((x) => x.id === c.source.fichier);
     const total = partie?.identification?.partie.total;
-    const page = dos ? pageDeLaSource(c.source, partie, generationDe(c.matiere, c.chapitre) ?? undefined) : null;
-    const lien = page ? h('a', { class: 'lien', href: ancreCours({ vue: 'lecteur', matiere: c.matiere, chapitre: c.chapitre, fichier: c.source.fichier, page }), 'data-voir-cours': '' }, `Voir dans le cours, p. ${page}`) : null;
-    lien?.addEventListener('click', () => { quitteVersCours = true; venuDe = { fichier: c.source.fichier, ancre: ancreSeance(route) }; });
+    const lieu = dos ? lieuDeLaSource(c.source, trouverChapitre(lesDeuxVersions(), c.matiere, c.chapitre), etatCours().fichiersSuivis, generationDe(c.matiere, c.chapitre) ?? undefined) : null;
+    const lien = lieu ? h('a', { class: 'lien', href: ancreCours({ vue: 'lecteur', matiere: c.matiere, chapitre: c.chapitre, ...lieu }), 'data-voir-cours': '' }, `Voir dans le cours, p. ${lieu.page}`) : null;
+    lien?.addEventListener('click', () => { quitteVersCours = true; venuDe = { fichier: lieu!.fichier, ancre: ancreSeance(route) }; });
     const paquet = c.paquet !== 'cours' ? ` · ${NOMS_PAQUETS[c.paquet]}` : '';
     return h('div', { class: `face ${dos ? 'dos' : 'devant'}` },
       h('div', { class: 'face-haut' },

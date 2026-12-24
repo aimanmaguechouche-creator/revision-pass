@@ -1,5 +1,6 @@
-// Versions d'un cours (étape à part, 23/12/2026) : en biostatistique seulement, le prof reprend le cours de 2025-2026 ou celui de 2024-2025, et je
-// choisis chapitre par chapitre. Une fiche de 2024-2025 a son propre numéro de chapitre, année comprise (fiche 3 : 202403) : ses cartes, ses séances
+// Versions d'un cours (étape à part, 23/12/2026). La fiche de cette année fait foi dans toutes les matières (24/12/2026) : elle devient la fiche
+// principale toute seule. Tant qu'elle n'est pas là, en biostatistique seulement, le prof reprend le cours de 2025-2026 ou celui de 2024-2025, et je
+// coche chapitre par chapitre. Une fiche de 2024-2025 a son propre numéro de chapitre, année comprise (fiche 3 : 202403) : ses cartes, ses séances
 // et sa génération ne peuvent donc jamais se mélanger à celles de 2025-2026, qui gardent le numéro simple (3). Calculs purs.
 import type { Chapitre } from './chapitres';
 import type { Generation } from './flashcards';
@@ -56,6 +57,14 @@ export function titresProches(a: string, b: string): boolean {
   const [x, y] = [[...motsDuTitre(a)], [...motsDuTitre(b)]];
   return !x.length || !y.length || titresEquivalents(a, b) || x.some((m) => m.length > 3 && y.some((n) => m === n || uneLettrePres(m, n)));
 }
+// Un même cours sous un autre titre et un autre numéro ? La part des mots en commun, à une lettre près (0 si un numéro ou une négation diffère). Le site
+// ne réunit jamais rien là-dessus : à partir de la moitié, il propose « C'est le même cours ».
+export function ressemblance(a: string, b: string): number {
+  const [x, y] = [[...motsDuTitre(a)], [...motsDuTitre(b)]];
+  if (!x.length || !y.length || [...x, ...y].some((m) => DECISIFS.test(m) && !(x.includes(m) && y.includes(m)))) return 0;
+  const communs = x.filter((m) => y.some((n) => m === n || uneLettrePres(m, n))).length;
+  return Math.max(communs / Math.max(x.length, y.length), memeTitre(a, b) ? 0.5 : 0);
+}
 
 // ---- qui occupe un numéro ------------------------------------------------------------------------------------------------------------
 // Les fichiers dont viennent les cartes d'un numéro de chapitre, relus dans sa génération (rien de plus n'est enregistré). Un numéro qui a des
@@ -65,30 +74,40 @@ export const occupationDe = (g: Generation): Occupation => ({ m: g.matiere, nume
 
 // Une phrase pour moi quand le choix ne peut pas être enregistré ou annulé.
 export class ErreurChoix extends Error {}
-// ---- mon choix : la fiche principale ------------------------------------------------------------------------------------------------------------------------
+// ---- mon choix : la fiche principale -------------------------------------------------------------------------------------------------------
 // Une ligne par cours où j'ai choisi (magasin « reglages », ligne « versions-cours », donc dans la sauvegarde). Rien d'autre n'est écrit en
-// changeant de version : les cartes, leurs niveaux et leurs dates ne bougent pas. `membres` : les numéros de chapitre des versions connues à ce
-// moment ; ceux qui ne sont pas `numero` sont en sommeil. `refus` : fichiers 2026-2027 déjà proposés, que je n'ai pas voulus.
+// changeant de version : les cartes, leurs niveaux et leurs dates ne bougent pas. `version` et `numero` : l'ancienne fiche que j'ai cochée et le
+// chapitre de mes cartes actives. `membres` : les numéros des versions connues à ce moment ; ceux qui ne sont pas `numero` sont en sommeil.
+// `refus` : les fichiers 2026-2027 déjà là quand je suis revenu à l'ancienne. Dès qu'un fichier 2026-2027 n'y est pas, 2026-2027 est la fiche
+// principale, et elle actualise `numero` : une arrivée ne réécrit donc jamais cette ligne.
 export interface ChoixVersion { m: IdMatiere; version: string; numero: number; membres: number[]; refus: string[] }
 const estChoix = (v: unknown): v is ChoixVersion => {
   const x = v as Partial<ChoixVersion> | null;
   return !!x && estMatiere(x.m) && typeof x.version === 'string' && typeof x.numero === 'number' && Array.isArray(x.membres) && x.membres.every((n) => typeof n === 'number');
 };
 export const lireChoix = (v: unknown): ChoixVersion[] => (Array.isArray(v) ? v.filter(estChoix).map((x) => ({ ...x, refus: Array.isArray(x.refus) ? x.refus : [] })) : []);
-export const avecChoix = (l: ChoixVersion[], c: ChoixVersion): ChoixVersion[] => [...l.filter((x) => x.m !== c.m || !x.membres.some((n) => c.membres.includes(n))), c];
+// Mon nouveau choix remplace celui du même cours. Le choix d'un AUTRE cours (une fiche dont j'ai corrigé le titre depuis) garde ses propres numéros.
+export const avecChoix = (l: ChoixVersion[], c: ChoixVersion): ChoixVersion[] => [...l.flatMap((x) => {
+  if (x.m !== c.m || !x.membres.some((n) => c.membres.includes(n))) return [x];
+  return c.membres.includes(x.numero) ? [] : [{ ...x, membres: x.membres.filter((n) => !c.membres.includes(n)) }];
+}), c];
 // « Annuler », juste après avoir coché `fait` : retiré, et le choix d'avant revient s'il y en avait un. null : j'ai choisi autre chose entre-temps.
 export function annulerChoix(l: ChoixVersion[], fait: ChoixVersion, avant: ChoixVersion[]): ChoixVersion[] | null {
   const cle = JSON.stringify(fait);
   return l.some((x) => JSON.stringify(x) === cle) ? [...l.filter((x) => JSON.stringify(x) !== cle), ...avant] : null;
 }
 // Le sommeil vient SEULEMENT d'un choix que j'ai fait, jamais d'une fiche qui arrive, disparaît ou change de titre.
-export const enSommeil = (l: readonly ChoixVersion[], m: IdMatiere, n: number): boolean => aDesVersions(m) && l.some((x) => x.m === m && x.numero !== n && x.membres.includes(n));
-// Mon choix pour ce chapitre. Choisir autre chose que 2026-2027 (ou « Garder … ») vaut refus des fichiers 2026-2027 déjà là.
+export const enSommeil = (l: readonly ChoixVersion[], m: IdMatiere, n: number): boolean => l.some((x) => x.m === m && x.numero !== n && x.membres.includes(n));
+// Mon choix pour ce chapitre. Revenir à une ancienne année vaut refus des fichiers 2026-2027 déjà là ; revenir à 2026-2027 retire ce refus : c'est de
+// nouveau elle qui actualise l'ancienne fiche, avec les mêmes cartes.
 export function choixPour(l: ChoixVersion[], c: Chapitre, version: string): ChoixVersion | null {
   const versions = c.choix?.versions ?? (c.version ? [{ version: c.version, numero: c.numero }] : []);
   const v = versions.find((x) => x.version === version);
   if (!v) return null;
-  const numeros = [...versions.map((x) => x.numero), c.numero];
-  const membres = [...numeros, ...l.filter((x) => x.m === c.matiere && x.membres.some((n) => numeros.includes(n))).flatMap((x) => x.membres)];
-  return { m: c.matiere, version, numero: v.numero, membres: [...new Set(membres)].sort((a, b) => a - b), refus: version === ANNEE_COURANTE ? [] : c.choix?.nouveaux ?? [] };
+  const numeros = [...versions.map((x) => x.numero), c.numero, ...(c.choix?.aussi ?? [])];
+  const duCours = l.filter((x) => x.m === c.matiere && x.membres.some((n) => numeros.includes(n)) && (numeros.includes(x.numero) || x.numero === c.choix?.numeroChoisi));
+  // L'ancienne fiche qui a ce numéro ; plus rangée : celle que j'avais cochée.
+  const vieille = versions.find((x) => x.version !== ANNEE_COURANTE && x.numero === v.numero)?.version ?? (c.choix?.numeroChoisi === v.numero ? c.choix.choisie : null);
+  const garde = version === ANNEE_COURANTE ? vieille ?? version : version;
+  return { m: c.matiere, version: garde, numero: v.numero, membres: [...new Set([...numeros, ...duCours.flatMap((x) => x.membres)])].sort((a, b) => a - b), refus: version === ANNEE_COURANTE ? [] : c.choix?.nouveaux ?? [] };
 }

@@ -20,6 +20,7 @@ import { ecranFlashcards } from './ui/flashcards';
 import { ecranCours } from './ui/ongletCours';
 import { ecranReglages } from './ui/reglages';
 import { ecranSeance } from './ui/seance';
+import { annoncerArrivees } from './ui/versionCours';
 
 installerCapture();
 // Retour de la connexion par redirection : lire le jeton et nettoyer l'adresse AVANT de démarrer la navigation.
@@ -65,6 +66,7 @@ function afficher(): void {
 
 demarrerListe();
 installerRenouvellement();
+annoncerArrivees();
 window.addEventListener('hashchange', afficher);
 afficher();
 void demarrerMiseAJour();

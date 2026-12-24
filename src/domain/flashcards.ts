@@ -471,6 +471,19 @@ export function pageDeLaSource(s: SourceCarte, f: FichierSuivi | undefined, g: G
   const mieux = (f.pages ?? []).map((p, i) => ({ page: i + 1, part: p.sig ? partRetrouvee(cherche, new Set(p.sig.split(' '))) : 0 })).sort((a, b) => b.part - a.part)[0];
   return mieux && mieux.part >= 0.6 ? mieux.page : null;
 }
+// « Voir dans le cours ». Fiche remplacée par celle de cette année : la même page dans la nouvelle, si elle y est ; sinon, la page d'où vient la carte.
+export function lieuDeLaSource(s: SourceCarte, c: Chapitre | undefined, fichiers: FichierSuivi[], g: Generation | undefined): { fichier: string; page: number } | null {
+  const f = fichiers.find((x) => x.id === s.fichier);
+  const page = pageDeLaSource(s, f, g);
+  if (page === null) return null;
+  const sig = c?.choix?.remplace && f!.pages?.[page - 1]?.sig;
+  if (!sig || c.choix!.nouveaux.includes(s.fichier)) return { fichier: s.fichier, page };
+  const cherche = new Set(sig.split(' '));
+  const montrees = c.parties.flatMap((p) => [{ debut: p.debut, fin: p.fin }, ...(p.suite ?? [])].flatMap((x) => Array.from({ length: x.fin - x.debut + 1 }, (_, i) => ({ fichier: p.document, page: x.debut + i }))));
+  if (montrees.some((x) => x.fichier === s.fichier && x.page === page)) return { fichier: s.fichier, page };
+  const mieux = montrees.map((x) => { const t = fichiers.find((y) => y.id === x.fichier)?.pages?.[x.page - 1]?.sig; return { ...x, part: t ? partRetrouvee(cherche, new Set(t.split(' '))) : 0 }; }).sort((a, b) => b.part - a.part)[0];
+  return mieux && mieux.part >= 0.6 ? { fichier: mieux.fichier, page: mieux.page } : { fichier: s.fichier, page };
+}
 // « Partie 1 : 12 pages à traiter » : état de chaque partie d'un chapitre.
 export interface EtatPartie { n: number; aFaire: number; cartes: number }
 export const etatParties = (c: Chapitre, fichiers: FichierSuivi[], g: Generation | null, cartes: Carte[]): EtatPartie[] =>
