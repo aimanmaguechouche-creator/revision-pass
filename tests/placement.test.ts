@@ -137,6 +137,11 @@ describe('J commencé', () => {
     const c = entree('c', 4, 60, { commence: true, ouvert: { debut: 13 * 60 + 40, actif: 10 } });
     expect(texte(planDuJour(options([entree('j0', 1, 90), c], { minute: 13 * 60 + 50 })))).toEqual(['c 13 h 40-14 h 40', 'j0 14 h 40-16 h 10']);
   });
+  it('son temps compte pour la pause de 15 min : 1 h 30 commencée, puis une pause avant le suivant ; 5 min si c\'est ce qui fait rentrer un J1', () => {
+    const c = entree('c', 1, 90, { commence: true, ouvert: { debut: 14 * 60, actif: 10 } });
+    expect(texte(planDuJour(options([c, entree('b', 1, 75)], { minute: 14 * 60 + 10 })))).toEqual(['c 14 h-15 h 30', 'b 15 h 45-17 h']);
+    expect(texte(planDuJour(options([c, entree('j1', 2, 25)], { minute: 14 * 60 + 10, plages: [h(14, 16)] })))).toEqual(['c 14 h-15 h 30', 'j1 15 h 35-16 h']);
+  });
   it('un événement ajouté sur lui, ou une séance reprise bien plus tard : replacé en premier, pour ce qui reste', () => {
     const c = entree('c', 5, 60, { commence: true, ouvert: { debut: 14 * 60, actif: 20 } });
     expect(texte(planDuJour(options([entree('j0', 1, 90), c], { minute: 14 * 60 + 20, pris: [h(14.5, 15)], limite: 0 })))).toEqual(['c 15 h-15 h 40', 'j0 15 h 40-17 h 10']);
@@ -248,6 +253,27 @@ describe('le retard de la semaine', () => {
 // JOURNEES=100000 DEPART=5000 : en jouer d'autres.
 const JOURNEES = Number(process.env.JOURNEES ?? 2000), DEPART = Number(process.env.DEPART ?? 1);
 describe('journées au hasard', () => {
+  it('un J commencé : il ne bouge pas, et rien ne commence après 1 h 30 de travail sans pause, lui compris', () => {
+    for (let graine = DEPART; graine < DEPART + JOURNEES; graine++) {
+      const r = hasard(graine);
+      const n = (a: number, b: number): number => a + Math.floor(r() * (b - a + 1));
+      const debut = 14 * 60 + n(0, 60), duree = n(20, 120), pris = r() < 0.4 ? [h(18, 18.5)] : [];
+      const c = entree('c', n(1, 6) as Groupe, duree, { commence: true, ouvert: { debut, actif: 5 } });
+      const cartes = n(0, 1) * 20;
+      const l = [c, ...Array.from({ length: n(1, 7) }, (_, i) => entree(`e${i}`, n(1, 6) as Groupe, n(10, 90)))].sort((a, b) => a.groupe - b.groupe);
+      const p = planDuJour(options(l, { minute: debut + 5, plages: [h(14, 20)], pris, cartes: () => cartes }));
+      const dire = `graine ${graine} ${JSON.stringify(texte(p))}`;
+      const x = p.places.find((y) => y.id === 'c')!;
+      if (!pris.some((b) => b.debut < debut + duree)) expect([x.debut, x.fin], dire).toEqual([debut, debut + duree]);
+      let travail = 0;
+      for (const [i, y] of p.places.entries()) {
+        const avant = p.places[i - 1];
+        if (avant) expect(y.debut, dire).toBeGreaterThanOrEqual(avant.fin);
+        travail = avant && y.debut - avant.fin < 5 ? travail + avant.fin - avant.debut : 0;
+        if (y.genre !== 'eclair') expect(travail, dire).toBeLessThan(90);
+      }
+    }
+  });
   it('aucune règle cassée', () => {
     for (let graine = DEPART; graine < DEPART + JOURNEES; graine++) {
       const r = hasard(graine);

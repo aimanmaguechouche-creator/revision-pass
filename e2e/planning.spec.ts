@@ -467,6 +467,17 @@ test('matin fini plus tôt : des J dès 30 min après, jamais pendant le repas ;
   await page.getByLabel('Fin du cours', { exact: true }).fill('15:30');
   await page.getByLabel('Fin du cours', { exact: true }).blur();
   await expect.poll(async () => (await placees(page)).find((x) => x.startsWith('b:0'))).toBe('b:0 15 h 30 – 17 h');
+  // Une deuxième heure du même CM : l'heure de fin tapée dans l'ajout compte aussi.
+  await page.locator('[data-ajouter-cours]').click();
+  await page.getByLabel('Matière', { exact: true }).selectOption('bca');
+  await page.getByLabel('Chapitre', { exact: true }).selectOption('autre');
+  await page.getByLabel('Titre du cours').fill('Cours b');
+  await page.getByLabel('Fin du cours (facultatif)').fill('16:15');
+  await page.locator('[data-valider-cours]').click();
+  await page.getByRole('button', { name: 'Même CM' }).click();
+  await expect(page.locator('[data-formulaire]')).toHaveCount(0);
+  await expect.poll(async () => (await placees(page)).find((x) => x.startsWith('b:0'))).toBe('b:0 16 h 15 – 17 h 45');
+  expect(await lignes(page)).toHaveLength(2);
   await page.screenshot({ path: info.outputPath('matin.png'), fullPage: true });
 });
 

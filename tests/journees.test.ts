@@ -166,6 +166,21 @@ describe('jours particuliers', () => {
     expect(heures(s.tableau.liste())[0]).toBe('c:0 14-15.5');
     expect(s.tableau.ligne('c')).not.toHaveProperty('fin');
   });
+  it('fin du cours tournée vite sur la roue des heures : la dernière gagne, même pendant une autre écriture ; lecture seule : jamais « Enregistré » à tort', async () => {
+    const s = await ouvrir();
+    await ajouter(s, 'c', LUNDI);
+    await Promise.all([s.tableau.corriger('c', { dif: 'difficile' }), ...[14, 15, 16, 17].map((x) => s.tableau.fixerFin('c', x * 60))]);
+    expect((await s.base.lire('lignes', 'c'))).toMatchObject({ dif: 'difficile', fin: 17 * 60 });
+    expect(s.tableau.ligne('c')).toMatchObject({ dif: 'difficile', fin: 17 * 60 });
+    await Promise.all([s.tableau.fixerFin('c', 18 * 60), s.tableau.fixerFin('c', null)]);
+    expect(await s.base.lire('lignes', 'c')).not.toHaveProperty('fin');
+    await expect(s.tableau.fixerFin('absent', 900)).rejects.toThrow(); // un échec ne bloque pas les suivants
+    await s.tableau.fixerFin('c', 900);
+    expect(s.tableau.ligne('c')).toMatchObject({ fin: 900 });
+    (s.tableau as unknown as { d: { peutEcrire: () => boolean } }).d.peutEcrire = () => false;
+    await expect(s.tableau.fixerFin('c', 960)).rejects.toThrow('ne peut pas être modifié');
+    expect(await s.base.lire('lignes', 'c')).toMatchObject({ fin: 900 });
+  });
   it('« Placer ce soir » : enregistré pour ce jour-là seulement', async () => {
     const s = await ouvrir(plages([h(14, 15)]));
     await ajouter(s, 'a', LUNDI);

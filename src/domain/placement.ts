@@ -22,14 +22,15 @@ interface Element { id: string; genre: GenrePlace; duree: number; dispo: number;
 // ---- remplir de vrais créneaux ------------------------------------------------------------------------------------------------------------------------
 // À chaque instant, le premier élément de l'ordre qui tient avant la fin du créneau. Les cartes (qui se coupent) prennent les trous que rien d'autre ne
 // remplit. `null` si un seul élément, ou une seule minute de cartes, n'a pas trouvé de place.
-function remplir(trous: Horaire[], elements: Element[], cartes: number): Place[] | null {
+// `avant` : un J commencé, qui ne bouge pas ; son temps compte pour la pause de ce qui le suit.
+function remplir(trous: Horaire[], elements: Element[], cartes: number, avant: Place[] = []): Place[] | null {
   const attente = [...elements].sort((a, b) => a.rang - b.rang);
   const places: Place[] = [];
   let reste = cartes;
   for (const { debut, fin } of trous) {
     const tient = (t: number): Element | undefined => attente.find((x) => x.dispo <= t && t + x.duree <= fin);
     const morceau = (t: number, limite = fin): boolean => reste > 0 && limite - t >= Math.min(CARTES_MORCEAU, reste);
-    let travail = 0;
+    let travail = avant.filter((p) => p.fin === debut).reduce((s, p) => s + p.fin - p.debut, 0);
     for (let t = debut; t < fin;) {
       if (travail >= TRAVAIL_MAX) {
         const long = tient(t + PAUSE_MIN), court = tient(t + PAUSE_COURTE);
@@ -101,6 +102,7 @@ function placer(o: OptionsPlan, cartesTotal: number): Plan {
     elements.set(e.id, { id: e.id, genre: 'j', duree: e.commence ? Math.max(RESTE_MIN, e.duree - (e.ouvert?.actif ?? 0)) : e.duree, dispo: e.dispo, rang: e.commence ? rang - o.ordre.length : rang, premier: e.groupe <= 2 });
   });
   pris.push(...fixes);
+  const commences = [...fixes];
   // Le soir d'anatomie, pour le premier J0 d'anatomie du jour. Déjà pris, ou trop court : l'après-midi, comme les autres.
   for (const e of o.soir ? o.ordre.filter((x) => x.soir && elements.has(x.id)) : []) {
     const x = elements.get(e.id)!;
@@ -116,7 +118,7 @@ function placer(o: OptionsPlan, cartesTotal: number): Plan {
   let cartes = 0;
   let plan: Place[] = [];
   const essayer = (l: Element[], c: number, dans = trous): boolean => {
-    const p = remplir(dans, l, c);
+    const p = remplir(dans, l, c, commences);
     if (!p) return false;
     [plan, acceptes, cartes, trous] = [p, l, c, dans];
     return true;

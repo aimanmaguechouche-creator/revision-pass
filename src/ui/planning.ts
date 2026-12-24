@@ -175,8 +175,9 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     const avant = tableau.pages(l).plage;
     const suite = c && tableau.proposer(c, l.id).suite;
     const colle = avant && plage && avant[1] + 1 === plage[0];
-    const ok = await agir(async () => { const r = colle ? await tableau.corriger(l.id, { plage: [avant[0], plage[1]], pagesVues: pagesDe(suite!, avant[0], plage[1]) }) : l; if (r && form === f) form = null; return r; });
-    if (ok) messageDiscret(colle ? `Même CM : ses pages vont maintenant jusqu'à la ${plage[1] - avant[0] + 1}ᵉ` : 'Même CM : rien n\'a été ajouté');
+    const fin = f.finCours !== null && l.j0 === tableau.aujourdhui() ? { fin: f.finCours } : {}; // l'heure tapée ici vaut pour tout le CM : son J0 ne passe jamais avant
+    const ok = await agir(async () => { const r = colle || 'fin' in fin ? await tableau.corriger(l.id, { ...(colle ? { plage: [avant[0], plage[1]] as Etendue, pagesVues: pagesDe(suite!, avant[0], plage[1]) } : {}), ...fin }) : l; if (r && form === f) form = null; return r; });
+    if (ok) messageDiscret(colle ? `Même CM : ses pages vont maintenant jusqu'à la ${plage[1] - avant[0] + 1}ᵉ` : 'fin' in fin ? 'Même CM : heure de fin enregistrée' : 'Même CM : rien n\'a été ajouté');
   }
   const aCocher = (c: Chapitre): boolean => !!c.choix && !c.choix.principale;
   const questionFiche = (c: Chapitre): HTMLElement => h('div', { 'data-quelle-fiche': '' }, h('p', {}, 'Quelle fiche suit ton prof ? Ta réponse coche la fiche principale, avant toute génération.'),
@@ -390,7 +391,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
         void agir(() => tableau.corriger(l.id, { chapitre: x, plage: libre ? [libre.de, libre.a] : null, ...(libre ? { pagesVues: pagesDe(m!.suite, libre.de, libre.a) } : {}) }));
       })),
       p ? champ('Pages vues', p.element, change ? bouton('Enregistrer ces pages', async () => { if (await agir(() => tableau.corriger(l.id, { plage: p.plage, pagesVues: p.vues }))) { corrections.delete(l.id); redessine(); messageDiscret('Pages enregistrées'); } }, 'accent petit', { 'data-enregistrer-pages': '' }) : null) : null,
-      l.j0 === auj ? champ('Fin du cours', champHeure('Fin du cours', l.fin ?? null, (fin) => { void enregistrement(tableau.corriger(l.id, { fin }), 'planning'); }), h('span', { class: 'detail' }, 'son J0 n\'est pas placé avant')) : null,
+      l.j0 === auj ? champ('Fin du cours', champHeure('Fin du cours', l.fin ?? null, (fin) => { void enregistrement(tableau.fixerFin(l.id, fin), 'planning'); }), h('span', { class: 'detail' }, 'son J0 n\'est pas placé avant')) : null,
       champ('Difficulté', choix('Difficulté', l.dif, DIFFICULTES, (dif) => corriger({ dif })), h('span', { class: 'champ-nom' }, 'Durée du CM'), choix('Durée du CM', l.long, LONGUEURS, (long) => corriger({ long }))),
       derJ ? champ(`Ressenti du J${derJ.r}`, choix<string>(`Ressenti du J${derJ.r}`, String(derJ.s ?? ''), [...(derJ.s === undefined || derJ.s === null ? [['', 'Pas donné'] as const] : []), ...RESSENTIS.map((x) => [String(x.valeur), x.nom] as const)], (s) => { if (s !== '') void agir(() => tableau.corrigerRessenti(l.id, derJ.r, Number(s) as Ressenti)); })) : null,
       aSupprimer === l.id

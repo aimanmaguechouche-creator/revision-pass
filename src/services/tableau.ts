@@ -389,6 +389,21 @@ export class Tableau {
       return l;
     }));
   }
+  // La roue des heures de l'iPad envoie une valeur à chaque cran : elles attendent leur tour (au lieu d'être ignorées par `seule`), et la dernière gagne.
+  private finVoulue = new Map<string, number | null>();
+  private fileFin: Promise<unknown> = Promise.resolve();
+  fixerFin(id: string, fin: number | null): Promise<void> {
+    this.finVoulue.set(id, fin);
+    const p = this.fileFin.then(async () => {
+      while (this.occupe) await new Promise((r) => setTimeout(r, 20));
+      const derniere = this.finVoulue.get(id);
+      if (derniere === undefined) return; // déjà écrite par la précédente
+      this.finVoulue.delete(id);
+      if (!(await this.corriger(id, { fin: derniere }))) throw new ErreurBase('lecture-seule', 'ce cours ne peut pas être modifié pour l\'instant.');
+    });
+    this.fileFin = p.catch(() => undefined);
+    return p;
+  }
   // Flashcards d'une ligne dont les pages n'en ont pas encore. Faux : rien à générer.
   generer(id: string): Promise<boolean | null> {
     return this.seule(() => this.d.seulGeneration(async () => {
