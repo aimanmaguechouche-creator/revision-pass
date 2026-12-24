@@ -1,0 +1,226 @@
+// Versions d'un cours de biostatistique (étape à part, 23/12/2026) : le dossier 2024-2025 accepté, deux fiches du même numéro jamais mélangées,
+// le choix chapitre par chapitre, la mise en sommeil. Et la preuve que rien ne change pour les autres matières. Textes fictifs.
+import { describe, expect, it } from 'vitest';
+import { construireChapitres, toutesLesFiches, trouverChapitre, type FichierSuivi } from '../src/domain/chapitres';
+import { chapitresDe, fichiersDuChapitre, ouvrirChapitre, videosDeMatiere } from '../src/domain/cours';
+import { indicesDuNom, identifier, lireCouverture } from '../src/domain/fiches';
+import { MATIERES, type Annee, type IdMatiere } from '../src/domain/matieres';
+import { analyserPages } from '../src/domain/pages';
+import { ancienneAcceptee, classer, etatAncienne, reglagesMatieresParDefaut } from '../src/domain/rangement';
+import { analyserAncre, ancreCours, ancreSeance } from '../src/domain/routes';
+import { avecChoix, enSommeil, lireChoix, lireNumero, memeTitre, nomChapitre, numeroVersion, titreIdentique, type ChoixVersion } from '../src/domain/versions';
+import { comparerListes, type FichierListe } from '../src/domain/verification';
+import { couverture, tapee } from './aides/fiches';
+
+const EDITIONS: Record<Annee, string> = { courante: '2026-2027', precedente: '2025-2026', ancienne: '2024-2025' };
+// Fiche fictive : une couverture et `nb` pages dont le contenu ne dépend que de l'année et du titre.
+function suivi(id: string, annee: Annee, numero: number, titre: string, o: { matiere?: IdMatiere; partie?: string; nb?: number } = {}): FichierSuivi {
+  const pages = [couverture({ numero, titre, edition: EDITIONS[annee], partie: o.partie }), ...Array.from({ length: o.nb ?? 3 }, (_, i) => tapee(i + 1, `${annee}${id}${i}`))];
+  const { identification } = identifier(indicesDuNom(`FC actu ${numero}.pdf`), lireCouverture(pages[0]!.lignes), annee);
+  return { id, drive: id, canCopy: true, nom: `FC actu ${numero}.pdf`, chemin: 'Cours', racine: 'R', md5: `md5-${id}`, modifie: '2026-12-01T00:00:00Z', taille: 1, genre: 'fiche', matiere: o.matiere ?? 'biostat', annee,
+    statut: 'range', raison: null, identification, confirme: false, lecture: 'texte', modele: null, pages: analyserPages(pages), couverture: true, disparu: null, archive: null, anciennes: [], ajoute: 0 };
+}
+const choix = (version: string, numero: number, membres: number[], refus: string[] = []): ChoixVersion => ({ m: 'biostat', version, numero, membres, refus });
+const resume = (l: ReturnType<typeof construireChapitres>) => l.map((c) => [c.numero, c.titre, c.document.fichier, c.version, c.choix?.versions.map((v) => v.version) ?? null]);
+
+describe('même numéro, titre différent : deux chapitres, jamais un mélange', () => {
+  it('biostatistique : la fiche 3 de 2024-2025 et celle de 2025-2026 restent séparées, chacune avec ses pages et son année', () => {
+    const l = construireChapitres([suivi('p3', 'precedente', 3, 'Lois fictives'), suivi('a3', 'ancienne', 3, 'Tableaux fictifs', { partie: 'Partie 1' }), suivi('a3b', 'ancienne', 3, 'Tableaux fictifs', { partie: 'Partie 2' })]);
+    expect(resume(l)).toEqual([[3, 'Lois fictives', 'p3', '2025-2026', null], [202403, 'Tableaux fictifs', 'a3b', '2024-2025', null]]);
+    expect(l[0]!.parties.map((p) => p.fichier)).toEqual(['p3']);
+    expect(l[1]!.parties.map((p) => p.fichier)).toEqual(['a3', 'a3b']);
+    expect(l.map((c) => c.editions)).toEqual([['2025-2026'], ['2024-2025']]);
+    expect(l.map((c) => nomChapitre(c.numero, c.titre))).toEqual(['3. Lois fictives', '3. Tableaux fictifs (2024-2025)']);
+  });
+  it('biostatistique, 2025-2026 et 2026-2027 : pareil ; mes cartes de 2025-2026 gardent leur numéro', () => {
+    const l = construireChapitres([suivi('p3', 'precedente', 3, 'Lois fictives'), suivi('c3', 'courante', 3, 'Tableaux fictifs')]);
+    expect(resume(l)).toEqual([[3, 'Lois fictives', 'p3', '2025-2026', null], [202603, 'Tableaux fictifs', 'c3', '2026-2027', null]]);
+  });
+  it('même titre : 2026-2027 actualise 2025-2026 partie par partie, comme avant (section 6.5 bis)', () => {
+    const l = construireChapitres([suivi('p1', 'precedente', 3, 'Lois fictives', { partie: 'Partie 1' }), suivi('p2', 'precedente', 3, 'Lois fictives', { partie: 'Partie 2' }), suivi('c1', 'courante', 3, 'Loi fictive', { partie: 'Partie 1' })]);
+    expect(l).toHaveLength(1);
+    expect(l[0]!.parties.map((p) => [p.n, p.fichier])).toEqual([[1, 'c1'], [2, 'p2']]);
+    expect(l[0]).toMatchObject({ numero: 3, version: '2026-2027' });
+    expect(l[0]!.choix).toBeUndefined();
+  });
+});
+
+describe('titres qui se correspondent', () => {
+  it('casse, accents, pluriel, petits mots et mots en plus', () => {
+    for (const [a, b] of [['Lois de probabilité', 'LOI DES PROBABILITES'], ['Épreuves fictives', 'Epreuve fictive – notions'], ['Mesures d\'accord', 'Mesure de l\'accord'], ['Estimation : intervalles', 'Estimation - Intervalle 2sur4']] as const) expect(memeTitre(a, b), `${a} / ${b}`).toBe(true);
+  });
+  it('pas la même chose : autre mot, négation, numéro, titre inconnu', () => {
+    for (const [a, b] of [['Lois fictives', 'Tableaux fictifs'], ['Tests fictifs', 'Tests non fictifs'], ['Notions 1', 'Notions 2'], ['Notions', 'Notions II'], ['Fiche 3', 'Lois fictives'], ['', 'Lois fictives'], ['', '']] as const) expect(memeTitre(a, b), `${a} / ${b}`).toBe(false);
+    expect(titreIdentique('Lois fictives', 'La loi fictive')).toBe(true);
+    expect(titreIdentique('Lois fictives', 'Lois fictives avancées')).toBe(false);
+  });
+});
+
+describe('les deux versions du même chapitre : un seul chapitre, un choix', () => {
+  const p3 = suivi('p3', 'precedente', 3, 'Lois fictives'), a3 = suivi('a3', 'ancienne', 3, 'Loi fictive', { nb: 5 }), c3 = suivi('c3', 'courante', 3, 'Lois fictives');
+  it('par défaut 2025-2026 ; rien n\'est noté comme choisi', () => {
+    const [c, ...reste] = construireChapitres([p3, a3]);
+    expect(reste).toEqual([]);
+    expect(c).toMatchObject({ numero: 3, cle: 'biostat:3', version: '2025-2026', document: { fichier: 'p3' }, choix: { versions: [{ version: '2025-2026', numero: 3 }, { version: '2024-2025', numero: 202403 }], choisie: null, absente: null, proposee: null } });
+    expect(enSommeil([], 'biostat', 202403)).toBe(false);
+  });
+  it('2024-2025 choisie : fiche, parties, sommaire et numéro des cartes suivent ; 2025-2026 est en sommeil', () => {
+    const l = [choix('2024-2025', 202403, [3, 202403])];
+    const [c] = construireChapitres([p3, a3], l);
+    expect(c).toMatchObject({ numero: 202403, cle: 'biostat:202403', version: '2024-2025', titre: 'Loi fictive', document: { fichier: 'a3', pages: 6 }, choix: { choisie: '2024-2025' } });
+    expect(c!.parties.every((p) => p.document === 'a3')).toBe(true);
+    expect(fichiersDuChapitre(c!, [p3, a3]).map((f) => f.id)).toEqual(['a3']);
+    expect([3, 202403, 4].map((n) => enSommeil(l, 'biostat', n))).toEqual([true, false, false]);
+    expect(enSommeil(l, 'bca', 3)).toBe(false);
+    // Retour : la même chose que par défaut, et l'autre s'endort.
+    const retour = avecChoix(l, choix('2025-2026', 3, [3, 202403]));
+    expect(retour).toHaveLength(1);
+    expect(construireChapitres([p3, a3], retour)[0]).toMatchObject({ numero: 3, document: { fichier: 'p3' } });
+    expect([3, 202403].map((n) => enSommeil(retour, 'biostat', n))).toEqual([false, true]);
+  });
+  it('un chapitre avec un choix s\'ouvre sur sa page, pas directement dans le lecteur', () => {
+    expect(ouvrirChapitre(construireChapitres([p3])[0]!).vue).toBe('lecteur');
+    expect(ouvrirChapitre(construireChapitres([p3, a3])[0]!).vue).toBe('chapitre');
+  });
+  it('les deux adresses mènent au même chapitre, et une vidéo rattachée à l\'une des versions y reste', () => {
+    const video = { ...p3, id: 'v', genre: 'video', identification: null, rattache: 3 } as FichierSuivi;
+    for (const l of [[], [choix('2024-2025', 202403, [3, 202403])]]) {
+      const ch = construireChapitres([p3, a3], l);
+      expect([trouverChapitre(ch, 'biostat', 3), trouverChapitre(ch, 'biostat', 202403)]).toEqual([ch[0], ch[0]]);
+      expect(trouverChapitre(ch, 'bca', 3)).toBeUndefined();
+      expect(ch[0]!.commun).toBe(3);
+      expect([...videosDeMatiere([video], 'biostat', ch).parChapitre.keys()]).toEqual([ch[0]!.numero]);
+    }
+  });
+  it('« Fiches rangées » montre les deux versions', () => {
+    expect(toutesLesFiches([p3, a3], []).map((c) => c.cle)).toEqual(['biostat:3', 'biostat:202403']);
+  });
+  it('numérotation décalée d\'une année à l\'autre : reliées par un titre identique ; sinon chacune reste seule', () => {
+    const l = construireChapitres([p3, suivi('p5', 'precedente', 5, 'Tableaux fictifs'), suivi('a5', 'ancienne', 5, 'La loi fictive'), suivi('a7', 'ancienne', 7, 'Tableaux')]);
+    expect(resume(l)).toEqual([[3, 'Lois fictives', 'p3', '2025-2026', ['2025-2026', '2024-2025']], [5, 'Tableaux fictifs', 'p5', '2025-2026', null], [202407, 'Tableaux', 'a7', '2024-2025', null]]);
+  });
+  it('un titre corrigé après mon choix ne défait pas la paire', () => {
+    const l = construireChapitres([suivi('p3', 'precedente', 3, 'Autre titre fictif'), a3], [choix('2024-2025', 202403, [3, 202403])]);
+    expect(resume(l)).toEqual([[202403, 'Loi fictive', 'a3', '2024-2025', ['2025-2026', '2024-2025']]]);
+  });
+  it('2026-2027 arrive : jamais à la place de la version choisie, proposée ; mon refus tient jusqu\'à un nouveau fichier', () => {
+    for (const [version, numero, doc] of [['2025-2026', 3, 'p3'], ['2024-2025', 202403, 'a3']] as const) {
+      const mien = choix(version, numero, [3, 202403]);
+      expect(construireChapitres([p3, a3, c3], [mien])[0]).toMatchObject({ numero, version, document: { fichier: doc }, choix: { proposee: '2026-2027', nouveaux: ['c3'], versions: [{ version: '2026-2027', numero: 3 }, { version: '2025-2026', numero: 3 }, { version: '2024-2025', numero: 202403 }] } });
+      expect(construireChapitres([p3, a3, c3], [{ ...mien, refus: ['c3'] }])[0]!.choix!.proposee).toBeNull();
+      expect(construireChapitres([p3, a3, c3, suivi('c3b', 'courante', 3, 'Lois fictives', { partie: 'Partie 2' })], [{ ...mien, refus: ['c3'] }])[0]!.choix!.proposee).toBe('2026-2027');
+    }
+    // Acceptée : la partie de l'année remplace celle de 2025-2026, mêmes cartes, même progression (numéro 3).
+    expect(construireChapitres([p3, a3, c3], [choix('2026-2027', 3, [3, 202403])])[0]).toMatchObject({ numero: 3, version: '2026-2027', document: { fichier: 'c3' }, choix: { choisie: '2026-2027', proposee: null } });
+    // Sans aucun choix de ma part : comme avant, l'actualisation de l'année est montrée.
+    expect(construireChapitres([p3, a3, c3])[0]).toMatchObject({ numero: 3, version: '2026-2027', choix: { choisie: null, proposee: null } });
+  });
+  it('fiche de la version choisie introuvable : dit, l\'autre n\'est pas réveillée', () => {
+    const l = [choix('2024-2025', 202403, [3, 202403])];
+    expect(construireChapitres([p3], l)[0]).toMatchObject({ numero: 3, choix: { choisie: '2024-2025', absente: '2024-2025' } });
+    expect(enSommeil(l, 'biostat', 3)).toBe(true);
+  });
+  it('chapitre 2024-2025 seul, choisi en le générant : une fiche 2026-2027 du même titre est proposée, elle ne prend pas sa place', () => {
+    const c = construireChapitres([suivi('a7', 'ancienne', 7, 'Tableaux fictifs'), suivi('c7', 'courante', 7, 'Tableaux fictifs')], [choix('2024-2025', 202407, [202407])]);
+    expect(resume(c)).toEqual([[202407, 'Tableaux fictifs', 'a7', '2024-2025', ['2026-2027', '2024-2025']]]);
+    expect(c[0]!.choix!.proposee).toBe('2026-2027');
+  });
+  it('dossier sans année lisible : la première page dit 2024-2025, la fiche n\'est pas mélangée', () => {
+    expect(construireChapitres([p3, { ...a3, annee: null }])[0]!.choix!.versions).toHaveLength(2);
+  });
+});
+
+describe('choix enregistré', () => {
+  it('relu sans jamais planter ; un nouveau choix remplace celui des mêmes chapitres seulement', () => {
+    expect(lireChoix(undefined)).toEqual([]);
+    expect(lireChoix({ x: 1 })).toEqual([]);
+    const bon = choix('2024-2025', 202403, [3, 202403]);
+    expect(lireChoix([bon, null, { ...bon, numero: 'x' }, { ...bon, membres: 'x' }, { ...bon, m: 'inconnue' }])).toEqual([bon]);
+    const autre = choix('2024-2025', 202405, [5, 202405]);
+    expect(avecChoix([bon, autre], choix('2025-2026', 3, [3, 202403]))).toEqual([autre, choix('2025-2026', 3, [3, 202403])]);
+  });
+  it('numéros : aller et retour, adresses acceptées', () => {
+    expect([numeroVersion('2024-2025', 3), lireNumero(202403), lireNumero(3)]).toEqual([202403, { fiche: 3, annee: '2024-2025' }, { fiche: 3, annee: null }]);
+    expect(nomChapitre(202403)).toBe('Chapitre 3 (2024-2025)');
+    expect(nomChapitre(3)).toBe('Chapitre 3');
+    const ancre = ancreCours({ vue: 'lecteur', matiere: 'biostat', chapitre: 202403, fichier: 'a3', page: 2 });
+    expect(analyserAncre(ancre, [])).toEqual({ page: 'cours', cours: { vue: 'lecteur', matiere: 'biostat', chapitre: 202403, fichier: 'a3', page: 2 } });
+    expect(analyserAncre(ancreSeance({ g: 'chapitre', m: 'biostat', c: 202403, p: 1 }), [])).toEqual({ page: 'flashcards', seance: { g: 'chapitre', m: 'biostat', c: 202403, p: 1 } });
+    expect(analyserAncre('#/flashcards/biostat/202403', [])).toEqual({ page: 'flashcards', filtre: { matiere: 'biostat', chapitre: 202403 } });
+    for (const n of ['1000', '202400', '0', '300003', '-3', '3.5']) expect(analyserAncre(`#/flashcards/biostat/${n}`, []), n).toEqual({ page: 'flashcards' });
+  });
+});
+
+describe('dossier 2024-2025 : une seule exception', () => {
+  const r = reglagesMatieresParDefaut();
+  const S2 = 'Drive PASS 2026/2027 / PREPA AVANT 2026-2027 / PREPA 2024-2025 / Supmed / S2';
+  const BIO = `${S2} / Biostatistiques`;
+  const cls = (chemin: string, racine: string, o: { nom?: string; mime?: string; suivis?: string[] } = {}) => classer({ nom: o.nom ?? 'FC actu 3 - Titre fictif.pdf', chemin, mime: o.mime ?? 'application/pdf' }, racine, r, o.suivis);
+  it('le dossier de biostatistique que je suis lui-même est lu, comme son sous-dossier « Cours »', () => {
+    expect(cls('Cours', BIO)).toMatchObject({ aLire: true, matiere: 'biostat', annee: 'ancienne', genre: 'fiche' });
+    expect(cls('', `${BIO} / Cours`)).toMatchObject({ aLire: true, annee: 'ancienne' });
+    expect(cls('Cours', 'PREPA 2024-2025 / Biostatistiques')).toMatchObject({ aLire: true, annee: 'ancienne' }); // sans « S2 » dans le chemin
+    expect([ancienneAcceptee(BIO, r), ancienneAcceptee(S2, r), ancienneAcceptee('PREPA 2025-2026 / Supmed / S2 / Biostatistiques', r)]).toEqual([true, false, false]);
+  });
+  it('déjà lu par un dossier plus large que je suis aussi : reconnu quand même', () => {
+    const large = 'Drive PASS 2026/2027 / PREPA AVANT 2026-2027';
+    const chemin = 'PREPA 2024-2025 / Supmed / S2 / Biostatistiques / Cours';
+    expect(cls(chemin, large, { suivis: [large, BIO] })).toMatchObject({ aLire: true, annee: 'ancienne' });
+    expect(cls(chemin, large, { suivis: [large] })).toMatchObject({ aLire: false, annee: null, raison: 'année 2024-2025 non utilisée' });
+    expect(cls('PREPA 2024-2025 / Supmed / S2 / Biologie cellulaire approfondie / Cours', large, { suivis: [large, BIO] })).toMatchObject({ aLire: false, raison: 'année 2024-2025 non utilisée' });
+  });
+  it('tout le reste reste ignoré : autres matières, autres années, S2 entier, CAPEC, Galien', () => {
+    for (const m of ['Biologie cellulaire approfondie', 'Biophysique appliquée', 'Biomarqueurs & Génétique', 'Biologie de la reproduction', 'Anatomie par module / Thorax']) expect(cls('Cours', `${S2} / ${m}`), m).toMatchObject({ aLire: false, annee: null, matiere: null, cleDossier: null, raison: 'année 2024-2025 non utilisée' });
+    for (const a of ['2023-2024', '2022-2023', '2021-2022', '2020-2021']) expect(cls('Cours', BIO.replace('2024-2025', a)), a).toMatchObject({ aLire: false, raison: `année ${a} non utilisée` });
+    expect(cls('Biostatistiques / Cours', S2)).toMatchObject({ aLire: false, raison: 'année 2024-2025 non utilisée' });
+    for (const x of [BIO.replace('Supmed', 'Cappec 24-25'), BIO.replace('Supmed', 'Galien'), BIO.replace('S2', 'S1')]) expect(cls('Cours', x).aLire, x).toBe(false);
+  });
+  it('seulement les fiches de cours : ni vidéos, ni annales, ni QCM, ni sous-dossiers, ni fiches sans « FC actu »', () => {
+    expect(cls('ACC', BIO, { nom: 'ACC sujet 2.pdf' })).toMatchObject({ aLire: false });
+    expect(cls('Cours', BIO, { nom: 'cours.mp4', mime: 'video/mp4' })).toMatchObject({ aLire: false, genre: 'autre', raison: expect.stringMatching(/2024-2025/) });
+    expect(cls('Cours / FC Anticipées', BIO).aLire).toBe(false);
+    expect(cls('Cours', BIO, { nom: 'FC 3 Titre.pdf' })).toMatchObject({ aLire: false, raison: expect.stringMatching(/FC actu/) });
+  });
+  it('réglages : dit ce que devient chaque dossier 2024-2025 que je suis', () => {
+    const f = [suivi('a1', 'ancienne', 1, 'Un'), suivi('a2', 'ancienne', 2, 'Deux'), { ...suivi('a3', 'ancienne', 3, 'Trois'), statut: 'a-confirmer' as const }, { ...suivi('x', 'ancienne', 4, 'Quatre'), annee: null, racine: 'A', statut: 'autre' as const }, suivi('p1', 'precedente', 1, 'Un')];
+    expect(etatAncienne([{ id: 'A', nom: BIO }], f, r)).toEqual(['Biostatistique 2024-2025 : 2 fiches rangées, 1 fichier à confirmer, 1 fichier laissé de côté (seules les fiches « FC actu » du dossier « Cours » servent).']);
+    expect(etatAncienne([{ id: 'A', nom: BIO }], [], r)).toEqual(['Biostatistique 2024-2025 : aucune fiche rangée pour l\'instant.']);
+    expect(etatAncienne([{ id: 'B', nom: S2 }], f, r)).toEqual([`« ${S2} » est ignoré : pour 2024-2025, seul le dossier de biostatistique est lu. Suis ce dossier-là, pas un dossier plus large.`]);
+    expect(etatAncienne([{ id: 'C', nom: 'PREPA 2025-2026 / Supmed / S2' }, { id: 'D', nom: null }], f, r)).toEqual([]);
+  });
+  it('dossier de biostatistique ignoré par moi : celui de 2024-2025 aussi', () => {
+    expect(classer({ nom: 'FC actu 3.pdf', chemin: 'Cours', mime: 'application/pdf' }, BIO, { ...r, associations: { 'supmed:biostatistiques': null } }).aLire).toBe(false);
+  });
+  it('édition attendue : 2024-2025 sur la première page range la fiche ; une autre année demande ma confirmation', () => {
+    const lire = (edition: string) => identifier(indicesDuNom('FC actu 3.pdf'), lireCouverture(couverture({ numero: 3, titre: 'Lois fictives', edition }).lignes), 'ancienne');
+    expect(lire('2024-2025')).toMatchObject({ doutes: [], identification: { edition: '2024-2025' } });
+    expect(lire('2025-2026').doutes).toHaveLength(1);
+  });
+  it('même PDF absent en 2025-2026 et présent en 2024-2025 : jamais pris pour la fiche déplacée', () => {
+    const l: FichierListe = { id: 'neuf', nom: 'FC actu 3.pdf', chemin: 'Cours', racine: 'A', mime: 'application/pdf', modifie: 'd', taille: 1, md5: 'md5-p3', canCopy: true };
+    const stocke = [suivi('p3', 'precedente', 3, 'Lois fictives')];
+    expect(comparerListes(stocke, [l], undefined, [], () => true)).toMatchObject({ rattaches: [], nouveaux: [{ id: 'neuf' }], disparus: ['p3'] });
+    expect(comparerListes(stocke, [l])).toMatchObject({ rattaches: [{ ancien: 'p3' }], nouveaux: [], disparus: [] }); // comme avant
+    expect(comparerListes([suivi('p3', 'ancienne', 3, 'x')], [l], undefined, [], () => true).rattaches).toHaveLength(1);
+  });
+});
+
+describe('les autres matières : rien ne change', () => {
+  const autres = MATIERES.map((m) => m.id).filter((m) => m !== 'biostat');
+  it.each(autres)('%s : regroupées par numéro comme avant, sans version ni choix, même avec un choix enregistré', (matiere) => {
+    const f = [suivi('p3', 'precedente', 3, 'Lois fictives', { matiere }), suivi('c3', 'courante', 3, 'Tableaux fictifs', { matiere }), suivi('c4', 'courante', 4, 'Notions', { matiere })];
+    const l = construireChapitres(f);
+    expect(l.map((c) => [c.cle, c.titre, c.document.fichier, c.editions])).toEqual([[`${matiere}:3`, 'Tableaux fictifs', 'c3', ['2026-2027', '2025-2026']], [`${matiere}:4`, 'Notions', 'c4', ['2026-2027']]]);
+    expect(l.map((c) => Object.keys(c).sort())).toEqual(l.map(() => ['aVerifier', 'cle', 'document', 'editions', 'incomplete', 'matiere', 'numero', 'parties', 'remplaces', 'titre']));
+    const mien = [choix('2024-2025', 202403, [3, 202403])];
+    expect(construireChapitres(f, mien)).toEqual(l);
+    expect(toutesLesFiches(f, mien)).toEqual(l);
+    expect([3, 4, 202403].map((n) => enSommeil(mien, matiere, n))).toEqual([false, false, false]);
+    expect(ouvrirChapitre(l[1]!)).toMatchObject({ vue: 'lecteur', chapitre: 4 });
+  });
+  it('ordre des chapitres : par numéro de fiche, l\'année ancienne juste après la même fiche', () => {
+    const l = construireChapitres([suivi('a3', 'ancienne', 3, 'Tableaux'), suivi('p10', 'precedente', 10, 'Dix'), suivi('p4', 'precedente', 4, 'Quatre'), suivi('p3', 'precedente', 3, 'Lois')]);
+    expect(l.map((c) => c.numero)).toEqual([3, 202403, 4, 10]);
+    expect(chapitresDe(l, 'biostat').map((c) => c.numero)).toEqual([3, 202403, 4, 10]);
+  });
+});

@@ -1,12 +1,13 @@
 // Branchement des flashcards sur le site (étape 9) : cartes et générations relues depuis la base, réglages (niveau de détail,
 // profil, relecture automatique), modifier / supprimer, reprise d'une génération interrompue, écran gardé allumé.
-import { construireChapitres, type FichierSuivi } from '../domain/chapitres';
+import type { FichierSuivi } from '../domain/chapitres';
 import { cleChapitre, detailAffiche, estPassagere, estVisible, lireReglagesFlashcards, paquetsDe, profilDe, reglagesFlashcardsParDefaut, sansAncienneAttente, sansFausseLongueur, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
 import { modelesPourCartes } from '../domain/modeles';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import type { PageElements } from '../domain/texteFiche';
+import { nomChapitre } from '../domain/versions';
 import type { Op } from './base';
-import { etatCours, gemini, surChangementCours } from './cours';
+import { chapitres, dort, etatCours, gemini, surChangementCours } from './cours';
 import { base, enregistrer, reglagesBase, sauvegarde, surRestauration } from './donnees';
 import { Generateur, type DocumentOuvert } from './generation';
 import { lireEtatGoogle, surChangementGoogle } from './google';
@@ -34,7 +35,8 @@ export const surChangementFlashcards = (f: () => void): (() => void) => { ecoute
 export const etatFlashcards = () => ({ cartes: [...cartes.values()], generations, reglages, relecture, intervalles, vacances, jEclair, charge, enCours: generateur.enCours, detail: generateur.detail, relais: generateur.relais, surcharge: generateur.surcharge });
 export const cartesDe = (m: IdMatiere, n: number): Carte[] => [...cartes.values()].filter((c) => c.matiere === m && c.chapitre === n);
 export const generationDe = (m: IdMatiere, n: number): Generation | null => generations.get(cleChapitre(m, n)) ?? null;
-export const pretAGenerer = (): boolean => charge && !base.lectureSeule && sauvegarde.phase === 'pret';
+// Mes choix de version sont lus avec les cours : sans eux, une version en sommeil repartirait.
+export const pretAGenerer = (): boolean => charge && etatCours().charge && !base.lectureSeule && sauvegarde.phase === 'pret';
 
 interface Fonctions { relectureCartes?: boolean; jEclair?: boolean }
 const poserVacances = (l: Periode[]): void => { vacances = l; sansJ = plages(l); };
@@ -69,7 +71,8 @@ export const revision = new Revision({
   lire: (x) => base.lireTout(x),
   ecrire: enregistrer,
   cartes: () => cartes,
-  visible: (c) => estVisible(c, detailAffiche(reglages, c.matiere, c.chapitre)),
+  visible: (c) => !dort(c.matiere, c.chapitre) && estVisible(c, detailAffiche(reglages, c.matiere, c.chapitre)),
+  dort,
   paquets: (m, n) => paquetsDe(profilDe(reglages, m, n)),
   intervalles: () => intervalles,
   vacances: () => sansJ,
@@ -134,7 +137,8 @@ async function ouvrir(f: FichierSuivi): Promise<DocumentOuvert> {
 }
 export const generateur = new Generateur({
   fichiers: () => etatCours().fichiersSuivis,
-  chapitre: (m, n) => construireChapitres(etatCours().fichiersSuivis).find((c) => c.matiere === m && c.numero === n),
+  chapitre: (m, n) => chapitres().find((c) => c.matiere === m && c.numero === n),
+  dort,
   ouvrir,
   generer: (d) => gemini.generer(d),
   cartes: () => [...cartes.values()],
@@ -176,13 +180,13 @@ function suivreTravail(): void {
   // Quota du jour atteint : alerte dans le nuage, et reprise toute seule à la remise à zéro. Autre arrêt passager : reprise à l'heure notée.
   let prochaine = Infinity;
   for (const g of generations.values()) {
-    const e = g.travail?.erreur;
+    const e = dort(g.matiere, g.chapitre) ? null : g.travail?.erreur; // version en sommeil : ni alerte, ni reprise à prévoir
     const id = `flashcards-${g.id}`;
     if (e?.code === 'attente' && e.reprise && !sansModele(e)) {
       prochaine = Math.min(prochaine, e.reprise);
       if (generateur.enCours === g.id) continue;
-      const c = construireChapitres(etatCours().fichiersSuivis).find((x) => x.matiere === g.matiere && x.numero === g.chapitre);
-      sauvegarde.alerterDepuisAilleurs(id, `Flashcards de ${c?.titre ?? `${matiere(g.matiere)?.court}, chapitre ${g.chapitre}`} : quota Gemini du jour ${/^Quota/.test(e.message) ? 'atteint' : 'presque atteint'}, reprise ${texteReprise(e.reprise, Date.now())}`);
+      const c = chapitres().find((x) => x.matiere === g.matiere && x.numero === g.chapitre);
+      sauvegarde.alerterDepuisAilleurs(id, `Flashcards de ${c?.titre ?? `${matiere(g.matiere)?.court}, ${nomChapitre(g.chapitre).toLowerCase()}`} : quota Gemini du jour ${/^Quota/.test(e.message) ? 'atteint' : 'presque atteint'}, reprise ${texteReprise(e.reprise, Date.now())}`);
     } else {
       sauvegarde.retirerAlerte(id);
       const heure = generateur.heureReprise(g);
@@ -209,14 +213,15 @@ export async function demarrerFlashcards(): Promise<void> {
     notifier(); // le bouton « Générer » dépend de cet état
     if (p) reprendre();
   });
-  const gemini = (): string => `${etatCours().aCle} ${modelesPourCartes(etatCours().reglagesGemini).length > 0} ${modelesPourCartes(etatCours().reglagesGemini, true).length > 0}`;
+  const gemini = (): string => `${JSON.stringify(etatCours().choixVersions)} ${etatCours().charge} ${etatCours().aCle} ${modelesPourCartes(etatCours().reglagesGemini).length > 0} ${modelesPourCartes(etatCours().reglagesGemini, true).length > 0}`;
   let avant = gemini();
   surChangementCours(() => {
     const g = gemini();
     if (g === avant) return;
     avant = g;
+    suivreTravail();
     notifier();
-    reprendre(); // un modèle vient d'être choisi ou retrouvé : ce qui l'attendait repart
+    reprendre(); // un modèle vient d'être choisi ou retrouvé, ou je reviens à une version du cours : ce qui l'attendait repart
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;

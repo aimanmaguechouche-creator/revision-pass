@@ -5,6 +5,7 @@ import { comparer, estEditionCourante, type Chapitre, type FichierSuivi } from '
 import { indicesDuNom } from './fiches';
 import { matiere, type IdMatiere } from './matieres';
 import type { RouteCours } from './routes';
+import { rangNumero } from './versions';
 
 export const sansExtension = (nom: string): string => nom.replace(/\.[A-Za-z0-9]{2,5}$/, '');
 const propre = (t: string | null | undefined): string => (t ?? '').replace(/\s+/g, ' ').trim();
@@ -24,7 +25,7 @@ export function nomLisible(f: FichierSuivi): string {
 }
 
 // ---- chapitres d'une matière -----------------------------------------------------------------------------------------------
-export const chapitresDe = (chapitres: Chapitre[], id: IdMatiere): Chapitre[] => chapitres.filter((c) => c.matiere === id).sort((a, b) => a.numero - b.numero);
+export const chapitresDe = (chapitres: Chapitre[], id: IdMatiere): Chapitre[] => chapitres.filter((c) => c.matiere === id).sort((a, b) => rangNumero(a.numero) - rangNumero(b.numero));
 
 export interface Section { titre: string | null; chapitres: Chapitre[] }
 // Une seule liste par matière : la reproduction et l'embryologie sont réunies dans « Reproduction » (décision du 21/12/2026,
@@ -33,8 +34,9 @@ export function sectionsDeMatiere(id: IdMatiere, chapitres: Chapitre[]): Section
   return [{ titre: null, chapitres: chapitresDe(chapitres, id) }];
 }
 
-// Un chapitre en un seul document et une seule partie s'ouvre directement dans le lecteur (section 7.3) ; sinon, sa page.
-export const ouvertureDirecte = (c: Chapitre): boolean => c.parties.length <= 1 && new Set(c.parties.map((p) => p.document)).size <= 1;
+// Un chapitre en un seul document et une seule partie s'ouvre directement dans le lecteur (section 7.3) ; sinon, sa page. S'il a plusieurs versions,
+// toujours sa page : c'est là que je choisis.
+export const ouvertureDirecte = (c: Chapitre): boolean => !c.choix && c.parties.length <= 1 && new Set(c.parties.map((p) => p.document)).size <= 1;
 export const premierePage = (c: Chapitre): RouteCours => ({ vue: 'lecteur', matiere: c.matiere, chapitre: c.numero, fichier: c.document.fichier, page: 1 });
 export const pageDePartie = (c: Chapitre, n: number, etape: number | null = null): RouteCours => {
   const p = c.parties.find((x) => x.n === n && x.etape === etape) ?? c.parties.find((x) => x.n === n);
@@ -53,11 +55,13 @@ export const libelleEdition = (c: Chapitre): string | null => (estEditionCourant
 export interface VideosDeMatiere { aClasser: FichierSuivi[]; parChapitre: Map<number, FichierSuivi[]> }
 const parDate = (a: FichierSuivi, b: FichierSuivi): number => b.modifie.localeCompare(a.modifie) || nomLisible(a).localeCompare(nomLisible(b));
 export function videosDeMatiere(fichiers: FichierSuivi[], id: IdMatiere, chapitres: Chapitre[]): VideosDeMatiere {
-  const numeros = new Set(chapitresDe(chapitres, id).map((c) => c.numero));
+  // Une vidéo rattachée à une version du cours reste avec lui quand je change de version.
+  const numeros = new Map(chapitresDe(chapitres, id).flatMap((c) => [...(c.choix?.versions ?? []), c].map((v) => [v.numero, c.numero] as const)));
   const r: VideosDeMatiere = { aClasser: [], parChapitre: new Map() };
   for (const f of fichiers.filter((x) => x.genre === 'video' && x.matiere === id && x.disparu === null).sort(parDate)) {
     // Un rattachement vers un chapitre qui n'existe plus : la vidéo revient dans la liste de la matière (rien n'est perdu).
-    if (f.rattache != null && numeros.has(f.rattache)) r.parChapitre.set(f.rattache, [...(r.parChapitre.get(f.rattache) ?? []), f]);
+    const n = f.rattache != null ? numeros.get(f.rattache) : undefined;
+    if (n !== undefined) r.parChapitre.set(n, [...(r.parChapitre.get(n) ?? []), f]);
     else r.aClasser.push(f);
   }
   return r;

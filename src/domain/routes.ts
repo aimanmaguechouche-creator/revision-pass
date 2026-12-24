@@ -1,5 +1,6 @@
 // Navigation par ancre (#/cours) : pas de pages introuvables au rechargement sur GitHub Pages (section 2.1).
 import { estMatiere, type IdMatiere } from './matieres';
+import { numeroValide } from './versions';
 export const ONGLETS = [
   { id: 'accueil', titre: 'Accueil', icone: 'House' },
   { id: 'planning', titre: 'Planning', icone: 'AlignLeft' },
@@ -52,7 +53,7 @@ export function analyserAncre(ancre: string, rubriquesValides: readonly string[]
     return cours ? { page, cours } : { page };
   }
   const n = Number(b);
-  const chapitre = !!a && estMatiere(a) && Number.isInteger(n) && n > 0 && n < 1000;
+  const chapitre = !!a && estMatiere(a) && numeroValide(n);
   if (page === 'flashcards') {
     const [, , , quoi, partie] = morceaux;
     if (a === 'eclair') return { page, seance: { g: 'eclair' } };
@@ -75,7 +76,7 @@ function analyserCours(m: string[]): RouteCours | null {
   if (a === 'fonds') return { ...base, vue: 'fonds' };
   if (a === 'lire') return b ? { ...base, vue: 'lecteur', fichier: b, page: entier(c, 1) } : { ...base, vue: 'matiere' };
   const n = Number(a);
-  if (!Number.isInteger(n) || n < 1 || n >= 1000) return { ...base, vue: 'matiere' };
+  if (!numeroValide(n)) return { ...base, vue: 'matiere' };
   if (b === 'lire' && c) return { ...base, vue: 'lecteur', chapitre: n, fichier: c, page: entier(d, 1) };
   return { ...base, vue: 'chapitre', chapitre: n };
 }

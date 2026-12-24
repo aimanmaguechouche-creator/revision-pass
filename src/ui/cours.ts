@@ -1,9 +1,10 @@
 // Rubrique « Mes cours et le Drive » (suite de l'étape 2) : bouton « Actualiser », dossiers de matières, import de l'année
 // précédente, fiches rangées, fichiers en attente (à confirmer, signalés, Gemini), fichiers disparus, place de l'archive.
 // Tout texte venu du Drive ou de Gemini s'affiche comme du texte (textContent), jamais comme du HTML.
-import { construireChapitres, nombreDeFichiers, nouvellePasLue, sommaire, type FichierSuivi } from '../domain/chapitres';
+import { toutesLesFiches, nombreDeFichiers, nouvellePasLue, sommaire, type FichierSuivi } from '../domain/chapitres';
 import { dossiersDe, matiere, MATIERES, situer, type IdMatiere } from '../domain/matieres';
-import { importDe, matiereDuDossier } from '../domain/rangement';
+import { etatAncienne, importDe, matiereDuDossier } from '../domain/rangement';
+import { lireNumero } from '../domain/versions';
 import { lireListe, surChangementFichiers } from '../services/fichiers';
 import { accepterDisparus, etatCours, modifierFichier, modifierReglagesMatieres, placeArchive, surChangementCours, verifierMaintenant } from '../services/cours';
 import { getReglagesGoogle, jetonActuel } from '../services/google';
@@ -108,18 +109,19 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
       })))));
 
     // 4. Fiches rangées : un chapitre = un document, avec ses parties
-    const chapitres = construireChapitres(c.fichiersSuivis);
+    const chapitres = toutesLesFiches(c.fichiersSuivis, c.choixVersions); // les deux versions d'un même cours
     const parId = new Map(c.fichiersSuivis.map((f) => [f.id, f]));
     // Les fiches qui ont un « À vérifier » d'abord ; les autres dans une partie repliée.
     const ligneChapitre = (ch: (typeof chapitres)[number]): HTMLElement => {
       const doc = parId.get(ch.document.fichier);
       return h('li', { 'data-chapitre': ch.cle },
-        h('strong', {}, `${nomMatiere(ch.matiere)} · Fiche ${ch.numero} — ${ch.titre}`),
+        h('strong', {}, `${nomMatiere(ch.matiere)} · Fiche ${lireNumero(ch.numero).fiche} — ${ch.titre}`),
         h('span', { class: 'detail' }, ` ${ch.document.edition} · ${nombreDeFichiers(ch) > 1 ? `${nombreDeFichiers(ch)} fichiers (un par partie, pages comptées dans chacun)` : `${ch.document.pages} pages`}${doc?.lecture ? ` · ${LECTURE[doc.lecture]}` : ''}${ch.incomplete ? ' · incomplète' : ''}`),
         ch.parties.length ? h('div', { class: 'detail', 'data-sommaire': '' }, sommaire(ch)) : null,
         ...ch.remplaces.map((id) => h('div', { class: 'detail', 'data-remplace': '' }, `Remplacé par une version plus récente : ${parId.get(id)?.nom ?? id}`)),
         ...ch.aVerifier.map((a) => h('div', { class: 'detail alerte-texte' }, `À vérifier : ${a}`)));
     };
+    const dossierAncien = etatAncienne(suivis, c.fichiersSuivis, r).map((t) => h('p', { class: 'detail', 'data-annee-ancienne': '' }, t));
     const aVoir = chapitres.filter((ch) => ch.aVerifier.length);
     const sansSouci = chapitres.filter((ch) => !ch.aVerifier.length);
     let autres: HTMLElement | null = null;
@@ -129,7 +131,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
         h('ul', { class: 'liste-simple' }, ...sansSouci.map(ligneChapitre)));
       autres.addEventListener('toggle', () => { autresOuvertes = (autres as HTMLDetailsElement).open; });
     }
-    zone.append(ligneReglage('fiches-rangees', chapitres.length ? h('div', {},
+    zone.append(ligneReglage('fiches-rangees', chapitres.length || dossierAncien.length ? h('div', {}, ...dossierAncien,
       aVoir.length ? h('ul', { class: 'liste-simple', 'data-a-verifier': '' }, ...aVoir.map(ligneChapitre)) : h('p', { class: 'vide' }, 'Aucune fiche à vérifier.'),
       autres) : h('span', { class: 'vide' }, 'Aucune fiche rangée pour l\'instant.')));
 

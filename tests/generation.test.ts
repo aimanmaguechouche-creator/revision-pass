@@ -42,13 +42,13 @@ function monde(o: Options = {}) {
   const e = { t: 1_000_000, ids: 0, relecture: o.relecture ?? true, journal: [] as unknown[], coupe: null as null | number, ecritures: 0, prets: true, modeles: true, enLigne: true, drive: null as Error | null, ouvertures: 0 };
   const appels: { genre: 'cartes' | 'ciblee' | 'relecture' | 'page'; texte: string; dem: Demande<unknown> }[] = [];
   const m = {
-    e, f, c, store, appels, corbeille, autres,
+    e, f, c, store, appels, corbeille, autres, decalages,
     repondre: null as null | ((genre: string, texte: string, n: number) => Reponse | undefined | Promise<Reponse | undefined>),
     generer: null as null | DepsGeneration['generer'],
     oublierPauses: null as null | (() => Promise<void>),
     cartes: () => [...store.cartes.values()],
     g: () => store.generations.get(c.cle)!,
-    neuf: (x: { revisee?: (id: string) => boolean; commencee?: DepsGeneration['commencee']; espion?: (ops: Op[]) => void } = {}) => new Generateur({ ...deps, ...(x.revisee ? { revisee: x.revisee } : {}), ...(x.commencee ? { commencee: x.commencee } : {}), ecrire: async (ops) => { x.espion?.(ops); await deps.ecrire(ops); } }),
+    neuf: (x: { dort?: DepsGeneration['dort']; revisee?: (id: string) => boolean; commencee?: DepsGeneration['commencee']; espion?: (ops: Op[]) => void } = {}) => new Generateur({ ...deps, ...(x.dort ? { dort: x.dort } : {}), ...(x.revisee ? { revisee: x.revisee } : {}), ...(x.commencee ? { commencee: x.commencee } : {}), ecrire: async (ops) => { x.espion?.(ops); await deps.ecrire(ops); } }),
   };
   // Réponse par défaut : une carte par notion étoilée du texte (ou demandée), et tout est « bonne » à la relecture.
   const defaut = (genre: string, texte: string): unknown => {
@@ -1493,5 +1493,91 @@ describe('génération des flashcards', () => {
     expect(m.appels[1]!.texte).toContain('notion lue sur image ⟦N1 ✪✪⟧');
     expect(m.appels[1]!.texte).not.toContain('passage barré');
     expect(m.cartes()).toHaveLength(1);
+  });
+});
+
+describe('biostatistique : choisir la version du cours', () => {
+  const DEUX = [{ version: '2025-2026', numero: 1 }, { version: '2024-2025', numero: 202401 }];
+  // `dort` : ce chapitre est la version que je n'ai pas choisie.
+  function versions(o: Options = {}) {
+    const m = monde({ matiere: 'biostat', ...o });
+    const v = { dort: false };
+    m.c.choix = { versions: DEUX, choisie: '2025-2026', absente: null, proposee: null, nouveaux: [] };
+    return { m, v, g: m.neuf({ dort: () => v.dort }) };
+  }
+  it('sans version choisie : ni « Générer » ni « Refaire » ne part, aucun appel, rien d\'écrit', async () => {
+    const { m, g } = versions();
+    m.c.choix!.choisie = null;
+    await expect(g.demander('biostat', 1)).rejects.toThrow(/version du cours/);
+    await expect(g.refaire('biostat', 1)).rejects.toThrow(/version du cours/);
+    expect([m.appels.length, m.e.ecritures, m.store.generations.size]).toEqual([0, 0, 0]);
+    m.c.choix!.choisie = '2025-2026';
+    await finir(g, m);
+    expect(m.cartes().filter((c) => c.etat === 'active').length).toBeGreaterThan(0);
+  });
+  it('version en sommeil : rien ne part, même « Réessayer » ; de retour, elle reprend où elle en était', async () => {
+    const { m, v, g } = versions({ parties: [3, 3] });
+    // Je change de version pendant que Gemini écrit la partie 1 : la réponse déjà payée est gardée, plus rien n'est envoyé ensuite.
+    m.repondre = async (genre) => { if (genre === 'cartes') v.dort = true; return undefined; };
+    await finir(g, m);
+    expect(genres(m)).toEqual(['cartes']);
+    expect(m.cartes().map((c) => c.partie)).toEqual(m.cartes().map(() => 1));
+    expect(m.cartes().length).toBeGreaterThan(0);
+    expect(m.g().travail).toMatchObject({ erreur: null, etape: 'ciblee', lots: [{ partie: 1 }, { partie: 2 }] }); // la partie 1 est écrite, elle n'est pas encore close
+    const ecritures = m.e.ecritures;
+    await g.reprendre();
+    await g.reessayer('biostat:1');
+    await attendre(g);
+    expect([m.appels.length, m.e.ecritures]).toEqual([1, ecritures]);
+    m.repondre = null;
+    v.dort = false;
+    await g.reprendre();
+    await attendre(g);
+    expect(genres(m)).toEqual(['cartes', 'cartes', 'relecture']); // la partie 1 n'est pas réécrite
+    expect(m.g().travail).toBeNull();
+    expect(new Set(m.cartes().filter((c) => c.etat === 'active').map((c) => c.partie))).toEqual(new Set([1, 2]));
+  });
+  it('changement pendant la lecture des pages : arrêt avant la page suivante, sans erreur notée', async () => {
+    const { m, v, g } = versions({ profil: 'methode', pages: 4 });
+    m.repondre = async (genre) => { if (genre === 'page' && m.appels.length === 2) v.dort = true; return undefined; };
+    await finir(g, m);
+    expect(genres(m)).toEqual(['page', 'page']);
+    expect(m.g().travail).toMatchObject({ erreur: null });
+    expect(m.e.journal).toEqual([]);
+    v.dort = false;
+    await g.reprendre();
+    await attendre(g);
+    expect(genres(m).filter((x) => x === 'page')).toHaveLength(4); // les deux premières ne sont pas relues
+    expect(m.g().travail).toBeNull();
+  });
+  it('une génération d\'un autre chapitre passe quand même', async () => {
+    const { m, v, g } = versions();
+    v.dort = true;
+    await expect(g.demander('biostat', 1)).rejects.toThrow(/version du cours/);
+    expect(m.appels).toHaveLength(0);
+    const autre = monde();
+    const g2 = autre.neuf({ dort: (x) => x === 'biostat' });
+    await finir(g2, autre);
+    expect(autre.g().travail).toBeNull();
+    expect(autre.appels.length).toBeGreaterThan(0);
+  });
+  it('2026-2027 acceptée ou refusée pendant une génération (même chapitre) : la suite est écrite d\'après la fiche choisie, sans boucler', async () => {
+    const { m, g } = versions({ parties: [3, 3] });
+    const actuelle = structuredClone(m.c.parties[1]!);
+    m.autres.push({ ...m.autres[0]!, id: 'f9', drive: 'f9', md5: 'm9' });
+    m.decalages.set('f9', 3);
+    m.repondre = async (genre) => { if (genre === 'cartes' && m.appels.length === 1) m.c.parties[1] = { ...actuelle, fichier: 'f9', document: 'f9' }; return undefined; };
+    await finir(g, m);
+    expect(m.g().travail).toBeNull();
+    expect(new Set(m.cartes().map((c) => `${c.partie}:${c.source.fichier}`))).toEqual(new Set(['1:f1', '2:f9']));
+  });
+  it('Gemini reçoit le numéro de la fiche, jamais celui de l\'année', async () => {
+    const { m, g } = versions();
+    Object.assign(m.c, { numero: 202401, cle: 'biostat:202401' });
+    await g.demander('biostat', 202401);
+    await attendre(g);
+    expect(m.appels.map((a) => a.texte + a.dem.consigne).join()).not.toMatch(/202401/); // `contexte` ne sert qu'au journal
+    expect(m.appels[0]!.texte).toMatch(/hapitre 1 /);
+    expect(m.cartes().every((c) => c.chapitre === 202401)).toBe(true);
   });
 });

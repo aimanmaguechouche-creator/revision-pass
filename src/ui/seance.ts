@@ -1,14 +1,15 @@
 // Séance de flashcards (étape 10) : la carte qui se retourne, les 4 niveaux avec le prochain retour, annuler, modifier, supprimer, le bilan.
 // Aucune donnée ici : tout passe par `revision` (services/revision.ts), qui a déjà écrit la réponse quand l'écran avance.
 import { pageDeLaSource, NOMS_PAQUETS, type Carte } from '../domain/flashcards';
-import { construireChapitres } from '../domain/chapitres';
+import { toutesLesFiches } from '../domain/chapitres';
+import { lireNumero } from '../domain/versions';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { COURTS_MAITRISE, joursAvantRetour, MAITRISES, NOMS_MAITRISE, texteRetour, type Maitrise } from '../domain/revision';
 import { ancreCours, ancreSeance, type RouteSeance } from '../domain/routes';
 import { ECLAIR_MS, memeCible, nbTours, type Cible, type Place, type Seance } from '../domain/seance';
 import { ErreurBase } from '../services/base';
 import { brouillons } from '../services/brouillons';
-import { etatCours, surChangementCours } from '../services/cours';
+import { dort, etatCours, surChangementCours } from '../services/cours';
 import { base, sauvegarde } from '../services/donnees';
 import { type EnCours } from '../services/revision';
 import { etatFlashcards, generationDe, restaurerCarte, revision, supprimerCarte, surChangementFlashcards, validerCarte } from '../services/flashcards';
@@ -121,13 +122,18 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   const horsSeance = (f: () => Promise<void>) => async (ms: number): Promise<void> => { await f(); cumul += ms; };
 
   // ---- la carte ------------------------------------------------------------------------------------------------------------------
-  const titreChapitre = (m: IdMatiere, n: number): string => construireChapitres(etatCours().fichiersSuivis).find((x) => x.matiere === m && x.numero === n)?.titre ?? `Chapitre ${n}`;
+  const titreChapitre = (m: IdMatiere, n: number): string => {
+    const { fiche, annee } = lireNumero(n);
+    return `${toutesLesFiches(etatCours().fichiersSuivis, etatCours().choixVersions).find((x) => x.matiere === m && x.numero === n)?.titre ?? `Chapitre ${fiche}`}${annee ? ` (${annee})` : ''}`;
+  };
+  // La version de ce cours que je n'ai pas choisie : ni carte ni bilan ici, et sa séance reste ouverte pour plus tard.
+  const dormante = (): boolean => route.g === 'chapitre' && dort(route.m, route.c);
   // Quitter ou terminer ramène là d'où la séance a été lancée : la page du chapitre ou l'onglet Flashcards.
   const versChapitre = route.g === 'chapitre' && !route.onglet ? `#/cours/${route.m}/${route.c}` : null;
   const lienRetour = (): HTMLElement => h('a', { class: 'retour', href: versChapitre ?? '#/flashcards', 'data-quitter': '' }, icone('ChevronLeft', 18), versChapitre ? 'Page du chapitre' : 'Flashcards');
   const lienFin = (classe: string): HTMLElement => h('a', { class: classe, href: versChapitre ?? '#/flashcards', 'data-fini': '' }, versChapitre ? 'Page du chapitre' : 'Retour aux flashcards');
   const sousTitre = (s: Cible): string => `Flashcards · ${matiere(s.m)!.court}${s.g === 'matiere' ? ' · cartes à revoir aujourd\'hui' : s.g === 'eclair' ? ' · 20 minutes au plus' : ''}`;
-  const titre = (s: Cible): string => (s.g === 'eclair' ? 'J éclair' : s.g === 'matiere' ? 'Paquet par matière' : `${s.c}. ${titreChapitre(s.m, s.c!)}${s.p !== null ? `, partie ${s.p}` : ''}`);
+  const titre = (s: Cible): string => (s.g === 'eclair' ? 'J éclair' : s.g === 'matiere' ? 'Paquet par matière' : `${lireNumero(s.c!).fiche}. ${titreChapitre(s.m, s.c!)}${s.p !== null ? `, partie ${s.p}` : ''}`);
   const entete = (s: Cible | null, ...droite: (Node | null)[]): HTMLElement => h('header', { class: 'entete entete-seance' },
     h('div', { class: 'entete-titre' }, lienRetour(), s ? h('p', { class: 'detail' }, sousTitre(s)) : null, h('h1', {}, s ? titre(s) : 'J éclair')),
     h('div', { class: 'seance-droite' }, ...droite));
@@ -249,6 +255,10 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
       h('div', { class: 'actions' }, lienFin('bouton accent'),
         nouvelle && s.g !== 'eclair' ? bouton(`Nouvelle séance (${pluriel(nouvelle, 'carte')})`, () => agir(() => { vue = null; return lancerSeance(route); }, () => { retournee = montree = null; message = null; }), '', { 'data-nouvelle-seance': '' }) : null)));
   }
+  function vueSommeil(): void {
+    ecran.append(entete(cible()), h('p', { class: 'vide', 'data-en-sommeil': '' }, 'Cette séance est en sommeil : tu as choisi l\'autre version de ce cours. Rien n\'est effacé, elle reprendra à la même carte si tu reviens à cette version, sur la page du chapitre.'),
+      h('div', { class: 'actions' }, lienFin('bouton')));
+  }
   function vueDepart(): void {
     const c = cible();
     ecran.append(entete(c));
@@ -268,13 +278,15 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   }
   function cle(): string {
     if (!etatFlashcards().charge) return 'chargement';
+    if (dormante()) return 'sommeil';
     const s = trouver();
     const c = courant(s);
     return JSON.stringify([s, c?.x.reste, c?.x.revoir, c?.x.jour, c?.carte && [c.carte, revision.historique(c.carte.id), titreChapitre(c.carte.matiere, c.carte.chapitre)], revision.annulable()?.carte, revision.regles(), retournee, enEdition, message, erreur, s ? 0 : cible(), base.lectureSeule]);
   }
   function maj(): void {
     if (gele || !vivant) return;
-    const s = etatFlashcards().charge ? trouver() : null;
+    const sommeil = etatFlashcards().charge && dormante();
+    const s = etatFlashcards().charge && !sommeil ? trouver() : null;
     const c = courant(s);
     const carte = c?.carte ?? null;
     // Plus aucune carte dans la séance (la dernière vient d'être supprimée, ou refaite) : elle se termine. Tant que « Remettre la carte » est
@@ -295,6 +307,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     if (c) { vue = s!.id; debloquer ??= bloquerMiseAJour('séance'); } else { debloquer?.(); debloquer = null; }
     sauvegarde.seance(!!c); // fin de séance : l'envoi part tout de suite
     if (!etatFlashcards().charge) ecran.append(h('p', { class: 'vide' }, 'Chargement…'));
+    else if (sommeil) vueSommeil();
     else if (c) { if (carte) vueCarte(c.x, carte); else vueFinTour(c.x); }
     else if (s) vueFin(s);
     else vueDepart();
@@ -311,7 +324,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
       document.removeEventListener('visibilitychange', surVisibilite);
       debloquer?.();
       const s = vue ? revision.seance(vue) : undefined;
-      if (s && s.fin === null && !quitteVersCours && (!s.faits || !courant(s))) void revision.terminer(s.id).catch((e) => consigner('séance de flashcards', e)); // ouverte sans répondre : aucune trace ; plus aucune carte : terminée
+      if (s && s.fin === null && !quitteVersCours && !revision.enSommeil(s) && (!s.faits || !courant(s))) void revision.terminer(s.id).catch((e) => consigner('séance de flashcards', e)); // ouverte sans répondre : aucune trace ; plus aucune carte : terminée
       sauvegarde.seance(false);
     },
   };

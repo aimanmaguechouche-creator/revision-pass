@@ -5,7 +5,7 @@ import { NOUVELLE_PAS_LUE, nouvellePasLue, type FichierSuivi, type VersionAncien
 import { identifier, indicesDuNom, lireCouverture, sansLegende, type Couverture, type Identification } from '../domain/fiches';
 import type { FichierDrive } from '../domain/google';
 import { analyserPages, compterMots, lecture, type PageBrute } from '../domain/pages';
-import { classer, type ReglagesMatieres } from '../domain/rangement';
+import { classer, type Classement, type ReglagesMatieres } from '../domain/rangement';
 import { comparerListes, messageDisparus, messageIllisibles, tropDeDisparus, type DossierIllisible, type Ecart, type FichierListe } from '../domain/verification';
 import type { Op } from './base';
 import { ErreurGoogle } from './drive';
@@ -66,6 +66,7 @@ export class Rangement {
   // Un fichier que Google ne donne pas alors qu'il répond pour le reste est laissé de côté, repris à la fin, puis en dernier à la vérification
   // suivante : il ne bloque jamais les autres (audit du 22/12/2026, n° 12). `laisses` : les noms de ceux qui restent, pour l'écran.
   laisses: string[] = [];
+  private suivis: string[] = []; // noms complets des dossiers suivis, à la dernière lecture de la liste
   private enPanne = new Set<string>();
   private enCours: Promise<Resultat> | null = null;
   constructor(private d: DepsRangement, private surProgres: () => void = () => undefined) {}
@@ -148,7 +149,10 @@ export class Rangement {
     const illisibles = lu.illisibles ?? [];
     if (illisibles.length) this.d.alerter('dossier-inaccessible', messageIllisibles(illisibles));
     else this.d.retirerAlerte('dossier-inaccessible');
-    const compare = await this.enFile(() => this.comparer(lu.fichiers, new Set(Object.keys(lu.noms)), illisibles));
+    const nomRacine = (id: string): string => lu.noms[id] ?? '';
+    this.suivis = Object.values(lu.noms);
+    const estAncienne = (f: FichierListe): boolean => this.classer(f, nomRacine(f.racine)).annee === 'ancienne';
+    const compare = await this.enFile(() => this.comparer(lu.fichiers, new Set(Object.keys(lu.noms)), illisibles, estAncienne));
     if (!compare) return 'fait';
     const { stockes, ecart, nouveauxDisparus } = compare;
     if (nouveauxDisparus.length) {
@@ -157,18 +161,22 @@ export class Rangement {
     }
 
     // À lire : nouveaux fichiers, nouvelles versions, et ceux restés en attente ou à revoir (réglages changés depuis).
-    const nomRacine = (id: string): string => lu.noms[id] ?? '';
     const vus = new Map(lu.fichiers.map((f) => [f.id, f]));
     const parDrive = new Map(stockes.map((s) => [s.drive, s]));
     // Doublons : même contenu (même empreinte md5 et même taille) sous deux noms ou deux identifiants. Un seul est lu et rangé ;
     // les autres sont enregistrés comme doublons (rien n'est supprimé). Le fichier gardé reste le même d'une vérification à l'autre.
     const doublons = new Map<string, FichierDrive>();
+    // Le même PDF en biostatistique 2024-2025 et dans une autre année n'est pas un doublon : chaque version du cours garde le sien.
     const parContenu = new Map<string, FichierDrive[]>();
-    for (const f of lu.fichiers) if (f.md5) parContenu.set(`${f.md5}:${f.taille ?? ''}`, [...(parContenu.get(`${f.md5}:${f.taille ?? ''}`) ?? []), f]);
+    for (const f of lu.fichiers) {
+      if (!f.md5) continue;
+      const k = `${f.md5}:${f.taille ?? ''}${estAncienne(versListe(f)) ? ':ancienne' : ''}`;
+      parContenu.set(k, [...(parContenu.get(k) ?? []), f]);
+    }
     for (const groupe of parContenu.values()) {
       if (groupe.length < 2) continue;
       const rang = (f: FichierDrive): number => {
-        if (!classer(f, nomRacine(f.racine), this.d.reglages()).aLire) return 2; // jamais garder l'exemplaire d'un dossier ignoré
+        if (!this.classer(f, nomRacine(f.racine)).aLire) return 2; // jamais garder l'exemplaire d'un dossier ignoré
         const s = parDrive.get(f.id);
         return s && !s.raison?.startsWith('doublon') && s.statut !== 'autre' ? 0 : 1;
       };
@@ -188,7 +196,7 @@ export class Rangement {
       const ancien = parDrive.get(id) ?? null;
       const raison = `doublon de « ${principal.nom} » (même contenu) : seul l'autre est lu`;
       if (ancien && ancien.statut === 'autre' && ancien.raison === raison && ancien.regles === REGLES && ancien.nom === f.nom) continue;
-      const cls = classer(f, nomRacine(f.racine), this.d.reglages());
+      const cls = this.classer(f, nomRacine(f.racine));
       await this.poser({ ...this.base(f, ancien), genre: cls.genre, matiere: cls.matiere, annee: cls.annee, statut: 'autre', raison }, f, ancien);
     }
     // Copies d'archive qui ont échoué (hors ligne, pas encore de dossier de sauvegardes) : refaites, sans relire la fiche.
@@ -241,10 +249,13 @@ export class Rangement {
     return rates.length ? 'passagere' : 'fait';
   }
 
+  private classer(f: { nom: string; chemin: string; mime: string }, nomRacine: string): Classement {
+    return classer(f, nomRacine, this.d.reglages(), this.suivis);
+  }
   // Compare la liste du Drive à celle du site, et enregistre les disparitions, les retours et les déplacements. `null` : rien n'est modifié.
-  private async comparer(fichiers: FichierDrive[], suivis: Set<string>, illisibles: DossierIllisible[]): Promise<{ stockes: FichierSuivi[]; ecart: Ecart; nouveauxDisparus: FichierSuivi[] } | null> {
+  private async comparer(fichiers: FichierDrive[], suivis: Set<string>, illisibles: DossierIllisible[], estAncienne: (f: FichierListe) => boolean): Promise<{ stockes: FichierSuivi[]; ecart: Ecart; nouveauxDisparus: FichierSuivi[] } | null> {
     const stockes = await this.d.lireTout();
-    const ecart = comparerListes(stockes, fichiers.map(versListe), suivis, illisibles);
+    const ecart = comparerListes(stockes, fichiers.map(versListe), suivis, illisibles, estAncienne);
     const inattendus = ecart.disparus.filter((id) => !this.acceptes.has(id));
     if (tropDeDisparus({ ...ecart, disparus: inattendus })) {
       this.disparusEnMasse = ecart.disparus;
@@ -316,7 +327,7 @@ export class Rangement {
 
   // Un fichier : classé, lu si besoin, identifié, archivé, puis écrit en un bloc.
   private async traiter(f: FichierDrive, ancien: FichierSuivi | null, nomRacine: string): Promise<ResultatFichier | 'change'> {
-    const cls = classer(f, nomRacine, this.d.reglages());
+    const cls = this.classer(f, nomRacine);
     const nouvelleVersion = !!ancien && !memeContenu(ancien, f);
     const r = this.base(f, ancien);
     Object.assign(r, { genre: cls.genre, matiere: cls.matiere, annee: cls.annee });

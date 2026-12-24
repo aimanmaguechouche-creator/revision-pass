@@ -15,6 +15,7 @@ export interface DepsRevision {
   ecrire: (ops: Op[]) => Promise<void>;
   cartes: () => ReadonlyMap<string, Carte>;
   visible: (c: Carte) => boolean;
+  dort?: (m: IdMatiere, chapitre: number) => boolean; // version du cours que je n'ai pas choisie (domain/versions.ts)
   paquets: (m: IdMatiere, c: number) => Paquet[];
   intervalles: () => Intervalles;
   vacances: () => Plage[];
@@ -80,6 +81,7 @@ export class Revision {
     const revoir = aRefaire(seance, { visible: this.d.visible }, this.d.cartes());
     return { seance, reste, revoir, place: place(seance, reste, revoir), jour: jourDeSeance(seance, this.d.horloge()) };
   }
+  enSommeil(s: Seance): boolean { return s.g === 'chapitre' && s.c !== null && (this.d.dort?.(s.m, s.c) ?? false); }
   private perimee(x: EnCours): boolean { return (!x.reste.length && !x.revoir.length) || (x.seance.g !== 'chapitre' && x.jour !== x.seance.jour); }
   chapitre = (m: IdMatiere, c: number, p: number | null = null): Carte[] => duChapitre(this.etat(), m, c, p);
   matiere = (m: IdMatiere, jour = this.aujourdhui()): PaquetMatiere => paquetMatiere(this.etat(), m, jour);
@@ -139,7 +141,7 @@ export class Revision {
       const apres: (() => void)[] = [];
       // La même séance encore ouverte, et celles qu'on ne peut plus reprendre, se ferment. Un J éclair d'un autre soir n'est pas « terminé ».
       for (const x of this.seances.values()) {
-        if (x.fin !== null) continue;
+        if (x.fin !== null || this.enSommeil(x)) continue; // gardée ouverte : elle se reprendra si je reviens à cette version
         const vue = this.voir(x.id)!;
         if (memeCible(x, cible) || this.perimee(vue)) apres.push(this.cloturer(vue.seance, ops, x.g === 'eclair'));
       }
@@ -181,7 +183,7 @@ export class Revision {
   // La dernière réponse peut être annulée tant que sa carte existe, même après la fin de la séance ou une réouverture de l'app.
   annulable(): Derniere | null {
     const c = this.derniere && this.d.cartes().get(this.derniere.carte);
-    return c && c.etat === 'active' && this.seances.has(this.derniere!.seance) ? this.derniere : null;
+    return c && c.etat === 'active' && !this.d.dort?.(c.matiere, c.chapitre) && this.seances.has(this.derniere!.seance) ? this.derniere : null;
   }
   // Remet ensemble le niveau, la date (tous deux dans l'historique) et la place dans la séance. Le temps passé, lui, reste compté.
   annuler(ms = 0): Promise<Seance | null> {

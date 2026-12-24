@@ -1,12 +1,14 @@
 // Branchement de l'étape 4 sur le reste du site : réglages des matières et de Gemini (dans la base), clés Gemini (magasin
 // « secrets », jamais sauvegardé), client Gemini, vérification du Drive et rangement, archive des cours, tâches du soir.
-import type { FichierSuivi } from '../domain/chapitres';
+import { construireChapitres, type Chapitre, type FichierSuivi } from '../domain/chapitres';
 import { CONSIGNE_COUVERTURE, SCHEMA_COUVERTURE } from '../domain/consignes';
 import { couvertureDepuisGemini, identifier, indicesDuNom, lireCouverture, type Couverture, type Identification } from '../domain/fiches';
 import { analyserPages, lecture, type InfoPage } from '../domain/pages';
 import { seuilReserve, type UsageGemini } from '../domain/gemini';
 import { avecPlafondTest, completer, lireReglagesGemini, nomModele, preselectionner, reglagesGeminiParDefaut, type ModeleDispo, type ReglagesGemini } from '../domain/modeles';
 import { reglagesMatieresParDefaut, type ReglagesMatieres } from '../domain/rangement';
+import type { IdMatiere } from '../domain/matieres';
+import { avecChoix, choixPour, enSommeil, lireChoix, type ChoixVersion } from '../domain/versions';
 import { apresTache, delaiAvantSoir, tachesAFaire } from '../domain/soir';
 import type { Proprietes } from '../domain/sauvegarde';
 import type { Op } from './base';
@@ -29,6 +31,7 @@ let usage: UsageGemini | null = null;
 let cles: { normale: string | null; secours: string | null } = { normale: null, secours: null };
 let modelesDispo: ModeleDispo[] = [];
 let fichiersSuivis: FichierSuivi[] = [];
+let choixVersions: ChoixVersion[] = []; // version choisie, cours par cours (biostatistique ; domain/versions.ts)
 let derniereVerification: number | null = null;
 let charge = false; // tant que c'est faux, les réglages ci-dessus ne sont PAS les vrais : rien ne doit les montrer ni les enregistrer
 let erreurCharge = false;
@@ -37,7 +40,7 @@ let noteModeles = ''; // ce que le site a fait tout seul pour retrouver les mod�
 const ecouteurs = new Set<() => void>();
 const notifier = (): void => ecouteurs.forEach((f) => f());
 export const surChangementCours = (f: () => void): (() => void) => { ecouteurs.add(f); return () => ecouteurs.delete(f); };
-export const etatCours = () => ({ reglagesGemini, reglagesMatieres, usage, aCle: !!cles.normale, aSecours: !!cles.secours, modelesDispo, fichiersSuivis, derniereVerification, charge, erreurCharge, noteModeles, progres: rangement.progres, disparusEnMasse: rangement.disparusEnMasse.length, laisses: rangement.laisses, fileGemini: gemini.enAttente });
+export const etatCours = () => ({ reglagesGemini, reglagesMatieres, usage, aCle: !!cles.normale, aSecours: !!cles.secours, modelesDispo, fichiersSuivis, choixVersions, derniereVerification, charge, erreurCharge, noteModeles, progres: rangement.progres, disparusEnMasse: rangement.disparusEnMasse.length, laisses: rangement.laisses, fileGemini: gemini.enAttente });
 
 const valeur = async (id: string): Promise<unknown> => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur;
 const lireMatieres = (v: unknown): ReglagesMatieres => { const m = v as Partial<ReglagesMatieres> | undefined; return { associations: m?.associations ?? {}, imports: m?.imports ?? {} }; };
@@ -46,6 +49,7 @@ const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
     reglagesGemini = lireReglagesGemini(await valeur('gemini'));
     modelesPerdus = !reglagesGemini.classement.length;
     reglagesMatieres = lireMatieres(await valeur('matieres'));
+    choixVersions = lireChoix(await valeur('versions-cours'));
     usage = ((await valeur('usage-gemini')) as UsageGemini | undefined) ?? null;
     cles = await lireCles();
     fichiersSuivis = (await base.lireTout('fichiers-drive')) as unknown as FichierSuivi[];
@@ -92,6 +96,21 @@ export const modifierReglagesGemini = (f: (r: ReglagesGemini) => void): Promise<
   });
 export const modifierReglagesMatieres = (f: (r: ReglagesMatieres) => void): Promise<boolean> =>
   reglagesBase.changer('matieres', lireMatieres, f, (n) => { reglagesMatieres = n; notifier(); });
+// ---- chapitres et version du cours ---------------------------------------------------------------------------------------
+let construits: { f: FichierSuivi[]; x: ChoixVersion[]; l: Chapitre[] } | null = null;
+// Les chapitres tels que je les vois, avec mes choix de version. Recalculés seulement si les fiches ou les choix ont changé.
+export function chapitres(): Chapitre[] {
+  if (construits?.f !== fichiersSuivis || construits.x !== choixVersions) construits = { f: fichiersSuivis, x: choixVersions, l: construireChapitres(fichiersSuivis, choixVersions) };
+  return construits.l;
+}
+export const dort = (m: IdMatiere, chapitre: number): boolean => enSommeil(choixVersions, m, chapitre);
+// Seul mon choix est écrit : aucune carte, aucun niveau, aucune date ne bouge.
+export const choisirVersion = (c: Chapitre, version: string): Promise<boolean> =>
+  reglagesBase.changer('versions-cours', lireChoix, (l) => {
+    const n = choixPour(l, c, version);
+    if (!n) throw new Error('cette version n\'est plus dans le site.');
+    return avecChoix(l, n);
+  }, (n) => { choixVersions = n; notifier(); });
 // Clé Gemini (et clé de secours) : dans ce navigateur seulement (magasin « secrets », jamais sauvegardé ni exporté).
 export const enregistrerCle = (genre: 'normale' | 'secours', cle: string | null): Promise<void> => reglagesBase.enFile(async () => {
   const n = { ...(await lireCles()), [genre]: cle?.trim() || null };

@@ -15,7 +15,7 @@ const MIN = 60_000, H = 60 * MIN, JOUR = 24 * H;
 
 async function monde(cartes: Carte[] = [1, 2, 3, 4, 5].map((n) => carteDe(`c${n}`))) {
   const idb = new IDBFactory();
-  const e = { t: T, ids: 0, vacances: [] as Plage[], intervalles: intervallesParDefaut(), eclair: true, detail: 3, panne: null as null | ((ops: Op[]) => Promise<void> | void), lectureSeule: false };
+  const e = { t: T, ids: 0, vacances: [] as Plage[], intervalles: intervallesParDefaut(), eclair: true, detail: 3, dort: [] as number[], panne: null as null | ((ops: Op[]) => Promise<void> | void), lectureSeule: false };
   const m = {
     e, idb, base: new BaseLocale('b', idb), cartes: new Map(cartes.map((c) => [c.id, c])), r: null as unknown as Revision,
     // Carte supprimée ou restaurée comme dans le site : la base d'abord, puis la mémoire.
@@ -34,7 +34,7 @@ async function monde(cartes: Carte[] = [1, 2, 3, 4, 5].map((n) => carteDe(`c${n}
   let cible = CHAPITRE;
   const neuf = (): Revision => {
     const deps: DepsRevision = {
-      lire: (x) => m.base.lireTout(x), ecrire: async (ops) => { await e.panne?.(ops); await m.base.ecrire(ops); }, cartes: () => m.cartes, visible: (c) => c.etat === 'active' && c.detail <= e.detail,
+      lire: (x) => m.base.lireTout(x), ecrire: async (ops) => { await e.panne?.(ops); await m.base.ecrire(ops); }, cartes: () => m.cartes, visible: (c) => c.etat === 'active' && c.detail <= e.detail && !e.dort.includes(c.chapitre), dort: (_m, n) => e.dort.includes(n),
       paquets: () => ['formules', 'cours'], intervalles: () => e.intervalles, vacances: () => e.vacances, eclair: () => e.eclair, peutEcrire: () => !e.lectureSeule, horloge: () => e.t, nouvelId: () => `s${++e.ids}`, notifier: () => undefined,
     };
     return new Revision(deps);
@@ -600,5 +600,50 @@ describe('J éclair', () => {
     m.e.eclair = false;
     expect(m.r.eclair()).toEqual({ etat: 'desactive' });
     expect(await m.commencer(eclair('biostat'))).toBeNull();
+  });
+});
+
+describe('biostatistique : version du cours en sommeil', () => {
+  const [ACTU, ANC] = [3, 202403];
+  const cible = (c: number): Cible => ({ g: 'chapitre', m: 'biostat', c, p: null });
+  const cartes = [ACTU, ANC].flatMap((chapitre) => [1, 2, 3].map((n) => carteDe(`${chapitre}-${n}`, { matiere: 'biostat', chapitre })));
+  it('invisible, ni due ni dans le J éclair, jamais effacée ; de retour : mêmes niveaux, mêmes dates, même séance à reprendre', async () => {
+    const m = await monde(cartes);
+    await m.commencer(cible(ACTU));
+    await m.repondre(4);
+    await m.repondre(1);
+    const [avant, seance] = [await m.lignes(), m.courante()];
+    m.e.dort = [ACTU];
+    expect(m.r.chapitre('biostat', ACTU)).toEqual([]);
+    expect(m.r.enCours(cible(ACTU))).toBeNull();
+    expect(m.r.aReprendre()).toEqual([]);
+    expect(m.r.annulable()).toBeNull();
+    m.e.t += 30 * JOUR; // les cartes de l'autre version seraient dues depuis longtemps
+    expect(m.r.contenu({ g: 'matiere', m: 'biostat', c: null, p: null })).toEqual([]);
+    expect(m.r.eclair()).toMatchObject({ etat: 'vide' });
+    expect(await m.lignes()).toEqual(avant);
+    // Une séance sur la version choisie ne ferme pas celle qui dort.
+    await m.commencer(cible(ANC));
+    await m.repondre(3);
+    m.e.dort = [ANC];
+    expect(m.r.enCours(cible(ACTU))?.seance).toEqual(seance);
+    expect(m.r.enCours(cible(ACTU))?.reste).toEqual([`${ACTU}-3`]);
+    expect([1, 2, 3].map((n) => m.r.historique(`${ACTU}-${n}`))).toEqual([1, 2, 3].map((n) => (avant.niveaux.find((x) => x.id === `${ACTU}-${n}`)?.h ?? [])));
+    expect(m.r.contenu({ g: 'matiere', m: 'biostat', c: null, p: null }).map((c) => c.chapitre)).toEqual([ACTU, ACTU, ACTU]);
+    await m.rouvrir();
+    expect(m.r.enCours(cible(ACTU))?.seance).toEqual(seance);
+  });
+  it('changement de version au milieu d\'une séance : la réponse suivante est refusée, rien n\'est écrit ; retour : même carte', async () => {
+    const m = await monde(cartes);
+    await m.commencer(cible(ACTU));
+    await m.repondre(4);
+    const [s, avant] = [m.courante(), await m.lignes()];
+    m.e.dort = [ACTU];
+    expect(await m.r.repondre(s.id, `${ACTU}-2`, 4, 10)).toBeNull();
+    expect(await m.r.annuler()).toBeNull();
+    expect(await m.lignes()).toEqual(avant);
+    m.e.dort = [];
+    expect(m.carte()).toBe(`${ACTU}-2`);
+    expect(m.r.annulable()?.carte).toBe(`${ACTU}-1`);
   });
 });

@@ -2,7 +2,7 @@
 import { sansAccents } from './reglages';
 import { normaliser } from './pages';
 import type { Annee } from './matieres';
-import { ANNEE_COURANTE, ANNEE_PRECEDENTE, devinerMatiere, type IdMatiere } from './matieres';
+import { devinerMatiere, EDITIONS, type IdMatiere } from './matieres';
 
 export type Genre = 'fiche' | 'fond' | 'annale' | 'qcm' | 'ebc' | 'seance' | 'video' | 'autre';
 export interface Partie { n: number | null; total: number | null; fin: boolean }
@@ -78,7 +78,7 @@ const BRUIT: RegExp[] = [
   /(?:20\d\d)\s*[-–/]\s*(?:20\d\d)/g,
   /\((?:f|\d+)\)/gi,
 ];
-const sansBruit = (x: string): string => BRUIT.reduce((t, r) => t.replace(r, ' '), sansExposants(x)).replace(/\s+/g, ' ').trim();
+export const sansBruit = (x: string): string => BRUIT.reduce((t, r) => t.replace(r, ' '), sansExposants(x)).replace(/\s+/g, ' ').trim();
 const PAS_UN_TITRE = /supm[ée]dical|t[ée]l\s*:|fiche\s+de\s+cours|notion\s+tomb|^[µμ]/i;
 // Légende de la première page (« Tombé une fois au concours », « Tombé deux fois au concours », précédée de carrés vides) :
 // jamais dans un titre. Les carrés sortent selon la police : formes géométriques, cases à cocher, zone privée, caractère de remplacement.
@@ -177,7 +177,7 @@ export interface ResultatIdentification { identification: Identification | null;
 // illisible, partie différente du nom, édition différente de l'année du dossier, autre matière que le dossier, numéro ou année introuvable.
 export function identifier(nom: IndicesNom, couv: Couverture | null, annee: Annee | null, matiereDossier: IdMatiere | null = null): ResultatIdentification {
   const doutes: string[] = [];
-  const editionDossier = annee === 'courante' ? ANNEE_COURANTE : annee === 'precedente' ? ANNEE_PRECEDENTE : null;
+  const editionDossier = annee && EDITIONS[annee];
   if (!couv || !couv.reconnue) doutes.push('première page non reconnue : seul le nom du fichier a servi');
   const numero = couv?.numero ?? nom.numero;
   const titre = couv?.titre ?? nom.titre;

@@ -87,7 +87,7 @@ import { ErreurGemini } from '../src/services/gemini';
 import { lirePages } from '../src/services/pdf';
 import { REGLES, Rangement, type DepsRangement } from '../src/services/rangement';
 import { creerPdf } from './aides/pdf';
-import { couverture, fichier } from './aides/fiches';
+import { couverture, fichier, tapee } from './aides/fiches';
 
 const polices = new URL('../node_modules/pdfjs-dist/standard_fonts/', import.meta.url).pathname;
 const CHEMIN_BCA = `${COUR} / Biologie cellulaire approfondie / Cours`;
@@ -802,5 +802,57 @@ describe('un fichier en panne', () => {
     m.sondeEnPanne = null;
     await r.verifier();
     expect(m.archives).toEqual(['b', 'c', 'd', 'e', 'f']);
+  });
+});
+
+describe('biostatistique 2024-2025 (dossier suivi à part)', () => {
+  const PREC = 'PREPA AVANT 2026-2027 / PREPA 2025-2026 / Supmed / S2 / Biostatistiques / Cours';
+  const ANC = 'Drive PASS 2026/2027 / PREPA AVANT 2026-2027 / PREPA 2024-2025 / Supmed / S2 / Biostatistiques';
+  const pages = (edition: string, titre = 'Lois fictives', nb = 3) => [couverture({ numero: 3, titre, edition }), ...Array.from({ length: nb }, (_, i) => tapee(i + 1, `${edition}${titre}${i}`))];
+  function monde(noms: Record<string, string> = { R: 'Drive PASS 2026/2027', A: ANC }) {
+    const t = mondeDrive();
+    t.d.lister = async () => ({ fichiers: [...t.m.fichiers.values()].map((x) => x.f), noms });
+    t.m.ajouter('p3', 'FC actu 3 - Lois fictives.pdf', pages('2025-2026'), { chemin: PREC });
+    t.m.ajouter('a3', 'FC actu 3 - Lois fictives (1).pdf', pages('2024-2025', 'Loi fictive', 5), { chemin: 'Cours' });
+    t.m.fichiers.get('a3')!.f.racine = 'A';
+    return t;
+  }
+  it('les deux fiches sont lues et rangées chacune dans son année ; un seul chapitre, avec le choix', async () => {
+    const { m, r } = monde();
+    expect(await r.verifier()).toBe('fait');
+    expect(m.store.get('a3')).toMatchObject({ statut: 'range', matiere: 'biostat', annee: 'ancienne', identification: { numero: 3, edition: '2024-2025' } });
+    expect(m.store.get('p3')).toMatchObject({ statut: 'range', annee: 'precedente' });
+    expect(construireChapitres([...m.store.values()])).toMatchObject([{ numero: 3, version: '2025-2026', choix: { versions: [{ version: '2025-2026' }, { version: '2024-2025' }] } }]);
+  });
+  it('le même PDF dans les deux années : les deux sont gardés, aucun n\'est « doublon » ; dans une même année, si', async () => {
+    const { m, r } = monde();
+    const { octets } = m.fichiers.get('p3')!;
+    m.fichiers.set('a3', { octets, f: { ...m.fichiers.get('a3')!.f, md5: 'md5-p3', taille: octets.length } });
+    m.ajouter('p3b', 'FC actu 3 - Lois fictives (2).pdf', pages('2025-2026'), { chemin: PREC, md5: 'md5-p3' });
+    await r.verifier();
+    // La première page dit 2025-2026 dans le dossier 2024-2025 : ma confirmation est demandée, rien n'est rangé de travers.
+    expect(m.store.get('a3')).toMatchObject({ statut: 'a-confirmer', annee: 'ancienne' });
+    expect(m.store.get('p3')).toMatchObject({ statut: 'range' });
+    expect(m.store.get('p3b')).toMatchObject({ statut: 'autre', raison: expect.stringMatching(/^doublon/) });
+  });
+  it('dossier ajouté après coup, déjà vu par un dossier plus large : les fiches ignorées sont lues à la vérification suivante', async () => {
+    const noms: Record<string, string> = { R: 'Drive PASS 2026/2027' };
+    const { m, r } = monde(noms);
+    Object.assign(m.fichiers.get('a3')!.f, { racine: 'R', chemin: `${ANC.split(' / ').slice(1).join(' / ')} / Cours` });
+    await r.verifier();
+    expect(m.store.get('a3')).toMatchObject({ statut: 'autre', matiere: null, raison: 'année 2024-2025 non utilisée' });
+    expect(m.telecharges).toEqual(['p3']);
+    noms.A = ANC;
+    await r.verifier();
+    expect(m.store.get('a3')).toMatchObject({ statut: 'range', matiere: 'biostat', annee: 'ancienne' });
+  });
+  it('un dossier 2024-2025 entier, ou d\'une autre matière : rien n\'est téléchargé', async () => {
+    for (const racine of [ANC.replace(' / Biostatistiques', ''), ANC.replace('Biostatistiques', 'Biologie cellulaire approfondie')]) {
+      const { m, r } = monde({ R: 'Drive PASS 2026/2027', A: racine });
+      m.fichiers.get('a3')!.f.chemin = racine.endsWith('S2') ? 'Biostatistiques / Cours' : 'Cours';
+      await r.verifier();
+      expect(m.telecharges).toEqual(['p3']);
+      expect(m.store.get('a3')).toMatchObject({ statut: 'autre', matiere: null, raison: 'année 2024-2025 non utilisée' });
+    }
   });
 });

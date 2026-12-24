@@ -15,6 +15,7 @@ import {
 import { jourQuota, prochaineRemiseAZero, type Niveau } from '../domain/gemini';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { lireLegende, pageDepuisLecture, preparerPages, type Legende, type NotionEtoilee, type PageElements, type PagePreparee } from '../domain/texteFiche';
+import { lireNumero } from '../domain/versions';
 import type { Op } from './base';
 import { enBase64, ErreurGemini, type Demande, type Reponse } from './gemini';
 
@@ -28,6 +29,7 @@ export interface DepsGeneration {
   generations: () => Generation[];
   ecrire: (ops: Op[]) => Promise<void>;
   profil: (m: IdMatiere, n: number) => Profil;
+  dort?: (m: IdMatiere, chapitre: number) => boolean; // version du cours que je n'ai pas choisie (domain/versions.ts) : rien n'est envoyé, tout est gardé
   revisee?: (idCarte: string) => boolean; // carte qui a déjà un niveau de maîtrise (étape 10)
   commencee?: (m: IdMatiere, chapitre: number, partie: number) => boolean; // partie dont une carte a déjà été révisée
   relecture: () => boolean; // fonction facultative (section 13.1)
@@ -40,6 +42,8 @@ export interface DepsGeneration {
   journal: (contexte: string, e: unknown) => void;
   notifier: () => void;
 }
+class Endormi extends Error {} // j'ai changé de version pendant la génération : arrêt sans erreur, elle reprendra si je reviens
+const CHOISIR = 'Choisis d\'abord la version du cours, en haut de la page du chapitre.';
 const ESSAIS_CIBLES = 2;
 // Reprises automatiques après des arrêts de suite sans avancer : tout de suite, puis de plus en plus tard. Ensuite, ou après 6 appels ratés :
 // un seul appel par heure (décision du 23/12/2026), tant qu'un modèle a plus que sa réserve ; sinon, attente de la remise à zéro.
@@ -86,6 +90,7 @@ export class Generateur {
   async demander(m: IdMatiere, n: number, partie: number | null = null): Promise<void> {
     const c = this.d.chapitre(m, n);
     if (!c) return;
+    this.versionChoisie(c);
     const g = this.lire(c.cle) ?? generationVide(m, n);
     const deja = g.travail?.lots ?? [];
     const pris = new Set(deja.flatMap((l) => l.pages.map((p) => `${l.fichier}:${p}`)));
@@ -96,6 +101,13 @@ export class Generateur {
       : { lots, total: lots.length, etape: 'cartes', essais: 0, appels: { 1: 0, 2: 0, 3: 0 }, cartes: 0, pages: 0, parties: [], debut: this.d.horloge(), erreur: null };
     await this.d.ecrire([{ store: 'generations', put: ligne({ ...(g.travail ? g : sansRates(g)), travail: t }) }]);
     this.relancer(c.cle);
+  }
+  // Plusieurs versions du cours : jamais d'appel avant que j'aie choisi, ni pour celle qui est en sommeil.
+  private versionChoisie(c: Chapitre): void {
+    if ((c.choix && !c.choix.choisie) || this.dort(c)) throw new Error(CHOISIR);
+  }
+  private dort(x: { matiere: IdMatiere; numero?: number; chapitre?: number }): boolean {
+    return this.d.dort?.(x.matiere, (x.numero ?? x.chapitre)!) ?? false;
   }
   private relancer(id: string, oublierPauses = false): void {
     this.manuels.set(id, oublierPauses);
@@ -149,6 +161,7 @@ export class Generateur {
     const c = this.d.chapitre(m, n);
     const g = c && (this.lire(c.cle) ?? generationVide(m, n));
     if (!g || g.travail) return;
+    this.versionChoisie(c);
     const lots = this.lotsRefaire(c);
     if (!lots.length) return;
     const parties = new Set(lots.map((l) => l.partie));
@@ -186,6 +199,7 @@ export class Generateur {
       for (;;) {
         const pret = (g: Generation): boolean => {
           const e = g.travail?.erreur;
+          if (this.dort(g)) return false;
           if (g.travail && this.manuels.has(g.id)) return true;
           return !!g.travail && !passes.has(g.id) && (!e || (estPassagere(e.code) && (this.heureReprise(g) ?? 0) <= this.d.horloge()) || (sansModele(e) && this.d.modelesChoisis()) || (e.code === 'sans-principal' && !!this.d.principalChoisi?.()) || (e.code === 'attente' && (e.reprise ?? 0) <= this.d.horloge()));
         };
@@ -212,7 +226,8 @@ export class Generateur {
           await this.traiter(g.id);
           passes.delete(g.id); // fini : d'autres parties ont pu être demandées entre-temps
         } catch (e) {
-          await this.noterErreur(g.id, e);
+          if (e instanceof Endormi) passes.delete(g.id); // si je reviens à cette version tout de suite, elle repart
+          else await this.noterErreur(g.id, e);
         }
       }
     } finally {
@@ -288,11 +303,11 @@ export class Generateur {
     for (;;) {
       const g = this.lire(id);
       const t = g?.travail;
-      if (!g || !t) return;
+      if (!g || !t || this.dort(g)) return;
       if (t.erreur) { await this.maj(id, (x) => ({ ...x, erreur: null })); continue; }
       const lot = t.lots[0];
       // La fiche a été remplacée sur le Drive depuis la demande (ou depuis l'écriture, quand il ne reste que la relecture).
-      if (lot ? this.perime(lot) : (t.ecrits ?? []).some((l) => this.perime(l))) { await this.recalculer(id); continue; }
+      if (lot ? this.perime(lot) || t.lots.some((l) => this.horsVersion(g, l)) : (t.ecrits ?? []).some((l) => this.perime(l))) { await this.recalculer(id); continue; }
       if (!lot) {
         if (await this.etapeRelecture(id)) continue;
         return this.terminer(id);
@@ -313,6 +328,11 @@ export class Generateur {
   }
   private perime(l: Lot): boolean {
     return this.d.fichiers().find((x) => x.id === l.fichier)?.md5 !== l.md5;
+  }
+  // Même chapitre, mais ce morceau vient d'une fiche que je n'ai pas choisie (2025-2026 ou 2026-2027) : la suite est écrite d'après l'autre.
+  private horsVersion(g: Generation, l: Lot): boolean {
+    const c = this.d.chapitre(g.matiere, g.chapitre);
+    return !!c?.choix && !c.parties.some((p) => p.document === l.fichier);
   }
   // Les pages à traiter sont recalculées sur la nouvelle version de la fiche. Un morceau déjà écrit n'est pas réécrit : ses pages y sont
   // retrouvées par leur contenu, pour la relecture. Celles qui ont disparu laissent des cartes sans relecture (voir `terminer`).
@@ -342,6 +362,7 @@ export class Generateur {
   }
   private async appeler<T>(id: string, dem: Omit<Demande<T>, 'priorite' | 'surAppel' | 'surEchec' | 'surEtat' | 'contexte' | 'sansLeger' | 'principaux' | 'echecsPermis' | 'apresCoupure' | 'essaiEspace'>, quoi = ''): Promise<Reponse<T>> {
     this.envoyes = 0;
+    if (this.dort(this.lire(id)!)) throw new Endormi();
     const echecsPermis = this.plafond - this.rates(id);
     if (echecsPermis <= 0) throw new ErreurGemini('plafond', 'Gemini n\'a pas répondu.');
     const debut = this.d.horloge();
@@ -465,7 +486,7 @@ export class Generateur {
     const r = await this.appeler(id, {
       tache: 'flashcards', approfondie: true, consigne: consigneCartes(profil, cible ? null : p.pages.filter((x) => x.lignes.length).length), schema: schemaCartes(paquets),
       parties: [{ text: [
-        `Matière : ${matiere(g.matiere)!.nom}. Chapitre ${g.chapitre} : ${c?.titre ?? ''}.`,
+        `Matière : ${matiere(g.matiere)!.nom}. Chapitre ${lireNumero(g.chapitre).fiche} : ${c?.titre ?? ''}.`,
         this.texteDuCours([p]),
         `=== CARTES DÉJÀ CRÉÉES ===\n${existantes.length ? existantes.map((x, i) => `c${i + 1} : ${x.recto}`).join('\n') : 'aucune'}`,
         ...(cible ? [CONSIGNE_CIBLEE + cible.map((n) => `N${n} (« ${p.notions.get(n)!.texte} », page ${p.notions.get(n)!.page})`).join(' ; ')] : []),

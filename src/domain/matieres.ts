@@ -18,9 +18,11 @@ export const estMatiere = (id: unknown): id is IdMatiere => typeof id === 'strin
 
 // ---- dossiers du Drive ------------------------------------------------------------------------------------------
 export type Source = 'supmed' | 'cappec';
-export type Annee = 'courante' | 'precedente';
+export type Annee = 'courante' | 'precedente' | 'ancienne'; // ancienne : seulement le dossier de biostatistique 2024-2025 (domain/rangement.ts)
 export const ANNEE_COURANTE = '2026-2027';
 export const ANNEE_PRECEDENTE = '2025-2026';
+export const ANNEE_ANCIENNE = '2024-2025';
+export const EDITIONS: Record<Annee, string> = { courante: ANNEE_COURANTE, precedente: ANNEE_PRECEDENTE, ancienne: ANNEE_ANCIENNE };
 
 // Dossiers ignorés partout (section 6.1) : autres prépas, ressources, mineures, corrections, années non utilisées.
 const IGNORES = ['galien', 'ressources etudiants', 'mineures', 'correction s', 'correction l', 'annales corpo'];
@@ -67,6 +69,20 @@ export function situer(dossiers: string[]): PlaceDossier {
     p.reste = dossiers.slice(j + 1);
   }
   return p;
+}
+
+// Le même chemin quand il passe par « PREPA 2024-2025 » : `situer` l'ignore toujours ; celui-ci dit où il mène, pour la seule exception permise.
+// Tout ce qui est ignoré ailleurs (Galien, autres années…) l'est aussi. Sans « S2 » dans le chemin : le dossier nommé « Biostat… ».
+export function situerAncienne(dossiers: string[]): PlaceDossier | null {
+  const n = dossiers.map((d) => sansAccents(d).replace(/\s+/g, ' ').trim());
+  const estAncien = n.map((d) => { const a = ANNEE_DOSSIER.exec(d); return !!a && !/avant/.test(d) && `${a[1]}-${a[2]}` === ANNEE_ANCIENNE; });
+  const i = estAncien.indexOf(true);
+  if (i < 0 || n.some((d) => /^(s1|semestre 1)$/.test(d))) return null;
+  const p = situer(dossiers.map((d, k) => (estAncien[k] ? `PREPA ${ANNEE_PRECEDENTE}` : d)));
+  if (p.ignore) return null;
+  const k = n.findIndex((d, x) => x > i && /biostat/.test(d));
+  if (!n.includes('s2') && k > 0) Object.assign(p, { dossierMatiere: dossiers[k]!, cle: `${p.source ?? 'supmed'}:${n[k]}`, reste: dossiers.slice(k + 1) });
+  return { ...p, annee: 'ancienne' };
 }
 
 // Proposition d'association d'après le nom du dossier (je peux la changer dans les réglages). null : à ignorer ; undefined : inconnu.

@@ -1,7 +1,7 @@
 // Quels fichiers du Drive suivi sont lus à cette étape (sections 6.1 et 6.2) : les fiches « FC … » du dossier « Cours » de
 // chaque matière, et en anatomie les fonds de schéma où qu'ils soient. Le reste est enregistré sans être lu.
 import { indicesDuNom, type Genre } from './fiches';
-import { devinerMatiere, dossiersDe, importParDefaut, matiere as infoMatiere, situer, type Annee, type IdMatiere, type ImportPrecedente } from './matieres';
+import { ANNEE_ANCIENNE, devinerMatiere, dossiersDe, importParDefaut, matiere as infoMatiere, situer, situerAncienne, type Annee, type IdMatiere, type ImportPrecedente } from './matieres';
 import { sansAccents } from './reglages';
 
 export type Associations = Record<string, IdMatiere | null>; // clé du dossier de matière → matière, ou null : ignoré
@@ -23,8 +23,35 @@ export function matiereDuDossier(r: ReglagesMatieres, cle: string, nom: string):
   return devinerMatiere(nom);
 }
 
-export function classer(f: { nom: string; chemin: string; mime: string }, nomRacine: string, r: ReglagesMatieres): Classement {
-  const p = situer(dossiersDe(nomRacine, f.chemin));
+// Une seule ancienne année est lue (demande de l'utilisateur, 23/12/2026) : le dossier de biostatistique 2024-2025, et seulement si je le suis
+// lui-même. Un dossier plus large de 2024-2025 reste ignoré en entier. `nomSuivi` : nom complet d'un dossier suivi, ses parents compris.
+export function ancienneAcceptee(nomSuivi: string, r: ReglagesMatieres): boolean {
+  const p = situerAncienne(dossiersDe(nomSuivi, ''));
+  return !!p?.cle && !!p.dossierMatiere && p.source !== 'cappec' && matiereDuDossier(r, p.cle, p.dossierMatiere) === 'biostat';
+}
+
+// Une phrase par dossier 2024-2025 suivi, pour les réglages : ce qui en est lu, ou pourquoi il est ignoré.
+export function etatAncienne(suivis: { id: string; nom: string | null }[], fichiers: { racine: string; annee: Annee | null; statut: string; disparu: number | null }[], r: ReglagesMatieres): string[] {
+  const nb = (n: number, un: string, plusieurs: string): string => `${n} ${n > 1 ? plusieurs : un}`;
+  return suivis.flatMap(({ id, nom }) => {
+    if (!nom || !situer(dossiersDe(nom, '')).ignore?.includes(ANNEE_ANCIENNE)) return [];
+    if (!ancienneAcceptee(nom, r)) return [`« ${nom} » est ignoré : pour ${ANNEE_ANCIENNE}, seul le dossier de biostatistique est lu. Suis ce dossier-là, pas un dossier plus large.`];
+    const l = fichiers.filter((f) => f.disparu === null && (f.annee === 'ancienne' || f.racine === id));
+    const [rangees, autres] = [l.filter((f) => f.statut === 'range').length, l.filter((f) => f.statut === 'autre').length];
+    const attente = l.length - rangees - autres;
+    return [`Biostatistique ${ANNEE_ANCIENNE} : ${[rangees ? nb(rangees, 'fiche rangée', 'fiches rangées') : 'aucune fiche rangée pour l\'instant', attente ? `${nb(attente, 'fichier', 'fichiers')} à confirmer` : '',
+      autres ? `${nb(autres, 'fichier laissé', 'fichiers laissés')} de côté (seules les fiches « FC actu » du dossier « Cours » servent)` : ''].filter(Boolean).join(', ')}.`];
+  });
+}
+
+// `suivis` : noms complets de tous les dossiers suivis (un fichier peut être listé par un dossier plus large que je suis aussi).
+export function classer(f: { nom: string; chemin: string; mime: string }, nomRacine: string, r: ReglagesMatieres, suivis: string[] = [nomRacine]): Classement {
+  const dossiers = dossiersDe(nomRacine, f.chemin);
+  let p = situer(dossiers);
+  if (p.ignore) {
+    const complet = `${dossiers.join(' / ')} / `;
+    if (suivis.some((s) => complet.startsWith(`${s} / `) && ancienneAcceptee(s, r))) p = situerAncienne(dossiers) ?? p;
+  }
   const ind = indicesDuNom(f.nom);
   const c: Classement = { genre: ind.genre, matiere: null, annee: p.annee, aLire: false, raison: null, cleDossier: p.cle };
   if (p.ignore) return { ...c, raison: p.ignore };
@@ -33,6 +60,7 @@ export function classer(f: { nom: string; chemin: string; mime: string }, nomRac
   if (m === undefined) return { ...c, raison: `dossier « ${p.dossierMatiere} » pas encore associé à une matière (Réglages > Mes cours et le Drive)` };
   if (m === null) return { ...c, raison: `dossier « ${p.dossierMatiere} » ignoré` };
   c.matiere = m;
+  if (p.annee === 'ancienne' && (f.mime !== MIME_PDF || ind.genre !== 'fiche')) return { ...c, genre: ind.genre, raison: `année ${ANNEE_ANCIENNE} : seules les fiches de cours servent` };
   // Vidéo (section 6.7) : jamais lue ni téléchargée, seulement listée dans la page de sa matière (nom, date, lien Drive).
   if (f.mime.startsWith('video/')) return { ...c, genre: 'video', raison: RAISON_VIDEO };
   if (f.mime !== MIME_PDF) return { ...c, raison: 'pas un PDF' };
