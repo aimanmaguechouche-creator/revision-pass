@@ -71,6 +71,8 @@ function choixPartie(visibles: Carte[], route: (p: number) => RouteSeance): HTML
 }
 
 // ---- page chapitre : génération et curseur --------------------------------------------------------------------------------------
+// Cartes d'un cours supprimé du tableau de suivi (étape 12) : jamais effacées, dites en une phrase.
+const dormantes = (n: number): HTMLElement | null => (n ? h('p', { class: 'detail', 'data-cartes-dormantes': String(n) }, `${n > 1 ? `${n} cartes sont` : '1 carte est'} en sommeil : ${n > 1 ? 'leur' : 'son'} cours a été supprimé du tableau de suivi. ${n > 1 ? 'Elles reviennent' : 'Elle revient'} si tu le restaures (Réglages > Sauvegardes et données) ou si tu le rajoutes.`) : null);
 export function blocFlashcards(c: Chapitre): Bloc {
   const zone = h('section', { class: 'bloc-flashcards', 'data-flashcards-chapitre': '' });
   let avant = '';
@@ -191,7 +193,8 @@ export function blocFlashcards(c: Chapitre): Bloc {
   function dessiner(): void {
     const g = generationDe(c.matiere, c.numero);
     const cartes = cartesDe(c.matiere, c.numero);
-    const actives = cartes.filter((x) => x.etat === 'active');
+    const toutes = cartes.filter((x) => x.etat === 'active');
+    const actives = toutes.filter((x) => !tableau.endormie(x));
     const { reglages } = etatFlashcards();
     const detail = detailAffiche(reglages, c.matiere, c.numero);
     const fichiers = etatCours().fichiersSuivis;
@@ -209,7 +212,8 @@ export function blocFlashcards(c: Chapitre): Bloc {
         h('div', { class: 'actions' },
           visibles ? boutonSeance({ g: 'chapitre', m: c.matiere, c: c.numero, p: null }, 'Réviser les flashcards', 'la séance', 'accent grand', { 'data-reviser': '' }) : null));
       contenu.push(choixPartie(actives.filter((x) => estVisible(x, detail)), (p) => ({ g: 'chapitre', m: c.matiere, c: c.numero, p })));
-    } else if (!g?.travail) contenu.push(h('p', { class: 'detail' }, 'Pas encore de flashcards pour ce chapitre.'));
+    } else if (!g?.travail && !toutes.length) contenu.push(h('p', { class: 'detail' }, 'Pas encore de flashcards pour ce chapitre.'));
+    contenu.push(dormantes(toutes.length - actives.length));
 
     if (question && !g?.travail) contenu.push(quelleVersion());
     else if (g?.travail && c.choix && !fichePrincipale(c)) contenu.push(quelleVersion(true));
@@ -266,7 +270,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
   const cleAffichage = (): string => {
     const e = etatFlashcards();
     const g = generationDe(c.matiere, c.numero);
-    return JSON.stringify([e.charge, e.enCours, e.detail, e.relais, e.surcharge, e.reglages, g?.travail, g?.manquantes, g?.bilans.length, g?.faites.length, cartesDe(c.matiere, c.numero).map((x) => x.etat + x.detail + x.etoiles), etatCours().aCle, etatCours().charge, modelesPourCartes(etatCours().reglagesGemini), modelesPourCartes(etatCours().reglagesGemini, true).length, etatCours().modelesDispo.length, pretAGenerer(), base.lectureSeule, placesSeances()]);
+    return JSON.stringify([e.charge, e.enCours, e.detail, e.relais, e.surcharge, e.reglages, g?.travail, g?.manquantes, g?.bilans.length, g?.faites.length, cartesDe(c.matiere, c.numero).map((x) => x.etat + x.detail + x.etoiles), etatCours().aCle, etatCours().charge, modelesPourCartes(etatCours().reglagesGemini), modelesPourCartes(etatCours().reglagesGemini, true).length, etatCours().modelesDispo.length, pretAGenerer(), base.lectureSeule, placesSeances(), tableau.version]);
   };
   const placesSeances = (): unknown => [null, ...new Set(cartesDe(c.matiere, c.numero).map((x) => x.partie))].map((p) => revision.enCours({ g: 'chapitre', m: c.matiere, c: c.numero, p })?.place);
   avant = cleAffichage();
@@ -300,7 +304,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
   };
   const titreDe = (chapitres: Chapitre[], m: IdMatiere, n: number): string => nomDuChapitre(chapitres, m, n);
   // Les cartes d'une version du cours que je n'ai pas choisie n'apparaissent nulle part ici.
-  const eveillees = (cartes: Carte[]): Carte[] => cartes.filter((c) => c.etat === 'active' && !dort(c.matiere, c.chapitre));
+  const eveillees = (cartes: Carte[]): Carte[] => cartes.filter((c) => c.etat === 'active' && !dort(c.matiere, c.chapitre) && !tableau.endormie(c));
 
   // Chapitres qui ont des cartes, rangés par matière, dans l'ordre des numéros de fiche que je vois.
   const rang = (m: IdMatiere, n: number): number => { const c = trouverChapitre(lesDeuxVersions(), m, n); return c ? rangDe(c) : rangNumero(n); };
@@ -437,8 +441,12 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
       return;
     }
     const detail = detailAffiche(reglages, m, n);
-    const actives = cartesDe(m, n).filter((x) => x.etat === 'active');
-    for (const [id, b] of Object.entries(brouillons())) if (b.matiere === m && b.chapitre === n && !actives.some((x) => x.id === id)) ecran.append(vueOrpheline(id, b));
+    const toutes = cartesDe(m, n).filter((x) => x.etat === 'active');
+    const actives = toutes.filter((x) => !tableau.endormie(x));
+    const note = dormantes(toutes.length - actives.length);
+    if (note) ecran.append(note);
+    for (const [id, b] of Object.entries(brouillons())) if (b.matiere === m && b.chapitre === n && !toutes.some((x) => x.id === id)) ecran.append(vueOrpheline(id, b));
+    if (!actives.length && note) return;
     if (!actives.length) {
       ecran.append(h('p', { class: 'vide', 'data-aucune-carte': '' }, generationDe(m, n)?.travail ? 'Les cartes de ce chapitre sont en préparation : elles apparaissent ici après leur relecture.' : 'Aucune flashcard pour ce chapitre. Ouvre la page du chapitre et touche « Générer les flashcards ».'));
       return;
@@ -462,7 +470,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
     const e = etatFlashcards();
     const fichiers = etatCours().fichiersSuivis;
     const ou = filtre && { ...filtre, chapitre: chapitreMontre(filtre.matiere, filtre.chapitre) }; // réuni à un autre depuis (« C'est le même cours »)
-    const k = JSON.stringify([e.charge, e.reglages, ou ? cartesDe(ou.matiere, ou.chapitre) : e.cartes.map((c) => [c.id, c.etat, c.signe]), revision.version, revision.aujourdhui(), e.vacances, e.intervalles, e.jEclair, base.lectureSeule, message, etatCours().modelesDispo.length, etatCours().choixVersions, etatCours().liens, fichiers.map((f) => [f.id, f.md5, f.identification?.titre]), ou ? !!generationDe(ou.matiere, ou.chapitre)?.travail : 0]);
+    const k = JSON.stringify([e.charge, e.reglages, ou ? cartesDe(ou.matiere, ou.chapitre) : e.cartes.map((c) => [c.id, c.etat, c.signe]), revision.version, revision.aujourdhui(), e.vacances, e.intervalles, e.jEclair, base.lectureSeule, message, etatCours().modelesDispo.length, etatCours().choixVersions, etatCours().liens, fichiers.map((f) => [f.id, f.md5, f.identification?.titre]), ou ? !!generationDe(ou.matiere, ou.chapitre)?.travail : 0, tableau.version]);
     if (k === avant) return;
     avant = k;
     vider(ecran);

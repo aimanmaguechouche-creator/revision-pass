@@ -135,7 +135,7 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
       corps.push(bloc.element);
     }
   } else if (id === 'planning') {
-    for (const bloc of [blocHoraires(), blocPause(), blocVacances()]) {
+    for (const bloc of [blocVacances(), blocHoraires(), blocPause()]) {
       nettoyagesBlocs.push(bloc.nettoyer);
       corps.push(bloc.element);
     }

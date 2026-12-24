@@ -159,6 +159,18 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await page.getByLabel('Dernier jour de la nouvelle période').fill('2027-02-28');
   await changer(() => page.getByRole('button', { name: 'Ajouter une période' }).click());
   await expect(page.locator('[data-periode]')).toHaveCount(2);
+  // Tableau de suivi (étape 12) : heures de révision, rattrapage, pause.
+  await page.locator('[data-nuage]').click(); // referme le panneau de la sauvegarde, qui cache le bas de la page
+  await changer(() => page.getByLabel('Lundi, fin, à partir du 2026-12-14').fill('20:15'));
+  await page.getByLabel('Lundi, fin, à partir du 2026-12-14').fill('12:00');
+  await expect(page.locator('[data-horaires="2026-12-14"] .alerte-texte').first()).toContainText('13:00 à 20:15 gardé');
+  await page.getByLabel('Lundi, fin, à partir du 2026-12-14').blur();
+  await page.getByLabel('Date de début des nouvelles heures').fill('2027-03-01');
+  await changer(() => page.getByRole('button', { name: 'Ajouter ces heures' }).click());
+  await changer(() => page.getByLabel('Rattrapage par jour, en minutes').fill('150'));
+  await page.getByLabel('Début d\'une nouvelle pause').fill('2027-03-01');
+  await page.getByLabel('Fin d\'une nouvelle pause').fill('2027-03-07');
+  await changer(() => page.getByRole('button', { name: 'Ajouter une pause' }).click());
   await aller(page, '#/reglages/fonctions/flashcards');
   await changer(() => page.locator('[data-relecture]').click());
   await changer(() => page.locator('[data-j-eclair]').click());
@@ -189,11 +201,17 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await expect(p.locator('[data-periode]')).toHaveCount(2);
   await expect(p.locator('[data-periode="2026-12-17/2027-01-04"]')).toBeVisible();
   await expect(p.locator('[data-periode="2027-02-20/2027-02-28"]')).toBeVisible();
+  await expect(p.getByLabel('Lundi, fin, à partir du 2026-12-14')).toHaveValue('20:15');
+  await expect(p.locator('[data-horaires="2027-03-01"]')).toBeVisible();
+  await expect(p.getByLabel('Rattrapage par jour, en minutes')).toHaveValue('150');
+  await expect(p.locator('[data-pause="2027-03-01/2027-03-07"]')).toBeVisible();
   // « Valeurs par défaut » : les vacances de Noël reviennent.
   await p.getByRole('button', { name: 'Valeurs par défaut' }).click();
   await p.getByRole('button', { name: 'Confirmer', exact: true }).click();
   await expect(p.locator('[data-periode]')).toHaveCount(1);
   await expect(p.locator('[data-periode="2026-12-17/2027-01-03"]')).toBeVisible();
+  await expect(p.locator('[data-pause]')).toHaveCount(0);
+  await expect(p.getByLabel('Lundi, fin, à partir du 2026-12-14')).toHaveValue('21:00');
   // « Valeurs par défaut » remet vraiment la rubrique « Compte et Gemini », sans vider la liste des modèles ni toucher la clé.
   await aller(p, '#/reglages/compte');
   await p.getByRole('button', { name: 'Valeurs par défaut' }).click();

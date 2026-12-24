@@ -22,7 +22,7 @@ import { phrase } from './fiches';
 export async function site(o: { tableau?: boolean; ecriture?: () => Promise<void> | void; fichiers: FichierSuivi[]; graines?: Record<string, string[]>; idb?: IDBFactory; base?: BaseLocale }) {
   const idb = o.idb ?? new IDBFactory();
   const base = o.base ?? new BaseLocale('b', idb); // `base` : celle d'un appareil du monde de test, avec sa vraie sauvegarde
-  const e = { t: Date.parse('2027-01-12T18:00:00Z'), choix: [] as ChoixVersion[], liens: [] as Lien[], vacances: [] as Plage[], pause: [] as Plage[], limite: 180, n: 0 };
+  const e = { t: Date.parse('2027-01-12T18:00:00Z'), choix: [] as ChoixVersion[], liens: [] as Lien[], vacances: [] as Plage[], pause: [] as Plage[], limite: 180, n: 0, travaille: true };
   let cartes = new Map<string, Carte>();
   let generations = new Map<string, Generation>();
   let fichiers = o.fichiers;
@@ -86,7 +86,7 @@ export async function site(o: { tableau?: boolean; ecriture?: () => Promise<void
       return { resultat: v, modele: 'modele-1', niveau: 1 as const };
     },
     cartes: () => [...vues().cartes.values()], generations: () => [...vues().generations.values()], ecrire,
-    profil: () => 'cours', relecture: () => true, peutTravailler: () => true, modelesChoisis: () => true, horloge: () => e.t, nouvelId: () => crypto.randomUUID(),
+    profil: () => 'cours', relecture: () => true, peutTravailler: () => e.travaille, modelesChoisis: () => true, horloge: () => e.t, nouvelId: () => crypto.randomUUID(),
     pagesLignes: (ids) => (o.tableau ? tableau.pagesDesLignes(ids) : ids.flatMap((id) => pagesLignes.get(id) ?? [])), duJour: (ids) => (o.tableau ? tableau.duJour(ids) : ids.some((id) => urgentes.has(id))),
     revisee: (id) => revision.revisee(id), commencee: (m, n, p) => revision.commencee(m, n, p), journal: (_c, x) => { throw x; }, notifier: () => undefined,
   });
