@@ -256,7 +256,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
         nouvelle && s.g !== 'eclair' ? bouton(`Nouvelle séance (${pluriel(nouvelle, 'carte')})`, () => agir(() => { vue = null; return lancerSeance(route); }, () => { retournee = montree = null; message = null; }), '', { 'data-nouvelle-seance': '' }) : null)));
   }
   function vueSommeil(): void {
-    ecran.append(entete(cible()), h('p', { class: 'vide', 'data-en-sommeil': '' }, 'Cette séance est en sommeil : tu as choisi l\'autre version de ce cours. Rien n\'est effacé, elle reprendra à la même carte si tu reviens à cette version, sur la page du chapitre.'),
+    ecran.append(entete(cible()), h('p', { class: 'vide', 'data-en-sommeil': '' }, 'Cette séance est en sommeil : ta fiche principale est celle d\'une autre année. Rien n\'est effacé, elle reprendra à la même carte si tu reviens à cette fiche (Réglages > Mes cours et le Drive).'),
       h('div', { class: 'actions' }, lienFin('bouton')));
   }
   function vueDepart(): void {

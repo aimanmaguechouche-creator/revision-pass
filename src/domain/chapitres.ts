@@ -5,7 +5,7 @@ import type { Annee, IdMatiere } from './matieres';
 import { ANNEE_ANCIENNE, ANNEE_COURANTE, ANNEE_PRECEDENTE } from './matieres';
 import { ecartHabituel, partRetrouvee, type InfoPage } from './pages';
 import { lienDe, numeroReuni, type Lien } from './memeCours';
-import { aDesVersions, enSommeil, lireNumero, memesTitres, memeTitre, nomChapitre, numeroVersion, rangNumero, titreIdentique, titresProches, type ChoixVersion, type Occupation } from './versions';
+import { aDesVersions, avecChoix, choixPour, enSommeil, lireNumero, memesTitres, memeTitre, nomChapitre, numeroVersion, rangNumero, titreIdentique, titresProches, type ChoixVersion, type Occupation } from './versions';
 
 export type Statut = 'range' | 'a-confirmer' | 'attente-gemini' | 'signale' | 'a-lire' | 'autre';
 export interface VersionAncienne { md5: string | null; modifie: string; pages: InfoPage[] | null; archive: string | null; remplaceeLe: number }
@@ -75,6 +75,7 @@ export interface Chapitre {
 export interface ChoixDuCours {
   versions: { version: string; numero: number }[]; // la plus récente d'abord ; `numero` : le chapitre de ses cartes
   choisie: string | null; // null : pas encore choisie par moi
+  numeroChoisi: number | null; // le numéro de ses cartes, connu même quand sa fiche n'est plus dans le site
   absente: string | null; // choisie, mais sa fiche n'est plus dans le site
   proposee: string | null; // 2026-2027 est arrivée après mon choix
   nouveaux: string[]; // les fichiers de 2026-2027
@@ -386,7 +387,7 @@ function coursAVersions(m: IdMatiere, fichiers: FichierSuivi[], choix: ChoixVers
     const montrer = absente !== null || (versions.length > 1 && (!!b || !!c));
     const nouveaux = neufs.map((f) => f.id).sort();
     return { autre, actif: { ...actif, commun: a?.numero ?? actif.numero, ...(montrer ? { choix: {
-      versions, choisie: c?.version ?? null, absente, nouveaux, proposee: c && version !== ANNEE_COURANTE && nouveaux.some((id) => !c.refus.includes(id)) ? ANNEE_COURANTE : null,
+      versions, choisie: c?.version ?? null, numeroChoisi: c?.numero ?? null, absente, nouveaux, proposee: c && version !== ANNEE_COURANTE && nouveaux.some((id) => !c.refus.includes(id)) ? ANNEE_COURANTE : null,
     } } : {}) } };
   });
 }
@@ -428,17 +429,33 @@ function construire(fichiers: FichierSuivi[], choix: ChoixVersion[], occupes: Oc
   });
   return chapitres.sort((a, b) => a.matiere.localeCompare(b.matiere) || rangNumero(a.numero) - rangNumero(b.numero));
 }
-// Les chapitres tels que je les vois : pour un cours qui a plusieurs versions, celle que j'ai choisie (2025-2026 par défaut).
+// Les chapitres tels que je les vois : pour un cours qui a plusieurs versions, celle de ma fiche principale (la plus récente tant que rien n'est coché).
 // `occupes` : les numéros qui ont déjà des cartes (domain/versions.ts) ; `liens` : « C'est le même cours » (domain/memeCours.ts).
 export const construireChapitres = (fichiers: FichierSuivi[], choix: ChoixVersion[] = [], occupes: Occupation[] = [], liens: readonly Lien[] = []): Chapitre[] => construire(fichiers, choix, occupes, liens, false);
 // Les deux versions de chaque cours, pour « Fiches rangées ».
 export const toutesLesFiches = (fichiers: FichierSuivi[], choix: ChoixVersion[] = [], occupes: Occupation[] = [], liens: readonly Lien[] = []): Chapitre[] => construire(fichiers, choix, occupes, liens, true);
+// L'année de ma fiche principale ; null si je n'ai rien coché, ou si elle n'est plus dans le site.
+export const fichePrincipale = (c: Chapitre): string | null => (c.choix && !c.choix.absente ? c.choix.choisie : null);
+// Tant que je n'ai pas coché de fiche principale, je peux lire chaque année : le chapitre exactement comme si je l'avais choisie, mais rien n'est
+// choisi ni écrit. L'année d'une adresse : celle qui y est écrite, sinon celle du numéro (202403), sinon celle montrée par défaut.
+export function anneeRegardee(c: Chapitre, n: number, version?: string): string | undefined {
+  const x = c.choix;
+  if (!x || fichePrincipale(c)) return c.version;
+  return x.versions.find((v) => v.version === version)?.version ?? (n === c.numero ? c.version : x.versions.find((v) => v.numero === n)?.version ?? c.version);
+}
+export function regarder(fichiers: FichierSuivi[], choix: ChoixVersion[], occupes: Occupation[], liens: readonly Lien[], c: Chapitre, version: string | undefined): Chapitre {
+  if (!c.choix || fichePrincipale(c) || !version || version === c.version) return c;
+  const x = choixPour(choix, c, version);
+  const vu = x && construire(fichiers, avecChoix(choix, x), occupes, liens, false).find((y) => y.matiere === c.matiere && y.numero === x.numero);
+  return vu ? { ...vu, choix: c.choix } : c;
+}
 const aPourVersion = (c: Chapitre, m: IdMatiere, n: number): boolean => c.matiere === m && !!c.choix?.versions.some((v) => v.numero === n);
 // En sommeil : par mon choix, ou parce que mon choix vaut maintenant aussi pour ce numéro (deux chapitres réunis par un titre corrigé).
 export const endormi = (chapitres: Chapitre[], choix: readonly ChoixVersion[], m: IdMatiere, n: number): boolean =>
   enSommeil(choix, m, n) || (aDesVersions(m) && chapitres.some((c) => !!c.choix?.choisie && c.numero !== n && aPourVersion(c, m, n)));
-// Plusieurs versions et aucune choisie : aucun appel à Gemini avant ma réponse, même pour une génération commencée quand il n'y en avait qu'une.
-export const aChoisir = (chapitres: Chapitre[], m: IdMatiere, n: number): boolean => aDesVersions(m) && chapitres.some((c) => !!c.choix && !c.choix.choisie && aPourVersion(c, m, n));
+// Plusieurs années et pas de fiche principale (ou elle n'est plus dans le site) : aucun appel à Gemini avant ma réponse, même pour une génération
+// déjà commencée.
+export const aChoisir = (chapitres: Chapitre[], m: IdMatiere, n: number): boolean => aDesVersions(m) && chapitres.some((c) => !!c.choix && !fichePrincipale(c) && aPourVersion(c, m, n));
 // Le chapitre qui porte ce numéro, ou celui où il a été réuni par « C'est le même cours ».
 export const chapitreNumero = (chapitres: Chapitre[], m: IdMatiere, n: number): Chapitre | undefined =>
   chapitres.find((c) => c.matiere === m && c.numero === n) ?? chapitres.find((c) => c.matiere === m && c.memeCours?.numeros.includes(n));

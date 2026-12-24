@@ -1,5 +1,6 @@
 // Signe visible après chaque réglage modifié, le même partout : « Enregistré », seulement une fois la donnée dans la base.
 // Hors de la page des réglages elle-même : les rubriques se redessinent après un changement et l'effaceraient.
+import { ErreurChoix } from '../domain/versions';
 import { ErreurBase } from '../services/base';
 import { consigner } from '../services/journal';
 import { h } from './dom';
@@ -10,11 +11,25 @@ function montrer(texte: string, erreur: boolean): void {
   if (!signe) document.body.append(signe = h('div', { class: 'signe-enregistre', role: 'status', 'data-enregistre': '' }));
   signe.textContent = texte;
   signe.classList.toggle('erreur', erreur);
+  signe.classList.remove('annulable');
+  delete signe.dataset.messageAnnulable;
   signe.dataset.enregistre = erreur ? 'non' : 'oui';
   signe.style.setProperty('--haut-visible', `${Math.round(window.visualViewport?.offsetTop ?? 0)}px`); // en haut, pas en bas : le clavier de l'iPad le cacherait
   signe.hidden = false;
   if (minuteur) clearTimeout(minuteur);
   minuteur = setTimeout(() => { signe!.hidden = true; }, erreur ? 8000 : 2500);
+}
+// Un choix enregistré que je peux reprendre tout de suite : le même signe, avec « Annuler » pendant quelques secondes.
+const ANNULABLE_MS = 8000;
+export function messageAnnulable(texte: string, annuler: () => Promise<unknown>): void {
+  montrer(texte, false);
+  const b = h('button', { class: 'bouton petit', type: 'button' }, 'Annuler');
+  b.addEventListener('click', () => { signe!.hidden = true; void annuler(); });
+  signe!.append(b);
+  signe!.classList.add('annulable');
+  signe!.dataset.messageAnnulable = '';
+  clearTimeout(minuteur!);
+  minuteur = setTimeout(() => { signe!.hidden = true; }, ANNULABLE_MS);
 }
 // Renvoie true si c'est enregistré (l'erreur est montrée et consignée ici).
 export async function enregistrement(p: Promise<unknown>, source = 'réglages'): Promise<boolean> {
@@ -24,7 +39,7 @@ export async function enregistrement(p: Promise<unknown>, source = 'réglages'):
     return true;
   } catch (e) {
     consigner(source, e);
-    montrer(`Réglage non enregistré : ${e instanceof ErreurBase ? e.message : 'réessaie.'}`, true);
+    montrer(`Réglage non enregistré : ${e instanceof ErreurBase || e instanceof ErreurChoix ? e.message : 'réessaie.'}`, true);
     return false;
   }
 }

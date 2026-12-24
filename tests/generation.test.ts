@@ -1503,14 +1503,20 @@ describe('biostatistique : choisir la version du cours', () => {
   function versions(o: Options = {}) {
     const m = monde({ matiere: 'biostat', ...o });
     const v = { dort: false };
-    m.c.choix = { versions: DEUX, choisie: '2025-2026', absente: null, proposee: null, nouveaux: [] };
+    m.c.choix = { versions: DEUX, choisie: '2025-2026', numeroChoisi: 1, absente: null, proposee: null, nouveaux: [] };
     return { m, v, g: m.neuf({ dort: () => v.dort }) };
   }
+  it('fiche principale disparue du site : pas d\'appel non plus avant ma réponse', async () => {
+    const { m, g } = versions();
+    m.c.choix = { ...m.c.choix!, choisie: '2026-2027', absente: '2026-2027' };
+    await expect(g.demander('biostat', 1)).rejects.toThrow(/fiche principale/);
+    await expect(g.refaire('biostat', 1)).rejects.toThrow(/fiche principale/);
+  });
   it('sans version choisie : ni « Générer » ni « Refaire » ne part, aucun appel, rien d\'écrit', async () => {
     const { m, g } = versions();
     m.c.choix!.choisie = null;
-    await expect(g.demander('biostat', 1)).rejects.toThrow(/version du cours/);
-    await expect(g.refaire('biostat', 1)).rejects.toThrow(/version du cours/);
+    await expect(g.demander('biostat', 1)).rejects.toThrow(/fiche principale/);
+    await expect(g.refaire('biostat', 1)).rejects.toThrow(/fiche principale/);
     expect([m.appels.length, m.e.ecritures, m.store.generations.size]).toEqual([0, 0, 0]);
     m.c.choix!.choisie = '2025-2026';
     await finir(g, m);
@@ -1554,7 +1560,7 @@ describe('biostatistique : choisir la version du cours', () => {
   it('une génération d\'un autre chapitre passe quand même', async () => {
     const { m, v, g } = versions();
     v.dort = true;
-    await expect(g.demander('biostat', 1)).rejects.toThrow(/version du cours/);
+    await expect(g.demander('biostat', 1)).rejects.toThrow(/fiche principale/);
     expect(m.appels).toHaveLength(0);
     const autre = monde();
     const g2 = autre.neuf({ dort: (x) => x === 'biostat' });

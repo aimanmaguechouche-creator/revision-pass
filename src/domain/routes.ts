@@ -17,7 +17,8 @@ export type IdOnglet = (typeof ONGLETS)[number]['id'];
 // Onglet Cours (étape 5) : liste des matières, page d'une matière (ses chapitres, ses vidéos), ses fonds de schéma (anatomie),
 // page d'un chapitre, et le lecteur (un fichier, à une page). Tout est dans l'ancre : « précédent » et la réouverture de l'app marchent.
 export type VueCours = 'matiere' | 'fonds' | 'chapitre' | 'lecteur';
-export interface RouteCours { vue: VueCours; matiere: IdMatiere; chapitre: number | null; fichier: string | null; page: number }
+// `version` : l'année de la fiche que je regarde, tant que je n'ai pas coché de fiche principale (biostatistique). Elle n'est que dans l'adresse.
+export interface RouteCours { vue: VueCours; matiere: IdMatiere; chapitre: number | null; fichier: string | null; page: number; version?: string }
 // Raccourcis d'un chapitre vers les autres onglets, déjà filtrés sur lui (#/flashcards/biostat/3).
 export interface FiltreChapitre { matiere: IdMatiere; chapitre: number }
 
@@ -67,9 +68,10 @@ export function analyserAncre(ancre: string, rubriquesValides: readonly string[]
 }
 
 const entier = (x: string | undefined, defaut: number): number => { const n = Number(x); return x !== undefined && Number.isInteger(n) && n >= 1 && n < 100000 ? n : defaut; };
-// #/cours/<matière>[/fonds | /<numéro>[/lire/<fichier>/<page>] | /lire/<fichier>/<page>]
+// #/cours/<matière>[/fonds | /<numéro>[/<année>][/lire/<fichier>/<page>] | /lire/<fichier>/<page>]
 function analyserCours(m: string[]): RouteCours | null {
-  const [matiere, a, b, c, d] = m;
+  const version = /^20\d\d-20\d\d$/.exec(m[2] ?? '')?.[0];
+  const [matiere, a, b, c, d] = version ? [...m.slice(0, 2), ...m.slice(3)] : m;
   if (!matiere || !estMatiere(matiere)) return null;
   const base = { matiere, chapitre: null, fichier: null, page: 1 };
   if (a === undefined) return { ...base, vue: 'matiere' };
@@ -77,16 +79,18 @@ function analyserCours(m: string[]): RouteCours | null {
   if (a === 'lire') return b ? { ...base, vue: 'lecteur', fichier: b, page: entier(c, 1) } : { ...base, vue: 'matiere' };
   const n = Number(a);
   if (!numeroValide(n)) return { ...base, vue: 'matiere' };
-  if (b === 'lire' && c) return { ...base, vue: 'lecteur', chapitre: n, fichier: c, page: entier(d, 1) };
-  return { ...base, vue: 'chapitre', chapitre: n };
+  const annee = version ? { version } : {};
+  if (b === 'lire' && c) return { ...base, vue: 'lecteur', chapitre: n, fichier: c, page: entier(d, 1), ...annee };
+  return { ...base, vue: 'chapitre', chapitre: n, ...annee };
 }
 
 const enc = encodeURIComponent;
 export function ancreCours(r: RouteCours): string {
   const base = `#/cours/${r.matiere}`;
   if (r.vue === 'fonds') return `${base}/fonds`;
-  if (r.vue === 'lecteur') return `${base}${r.chapitre !== null ? `/${r.chapitre}` : ''}/lire/${enc(r.fichier ?? '')}${r.page > 1 ? `/${r.page}` : ''}`;
-  if (r.vue === 'chapitre' && r.chapitre !== null) return `${base}/${r.chapitre}`;
+  const chapitre = r.chapitre !== null ? `/${r.chapitre}${r.version ? `/${r.version}` : ''}` : '';
+  if (r.vue === 'lecteur') return `${base}${chapitre}/lire/${enc(r.fichier ?? '')}${r.page > 1 ? `/${r.page}` : ''}`;
+  if (r.vue === 'chapitre' && r.chapitre !== null) return `${base}${chapitre}`;
   return base;
 }
 export const ancreSeance = (r: RouteSeance): string => (r.g === 'eclair' ? '#/flashcards/eclair' : r.g === 'matiere' ? `#/flashcards/${r.m}/seance` : `#/flashcards/${r.m}/${r.c}/seance${r.p !== null ? `/${r.p}` : ''}${r.onglet ? '/onglet' : ''}`);

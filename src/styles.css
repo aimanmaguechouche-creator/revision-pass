@@ -149,6 +149,8 @@ button.nav-lien { border: 0; background: transparent; font: inherit; cursor: poi
 .nuage-nombre[hidden] { display: none; }
 .signe-enregistre { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + var(--haut-visible, 0px) + 34px); max-width: calc(100vw - 32px); z-index: 30; background: var(--bloc); color: var(--titre); border: 1px solid var(--accent); border-radius: 999px; padding: 8px 18px; font-size: 15px; box-shadow: 0 6px 20px #0008; pointer-events: none; }
 .signe-enregistre[hidden] { display: none; }
+.signe-enregistre.annulable { display: flex; align-items: center; gap: 12px; padding: 4px 6px 4px 18px; pointer-events: auto; }
+.signe-enregistre.annulable[hidden] { display: none; }
 .signe-enregistre.erreur { border-color: var(--erreur, #b3261e); border-radius: 14px; }
 .panneau-sauvegarde { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(66px + env(safe-area-inset-bottom)); width: min(440px, calc(100vw - 24px)); max-height: 70vh; overflow: auto; z-index: 20; background: var(--bloc); border: 1px solid var(--bordure); border-radius: 14px; padding: 14px 16px; box-shadow: 0 8px 30px #0008; }
 .panneau-sauvegarde[hidden] { display: none; }
@@ -251,8 +253,8 @@ a.lecteur-chapitre { display: inline-flex; align-items: center; gap: 8px; flex: 
 .bloc-version { margin: 14px 0 6px; padding: 12px 16px; background: var(--bloc); border: 1px solid var(--bordure); border-radius: 12px; }
 .bloc-version .actions { margin: 0 0 6px; align-items: center; }
 .bloc-version > p:first-child { margin-top: 0; }
-.version-titre { font-weight: 500; }
-.bouton.version[aria-pressed='true'] { color: var(--accent); background: var(--accent-discret); border-color: var(--accent); font-weight: 500; }
+.case-ligne { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 4px; font-weight: 500; }
+.bouton.version[aria-current] { color: var(--accent); background: var(--accent-discret); border-color: var(--accent); font-weight: 500; }
 .encadre { background: var(--bloc); border: 1px solid var(--bordure); border-radius: 12px; padding: 12px 16px; margin: 10px 0; }
 .encadre p { margin: 0 0 8px; }
 .encadre > :last-child { margin-bottom: 0; }

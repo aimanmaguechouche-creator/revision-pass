@@ -1,6 +1,6 @@
 // Branchement de l'étape 4 sur le reste du site : réglages des matières et de Gemini (dans la base), clés Gemini (magasin
 // « secrets », jamais sauvegardé), client Gemini, vérification du Drive et rangement, archive des cours, tâches du soir.
-import { aChoisir, construireChapitres, endormi, estEditionCourante, toutesLesFiches, type Chapitre, type FichierSuivi } from '../domain/chapitres';
+import { aChoisir, anneeRegardee, construireChapitres, endormi, estEditionCourante, regarder, toutesLesFiches, trouverChapitre, type Chapitre, type FichierSuivi } from '../domain/chapitres';
 import { CONSIGNE_COUVERTURE, SCHEMA_COUVERTURE } from '../domain/consignes';
 import { couvertureDepuisGemini, identifier, indicesDuNom, lireCouverture, type Couverture, type Identification } from '../domain/fiches';
 import { analyserPages, lecture, type InfoPage } from '../domain/pages';
@@ -10,7 +10,7 @@ import { reglagesMatieresParDefaut, type ReglagesMatieres } from '../domain/rang
 import type { IdMatiere } from '../domain/matieres';
 import { avecLien, lireLiens, numeroMontre, sansLien, type Lien } from '../domain/memeCours';
 import type { Generation } from '../domain/flashcards';
-import { avecChoix, choixPour, lireChoix, lireNumero, occupationDe, type ChoixVersion, type Occupation } from '../domain/versions';
+import { annulerChoix, avecChoix, choixPour, ErreurChoix, lireChoix, lireNumero, occupationDe, type ChoixVersion, type Occupation } from '../domain/versions';
 import { apresTache, delaiAvantSoir, tachesAFaire } from '../domain/soir';
 import type { Proprietes } from '../domain/sauvegarde';
 import type { Op } from './base';
@@ -104,7 +104,7 @@ export const modifierReglagesGemini = (f: (r: ReglagesGemini) => void): Promise<
 export const modifierReglagesMatieres = (f: (r: ReglagesMatieres) => void): Promise<boolean> =>
   reglagesBase.changer('matieres', lireMatieres, f, (n) => { reglagesMatieres = n; notifier(); });
 // ---- chapitres et version du cours ---------------------------------------------------------------------------------------
-let construits: { f: FichierSuivi[]; x: ChoixVersion[]; o: Occupation[]; r: Lien[]; l: Chapitre[]; toutes?: Chapitre[] } | null = null;
+let construits: { f: FichierSuivi[]; x: ChoixVersion[]; o: Occupation[]; r: Lien[]; l: Chapitre[]; toutes?: Chapitre[]; vus?: Map<string, Chapitre> } | null = null;
 // Une génération vient d'être écrite, telle qu'elle est dans la base : le numéro de son cours est retenu. Ne change rien aux chapitres affichés à cet instant.
 export function noterOccupation(g: Generation): void {
   const o = occupationDe(g);
@@ -122,15 +122,43 @@ export function lesDeuxVersions(): Chapitre[] {
   chapitres();
   return construits!.toutes ??= toutesLesFiches(fichiersSuivis, choixVersions, occupes, liens);
 }
+const regardees = new Map<string, string>(); // la dernière année regardée de chaque cours : en mémoire seulement, jamais écrite
+const cleCours = (c: Chapitre): string => `${c.matiere}:${c.commun ?? c.numero}`;
+export const retenirAnnee = (c: Chapitre): void => { if (c.choix && c.version) regardees.set(cleCours(c), c.version); };
+// Le chapitre d'une adresse. Sans fiche principale cochée, celui de l'année que je regarde : lire ne choisit rien et n'écrit rien.
+export function chapitreRegarde(m: IdMatiere, n: number, version?: string): Chapitre | undefined {
+  const c = trouverChapitre(chapitres(), m, n);
+  if (!c) return undefined;
+  // Adresse sans année (retour d'une séance, « Page du chapitre ») : la dernière que j'ai regardée, si c'est bien ce numéro.
+  const derniere = version ?? c.choix?.versions.find((v) => v.numero === n && v.version === regardees.get(cleCours(c)))?.version;
+  const annee = anneeRegardee(c, n, derniere);
+  if (!annee || annee === c.version) return c;
+  const vus = (construits!.vus ??= new Map());
+  const cle = `${c.cle} ${annee}`;
+  if (!vus.has(cle)) vus.set(cle, regarder(fichiersSuivis, choixVersions, occupes, liens, c, annee));
+  return vus.get(cle);
+}
 export const dort = (m: IdMatiere, chapitre: number): boolean => endormi(chapitres(), choixVersions, m, chapitre);
 export const versionAChoisir = (m: IdMatiere, chapitre: number): boolean => aChoisir(chapitres(), m, chapitre);
-// Seul mon choix est écrit : aucune carte, aucun niveau, aucune date ne bouge.
-export const choisirVersion = (c: Chapitre, version: string): Promise<boolean> =>
-  reglagesBase.changer('versions-cours', lireChoix, (l) => {
+// La fiche principale d'un cours. Seul mon choix est écrit : aucune carte, aucun niveau, aucune date ne bouge. Renvoie de quoi l'annuler.
+export async function choisirVersion(c: Chapitre, version: string): Promise<() => Promise<boolean>> {
+  let fait: ChoixVersion;
+  let avant: ChoixVersion[] = [];
+  const montrer = (n: ChoixVersion[]): void => { choixVersions = n; notifier(); };
+  await reglagesBase.changer('versions-cours', lireChoix, (l) => {
     const n = choixPour(l, c, version);
-    if (!n) throw new Error('cette version n\'est plus dans le site.');
-    return avecChoix(l, n);
-  }, (n) => { choixVersions = n; notifier(); });
+    if (!n) throw new ErreurChoix('cette fiche n\'est plus dans le site.');
+    fait = n;
+    const suite = avecChoix(l, n);
+    avant = l.filter((x) => !suite.includes(x));
+    return suite;
+  }, montrer);
+  return () => reglagesBase.changer('versions-cours', lireChoix, (l) => {
+    const n = annulerChoix(l, fait, avant);
+    if (!n) throw new ErreurChoix('la fiche principale a encore changé depuis.');
+    return n;
+  }, montrer);
+}
 // « C'est le même cours », ou son annulation : seul ce choix est écrit (domain/memeCours.ts). `refus` : relu juste avant d'écrire, une phrase s'il
 // faut attendre (génération en cours). À appeler par services/flashcards.ts, qui connaît les générations.
 export const reunirCours = (c: Chapitre, oui: boolean, refus: () => string | null): Promise<boolean> =>

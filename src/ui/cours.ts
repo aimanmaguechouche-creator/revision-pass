@@ -7,7 +7,8 @@ import { dossiersDe, EDITIONS, matiere, MATIERES, situer, type IdMatiere } from 
 import { etatAncienne, importDe, matiereDuDossier } from '../domain/rangement';
 import { lireNumero } from '../domain/versions';
 import { lireListe, surChangementFichiers } from '../services/fichiers';
-import { accepterDisparus, etatCours, lesDeuxVersions, modifierFichier, modifierReglagesMatieres, placeArchive, reessayerFichier, surChangementCours, verifierMaintenant } from '../services/cours';
+import { accepterDisparus, chapitres, etatCours, lesDeuxVersions, modifierFichier, modifierReglagesMatieres, placeArchive, reessayerFichier, surChangementCours, verifierMaintenant } from '../services/cours';
+import { surChangementFlashcards } from '../services/flashcards';
 import { getReglagesGoogle, jetonActuel } from '../services/google';
 import { consigner } from '../services/journal';
 import { PAGE_ILLISIBLE } from '../services/rangement';
@@ -15,6 +16,7 @@ import { h, vider } from './dom';
 import { enregistrement } from './enregistre';
 import { redessinPrudent } from './redessin';
 import { ligneReglage } from './sauvegardes';
+import { listeFichesPrincipales } from './versionCours';
 
 const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false): HTMLButtonElement => {
   const b = h('button', { class: accent ? 'bouton accent' : 'bouton', type: 'button' }, texte);
@@ -39,6 +41,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
   let message = '';
   let place = '';
   let corrections = new Map<string, HTMLElement>(); // formulaires « Corriger » affichés : gardés tels quels d'un dessin à l'autre, avec ce que j'y ai tapé
+  let ficheAChanger: string | null = null; // « Changer » touché dans « Fiches principales »
   let autresOuvertes = false; // fiches sans rien à vérifier : repliées par défaut
   const ecrireFichier = async (f: FichierSuivi, patch: Partial<FichierSuivi>, texte: string, memeProposition = false): Promise<void> => {
     try {
@@ -66,7 +69,9 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
     const c = etatCours();
     const suivis = getReglagesGoogle().dossiers;
     if (!c.charge) return void zone.append(h('p', { class: 'vide' }, 'Lecture de tes réglages…')); // jamais les valeurs par défaut à la place des vraies
-    if (!suivis.length) return; // sans dossier suivi, rien à afficher ici (le bloc « Dossiers suivis » le dit)
+    const principales = ligneReglage('fiches-principales', listeFichesPrincipales(ficheAChanger, (cle) => { ficheAChanger = cle; dessiner(); }));
+    // Sans dossier suivi, rien d'autre à afficher ici (le bloc « Dossiers suivis » le dit) ; mais c'est le seul endroit où changer de fiche principale.
+    if (!suivis.length) return void (chapitres().some((x) => x.choix) && zone.append(principales));
 
     // 1. Actualiser
     const p = c.progres;
@@ -110,11 +115,12 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
         return h('tr', {}, h('td', {}, m.court), caseA('cours'), caseA('qcm'), caseA('annales'));
       })))));
 
-    // 4. Fiches rangées : un chapitre = un document, avec ses parties
-    const chapitres = lesDeuxVersions(); // les deux versions d'un même cours
+    // 4. Fiches principales (biostatistique), puis fiches rangées : un chapitre = un document, avec ses parties
+    zone.append(principales);
+    const rangees = lesDeuxVersions(); // les deux versions d'un même cours
     const parId = new Map(c.fichiersSuivis.map((f) => [f.id, f]));
     // Les fiches qui ont un « À vérifier » d'abord ; les autres dans une partie repliée.
-    const ligneChapitre = (ch: (typeof chapitres)[number]): HTMLElement => {
+    const ligneChapitre = (ch: (typeof rangees)[number]): HTMLElement => {
       const doc = parId.get(ch.document.fichier);
       const n = doc?.identification?.partie.n ?? null;
       // Fiche déjà rangée : je peux dire que sa dernière partie est arrivée (le site ne le devine pas).
@@ -131,8 +137,8 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
         ...ch.aVerifier.map((a) => h('div', { class: 'detail alerte-texte' }, `À vérifier : ${a}`)), corriger);
     };
     const dossierAncien = etatAncienne(suivis, c.fichiersSuivis, r).map((t) => h('p', { class: 'detail', 'data-annee-ancienne': '' }, t));
-    const aVoir = chapitres.filter((ch) => ch.aVerifier.length);
-    const sansSouci = chapitres.filter((ch) => !ch.aVerifier.length);
+    const aVoir = rangees.filter((ch) => ch.aVerifier.length);
+    const sansSouci = rangees.filter((ch) => !ch.aVerifier.length);
     let autres: HTMLElement | null = null;
     if (sansSouci.length) {
       autres = h('details', { class: 'repli', 'data-repli': 'fiches-sans-souci', open: autresOuvertes },
@@ -140,7 +146,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
         h('ul', { class: 'liste-simple' }, ...sansSouci.map(ligneChapitre)));
       autres.addEventListener('toggle', () => { autresOuvertes = (autres as HTMLDetailsElement).open; });
     }
-    zone.append(ligneReglage('fiches-rangees', chapitres.length || dossierAncien.length ? h('div', {}, ...dossierAncien,
+    zone.append(ligneReglage('fiches-rangees', rangees.length || dossierAncien.length ? h('div', {}, ...dossierAncien,
       aVoir.length ? h('ul', { class: 'liste-simple', 'data-a-verifier': '' }, ...aVoir.map(ligneChapitre)) : h('p', { class: 'vide' }, 'Aucune fiche à vérifier.'),
       autres) : h('span', { class: 'vide' }, 'Aucune fiche rangée pour l\'instant.')));
 
@@ -210,7 +216,11 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
   const prudent = redessinPrudent(zone, dessiner); // jamais sous mon doigt ni pendant une saisie (audit du 22/12/2026, n° 13)
   const a1 = surChangementCours(prudent.redessiner);
   const a2 = surChangementFichiers(prudent.redessiner);
-  return { element: zone, nettoyer: () => { a1(); a2(); prudent.nettoyer(); } };
+  // Mes cartes arrivent parfois après la rubrique : « Fiches principales » dit combien vont dormir.
+  const texteFiches = (): string => listeFichesPrincipales(ficheAChanger, () => undefined).textContent ?? '';
+  let fichesVues = texteFiches();
+  const a3 = surChangementFlashcards(() => { const t = texteFiches(); if (t !== fichesVues) { fichesVues = t; prudent.redessiner(); } });
+  return { element: zone, nettoyer: () => { a1(); a2(); a3(); prudent.nettoyer(); } };
 }
 
 // « C'est la seule partie (ou la dernière) » : le chapitre n'attend aucune suite, et toutes les pages du fichier comptent.

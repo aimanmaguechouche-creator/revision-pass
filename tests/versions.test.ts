@@ -1,14 +1,14 @@
 // Versions d'un cours de biostatistique (étape à part, 23/12/2026) : le dossier 2024-2025 accepté, deux fiches du même numéro jamais mélangées,
 // le choix chapitre par chapitre, la mise en sommeil. Et la preuve que rien ne change pour les autres matières. Textes fictifs.
 import { describe, expect, it } from 'vitest';
-import { aChoisir, construireChapitres, endormi, toutesLesFiches, trouverChapitre, type FichierSuivi } from '../src/domain/chapitres';
-import { chapitresDe, fichiersDuChapitre, ouvrirChapitre, videosDeMatiere } from '../src/domain/cours';
+import { aChoisir, anneeRegardee, construireChapitres, endormi, regarder, toutesLesFiches, trouverChapitre, type FichierSuivi } from '../src/domain/chapitres';
+import { chapitresDe, fichiersDuChapitre, libelleEdition, ouvrirChapitre, pageDePartie, premierePage, videosDeMatiere } from '../src/domain/cours';
 import { indicesDuNom, identifier, lireCouverture } from '../src/domain/fiches';
 import { MATIERES, type Annee, type IdMatiere } from '../src/domain/matieres';
 import { analyserPages } from '../src/domain/pages';
 import { ancienneAcceptee, classer, etatAncienne, reglagesMatieresParDefaut } from '../src/domain/rangement';
 import { analyserAncre, ancreCours, ancreSeance } from '../src/domain/routes';
-import { avecChoix, choixPour, enSommeil, lireChoix, lireNumero, memeTitre, nomChapitre, numeroVersion, titreIdentique, type ChoixVersion, type Occupation } from '../src/domain/versions';
+import { annulerChoix, avecChoix, choixPour, enSommeil, lireChoix, lireNumero, memeTitre, nomChapitre, numeroVersion, titreIdentique, type ChoixVersion, type Occupation } from '../src/domain/versions';
 import { comparerListes, type FichierListe } from '../src/domain/verification';
 import { couverture, tapee } from './aides/fiches';
 
@@ -274,5 +274,80 @@ describe('les autres matières : rien ne change', () => {
     const l = construireChapitres([suivi('a3', 'ancienne', 3, 'Tableaux'), suivi('p10', 'precedente', 10, 'Dix'), suivi('p4', 'precedente', 4, 'Quatre'), suivi('p3', 'precedente', 3, 'Lois')]);
     expect(l.map((c) => c.numero)).toEqual([3, 202403, 4, 10]);
     expect(chapitresDe(l, 'biostat').map((c) => c.numero)).toEqual([3, 202403, 4, 10]);
+  });
+});
+
+// Retouche du 24/12/2026 : « Fiche principale ». Tant que rien n'est coché, je lis les deux années ; ensuite, l'autre n'est plus nulle part dans l'onglet Cours.
+describe('fiche principale', () => {
+  const p1 = suivi('p1', 'precedente', 3, 'Lois fictives', { partie: 'Partie 1' }), p2 = suivi('p2', 'precedente', 3, 'Lois fictives', { partie: 'Partie 2', nb: 5 });
+  const a3 = suivi('a3', 'ancienne', 3, 'Loi fictive', { nb: 7 }), c1 = suivi('c1', 'courante', 3, 'Lois fictives', { partie: 'Partie 1', nb: 4 });
+  const fiches = [p1, p2, a3, c1];
+  const vue = (l: FichierSuivi[], version: string, x: ChoixVersion[] = []) => regarder(l, x, [], [], construireChapitres(l, x)[0]!, version);
+
+  it('rien coché : chaque année se regarde, exactement comme si je l\'avais choisie, mais elle n\'est pas choisie', () => {
+    for (const version of ['2026-2027', '2025-2026', '2024-2025']) {
+      const c = construireChapitres(fiches)[0]!;
+      const { choix: vu, ...reste } = vue(fiches, version);
+      const { choix: _, ...choisie } = construireChapitres(fiches, [choixPour([], c, version)!])[0]!;
+      expect(reste, version).toEqual(choisie);
+      expect(vu, version).toEqual(c.choix); // toujours « rien de coché »
+      expect(reste.version).toBe(version);
+    }
+    expect(vue(fiches, '2025-2026').parties.map((p) => p.fichier)).toEqual(['p1', 'p2']); // sans la partie de 2026-2027
+    expect(vue(fiches, '2026-2027').parties.map((p) => p.fichier)).toEqual(['c1', 'p2']);
+    expect(vue(fiches, '2024-2025')).toMatchObject({ numero: 202403, document: { fichier: 'a3' } });
+  });
+  it('une fiche cochée : plus jamais une autre année ; année inconnue ou autre matière : le chapitre tel quel', () => {
+    const l = [choix('2025-2026', 3, [3, 202403])];
+    const c = construireChapitres(fiches, l)[0]!;
+    for (const v of ['2026-2027', '2024-2025']) expect(vue(fiches, v, l)).toEqual(c);
+    expect([anneeRegardee(c, 202403), anneeRegardee(c, 3, '2024-2025')]).toEqual(['2025-2026', '2025-2026']);
+    expect(vue(fiches, '2023-2024')).toEqual(construireChapitres(fiches)[0]);
+    const autre = construireChapitres([suivi('x', 'courante', 3, 'Membranes fictives', { matiere: 'bca' })])[0]!;
+    expect(regarder([], [], [], [], autre, '2024-2025')).toBe(autre);
+  });
+  it('fiche principale disparue du site : les autres années se regardent à nouveau, sans rien choisir', () => {
+    const l = [choix('2024-2025', 202403, [3, 202403])], reste = [p1, p2, c1];
+    expect(vue(reste, '2025-2026', l)).toMatchObject({ version: '2025-2026', choix: { choisie: '2024-2025', absente: '2024-2025' } });
+    expect(ancreCours(premierePage(vue(reste, '2025-2026', l)))).toBe('#/cours/biostat/3/2025-2026/lire/p2');
+  });
+  it('fiche principale disparue, une autre du même numéro reste : aucun appel à Gemini avant ma réponse ; le numéro de mes cartes est connu', () => {
+    const l = [choix('2025-2026', 3, [3, 202403])];
+    const c = construireChapitres([c1, a3], l);
+    expect(c[0]!.choix).toMatchObject({ absente: '2025-2026', numeroChoisi: 3 });
+    expect([3, 202403].map((n) => aChoisir(c, 'biostat', n))).toEqual([true, true]);
+    expect(construireChapitres([p1, p2, c1], [choix('2024-2025', 202403, [3, 202403])])[0]!.choix).toMatchObject({ absente: '2024-2025', numeroChoisi: 202403 });
+    expect(construireChapitres(fiches)[0]!.choix!.numeroChoisi).toBeNull();
+  });
+  it('l\'année d\'une adresse : celle écrite, sinon celle du numéro, sinon celle par défaut', () => {
+    const c = construireChapitres(fiches)[0]!;
+    expect([anneeRegardee(c, 3), anneeRegardee(c, 202403), anneeRegardee(c, 3, '2025-2026'), anneeRegardee(c, 202403, '2023-2024')]).toEqual(['2026-2027', '2024-2025', '2025-2026', '2024-2025']);
+  });
+  it('adresses : l\'année regardée y est tant que rien n\'est coché, jusque dans la lecture ; les anciennes adresses restent bonnes', () => {
+    const v = vue(fiches, '2025-2026');
+    for (const r of [ouvrirChapitre(v), premierePage(v), pageDePartie(v, 2)]) {
+      expect(r).toMatchObject({ chapitre: 3, version: '2025-2026' });
+      expect(analyserAncre(ancreCours(r), [])).toEqual({ page: 'cours', cours: r });
+    }
+    expect(ancreCours(premierePage(v))).toBe('#/cours/biostat/3/2025-2026/lire/p2');
+    const c = construireChapitres(fiches, [choix('2025-2026', 3, [3, 202403])])[0]!;
+    expect([ancreCours(ouvrirChapitre(c)), ancreCours(premierePage(c))]).toEqual(['#/cours/biostat/3', '#/cours/biostat/3/lire/p2']);
+    expect(analyserAncre('#/cours/biostat/3/2025', [])).toEqual({ page: 'cours', cours: { vue: 'chapitre', matiere: 'biostat', chapitre: 3, fichier: null, page: 1 } });
+  });
+  it('l\'année est toujours écrite, même 2026-2027 ; sans rien à choisir, comme avant', () => {
+    expect(['2026-2027', '2025-2026', '2024-2025'].map((v) => libelleEdition(vue(fiches, v)))).toEqual(['édition 2026-2027', 'édition 2025-2026', 'édition 2024-2025']);
+    expect(libelleEdition(construireChapitres(fiches, [choix('2026-2027', 3, [3, 202403])])[0]!)).toBe('édition 2026-2027');
+    expect(libelleEdition(construireChapitres([c1])[0]!)).toBeNull();
+  });
+  it('« Annuler » : exactement l\'état d\'avant, y compris un ancien choix ; refusé si j\'ai choisi autre chose entre-temps', () => {
+    const autre = choix('2024-2025', 202405, [5, 202405]), vieux = choix('2025-2026', 3, [3, 202403], ['c1']), neuf = choix('2024-2025', 202403, [3, 202403]);
+    expect(annulerChoix(avecChoix([autre], neuf), neuf, [])).toEqual([autre]);
+    expect(annulerChoix(avecChoix([vieux, autre], neuf), neuf, [vieux])).toEqual([autre, vieux]);
+    expect(annulerChoix([autre, vieux], neuf, [])).toBeNull();
+  });
+  it('mes choix déjà faits comptent comme fiches principales, sans être réécrits', () => {
+    const deja = [{ m: 'biostat', version: '2024-2025', numero: 202403, membres: [3, 202403], refus: [] }];
+    expect(lireChoix(deja)).toEqual(deja);
+    expect(construireChapitres(fiches, lireChoix(deja))[0]).toMatchObject({ version: '2024-2025', choix: { choisie: '2024-2025', proposee: '2026-2027' } });
   });
 });

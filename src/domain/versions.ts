@@ -63,7 +63,9 @@ export function titresProches(a: string, b: string): boolean {
 export interface Occupation { m: IdMatiere; numero: number; fichiers: string[] }
 export const occupationDe = (g: Generation): Occupation => ({ m: g.matiere, numero: g.chapitre, fichiers: [...new Set([...g.faites, ...(g.travail?.lots ?? []), ...(g.travail?.ecrits ?? [])].map((x) => x.fichier))].sort() });
 
-// ---- mon choix ------------------------------------------------------------------------------------------------------------------------
+// Une phrase pour moi quand le choix ne peut pas être enregistré ou annulé.
+export class ErreurChoix extends Error {}
+// ---- mon choix : la fiche principale ------------------------------------------------------------------------------------------------------------------------
 // Une ligne par cours où j'ai choisi (magasin « reglages », ligne « versions-cours », donc dans la sauvegarde). Rien d'autre n'est écrit en
 // changeant de version : les cartes, leurs niveaux et leurs dates ne bougent pas. `membres` : les numéros de chapitre des versions connues à ce
 // moment ; ceux qui ne sont pas `numero` sont en sommeil. `refus` : fichiers 2026-2027 déjà proposés, que je n'ai pas voulus.
@@ -74,6 +76,11 @@ const estChoix = (v: unknown): v is ChoixVersion => {
 };
 export const lireChoix = (v: unknown): ChoixVersion[] => (Array.isArray(v) ? v.filter(estChoix).map((x) => ({ ...x, refus: Array.isArray(x.refus) ? x.refus : [] })) : []);
 export const avecChoix = (l: ChoixVersion[], c: ChoixVersion): ChoixVersion[] => [...l.filter((x) => x.m !== c.m || !x.membres.some((n) => c.membres.includes(n))), c];
+// « Annuler », juste après avoir coché `fait` : retiré, et le choix d'avant revient s'il y en avait un. null : j'ai choisi autre chose entre-temps.
+export function annulerChoix(l: ChoixVersion[], fait: ChoixVersion, avant: ChoixVersion[]): ChoixVersion[] | null {
+  const cle = JSON.stringify(fait);
+  return l.some((x) => JSON.stringify(x) === cle) ? [...l.filter((x) => JSON.stringify(x) !== cle), ...avant] : null;
+}
 // Le sommeil vient SEULEMENT d'un choix que j'ai fait, jamais d'une fiche qui arrive, disparaît ou change de titre.
 export const enSommeil = (l: readonly ChoixVersion[], m: IdMatiere, n: number): boolean => aDesVersions(m) && l.some((x) => x.m === m && x.numero !== n && x.membres.includes(n));
 // Mon choix pour ce chapitre. Choisir autre chose que 2026-2027 (ou « Garder … ») vaut refus des fichiers 2026-2027 déjà là.

@@ -1,7 +1,7 @@
 // Onglet Cours (étape 5, sections 7.1 à 7.4) : ce que la liste des fichiers du Drive donne à afficher, sans rien de graphique.
 // Chapitres d'une matière (la reproduction en deux sections), vidéos à classer ou rattachées, fonds de schéma par chapitre,
 // ouverture d'un chapitre, nom lisible, lien vers le Drive.
-import { comparer, estEditionCourante, type Chapitre, type FichierSuivi } from './chapitres';
+import { comparer, estEditionCourante, fichePrincipale, type Chapitre, type FichierSuivi } from './chapitres';
 import { indicesDuNom } from './fiches';
 import { matiere, type IdMatiere } from './matieres';
 import type { RouteCours } from './routes';
@@ -37,20 +37,24 @@ export function sectionsDeMatiere(id: IdMatiere, chapitres: Chapitre[]): Section
 // Un chapitre en un seul document et une seule partie s'ouvre directement dans le lecteur (section 7.3) ; sinon, sa page. S'il a plusieurs versions,
 // ou si l'autre année a une fiche du même numéro, toujours sa page : c'est là que je choisis.
 export const ouvertureDirecte = (c: Chapitre): boolean => !c.choix && !c.jumeau && !c.memeCours && c.parties.length <= 1 && new Set(c.parties.map((p) => p.document)).size <= 1;
-export const premierePage = (c: Chapitre): RouteCours => ({ vue: 'lecteur', matiere: c.matiere, chapitre: c.numero, fichier: c.document.fichier, page: 1 });
+// Sans fiche principale, l'adresse garde l'année que je regarde : je la retrouve en sortant de la lecture.
+const anneeVue = (c: Chapitre): { version?: string } => (c.choix && !fichePrincipale(c) && c.version ? { version: c.version } : {});
+export const routeChapitre = (c: Chapitre): RouteCours => ({ vue: 'chapitre', matiere: c.matiere, chapitre: c.numero, fichier: null, page: 1, ...anneeVue(c) });
+export const premierePage = (c: Chapitre): RouteCours => ({ vue: 'lecteur', matiere: c.matiere, chapitre: c.numero, fichier: c.document.fichier, page: 1, ...anneeVue(c) });
 export const pageDePartie = (c: Chapitre, n: number, etape: number | null = null): RouteCours => {
   const p = c.parties.find((x) => x.n === n && x.etape === etape) ?? c.parties.find((x) => x.n === n);
-  return { vue: 'lecteur', matiere: c.matiere, chapitre: c.numero, fichier: p?.document ?? c.document.fichier, page: p?.debut ?? 1 };
+  return { vue: 'lecteur', matiere: c.matiere, chapitre: c.numero, fichier: p?.document ?? c.document.fichier, page: p?.debut ?? 1, ...anneeVue(c) };
 };
-export const ouvrirChapitre = (c: Chapitre): RouteCours => (ouvertureDirecte(c) ? premierePage(c) : { vue: 'chapitre', matiere: c.matiere, chapitre: c.numero, fichier: null, page: 1 });
+export const ouvrirChapitre = (c: Chapitre): RouteCours => (ouvertureDirecte(c) ? premierePage(c) : routeChapitre(c));
 
 // Fichiers d'un chapitre (tous les fichiers d'origine, dans l'ordre d'arrivée), téléchargeables un par un.
 export function fichiersDuChapitre(c: Chapitre, fichiers: FichierSuivi[]): FichierSuivi[] {
   const ids = new Set([c.document.fichier, ...c.parties.flatMap((p) => [p.document, p.fichier]), ...c.remplaces]);
   return fichiers.filter((f) => ids.has(f.id) && f.genre === 'fiche' && f.statut === 'range').sort((a, b) => comparer(a, b) || a.nom.localeCompare(b.nom, 'fr', { numeric: true }));
 }
-// L'année en cours n'est pas écrite, sauf si un autre chapitre a le même numéro de fiche (domain/versions.ts).
-export const libelleEdition = (c: Chapitre): string | null => (estEditionCourante(c.document.edition) && !lireNumero(c.numero).annee && !c.jumeau ? null : `édition ${c.document.edition}`);
+// L'année en cours n'est pas écrite, sauf si un autre chapitre a le même numéro de fiche, ou si plusieurs années ont une fiche (domain/versions.ts).
+export const editionMontree = (c: Chapitre): string => (c.choix && c.version) || c.document.edition;
+export const libelleEdition = (c: Chapitre): string | null => (c.choix ? `édition ${editionMontree(c)}` : estEditionCourante(c.document.edition) && !lireNumero(c.numero).annee && !c.jumeau ? null : `édition ${c.document.edition}`);
 
 // ---- vidéos (sections 6.7 et 7.2) ------------------------------------------------------------------------------------------
 export interface VideosDeMatiere { aClasser: FichierSuivi[]; parChapitre: Map<number, FichierSuivi[]> }

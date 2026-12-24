@@ -2,7 +2,7 @@
 // est enregistrée avec ses cartes en UN bloc : une génération interrompue reprend où elle en était, sans refaire un seul appel.
 // Les morceaux (20 pages au plus, jamais deux parties ensemble) sont écrits l'un après l'autre, puis TOUTES les cartes sont relues en une fois.
 // Les cartes ne deviennent visibles qu'après la relecture. Toutes les dépendances sont passées : testé sans navigateur.
-import type { Chapitre, FichierSuivi } from '../domain/chapitres';
+import { fichePrincipale, type Chapitre, type FichierSuivi } from '../domain/chapitres';
 import {
   CONSIGNE_CIBLEE, CONSIGNE_FORMULES, CONSIGNE_PAGE_SCANNEE, CONSIGNE_RELECTURE, consigneCartes, SCHEMA_FORMULES, SCHEMA_PAGE_SCANNEE, SCHEMA_RELECTURE, schemaCartes, signalNombre,
 } from '../domain/consignes';
@@ -43,7 +43,7 @@ export interface DepsGeneration {
   notifier: () => void;
 }
 class Endormi extends Error {} // j'ai changé de version pendant la génération : arrêt sans erreur, elle reprendra si je reviens
-const CHOISIR = 'Choisis d\'abord la version du cours, en haut de la page du chapitre.';
+const CHOISIR = 'Coche d\'abord ta fiche principale, en haut de la page du chapitre.';
 const ESSAIS_CIBLES = 2;
 // Reprises automatiques après des arrêts de suite sans avancer : tout de suite, puis de plus en plus tard. Ensuite, ou après 6 appels ratés :
 // un seul appel par heure (décision du 23/12/2026), tant qu'un modèle a plus que sa réserve ; sinon, attente de la remise à zéro.
@@ -104,7 +104,7 @@ export class Generateur {
   }
   // Plusieurs versions du cours : jamais d'appel avant que j'aie choisi, ni pour celle qui est en sommeil.
   private versionChoisie(c: Chapitre): void {
-    if ((c.choix && !c.choix.choisie) || this.dort(c)) throw new Error(CHOISIR);
+    if ((c.choix && !fichePrincipale(c)) || this.dort(c)) throw new Error(CHOISIR);
   }
   private dort(x: { matiere: IdMatiere; numero?: number; chapitre?: number }): boolean {
     return this.d.dort?.(x.matiere, (x.numero ?? x.chapitre)!) ?? false;

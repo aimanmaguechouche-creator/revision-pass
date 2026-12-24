@@ -51,27 +51,114 @@ async function preparer(page: Page, lignes: Lignes): Promise<void> {
   await ecrireBase(page, lignes);
   await page.reload();
 }
+// Les années à regarder (rien de coché), la case, mon choix tel qu'il est dans la base, et la liste des réglages.
 const version = (page: Page, v: string) => page.locator(`[data-version="${v}"]`);
+const caseFiche = (page: Page) => page.getByRole('checkbox', { name: 'Fiche principale' });
+const choixFaits = async (page: Page) => ((await lireBase(page, 'reglages')).find((x) => x.id === 'versions-cours')?.valeur ?? []) as { version: string; numero: number }[];
+const TOUT = ['reglages', 'flashcards', 'niveaux-cartes', 'seances', 'generations', 'fichiers-drive'];
+const tout = async (page: Page) => Object.fromEntries(await Promise.all(TOUT.map(async (x) => [x, await lireBase(page, x)] as const)));
+async function changerDansLesReglages(page: Page, cle: string, v: string): Promise<void> {
+  await aller(page, '#/reglages/cours');
+  await page.locator(`[data-fiche-principale="${cle}"] [data-changer-fiche]`).click();
+  await page.locator(`[data-fiche-principale="${cle}"] [data-passer-fiche="${v}"]`).click();
+  await expect(page.locator('[data-message-annulable]')).toContainText(`Fiche principale : ${v}`);
+}
 
-test('choisir la version : fiche, parties et cartes suivent ; l\'autre dort sans rien perdre, et revient avec ses niveaux et sa séance', async ({ page }, info) => {
+test('rien de coché : je lis les deux fiches, d\'une année à l\'autre et en sortant de la lecture, sans rien écrire', async ({ page }, info) => {
+  const jour = Math.floor(Date.parse(MARDI) / 86_400_000) - 14;
+  const toutes = [...cartes(3, 'p3', '2025-2026', 4), ...cartes(202403, 'a3', '2024-2025', 2)];
+  await preparer(page, { 'fichiers-drive': [...FICHES, fiche('c3', 'courante', '2026-2027', 'Lois fictives', 7)], flashcards: toutes as never, 'niveaux-cartes': toutes.map((c) => ({ id: c.id, h: [[jour, 3, 1]] })) });
+  await aller(page, '#/cours/biostat');
+  await expect(page.locator('[data-chapitres] li')).toHaveCount(1);
+  await expect(page.locator('[data-version-a-choisir]')).toHaveText('fiche principale à cocher');
+  const avant = await tout(page);
+  await page.locator('[data-chapitre-cours="3"]').click(); // sa page, pas directement le lecteur
+  await expect(version(page, '2026-2027')).toHaveAttribute('aria-current', 'true'); // la plus récente d'abord
+  await expect(caseFiche(page)).not.toBeChecked();
+  for (const [annee, titre, fichier, numero] of [['2025-2026', '3. Lois fictives', 'p3', 3], ['2024-2025', '3. Loi fictive', 'a3', 202403], ['2026-2027', '3. Lois fictives', 'c3', 3], ['2025-2026', '3. Lois fictives', 'p3', 3]] as const) {
+    await version(page, annee).click();
+    await expect(version(page, annee)).toHaveAttribute('aria-current', 'true');
+    await expect(page.locator('[data-version][aria-current]')).toHaveCount(1);
+    await expect(page.locator('h1')).toHaveText(titre);
+    await expect(page.locator('.entete')).toContainText(`édition ${annee}`);
+    await expect(page.locator('[data-fichiers-origine] li')).toHaveCount(1);
+    await expect(page.locator('[data-fichiers-origine]')).toContainText(`Fiche fictive ${fichier}.pdf`);
+    await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', numero === 3 ? '4' : '2');
+    // Lire, puis sortir de la lecture : je retrouve l'année que je lisais, et la case.
+    await page.locator('[data-lire]').click();
+    await expect(page.locator('.lecteur-titre')).toHaveText(`${titre} (${annee})`);
+    await page.locator('[data-retour]').click();
+    await expect(version(page, annee)).toHaveAttribute('aria-current', 'true');
+    await expect(caseFiche(page)).not.toBeChecked();
+  }
+  await page.screenshot({ path: info.outputPath('rien-de-coche.png'), fullPage: true });
+  // App fermée puis rouverte sur cette page : la même année.
+  await page.reload();
+  await expect(version(page, '2025-2026')).toHaveAttribute('aria-current', 'true');
+  // Une fiche ouverte depuis une carte, sans année dans l'adresse : en sortir mène à l'année de cette fiche.
+  await aller(page, '#/cours/biostat/3/lire/p3/3');
+  await expect(page.locator('.lecteur-titre')).toHaveText('3. Lois fictives (2025-2026)');
+  await page.locator('[data-retour]').click();
+  await expect(version(page, '2025-2026')).toHaveAttribute('aria-current', 'true');
+  expect(await tout(page)).toEqual(avant);
+  // Une séance lancée d'ici (là, je révise pour de bon) : en la quittant, je retrouve aussi l'année que je regardais.
+  await page.locator('[data-reviser]').click();
+  await page.locator('[data-quitter]').click();
+  await expect(version(page, '2025-2026')).toHaveAttribute('aria-current', 'true');
+});
+
+test('cocher la fiche principale : l\'autre disparaît de l\'onglet Cours ; « Annuler » remet tout comme avant', async ({ page }, info) => {
+  const toutes = [...cartes(3, 'p3', '2025-2026', 4), ...cartes(202403, 'a3', '2024-2025', 2)];
+  await preparer(page, { 'fichiers-drive': FICHES, flashcards: toutes as never });
+  await aller(page, '#/cours/biostat/3/2024-2025');
+  await expect(page.locator('h1')).toHaveText('3. Loi fictive');
+  const avant = await tout(page);
+  await page.reload();
+  await expect(page.locator('[data-sommeil="2025-2026"]')).toContainText('Si tu coches 2024-2025, tes 4 cartes de 2025-2026 sont mises en sommeil');
+  await caseFiche(page).click();
+  const message = page.locator('[data-message-annulable]');
+  await expect(message).toContainText('Fiche principale : 2024-2025');
+  await expect(page.locator('[data-version-cours]')).toHaveCount(0);
+  await expect(caseFiche(page)).toHaveCount(0);
+  await expect(page.locator('.entete')).toContainText('édition 2024-2025');
+  await page.screenshot({ path: info.outputPath('cochee.png'), fullPage: true });
+  await message.getByRole('button', { name: 'Annuler' }).click();
+  await expect(message).toBeHidden();
+  await expect(version(page, '2024-2025')).toHaveAttribute('aria-current', 'true'); // la même page qu'avant
+  await expect(caseFiche(page)).not.toBeChecked();
+  expect(await choixFaits(page)).toEqual([]);
+  const apres = await tout(page);
+  expect({ ...apres, reglages: apres.reglages!.filter((x) => x.id !== 'versions-cours') }).toEqual(avant); // tout le reste, au mot près
+  // Cochée pour de bon : le message s'en va tout seul, plus aucun lien vers l'autre fiche dans l'onglet Cours, même par une ancienne adresse.
+  await version(page, '2025-2026').click();
+  await caseFiche(page).click();
+  await expect(message).toContainText('Fiche principale : 2025-2026');
+  await expect(message).toBeHidden({ timeout: 15_000 });
+  expect(await choixFaits(page)).toMatchObject([{ version: '2025-2026', numero: 3 }]);
+  for (const adresse of ['#/cours/biostat', '#/cours/biostat/3', '#/cours/biostat/202403', '#/cours/biostat/202403/2024-2025']) {
+    await aller(page, adresse);
+    await expect(page.locator('main')).toContainText('édition 2025-2026');
+    await expect(page.locator('main')).not.toContainText('2024-2025');
+    await expect(page.locator('main a[href*="202403"], main a[href*="2024-2025"], main a[href*="/a3"], [data-version-cours], [data-version-a-choisir]')).toHaveCount(0);
+  }
+  await page.locator('[data-lire]').click();
+  await page.locator('[data-retour]').click();
+  await expect(page.locator('h1')).toHaveText('3. Lois fictives');
+  await expect(caseFiche(page)).toHaveCount(0);
+});
+
+test('changer de fiche principale dans les réglages : fiche, parties et cartes suivent ; l\'autre dort sans rien perdre, et revient avec ses niveaux et sa séance', async ({ page }, info) => {
   const hier = 14; // assez vieux pour que tout soit dû
   const jour = Math.floor(Date.parse(MARDI) / 86_400_000) - hier;
   const actu = cartes(3, 'p3', '2025-2026', 4), anc = cartes(202403, 'a3', '2024-2025', 2);
   await preparer(page, { 'fichiers-drive': FICHES, flashcards: [...actu, ...anc] as never, 'niveaux-cartes': [...actu, ...anc].map((c, i) => ({ id: c.id, h: [[jour, i % 2 ? 1 : 3, 1]] })) });
   const niveaux = await lireBase(page, 'niveaux-cartes');
-  await aller(page, '#/cours/biostat');
-  await expect(page.locator('[data-chapitres] li')).toHaveCount(1);
-  await expect(page.locator('[data-version-a-choisir]')).toBeVisible();
-  await page.locator('[data-chapitre-cours="3"]').click(); // sa page, pas directement le lecteur
-  await expect(page.locator('[data-version-cours]')).toContainText('Version du cours :');
-  await expect(version(page, '2025-2026')).toHaveText('2025-2026 (par défaut)');
-  await expect(version(page, '2025-2026')).toHaveAttribute('aria-pressed', 'true');
+  await aller(page, '#/cours/biostat/3');
   await expect(page.locator('h1')).toHaveText('3. Lois fictives');
   await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', '4');
   // Une séance commencée sur 2025-2026, puis l'autre version.
-  await version(page, '2025-2026').click();
+  await caseFiche(page).click();
   await expect(page.locator('[data-enregistre="oui"]')).toBeVisible();
-  await expect(page.locator('[data-version-cours]')).toHaveAttribute('data-version-choisie', '2025-2026');
   await page.locator('[data-reviser]').click();
   await page.waitForTimeout(420);
   await page.locator('[data-voir-reponse]').click();
@@ -82,10 +169,25 @@ test('choisir la version : fiche, parties et cartes suivent ; l\'autre dort sans
   await page.locator('[data-quitter]').click();
   const avant = { niveaux: await lireBase(page, 'niveaux-cartes'), seances: await lireBase(page, 'seances'), cartes: await lireBase(page, 'flashcards') };
   expect(avant.niveaux).not.toEqual(niveaux);
-  await version(page, '2024-2025').click();
+  // La liste des réglages : une confirmation rappelle le sommeil, « Annuler » ne change rien.
+  await aller(page, '#/reglages/cours');
+  const ligne = page.locator('[data-fiche-principale="biostat:3"]');
+  await expect(ligne).toContainText('3. Lois fictives');
+  await expect(ligne).toContainText('2025-2026');
+  await ligne.locator('[data-changer-fiche]').click();
+  await expect(ligne).toContainText('4 cartes');
+  await expect(ligne).toContainText('en sommeil');
+  await expect(ligne).toContainText('jamais effacées');
+  await page.screenshot({ path: info.outputPath('reglages-changer.png'), fullPage: true });
+  await ligne.locator('[data-garder-fiche]').click();
+  await expect(ligne.locator('[data-passer-fiche]')).toHaveCount(0);
+  expect(await choixFaits(page)).toMatchObject([{ version: '2025-2026' }]);
+  await changerDansLesReglages(page, 'biostat:3', '2024-2025');
+  await page.reload();
+  await expect(page.locator('[data-fiche-principale="biostat:202403"]')).toContainText('2024-2025');
+  await aller(page, '#/cours/biostat/3');
   await expect(page.locator('h1')).toHaveText('3. Loi fictive');
   await expect(page.locator('.entete')).toContainText('édition 2024-2025');
-  await expect(page.locator('[data-version-cours]')).toContainText('Les cartes de 2025-2026 sont en sommeil');
   await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', '2');
   await expect(page.locator('[data-fichiers-origine]')).toContainText('Fiche fictive a3.pdf');
   await expect(page.locator('[data-fichiers-origine]')).not.toContainText('Fiche fictive p3.pdf');
@@ -117,9 +219,10 @@ test('choisir la version : fiche, parties et cartes suivent ; l\'autre dort sans
   await aller(page, '#/cours/biostat/3');
   await page.reload();
   await expect(page.locator('h1')).toHaveText('3. Loi fictive');
-  await expect(version(page, '2024-2025')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-version-cours]')).toHaveCount(0);
   // Retour : mêmes cartes, même séance, même carte.
-  await version(page, '2025-2026').click();
+  await changerDansLesReglages(page, 'biostat:202403', '2025-2026');
+  await aller(page, '#/cours/biostat/3');
   await expect(page.locator('h1')).toHaveText('3. Lois fictives');
   await expect(page.locator('[data-reviser]')).toHaveText('Reprendre la séance (2 sur 4)');
   await page.locator('[data-reviser]').click();
@@ -145,10 +248,36 @@ test('titres différents : deux chapitres séparés avec leur année ; fiche 202
   await page.locator('[data-garder-version]').click();
   await expect(page.locator('[data-version-proposee]')).toHaveCount(0);
   await page.reload();
-  await expect(page.locator('[data-version-cours]')).toHaveAttribute('data-version-cours', '2025-2026');
-  await expect(page.locator('[data-version-proposee]')).toHaveCount(0);
-  await version(page, '2026-2027').click(); // je peux toujours changer d'avis
+  await expect(page.locator('.entete')).toContainText('édition 2025-2026');
+  await expect(page.locator('[data-version-cours]')).toHaveCount(0); // plus rien à choisir ici
+  await changerDansLesReglages(page, 'biostat:3', '2026-2027'); // je peux toujours changer d'avis
+  await aller(page, '#/cours/biostat/3');
   await expect(page.locator('[data-fichiers-origine]')).toContainText('Fiche fictive c3.pdf');
+});
+
+test('fiche principale disparue du site : je le vois, je lis l\'autre, et je peux la cocher ; rien ne se réveille tout seul', async ({ page }) => {
+  const choix = { id: 'versions-cours', valeur: [{ m: 'biostat', version: '2024-2025', numero: 202403, membres: [3, 202403], refus: [] }] };
+  await preparer(page, { 'fichiers-drive': [FICHES[0]!, fiche('c3', 'courante', '2026-2027', 'Lois fictives', 7)], flashcards: [...cartes(3, 'p3', '2025-2026', 4), ...cartes(202403, 'a3', '2024-2025', 2)] as never, reglages: [choix] });
+  await aller(page, '#/cours/biostat/3');
+  await expect(page.locator('[data-version-absente]')).toContainText('2024-2025');
+  await expect(page.locator('[data-en-sommeil]')).toContainText('Fiche principale');
+  await version(page, '2025-2026').click();
+  await expect(page.locator('[data-fichiers-origine]')).toContainText('Fiche fictive p3.pdf');
+  expect(await choixFaits(page)).toEqual(choix.valeur);
+  // Ses cartes se révisent encore : changer les endormirait, et c'est dit avant, ici comme dans les réglages.
+  await expect(page.locator('[data-sommeil="2024-2025"]')).toContainText('tes 2 cartes de 2024-2025 sont mises en sommeil');
+  await expect(page.locator('[data-sommeil="2024-2025"]')).toContainText('quand cette fiche sera de nouveau dans le site');
+  await aller(page, '#/reglages/cours');
+  await page.locator('[data-changer-fiche]').click();
+  await expect(page.locator('[data-fiche-principale] [data-sommeil="2024-2025"]').first()).toContainText('tes 2 cartes de 2024-2025 sont mises en sommeil');
+  await page.locator('[data-garder-fiche]').click();
+  await aller(page, '#/cours/biostat/3/2025-2026');
+  await caseFiche(page).click();
+  await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', '4');
+  await expect(page.locator('[data-version-absente]')).toHaveCount(0);
+  await page.locator('[data-message-annulable]').getByRole('button', { name: 'Annuler' }).click();
+  await expect(page.locator('[data-version-absente]')).toBeVisible();
+  expect(await choixFaits(page)).toEqual(choix.valeur);
 });
 
 test('génération commencée avant l\'arrivée de l\'autre version : en pause, la question d\'abord ; mon choix suffit', async ({ page }) => {
@@ -158,8 +287,16 @@ test('génération commencée avant l\'arrivée de l\'autre version : en pause, 
   await aller(page, '#/cours/biostat/3');
   await expect(page.locator('[data-pause-version]')).toContainText('la génération est en pause');
   await expect(page.locator('[data-choisir-version-non]')).toHaveCount(0);
+  // Sur l'autre année, la page dit quelle génération attend.
+  await version(page, '2024-2025').click();
+  await expect(page.locator('[data-pause-version]')).toHaveCount(0);
+  await expect(page.locator('[data-generation-en-pause="2025-2026"]')).toBeVisible();
+  await version(page, '2025-2026').click();
+  await expect(page.locator('[data-generation-en-pause]')).toHaveCount(0);
   await page.locator('[data-generer-version="2025-2026"]').click();
-  await expect(page.locator('[data-version-cours]')).toHaveAttribute('data-version-choisie', '2025-2026');
+  await expect(page.locator('[data-message-annulable]')).toContainText('Fiche principale : 2025-2026');
+  await expect(page.locator('[data-version-cours]')).toHaveCount(0);
+  expect(await choixFaits(page)).toMatchObject([{ version: '2025-2026' }]);
   await expect(page.locator('[data-pause-version]')).toHaveCount(0);
   await expect(page.locator('main')).toContainText('Quota Gemini du jour atteint, reprise');
   expect((await lireBase(page, 'generations'))[0]!.travail).toEqual(travail); // rien de perdu
@@ -225,15 +362,17 @@ test('de bout en bout : dossier 2024-2025 ajouté par son lien, « Générer » 
 
   await aller(page, '#/cours/biostat/3');
   await page.getByRole('button', { name: 'Générer les flashcards' }).click();
-  await expect(page.locator('[data-choisir-version]')).toContainText('Quelle version du cours');
+  await expect(page.locator('[data-choisir-version]')).toContainText('Quelle fiche le prof reprend-il ?');
   await page.screenshot({ path: info.outputPath('question.png'), fullPage: true });
   expect(appels).toEqual([]);
   await page.locator('[data-choisir-version-non]').click();
   await expect(page.locator('[data-choisir-version]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Générer les flashcards' }).click();
   await page.locator('[data-generer-version="2024-2025"]').click();
+  await expect(page.locator('[data-message-annulable]')).toContainText('Fiche principale : 2024-2025'); // ma réponse coche la case
   await expect(page.locator('[data-bilan]')).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('[data-version-cours]')).toHaveAttribute('data-version-choisie', '2024-2025');
+  await expect(page.locator('[data-version-cours]')).toHaveCount(0);
+  expect(await choixFaits(page)).toMatchObject([{ version: '2024-2025', numero: 202403 }]);
   expect(appels.length).toBeGreaterThan(0);
   expect(appels.join()).toContain('vieuxn');
   expect(appels.join()).not.toContain('recentn');
