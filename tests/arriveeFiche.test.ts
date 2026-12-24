@@ -4,6 +4,8 @@ import { arriveeRecente, arrivees, attendMonAccord, construireChapitres, texteAr
 import { generationVide, lieuDeLaSource, type Generation, type Travail } from '../src/domain/flashcards';
 import type { IdMatiere } from '../src/domain/matieres';
 import type { Cible } from '../src/domain/seance';
+import type { BaseLocale } from '../src/services/base';
+import { Monde } from './aides/monde';
 import { site } from './aides/site';
 import { fiche } from './aides/suivis';
 
@@ -17,8 +19,8 @@ const situation = (m: IdMatiere, annee: 'ancienne' | 'precedente', avant: number
 // Dernier nombre : le numéro où sont rangées les cartes de 2026-2027, toujours montrées avec celles de l'ancienne fiche.
 type Cas = [string, ReturnType<typeof situation>, number, number];
 const CAS: Cas[] = [['biostatistique, 2024-2025 cochée', situation('biostat', 'ancienne', 3, 3), 202403, 3], ['même numéro', situation('bca', 'precedente', 3, 3), 3, 3], ['numéro décalé', situation('bca', 'precedente', 5, 4), 5, 4]];
-async function monde([, x, numero]: Cas) {
-  const s = await site({ fichiers: [...x.vieilles], graines: G });
+async function monde([, x, numero]: Cas, base?: BaseLocale) {
+  const s = await site({ fichiers: [...x.vieilles], graines: G, ...(base ? { base } : {}) });
   if (x.m === 'biostat') await s.cocher(s.chapitre(x.m, numero)!, '2024-2025');
   return s;
 }
@@ -88,6 +90,61 @@ describe.each(CAS)('%s', (...cas) => {
     expect(t.actives().map((k) => [k.id, k.chapitre]).sort()).toEqual(s.actives().map((k) => [k.id, k.chapitre]).sort());
     expect(t.cours()).toEqual(s.cours());
   });
+  it('fiche retirée du Drive, puis revenue, pendant une séance : ni les chapitres, ni la séance, ni mes cartes ne bougent', async () => {
+    const s = await monde(cas);
+    await s.generateur.demander(x.m, numero);
+    await s.attendre();
+    await s.arrivee(x.n1);
+    await s.generateur.demander(x.m, numero);
+    await s.attendre();
+    await s.revision.commencer(cible(x.m, numero));
+    const enCours = () => s.revision.enCours(cible(x.m, numero))!;
+    await s.revision.repondre(enCours().seance.id, enCours().reste[0]!, 4, 1000);
+    const [chapitres, lignes, seance, cartes, n] = [s.cours(), await s.lignes(), enCours(), s.actives(), s.appels.length];
+    for (const f of [{ ...x.n1, disparu: 5 }, { ...x.n1, disparu: null }]) {
+      await s.arrivee(f);
+      await s.generateur.reprendre();
+      await s.attendre();
+      expect(s.cours()).toEqual(chapitres);
+      expect([await s.lignes(), enCours(), s.actives(), s.appels.length]).toEqual([lignes, seance, cartes, n]);
+    }
+  });
+  it('vraie restauration d\'une copie du Drive d\'avant l\'arrivée, puis import d\'un export d\'après : cartes, niveaux et séances retrouvés', async () => {
+    const appareil = new Monde().contexte('A');
+    const s = await monde(cas, appareil.base);
+    await s.generateur.demander(x.m, numero);
+    await s.attendre();
+    await s.revision.commencer(cible(x.m, numero));
+    const seance = s.revision.enCours(cible(x.m, numero))!;
+    await s.revision.repondre(seance.seance.id, seance.reste[0]!, 4, 1000);
+    await appareil.sauv.demarrer();
+    expect(await appareil.sauv.creerCopieNommee('avant')).toBe(true);
+    const avant = { cours: s.cours(), lignes: await s.lignes(), cartes: s.actives() };
+    await s.arrivee(x.n1);
+    const arrivee = s.cours();
+    await s.generateur.demander(x.m, numero);
+    await s.attendre();
+    await appareil.sauv.rafraichirMeta();
+    const apres = { cours: s.cours(), lignes: await s.lignes(), cartes: s.actives() };
+    expect(apres.cartes).toHaveLength(10);
+    const texte = await appareil.sauv.exporterDonnees();
+    const parId = <T extends { id?: unknown }>(l: T[]): T[] => [...l].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    const comme = async (y: typeof avant): Promise<void> => {
+      await s.relire();
+      expect(s.cours()).toEqual(y.cours);
+      const l = await s.lignes();
+      for (const k of Object.keys(l) as (keyof typeof l)[]) expect(parId(l[k] as { id?: unknown }[]), k).toEqual(parId(y.lignes[k] as { id?: unknown }[]));
+      expect(parId(s.actives())).toEqual(parId(y.cartes));
+      expect(s.revision.enCours(cible(x.m, numero))!.seance.faits).toBe(1);
+      expect(s.dort(x.m, numero)).toBe(false);
+    };
+    expect(await appareil.sauv.restaurerCopie((await appareil.sauv.listerCopies()).find((c) => c.genre === 'nommee')!.id)).toBe(true);
+    await comme(avant);
+    await s.arrivee(x.n1); // le Drive redonne la fiche : elle remplace de nouveau l'ancienne
+    expect(s.cours()).toEqual(arrivee);
+    expect(await appareil.sauv.importerDonnees(texte)).toBe(true);
+    await comme(apres);
+  });
   it('« Refaire » en cours : mes anciennes cartes restent jusqu\'au bout, puis sont remplacées', async () => {
     const s = await monde(cas);
     await s.generateur.demander(x.m, numero);
@@ -128,16 +185,32 @@ describe('une génération attendait ma réponse (« quelle fiche ? »)', () => 
     expect(t.vues().generations.get('biostat:3')!.travail).toBeNull();
     expect(new Set(t.actives().map((k) => k.source.fichier))).toEqual(new Set(['v1', 'n1', 'v2']));
   });
+  it('fiche 2026-2027 vue sur le Drive avant la génération, mais rangée seulement après (à confirmer, ou lue plus tard) : elle attend aussi « Continuer »', async () => {
+    const vue: FichierSuivi = { ...v.n1, ajoute: 0, statut: 'a-confirmer' };
+    const s = await site({ fichiers: [...v.vieilles, vue], graines: G });
+    s.pendant = async () => { if (s.appels.length === 1) await s.arrivee(a1); };
+    await s.generateur.demander('biostat', 3);
+    await s.attendre();
+    await s.arrivee({ ...vue, statut: 'range' });
+    const t = await site({ fichiers: [], graines: G, idb: s.idb });
+    await t.generateur.reprendre();
+    await t.attendre();
+    expect(t.appels).toHaveLength(0);
+    expect(t.attend(t.vues().generations.get('biostat:3')!)).toBe(true);
+    await t.generateur.continuer('biostat:3');
+    await t.attendre();
+    expect(t.vues().generations.get('biostat:3')!.travail).toBeNull();
+  });
   it('les autres générations n\'attendent rien : fiche cochée, une seule ancienne année, ou commencées après l\'arrivée', () => {
     const c = (x: Parameters<typeof construireChapitres>[1], l: FichierSuivi[]) => construireChapitres(l, x)[0];
     const travail = { debut: 0, lots: [], ecrits: [] } as unknown as Travail;
     const g = { ...generationVide('biostat', 3), travail };
     const l = [...v.vieilles, a1, v.n1];
-    expect(attendMonAccord(c([], l), g, l)).toBe(true);
-    expect(attendMonAccord(c([{ m: 'biostat', version: '2025-2026', numero: 3, membres: [3, 202403], refus: [] }], l), g, l)).toBe(false);
-    expect(attendMonAccord(c([], [...v.vieilles, v.n1]), g, [...v.vieilles, v.n1])).toBe(false);
-    expect(attendMonAccord(c([], l), { ...g, travail: { ...travail, debut: v.n1.ajoute + 1 } }, l)).toBe(false);
-    expect(attendMonAccord(c([], l), { ...g, travail: null }, l)).toBe(false);
+    expect(attendMonAccord(c([], l), g)).toBe(true);
+    expect(attendMonAccord(c([{ m: 'biostat', version: '2025-2026', numero: 3, membres: [3, 202403], refus: [] }], l), g)).toBe(false);
+    expect(attendMonAccord(c([], [...v.vieilles, v.n1]), g)).toBe(false);
+    expect(attendMonAccord(c([], l), { ...g, travail: { ...travail, lots: [{ fichier: 'n1' }] } as unknown as Travail })).toBe(false); // demandée d'après 2026-2027
+    expect(attendMonAccord(c([], l), { ...g, travail: null })).toBe(false);
   });
 });
 

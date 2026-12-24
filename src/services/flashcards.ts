@@ -158,13 +158,13 @@ async function ouvrir(f: FichierSuivi): Promise<DocumentOuvert> {
 const enPause = (m: IdMatiere, n: number): boolean => dort(m, n) || versionAChoisir(m, n);
 const chapitreDe = (m: IdMatiere, n: number): Chapitre | undefined => chapitres().find((c) => c.matiere === m && c.numero === n);
 // Elle attendait que je dise quelle fiche garder, et 2026-2027 est arrivée : rien ne repart sans moi (« Continuer »).
-export const attendContinuer = (g: Generation): boolean => attendMonAccord(chapitreDe(g.matiere, g.chapitre), g, etatCours().fichiersSuivis) && !generateur.continuee(g.id);
+export const attendContinuer = (g: Generation): boolean => attendMonAccord(chapitreDe(g.matiere, g.chapitre), g) && !generateur.continuee(g.id);
 export const generateur = new Generateur({
   fichiers: () => etatCours().fichiersSuivis,
   chapitre: chapitreDe,
   numero: chapitreMontre,
   dort: enPause,
-  attend: (g) => attendMonAccord(chapitreDe(g.matiere, g.chapitre), g, etatCours().fichiersSuivis),
+  attend: (g) => attendMonAccord(chapitreDe(g.matiere, g.chapitre), g),
   ouvrir,
   generer: (d) => gemini.generer(d),
   cartes: () => [...vues().cartes.values()],

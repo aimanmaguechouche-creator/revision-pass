@@ -666,14 +666,14 @@ export function texteArrivees(l: Arrivee[]): string {
   return `${l.length} fiches ${ANNEE_COURANTE} arrivées : elles remplacent les anciennes (${l.slice(0, 3).map(nom).join(' ; ')}${l.length > 3 ? ` ; et ${l.length - 3} autre${l.length > 4 ? 's' : ''}` : ''}).`;
 }
 // Une génération attendait que je dise quelle fiche garder ; une fiche 2026-2027 est arrivée entre-temps. La question n'a plus lieu d'être, mais rien ne
-// repart tout seul : c'est moi qui continue.
-export function attendMonAccord(c: Chapitre | undefined, g: Pick<Generation, 'faites' | 'travail'>, fichiers: FichierSuivi[]): boolean {
+// repart tout seul : c'est moi qui continue. Elle date d'avant si aucune page de 2026-2027 n'y est, ni faite ni à faire (`ajoute` ne le dit pas : un
+// fichier peut être vu longtemps avant d'être rangé).
+export function attendMonAccord(c: Chapitre | undefined, g: Pick<Generation, 'faites' | 'travail'>): boolean {
   const x = c?.choix;
   if (x?.principale !== ANNEE_COURANTE || !g.travail) return false;
   const anciennes = x.versions.filter((v) => v.version !== ANNEE_COURANTE).map((v) => v.version);
   if (x.choisie ? x.choisie === ANNEE_COURANTE || anciennes.includes(x.choisie) : anciennes.length < 2) return false; // elle n'attendait pas
-  const neuves = fichiers.filter((f) => x.nouveaux.includes(f.id));
-  return neuves.every((f) => f.ajoute > g.travail!.debut) && ![...g.faites, ...(g.travail.ecrits ?? [])].some((y) => x.nouveaux.includes(y.fichier));
+  return ![...g.faites, ...g.travail.lots, ...(g.travail.ecrits ?? [])].some((y) => x.nouveaux.includes(y.fichier));
 }
 
 export const estEditionCourante = (e: string): boolean => e === ANNEE_COURANTE;

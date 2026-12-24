@@ -14,9 +14,9 @@ import { Generateur } from '../../src/services/generation';
 import { Revision } from '../../src/services/revision';
 import { phrase } from './fiches';
 
-export async function site(o: { fichiers: FichierSuivi[]; graines?: Record<string, string[]>; idb?: IDBFactory }) {
+export async function site(o: { fichiers: FichierSuivi[]; graines?: Record<string, string[]>; idb?: IDBFactory; base?: BaseLocale }) {
   const idb = o.idb ?? new IDBFactory();
-  const base = new BaseLocale('b', idb);
+  const base = o.base ?? new BaseLocale('b', idb); // `base` : celle d'un appareil du monde de test, avec sa vraie sauvegarde
   const e = { t: Date.parse('2027-01-12T18:00:00Z'), choix: [] as ChoixVersion[], liens: [] as Lien[] };
   let cartes = new Map<string, Carte>();
   let generations = new Map<string, Generation>();
@@ -26,7 +26,7 @@ export async function site(o: { fichiers: FichierSuivi[]; graines?: Record<strin
   const vues = () => { const { liens } = cours(); return { cartes: cartesVues(liens, cartes), generations: generationsVues(liens, generations) }; };
   const chapitre = (m: IdMatiere, n: number): Chapitre | undefined => cours().chapitres.find((c) => c.matiere === m && c.numero === n);
   const dort = (m: IdMatiere, n: number): boolean => endormi(cours().chapitres, e.choix, m, montre(m, n));
-  const attend = (g: Generation): boolean => attendMonAccord(chapitre(g.matiere, g.chapitre), g, fichiers);
+  const attend = (g: Generation): boolean => attendMonAccord(chapitre(g.matiere, g.chapitre), g);
   const appels: { genre: 'cartes' | 'relecture'; texte: string }[] = [];
   const s = {
     e, idb, base, appels, vues, chapitre, dort, attend, cours,
