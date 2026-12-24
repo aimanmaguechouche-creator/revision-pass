@@ -117,7 +117,8 @@ export class Revision {
   // Séance ouverte d'un J, encore à faire.
   seanceJ(j: string): EnCours | null { return this.enCours({ g: 'j', m: 'bca', c: null, p: null, j }); }
   // Celles qui ne sont pas dans la liste du jour : J commencé avant 4 h, alors que le J suivant vient d'arriver.
-  seancesJ(): EnCours[] { return [...this.seances.values()].filter((s) => s.g === 'j' && s.fin === null).map((s) => this.voir(s.id)!).filter((x) => x.j === 'a-faire'); }
+  // Dans l'ordre où je les ai commencées : le même avant et après une réouverture (les identifiants des séances sont au hasard).
+  seancesJ(): EnCours[] { return [...this.seances.values()].filter((s) => s.g === 'j' && s.fin === null).map((s) => this.voir(s.id)!).filter((x) => x.j === 'a-faire').sort((a, b) => a.seance.debut - b.seance.debut || a.seance.j!.localeCompare(b.seance.j!)); }
   enSommeil(s: Seance): boolean { return s.g === 'chapitre' && s.c !== null && (this.d.dort?.(s.m, s.c) ?? false); }
   // Un J dont le cours est supprimé attend sa restauration, tant que la corbeille le garde (30 jours).
   // L'anatomie de la veille ne se reprend jamais, même juste après 4 h : seul l'écran resté ouvert la finit.
