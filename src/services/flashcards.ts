@@ -9,7 +9,7 @@ import type { PageElements } from '../domain/texteFiche';
 import { nomChapitre } from '../domain/versions';
 import type { Op } from './base';
 import { chapitreMontre, chapitres, choisirVersion, dort, etatCours, gemini, noterOccupation, reunirCours, surChangementCours, versionAChoisir } from './cours';
-import { base, enregistrer, reglagesBase, sauvegarde, surRestauration } from './donnees';
+import { base, enregistrer, reglagesBase, relireBientot, sauvegarde, surRestauration } from './donnees';
 import { Generateur, type DocumentOuvert } from './generation';
 import { lireEtatGoogle, surChangementGoogle } from './google';
 import { consigner } from './journal';
@@ -285,7 +285,7 @@ const reprendre = (): void => {
 };
 
 export async function demarrerFlashcards(): Promise<void> {
-  const relire = (): Promise<void> => recharger().then(() => { suivreTravail(); reprendre(); }).catch((e) => consigner('lecture des flashcards', e));
+  const relire = (): Promise<void> => recharger().then(() => { suivreTravail(); reprendre(); }).catch((e) => { consigner('lecture des flashcards', e); relireBientot(e, () => { if (!charge) void relire(); }); });
   // Données remplacées (restauration, mise à jour depuis le Drive) : aucune génération ne repart avant de les avoir relues.
   surRestauration(() => { charge = false; void relire(); });
   let pret = sauvegarde.phase === 'pret';

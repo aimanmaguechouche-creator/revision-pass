@@ -99,6 +99,7 @@ export class Sauvegarde {
   private enOuverture = false;
   // iPadOS interrompt l'accès à la base : nouvel essai chaque minute et à chaque retour dans l'app. Rouge seulement si ça dure (échecs de suite ET minutes).
   private interruption = { echecs: 0, depuis: 0 };
+  private demarrageCoupe = false; // la base n'a pas pu être lue au démarrage : `reprendre` le refait
   constructor(private d: DepsSauvegarde) {}
 
   // ---- état publié à l'interface -------------------------------------------------------------------------------
@@ -170,11 +171,13 @@ export class Sauvegarde {
   // ---- démarrage et verrou ------------------------------------------------------------------------------------
   // `lireLocal` : ce que le site relit dans la base avant tout échange avec le Drive.
   async demarrer(lireLocal: () => Promise<void> = async () => undefined): Promise<void> {
+    this.demarrageCoupe = false;
     try {
       await this.d.base.ouvrir();
       this.meta = await this.d.base.lireMeta();
     } catch (e) {
       if (e instanceof ErreurBase && e.code === 'interrompue') { // pas une base illisible : le démarrage reprend tout seul
+        this.demarrageCoupe = true;
         this.gererErreur(e, 'démarrage');
         return lireLocal();
       }
@@ -206,7 +209,7 @@ export class Sauvegarde {
 
   // Appelé au retour au premier plan, au retour du réseau, à la reconnexion : reprend là où le site s'était arrêté.
   async reprendre(): Promise<void> {
-    if (this.phase === 'demarrage' && !this.meta && this.interruption.echecs) return this.demarrer(); // ce que le site lit dans la base se relit de son côté
+    if (this.demarrageCoupe) return this.demarrer(); // cours, flashcards et réglages se relisent de leur côté (`relireBientot`)
     if (this.phase === 'lecture-seule' || this.phase === 'demarrage') return;
     if (this.attentePlein()) return this.planifierRelance();
     if (this.phase === 'pret') return void (await this.envoyer({ relireSeulement: true, forcer: this.blocage?.code === 'plein' }));
@@ -232,10 +235,12 @@ export class Sauvegarde {
           await this.apresVerrou();
           this.phase = 'pret';
           this.erreurReseau = !this.d.enLigne();
+          this.finInterruption(); // la base répond ; l'envoi attend maintenant le réseau ou la connexion
           if (this.d.enLigne() && !this.d.jetonUtilisable()) this.d.mettreEnFile('sauvegarde', () => this.reprendre());
           return this.notifier();
         }
         this.phase = 'attente-connexion';
+        this.finInterruption();
         return this.notifier();
       }
       this.phase = 'recherche';
@@ -778,6 +783,7 @@ export class Sauvegarde {
     this.echec = true;
     if (!this.d.enLigne() || !this.d.jetonUtilisable()) {
       this.erreurReseau = !this.d.enLigne();
+      this.finInterruption(); // même raison qu'à l'ouverture
       if (!this.d.jetonUtilisable() && this.d.enLigne()) this.d.mettreEnFile('sauvegarde', () => this.reprendre());
       this.notifier();
       return false;

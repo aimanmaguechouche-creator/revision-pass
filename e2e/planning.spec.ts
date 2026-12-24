@@ -190,3 +190,29 @@ test('biostatistique sans fiche principale : la question d\'abord, ma réponse c
   await page.locator('[data-changer-fiche]').click();
   await expect(page.locator('[data-cours-suivis="1"]')).toContainText('garde ses J');
 });
+
+test('l\'iPad coupe toutes les lectures à l\'ouverture : le tableau et les cartes reviennent tout seuls, sans toucher à rien', async ({ page }) => {
+  await preparer(page, LUNDI, { 'fichiers-drive': FICHES, flashcards: [carte('c1', 'p1', 3)] as never });
+  await remplir(page, '3. Lois fictives');
+  await page.locator('[data-valider-cours]').click();
+  await expect(page.locator('[data-ligne]')).toHaveCount(1);
+  // Toute transaction est annulée sans raison, comme par iPadOS, jusqu'à ce que `couper` soit faux.
+  await page.addInitScript(() => {
+    const w = window as unknown as { couper: boolean; coupees: number };
+    w.couper = true; w.coupees = 0;
+    const vraie = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (this: IDBDatabase, ...a: Parameters<IDBDatabase['transaction']>) {
+      const t = vraie.apply(this, a);
+      if (w.couper) { w.coupees++; queueMicrotask(() => { try { t.abort(); } catch { /* déjà finie */ } }); }
+      return t;
+    };
+  });
+  await page.reload();
+  const coupees = () => page.evaluate(() => (window as unknown as { coupees: number }).coupees);
+  await expect.poll(coupees).toBeGreaterThan(8);
+  await page.waitForTimeout(2000); // les essais rapprochés sont finis
+  await expect(page.locator('[data-ligne]')).toHaveCount(0);
+  await page.evaluate(() => { (window as unknown as { couper: boolean }).couper = false; });
+  await expect(page.locator('[data-ligne]')).toHaveCount(1, { timeout: 25_000 });
+  expect(await lignes(page)).toHaveLength(1);
+});

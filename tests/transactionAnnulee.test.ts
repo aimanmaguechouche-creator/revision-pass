@@ -78,7 +78,9 @@ describe('sauvegarde après une annulation', () => {
       for (let k = 0; k < n; k++) {
         m.ms += 60_000;
         await vi.advanceTimersByTimeAsync(60_000);
-        for (let i = 0; i < 60; i++) { await new Promise((ok) => setImmediate(ok)); await vi.advanceTimersByTimeAsync(50); }
+        const occupe = (): boolean => m.contextes.some((c) => { const s = c.sauv as unknown as { enCours: unknown; enOuverture: boolean }; return !!s.enCours || s.enOuverture; });
+        for (let i = 0; i < 60 || occupe(); i++) { // la compression et le Drive simulé finissent, même sur une machine chargée
+          await new Promise((ok) => setImmediate(ok)); await vi.advanceTimersByTimeAsync(50); }
       }
     };
     return { m, a, minute, ...{ libre } } as never;
@@ -146,6 +148,41 @@ describe('sauvegarde après une annulation', () => {
     navigateur.annuler = null;
     await minute(2);
     expect([b.sauv.phase, b.sauv.enAttente, b.sauv.blocage]).toEqual(['pret', 0, null]);
+  });
+  it('coupée au démarrage plus de 5 minutes, puis « Réessayer » trop tôt : les essais continuent quand même', async () => {
+    const { m, a, minute } = await pret();
+    const b = m.contexte('A+', { idb: a.idb, deps: { relancerMs: 60_000 } });
+    prochaines(Infinity);
+    await finir(b.sauv.demarrer());
+    await minute(8);
+    expect(b.sauv.blocage?.code).toBe('interrompue');
+    await finir(b.sauv.reessayer());
+    navigateur.annuler = null;
+    await minute(2);
+    expect([b.sauv.phase, b.sauv.enAttente, b.sauv.blocage]).toEqual(['pret', 0, null]);
+  });
+  it('coupée au démarrage : deux reprises au même moment ne démarrent qu\'une fois', async () => {
+    const { m, a } = await pret();
+    const b = m.contexte('A+', { idb: a.idb, deps: { relancerMs: 60_000 } });
+    prochaines(Infinity);
+    await finir(b.sauv.demarrer());
+    navigateur.annuler = null;
+    const ouvertures = vi.spyOn(b.sauv, 'ouverture');
+    await finir(Promise.all([b.sauv.reprendre(), b.sauv.reprendre(), b.sauv.reprendre()]));
+    expect([ouvertures.mock.calls.length, b.sauv.phase, b.sauv.blocage]).toEqual([1, 'pret', null]);
+  });
+  for (const quoi of ['session expirée', 'hors ligne'] as const) it(`l'iPad laisse de nouveau faire, mais ${quoi} : le message d'interruption s'en va`, async () => {
+    const { m, a, minute } = await pret();
+    await finir(a.sauv.envoyerSiEnAttente());
+    const b = m.contexte('A+', { idb: a.idb, deps: { relancerMs: 60_000 } });
+    if (quoi === 'hors ligne') b.etat.enLigne = false; else b.etat.jeton = false;
+    prochaines(Infinity);
+    await finir(b.sauv.demarrer());
+    await minute(8);
+    expect(b.sauv.indicateur().etat).toBe('bloquee');
+    navigateur.annuler = null;
+    await minute(2);
+    expect([b.sauv.phase, b.sauv.blocage, b.sauv.indicateur().etat]).toEqual(['pret', null, 'ok']); // rien n'attend
   });
   it('au hasard : écritures et envois mêlés à des annulations : rien de perdu, rien en double, jamais de blocage', async () => {
     let s = 7;
