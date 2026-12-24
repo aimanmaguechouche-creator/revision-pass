@@ -91,6 +91,7 @@ export interface Travail {
   pages: number;
   parties: number[];
   debut: number;
+  lignes?: string[]; // demandé par des lignes du tableau (étape 12) : seulement leurs pages. Absent : tout le chapitre, ou des parties entières
   anciennes?: string[]; // « Refaire les flashcards » : cartes à remplacer, gardées visibles jusqu'à la fin
   manquantesAvant?: NotionManquante[]; // rendues si la réécriture est abandonnée
   pagesAvant?: string[]; // pages déjà traitées au départ de la réécriture (fichier, version, page)

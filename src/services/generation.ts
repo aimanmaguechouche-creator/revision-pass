@@ -10,8 +10,9 @@ import {
   appliquerAvis, associer, cleLecture, compterParNiveau, controler, COUPEES_PAR_JOUR, coupeesDuJour, couperLot, estPanneGoogle, estPassagere, generationVide, lotsAFaire, montrerPasRelue, nbRelectures, noterRate, notionsSansCarte, pageDeLaSource, paquetsDe, RATES_PAR_JOUR, ratesDuJour,
   seRessemblent, verifierAvis, verifierCartes, verifierLecture, versoLong,
   type Avis, type Carte, type Formule, type Generation, type LecturePage, type Lot, type PageFaite, type Profil, type Travail,
-  sansModele, sansRates,
+  sansModele, sansRates, TAILLE_LOT,
 } from '../domain/flashcards';
+import type { PagesLigne } from '../domain/methodeJ';
 import { jourQuota, prochaineRemiseAZero, type Niveau } from '../domain/gemini';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { lireLegende, pageDepuisLecture, preparerPages, type Legende, type NotionEtoilee, type PageElements, type PagePreparee } from '../domain/texteFiche';
@@ -32,6 +33,8 @@ export interface DepsGeneration {
   numero?: (m: IdMatiere, chapitre: number) => number; // le numéro sous lequel un chapitre est montré (domain/memeCours.ts)
   dort?: (m: IdMatiere, chapitre: number) => boolean; // version du cours que je n'ai pas choisie (domain/versions.ts) : rien n'est envoyé, tout est gardé
   attend?: (g: Generation) => boolean; // elle attendait mon choix, une fiche 2026-2027 y a répondu : seul « Continuer » la relance
+  pagesLignes?: (lignes: string[]) => PagesLigne[]; // les pages actuelles de ces lignes du tableau (étape 12), dans la fiche montrée
+  duJour?: (lignes: string[]) => boolean; // l'une d'elles est un cours d'aujourd'hui : préparé en premier
   revisee?: (idCarte: string) => boolean; // carte qui a déjà un niveau de maîtrise (étape 10)
   commencee?: (m: IdMatiere, chapitre: number, partie: number) => boolean; // partie dont une carte a déjà été révisée
   relecture: () => boolean; // fonction facultative (section 13.1)
@@ -43,6 +46,18 @@ export interface DepsGeneration {
   nouvelId: () => string;
   journal: (contexte: string, e: unknown) => void;
   notifier: () => void;
+}
+const dans = (pages: PagesLigne[], fichier: string, n: number): boolean => pages.some((p) => p.fichier === fichier && n >= p.de && n <= p.a);
+// Les morceaux réduits à ces pages. Une ligne à cheval sur deux morceaux de la même partie n'en fait qu'un : un appel de moins.
+function seulement(lots: Lot[], pages: PagesLigne[]): Lot[] {
+  const r: Lot[] = [];
+  for (const l of lots) {
+    const x = { ...l, pages: l.pages.filter((n) => dans(pages, l.fichier, n)) };
+    const der = r.at(-1);
+    if (der && der.partie === x.partie && der.fichier === x.fichier && der.edition === x.edition && der.pages.length + x.pages.length <= TAILLE_LOT) der.pages.push(...x.pages);
+    else if (x.pages.length) r.push(x);
+  }
+  return r;
 }
 class Endormi extends Error {} // j'ai changé de version pendant la génération : arrêt sans erreur, elle reprendra si je reviens
 const CHOISIR = 'Coche d\'abord ta fiche principale, en haut de la page du chapitre.';
@@ -104,17 +119,47 @@ export class Generateur {
     const c = this.d.chapitre(m, n);
     if (!c) return;
     this.versionChoisie(c);
-    const g = this.lire(c.cle) ?? generationVide(m, n);
-    const deja = g.travail?.lots ?? [];
-    const pris = new Set(deja.flatMap((l) => l.pages.map((p) => `${l.fichier}:${p}`)));
-    const lots = this.lots(c, partie).map((l) => ({ ...l, pages: l.pages.filter((p) => !pris.has(`${l.fichier}:${p}`)) })).filter((l) => l.pages.length);
-    if (!lots.length && !g.travail) return;
-    const t: Travail = g.travail
-      ? { ...g.travail, lots: [...deja, ...lots], total: g.travail.total + lots.length, etape: deja.length ? g.travail.etape : 'cartes', erreur: null }
-      : { lots, total: lots.length, etape: 'cartes', essais: 0, appels: { 1: 0, 2: 0, 3: 0 }, cartes: 0, pages: 0, parties: [], debut: this.d.horloge(), erreur: null };
-    await this.d.ecrire([{ store: 'generations', put: ligne({ ...(g.travail ? g : sansRates(g)), travail: t }) }]);
+    const op = this.ajouter(c, this.lots(c, partie), null);
+    if (!op) return;
+    await this.d.ecrire([op]);
     this.relancer(c.cle);
   }
+  // Ajoute des morceaux au travail du chapitre, sans jamais demander deux fois une page. `pour` : la ligne du tableau qui les demande, null pour le bouton
+  // du chapitre (le travail n'est alors plus limité aux pages des lignes).
+  private ajouter(c: Chapitre, voulus: Lot[], pour: string | null): Op | null {
+    const g = this.lire(c.cle) ?? generationVide(c.matiere, c.numero);
+    const deja = g.travail?.lots ?? [];
+    const pris = new Set(deja.flatMap((l) => l.pages.map((p) => `${l.fichier}:${p}`)));
+    const lots = voulus.map((l) => ({ ...l, pages: l.pages.filter((p) => !pris.has(`${l.fichier}:${p}`)) })).filter((l) => l.pages.length);
+    if (!lots.length && (!g.travail || pour)) return null;
+    const lignes = pour && (!g.travail || g.travail.lignes) ? { lignes: [...new Set([...(g.travail?.lignes ?? []), pour])] } : { lignes: undefined };
+    const t: Travail = g.travail
+      ? { ...g.travail, lots: [...deja, ...lots], total: g.travail.total + lots.length, etape: deja.length || !lots.length ? g.travail.etape : 'cartes', erreur: null, ...lignes }
+      : { lots, total: lots.length, etape: 'cartes', essais: 0, appels: { 1: 0, 2: 0, 3: 0 }, cartes: 0, pages: 0, parties: [], debut: this.d.horloge(), erreur: null, ...lignes };
+    return { store: 'generations', put: ligne({ ...(g.travail ? g : sansRates(g)), travail: t }) };
+  }
+  // Ligne ajoutée au tableau de suivi : ses pages seulement. Rien n'est écrit ici : la demande part dans le même bloc que la ligne, puis `lancer`.
+  // null : ses pages ont déjà leurs cartes.
+  preparerLigne(m: IdMatiere, n: number, id: string, pages: PagesLigne[]): Op | null {
+    const c = this.d.chapitre(m, n);
+    if (!c) return null;
+    this.versionChoisie(c);
+    return this.ajouter(c, seulement(this.lots(c), pages), id);
+  }
+  // Ligne supprimée : ce qui n'est pas commencé n'est plus demandé. Le morceau en cours va à son terme (il est déjà payé). null : rien à changer.
+  sansLigne(m: IdMatiere, n: number, id: string, pages: PagesLigne[]): Op | null {
+    const g = this.lire(generationVide(m, n).id);
+    const t = g?.travail;
+    if (!t?.lignes?.includes(id)) return null;
+    const lignes = t.lignes.filter((x) => x !== id);
+    const autres = this.d.pagesLignes?.(lignes) ?? [];
+    const retirees = (l: Lot): Lot => ({ ...l, pages: l.pages.filter((p) => !dans(pages, l.fichier, p) || dans(autres, l.fichier, p)) });
+    const garde = this.enCours === g!.id ? 1 : 0;
+    const lots = t.lots.flatMap((l, i) => { const x = i < garde ? l : retirees(l); return x.pages.length ? [x] : []; });
+    const rien = !lots.length && !t.ecrits?.length && !t.cartes;
+    return { store: 'generations', put: ligne({ ...g!, travail: rien ? null : { ...t, lignes, lots, total: t.total - t.lots.length + lots.length, etape: !lots.length ? 'relecture' : lots[0] === t.lots[0] ? t.etape : 'cartes' } }) };
+  }
+  lancer(id: string): void { this.relancer(id); }
   // Plusieurs versions du cours : jamais d'appel avant que j'aie choisi, ni pour celle qui est en sommeil.
   private versionChoisie(c: Chapitre): void {
     if ((c.choix && !fichePrincipale(c)) || this.dort(c)) throw new Error(CHOISIR);
@@ -231,7 +276,8 @@ export class Generateur {
           return !!g.travail && !passes.has(g.id) && (!e || (estPassagere(e.code) && (this.heureReprise(g) ?? 0) <= this.d.horloge()) || (sansModele(e) && this.d.modelesChoisis()) || (e.code === 'sans-principal' && !!this.d.principalChoisi?.()) || (e.code === 'attente' && (e.reprise ?? 0) <= this.d.horloge()));
         };
         const rang = (g: Generation): number => (this.parHeure(g) ? g.travail!.erreur!.reprise ?? 0 : 0); // essais espacés en dernier, chacun son tour
-        const g = this.d.generations().filter(pret).sort((a, b) => rang(a) - rang(b) || a.travail!.debut - b.travail!.debut)[0];
+        const urgence = (g: Generation): number => (this.d.duJour?.(g.travail!.lignes ?? []) ? 0 : 1); // le cours du jour avant ceux des jours passés
+        const g = this.d.generations().filter(pret).sort((a, b) => rang(a) - rang(b) || urgence(a) - urgence(b) || a.travail!.debut - b.travail!.debut)[0];
         if (!g) break;
         passes.add(g.id);
         const manuel = this.manuels.get(g.id);
@@ -383,7 +429,8 @@ export class Generateur {
     const c = this.d.chapitre(g.matiere, g.chapitre);
     const ecrits = t.ecrits ?? [];
     const parties = new Set((t.lots.length ? t.lots : ecrits.filter((l) => this.perime(l))).map((l) => l.partie));
-    const lots = c ? this.lots(c).filter((l) => parties.has(l.partie) && (!t.anciennes || this.lisible(c, l.partie))) : [];
+    // Demandé par des lignes du tableau : leurs pages dans la nouvelle fiche, jamais le reste de la partie. Ligne « à vérifier » : aucune, elle attend ma réponse.
+    const lots = !c ? [] : t.lignes ? seulement(this.lots(c), this.d.pagesLignes?.(t.lignes) ?? []) : this.lots(c).filter((l) => parties.has(l.partie) && (!t.anciennes || this.lisible(c, l.partie)));
     // « Refaire » : la fiche d'une partie a disparu entre-temps. Ses anciennes cartes restent, ses nouvelles (incomplètes) sont écartées.
     const perdues = new Set(t.anciennes ? [...parties].filter((n) => !this.lisible(c, n)) : []);
     const suivis = ecrits.filter((l) => !perdues.has(l.partie)).flatMap((l) => {

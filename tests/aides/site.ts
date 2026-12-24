@@ -6,6 +6,7 @@ import { paquetsDe, type Carte, type Generation } from '../../src/domain/flashca
 import type { IdMatiere } from '../../src/domain/matieres';
 import { cartesVues, generationsVues, numeroMontre, pourLaBase, type Lien } from '../../src/domain/memeCours';
 import { intervallesParDefaut } from '../../src/domain/revision';
+import type { PagesLigne } from '../../src/domain/methodeJ';
 import type { PageElements } from '../../src/domain/texteFiche';
 import { avecChoix, choixPour, lireChoix, occupationDe, type ChoixVersion } from '../../src/domain/versions';
 import { BaseLocale, type Op } from '../../src/services/base';
@@ -28,7 +29,10 @@ export async function site(o: { fichiers: FichierSuivi[]; graines?: Record<strin
   const dort = (m: IdMatiere, n: number): boolean => endormi(cours().chapitres, e.choix, m, montre(m, n));
   const attend = (g: Generation): boolean => attendMonAccord(chapitre(g.matiere, g.chapitre), g);
   const appels: { genre: 'cartes' | 'relecture'; texte: string }[] = [];
+  const pagesLignes = new Map<string, PagesLigne[]>(); // étape 12 : pages de chaque ligne du tableau, telles que le tableau les donne au générateur
+  const urgentes = new Set<string>(); // lignes du jour
   const s = {
+    pagesLignes, urgentes, ecrire: (ops: Op[]): Promise<void> => ecrire(ops),
     e, idb, base, appels, vues, chapitre, dort, attend, cours,
     pendant: null as null | ((genre: string) => void | Promise<void>), // pendant l'appel à Gemini
     arrivee: async (...l: FichierSuivi[]) => { await base.ecrire(l.map((f) => ({ store: 'fichiers-drive', put: f as unknown as Record<string, unknown> }))); fichiers = [...fichiers.filter((f) => !l.some((x) => x.id === f.id)), ...l]; },
@@ -76,6 +80,7 @@ export async function site(o: { fichiers: FichierSuivi[]; graines?: Record<strin
     },
     cartes: () => [...vues().cartes.values()], generations: () => [...vues().generations.values()], ecrire,
     profil: () => 'cours', relecture: () => true, peutTravailler: () => true, modelesChoisis: () => true, horloge: () => e.t, nouvelId: () => crypto.randomUUID(),
+    pagesLignes: (ids) => ids.flatMap((id) => pagesLignes.get(id) ?? []), duJour: (ids) => ids.some((id) => urgentes.has(id)),
     revisee: (id) => revision.revisee(id), commencee: (m, n, p) => revision.commencee(m, n, p), journal: (_c, x) => { throw x; }, notifier: () => undefined,
   });
   const revision = new Revision({

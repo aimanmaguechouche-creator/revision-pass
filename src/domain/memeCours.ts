@@ -33,6 +33,8 @@ export function lienPour(c: Pick<Chapitre, 'matiere' | 'numero' | 'propre' | 'do
 // Le numéro sous lequel le cours réuni est montré : le numéro simple pour deux fiches du même numéro, sinon celui de l'ancienne (ses cartes et ses séances).
 export const numeroReuni = (x: Lien): number => x.montre ?? (x.neufs === x.n && !aDesVersions(x.m) ? x.neufs : x.avant);
 export const numeroMontre = (l: readonly Lien[], m: IdMatiere, c: number): number => { const x = l.find((y) => y.m === m && (y.neufs === c || y.avant === c)); return x ? numeroReuni(x) : c; };
+// Le numéro à garder dans la base pour ce qui vient d'une fiche de cette année-là : la même règle que pour une carte nouvelle (`pourLaBase`).
+export const numeroPour = (l: readonly Lien[], m: IdMatiere, montre: number, edition: string | null): number => { const x = l.find((y) => y.m === m && numeroReuni(y) === montre); return !x || edition === null ? montre : edition === ANNEE_COURANTE ? x.neufs : estAvant(x, edition) ? x.avant : montre; };
 const numeroCache = (x: Lien): number => (numeroReuni(x) === x.neufs ? x.avant : x.neufs);
 const cle = (m: IdMatiere, c: number): string => generationVide(m, c).id;
 // Un lien vers 2024-2025 ne range pas sous son numéro ce qui vient de 2025-2026 (biostatistique : les trois années d'un même cours).
