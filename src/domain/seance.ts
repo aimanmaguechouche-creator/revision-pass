@@ -7,7 +7,7 @@ import type { Contenu } from './methodeJ';
 import { cartesDuJ } from './faireJ';
 import { joursEcoules, jourRevision, niveauDe, retour, vacancesLe, type Entree, type Maitrise, type Plage } from './revision';
 
-export type Genre = 'chapitre' | 'matiere' | 'eclair' | 'j';
+export type Genre = 'chapitre' | 'matiere' | 'eclair' | 'j' | 'anatomie';
 // p : une seule partie du chapitre. l et j (étape 12, genre « j ») : la ligne du tableau, et le J ou le renfort que je fais.
 export interface Cible { g: Genre; m: IdMatiere; c: number | null; p: number | null; l?: string; j?: string }
 // Séance d'un J : tout ce qui est fixé à son départ. `max` : minutes d'un renfort au chronomètre. `rl` : relecture de la fiche, d'abord ; `d` est l'heure
@@ -32,6 +32,10 @@ export interface Seance extends Cible, Partial<DonneesJ> {
 // Ce qu'il faut pour annuler la toute dernière réponse, toutes séances confondues : l'historique de la carte et la séance, tels qu'avant.
 export interface Derniere { id: 'derniere'; seance: string; carte: string; niveau: Maitrise; h: Entree[] | null; avant: Seance }
 
+// Les 15 min d'anatomie (étape 12) : les cartes à revoir des 3 anatomies, au chronomètre (`max`). La matière d'une séance est obligatoire : c'est toujours la première.
+export const ANATOMIES: IdMatiere[] = MATIERES.filter((x) => x.anatomie).map((x) => x.id);
+export const CIBLE_ANATOMIE: Cible = { g: 'anatomie', m: ANATOMIES[0]!, c: null, p: null };
+
 export const memeCible = (a: Cible, b: Cible): boolean => a.g === b.g && (a.g === 'j' ? a.j === b.j : a.m === b.m && a.c === b.c && a.p === b.p);
 export const PAUSE_MAX_MS = 2 * 3_600_000;
 // Une séance commencée à 3 h et finie à 5 h compte en entier pour la veille. Reprise après une vraie pause un autre jour, ses réponses comptent
@@ -55,15 +59,15 @@ export interface Etat {
 // Tour 1 : toutes les cartes. Une carte notée 1 ou 2 attend le tour suivant, et ainsi de suite jusqu'à ce que toutes soient réussies (décision du
 // 23/12/2026). Fin d'un tour : `file` est vide, `revoir` non, et rien ne bouge avant « Refaire les … cartes ».
 export const ECLAIR_MS = 20 * 60_000;
-// Séance arrêtée au chronomètre : J éclair, renforts de 10 et 20 min.
+// Séance arrêtée au chronomètre : J éclair, renforts de 10 et 20 min, 15 min d'anatomie.
 export const chronoMs = (s: Pick<Seance, 'g' | 'max'>): number | null => (s.g === 'eclair' ? ECLAIR_MS : s.max ? s.max * 60_000 : null);
 const ecoulee = (s: Seance, ms: number): boolean => ms >= (chronoMs(s) ?? Infinity);
 type Lecture = Pick<Etat, 'suivis' | 'visible'>;
-// Cartes qui restent vraiment dans le tour : une carte supprimée, refaite ou cachée sort de la séance ; dans le paquet d'une matière, une carte
+// Cartes qui restent vraiment dans le tour : une carte supprimée, refaite ou cachée sort de la séance ; dans le paquet d'une matière et en anatomie, une carte
 // déjà revue ailleurs le même jour aussi (au tour 1 : ensuite, toutes ont été vues aujourd'hui).
 export const restantes = (s: Seance, e: Lecture, parId: ReadonlyMap<string, Carte>): string[] => s.file.filter((id) => {
   const c = parId.get(id);
-  return !!c && e.visible(c) && (s.g !== 'matiere' || s.tour > 1 || (e.suivis.get(id)?.at(-1)?.[0] ?? -Infinity) < s.jour);
+  return !!c && e.visible(c) && ((s.g !== 'matiere' && s.g !== 'anatomie') || s.tour > 1 || (e.suivis.get(id)?.at(-1)?.[0] ?? -Infinity) < s.jour);
 });
 export const aRefaire = (s: Seance, e: Pick<Etat, 'visible'>, parId: ReadonlyMap<string, Carte>): string[] => s.revoir.filter((id) => { const c = parId.get(id); return !!c && e.visible(c); });
 export interface Place { tour: number; faits: number; total: number; numero: number; reussies: number; aRevoir: number } // tout, dans ce tour
@@ -145,12 +149,17 @@ export function partiesCommencees(e: Etat): Set<string> {
   return r;
 }
 export interface PaquetMatiere { dues: Carte[]; nouvelles: Carte[]; aPart: number } // aPart : jamais vues, pas dans le paquet du jour
-export function paquetMatiere(e: Etat, m: IdMatiere, jour: number): PaquetMatiere {
-  const l = e.cartes.filter((c) => c.matiere === m && e.visible(c));
+// Cartes à revoir ce jour-là : la plus en retard d'abord, puis les étoiles, puis l'ordre du cours. Plusieurs matières : toutes mélangées.
+export function cartesDues(e: Etat, l: Carte[], jour: number): Carte[] {
   const quand = new Map(l.map((c) => [c.id, retour(e.suivis.get(c.id), e.vacances)]));
   const ordre = new Map(dansLOrdre(e, l).map((c, i) => [c.id, i]));
-  const dues = l.filter((c) => { const j = quand.get(c.id); return j !== null && j! <= jour; })
+  return l.filter((c) => { const j = quand.get(c.id); return j !== null && j! <= jour; })
     .sort((a, b) => quand.get(a.id)! - quand.get(b.id)! || b.etoiles - a.etoiles || ordre.get(a.id)! - ordre.get(b.id)!);
+}
+export const duesAnatomie = (e: Etat, jour: number): Carte[] => cartesDues(e, e.cartes.filter((c) => ANATOMIES.includes(c.matiere) && e.visible(c)), jour);
+export function paquetMatiere(e: Etat, m: IdMatiere, jour: number): PaquetMatiere {
+  const l = e.cartes.filter((c) => c.matiere === m && e.visible(c));
+  const dues = cartesDues(e, l, jour);
   const neuves = dansLOrdre(e, l.filter((c) => jamaisVue(e, c)));
   // Pendant les vacances, une carte jamais vue attend la rentrée (section 10.5 bis) : elle reste comptée à part.
   const commencees = vacancesLe(jour, e.vacances) ? new Set<string>() : partiesCommencees(e);

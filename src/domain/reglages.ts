@@ -95,6 +95,13 @@ export const REGLAGES: Reglage[] = [
     mots: ['retard', 'limite', 'renfort', 'trois heures', 'planning'],
   },
   {
+    id: 'anatomie-jour',
+    rubrique: 'planning',
+    nom: 'Anatomie chaque jour',
+    explication: 'Une séance au chronomètre avec les cartes à revoir des 3 anatomies, une fois par jour, sauf les jours d\'un J0 d\'anatomie. 0 pour la désactiver.',
+    mots: ['15 min', 'chronomètre', 'minutes', 'cartes à revoir', 'planning'],
+  },
+  {
     id: 'pause-pedagogique',
     rubrique: 'planning',
     nom: 'Pause pédagogique',

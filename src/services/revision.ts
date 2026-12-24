@@ -6,7 +6,7 @@ import type { IdMatiere } from '../domain/matieres';
 import { jourRevision, noter, vacancesLe, type Entree, type Intervalles, type Maitrise, type Plage, type Regles, type Suivi } from '../domain/revision';
 import {
   apresReponse, aRefaire, clePartie, duChapitre, eclairDuJour, jourDeSeance, memeCible, moderne, paquetMatiere, partiesCommencees, place, restantes, terminee, tourSuivant,
-  aRelire, duJ, entamee, relectureCommencee, relectureFinie, toutVu, type DonneesJ, type Cible, type Derniere, type Etat, type EtatEclair, type PaquetMatiere, type Place, type Seance,
+  aRelire, duesAnatomie, duJ, entamee, relectureCommencee, relectureFinie, toutVu, type DonneesJ, type Cible, type Derniere, type Etat, type EtatEclair, type PaquetMatiere, type Place, type Seance,
 } from '../domain/seance';
 import { ErreurBase, type Op } from './base';
 
@@ -18,8 +18,11 @@ export interface LienTableau {
   etat: (s: Seance, jour: number) => 'a-faire' | 'passe' | 'supprime'; // passé : fait autrement, ou remplacé par le J suivant ; supprimé : le cours l'est
   finir: (s: Seance, jour: number, reponse?: Suivi) => EcritureJ | null; // `reponse` : celle qui s'écrit dans le même bloc
   annuler: (s: Seance) => EcritureJ | null; // null : plus possible
+  anatomie: (jour: number) => Anatomie | null;
   recharger: () => Promise<void>;
 }
+// Les 15 min d'anatomie d'un jour ; `null` : pas de ligne. `cartes` : celles qui restent à faire.
+export interface Anatomie { etat: 'a-faire' | 'encours' | 'fait'; min: number; cartes: string[] }
 export interface DepsRevision {
   j?: () => LienTableau;
   lire: (magasin: 'niveaux-cartes' | 'seances') => Promise<Record<string, unknown>[]>;
@@ -99,9 +102,9 @@ export class Revision {
     }
     return null;
   }
-  // Toutes les séances à reprendre, la plus récente d'abord ; le J éclair a son propre bloc, un J se reprend dans l'onglet Planning.
+  // Toutes les séances à reprendre, la plus récente d'abord ; le J éclair a son propre bloc, un J et l'anatomie se reprennent dans l'onglet Planning.
   aReprendre(): EnCours[] {
-    return [...this.seances.values()].filter((s) => s.fin === null && s.g !== 'eclair' && s.g !== 'j').map((s) => this.voir(s.id)!).filter((x) => !this.perimee(x)).sort((a, b) => b.seance.dernier - a.seance.dernier);
+    return [...this.seances.values()].filter((s) => s.fin === null && s.g !== 'eclair' && s.g !== 'j' && s.g !== 'anatomie').map((s) => this.voir(s.id)!).filter((x) => !this.perimee(x)).sort((a, b) => b.seance.dernier - a.seance.dernier);
   }
   voir(id: string): EnCours | null {
     const seance = this.seance(id);
@@ -117,7 +120,18 @@ export class Revision {
   seancesJ(): EnCours[] { return [...this.seances.values()].filter((s) => s.g === 'j' && s.fin === null).map((s) => this.voir(s.id)!).filter((x) => x.j === 'a-faire'); }
   enSommeil(s: Seance): boolean { return s.g === 'chapitre' && s.c !== null && (this.d.dort?.(s.m, s.c) ?? false); }
   // Un J dont le cours est supprimé attend sa restauration, tant que la corbeille le garde (30 jours).
-  private perimee(x: EnCours): boolean { return x.seance.g === 'j' ? x.j === 'passe' || (x.j === 'supprime' && this.d.horloge() - x.seance.dernier > 31 * 86_400_000) : (!x.reste.length && !x.revoir.length) || (x.seance.g !== 'chapitre' && x.jour !== x.seance.jour); }
+  // L'anatomie de la veille ne se reprend jamais, même juste après 4 h : seul l'écran resté ouvert la finit.
+  private perimee(x: EnCours): boolean { return x.seance.g === 'anatomie' && x.seance.jour !== this.aujourdhui() ? true : x.seance.g === 'j' ? x.j === 'passe' || (x.j === 'supprime' && this.d.horloge() - x.seance.dernier > 31 * 86_400_000) : (!x.reste.length && !x.revoir.length) || (x.seance.g !== 'chapitre' && x.jour !== x.seance.jour); }
+  duesAnatomie = (jour = this.aujourdhui()): Carte[] => duesAnatomie(this.etat(), jour);
+  // Les 15 min d'anatomie d'aujourd'hui : finies, ou à reprendre. Plus aucune carte à y faire (vues ailleurs entre-temps) : finies aussi.
+  seanceAnatomie(): Anatomie | null {
+    const l = [...this.seances.values()].filter((s) => s.g === 'anatomie' && s.jour === this.aujourdhui()).map((s): Anatomie => {
+      const { reste, revoir } = this.voir(s.id)!;
+      const cartes = s.fin === null ? [...reste, ...revoir] : [];
+      return { etat: cartes.length ? 'encours' : s.faits ? 'fait' : 'a-faire', min: s.max!, cartes };
+    });
+    return l.find((x) => x.etat === 'fait') ?? l.find((x) => x.etat === 'encours') ?? null;
+  }
   chapitre = (m: IdMatiere, c: number, p: number | null = null): Carte[] => duChapitre(this.etat(), m, c, p);
   matiere = (m: IdMatiere, jour = this.aujourdhui()): PaquetMatiere => paquetMatiere(this.etat(), m, jour);
   eclair(jour = this.aujourdhui()): EtatEclair | { etat: 'desactive' } | { etat: 'encours'; m: IdMatiere; vue: EnCours } {
@@ -128,6 +142,7 @@ export class Revision {
   contenu(cible: Cible, jour = this.aujourdhui()): Carte[] {
     if (cible.g === 'chapitre') { const x = this.montree(cible); return this.chapitre(x.m, x.c!, x.p); }
     if (cible.g === 'j') return [];
+    if (cible.g === 'anatomie') { const x = this.d.j?.().anatomie(jour); return x?.etat === 'a-faire' ? x.cartes.map((id) => this.d.cartes().get(id)!) : []; }
     if (cible.g === 'matiere') { const p = this.matiere(cible.m, jour); return [...p.dues, ...p.nouvelles]; }
     const e = this.eclair(jour);
     return e.etat === 'pret' && e.m === cible.m ? e.cartes : [];
@@ -172,9 +187,10 @@ export class Revision {
     return this.seule(async () => {
       const depart = cible.g === 'j' ? this.d.j?.().depart(cible.j!) ?? null : null;
       const cartes = depart ? duJ(this.etat(), depart.cartes, depart.renfort, depart.donnees.ct) : this.contenu(cible);
+      const anatomie = cible.g === 'anatomie' ? this.d.j?.().anatomie(this.aujourdhui()) ?? null : null;
       if (cible.g === 'j' ? !depart : !cartes.length) return null;
       const t = this.d.horloge();
-      const s: Seance = { id: this.d.nouvelId(), g: cible.g, m: cible.m, c: this.montree(cible).c, p: cible.p, jour: jourRevision(t), debut: t, dernier: t, file: cartes.map((c) => c.id), revoir: [], faits: 0, tour: 1, vus: 0, niv: [0, 0, 0, 0], ms: 0, fin: null, ...(depart ? { m: depart.m, c: depart.c, l: depart.l, j: cible.j!, ...depart.donnees, tous: cartes.map((c) => c.id) } : {}) };
+      const s: Seance = { id: this.d.nouvelId(), g: cible.g, m: cible.m, c: this.montree(cible).c, p: cible.p, jour: jourRevision(t), debut: t, dernier: t, file: cartes.map((c) => c.id), revoir: [], faits: 0, tour: 1, vus: 0, niv: [0, 0, 0, 0], ms: 0, fin: null, ...(depart ? { m: depart.m, c: depart.c, l: depart.l, j: cible.j!, ...depart.donnees, tous: cartes.map((c) => c.id) } : {}), ...(anatomie ? { max: anatomie.min } : {}) };
       const ops: Op[] = depart ? [...depart.gardes] : [];
       const apres: (() => void)[] = [];
       // La même séance encore ouverte, et celles qu'on ne peut plus reprendre, se ferment. Un J éclair d'un autre soir n'est pas « terminé ».
@@ -208,7 +224,7 @@ export class Revision {
       return n;
     });
   }
-  private jouable = (x: EnCours): boolean => x.seance.g !== 'j' || (x.j === 'a-faire' && !aRelire(x.seance));
+  private jouable = (x: EnCours): boolean => (x.seance.g === 'anatomie' ? x.jour === x.seance.jour : x.seance.g !== 'j' || (x.j === 'a-faire' && !aRelire(x.seance)));
   // Séance de J qui vient de finir : le J est fait dans le même bloc. Refusé plutôt que fini sans son J.
   private finJ(n: Seance, { seance: { tous }, jour }: EnCours, reponse?: Suivi): EcritureJ {
     if (n.g !== 'j' || n.fin === null) return { ops: [], apres: () => undefined };

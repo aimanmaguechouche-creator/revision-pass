@@ -347,3 +347,64 @@ test('saisie du soir en un bloc ; temps réel après 3 J ; couleurs simulées ; 
   await expect(page.locator('[data-j-absent="supprime"]')).toBeVisible();
   expect(await lireBase(page, 'seances')).toEqual([]);
 });
+
+test('15 min d\'anatomie : commencer, app rouverte, annuler, fin au chronomètre, « fait », réglage à 0, date simulée', async ({ page }, info) => {
+  const anat = (id: string, matiere: string, avant: number) => ({ carte: carteDe(id, { matiere: matiere as never, chapitre: 1, recto: `Question ${id} ?` }), suivi: { id, h: [[J11 - avant, 3, 3]] } });
+  const l = [anat('a1', 'anat-abdomen', 40), anat('b1', 'anat-tronc', 60), anat('c1', 'anat-tete', 50)];
+  await preparer(page, LUNDI, { 'fichiers-drive': FICHES, flashcards: l.map((x) => x.carte) as never, 'niveaux-cartes': l.map((x) => x.suivi), lignes: [ligneDe('l1', 1)], jours: [jourDuJ('l1', 0, 1)] });
+  await expect(page.locator('[data-anatomie="a-faire"]')).toContainText('15 min d\'anatomie');
+  await expect(page.locator('[data-anatomie-cartes]')).toHaveText('3 cartes à revoir, au chronomètre');
+  await expect(page.locator('[data-resume-jour]')).toContainText('15 min d\'anatomie');
+  await page.screenshot({ path: info.outputPath('ligne-anatomie.png') });
+  await page.locator('[data-commencer-anatomie]').click();
+  await expect(page.locator('[data-ecran="seance"] h1')).toHaveText('15 min d\'anatomie');
+  await expect(page.locator('[data-carte-seance="b1"]')).toBeVisible();
+  await expect(page.locator('[data-seance-infos]')).toHaveText('encore 15 min');
+  await expect(page.locator('[data-terminer]')).toHaveCount(0);
+  await noterCarte(page, 1);
+  await expect(page.locator('[data-carte-seance="c1"]')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('[data-carte-seance="c1"]')).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.locator('[data-annuler-reponse]').click();
+  await expect(page.locator('[data-carte-seance="b1"]')).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.locator('[data-niveau="1"]').click(); // la réponse annulée se montre déjà retournée
+  await expect(page.locator('[data-carte-seance="c1"]')).toBeVisible();
+  await page.locator('[data-plus-tard-j]').click();
+  await expect(page.locator('[data-anatomie="encours"] [data-anatomie-cartes]')).toHaveText('3 cartes restantes, au chronomètre');
+  await aller(page, '#/flashcards');
+  await expect(page.locator('[data-bloc-aujourdhui]')).toBeVisible();
+  await expect(page.locator('[data-a-reprendre]')).toHaveCount(0);
+  await aller(page, '#/planning');
+  await page.locator('[data-reprendre-anatomie]').click();
+  await expect(page.locator('[data-carte-seance="c1"]')).toBeVisible();
+  await page.clock.setFixedTime(new Date(Date.parse(LUNDI) + 16 * 60_000));
+  await noterCarte(page, 3);
+  await expect(page.locator('[data-fin-seance="2"]')).toContainText('Les 15 minutes sont passées.');
+  await expect(page.locator('[data-nouvelle-seance]')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('fin-anatomie.png') });
+  await page.locator('[data-fini]').click();
+  await expect(page.locator('[data-anatomie="fait"]')).toContainText('fait');
+  await expect(page.locator('[data-commencer-anatomie]')).toHaveCount(0);
+  await expect(page.locator('[data-resume-jour]')).not.toContainText('d\'anatomie');
+  expect(await jours(page)).toEqual(['0 fait']);
+  expect((await lireBase(page, 'seances')).filter((s) => s.g === 'anatomie')).toMatchObject([{ faits: 2, max: 15, niv: [1, 0, 1, 0] }]);
+  // Lecture seule : demain, la ligne revient.
+  await aller(page, '#/reglages/diagnostic');
+  await page.locator('[data-bloc="simuler"]').getByRole('button', { name: 'Demain' }).click();
+  await expect(page.locator('[data-simulation-anatomie="2"]')).toHaveText('15 min d\'anatomie : 2 cartes à revoir.');
+  await aller(page, '#/reglages/planning');
+  await page.getByLabel('Anatomie chaque jour, en minutes').fill('0');
+  await expect.poll(async () => (await lireBase(page, 'reglages')).find((x) => x.id === 'tableau')).toMatchObject({ valeur: { anatomie: 0 } });
+  await aller(page, '#/planning');
+  await expect(page.locator('[data-entree]')).toHaveCount(1);
+  await expect(page.locator('[data-anatomie]')).toHaveCount(0);
+});
+
+test('15 min d\'anatomie pendant les vacances, sans aucun cours suivi : dans « Si tu veux avancer »', async ({ page }) => {
+  const jour = Math.floor(Date.parse('2026-11-10T12:00:00Z') / 86_400_000);
+  await preparer(page, '2026-12-28T17:00:00Z', { flashcards: [carteDe('a1', { matiere: 'anat-tete' })] as never, 'niveaux-cartes': [{ id: 'a1', h: [[jour, 3, 3]] }] });
+  await expect(page.locator('[data-facultatif="0"]')).toContainText('Si tu veux avancer');
+  await expect(page.locator('[data-facultatif] [data-commencer-anatomie]')).toBeVisible();
+});
