@@ -72,7 +72,8 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     if (form) ecran.append(vueFormulaire(form));
     if (!tableau.toutes().length) {
       if (!form) ecran.append(h('p', { class: 'vide', 'data-tableau-vide': '' }, 'Aucun cours suivi pour l\'instant. Après un CM, touche « + Ajouter un cours » : le site calcule ses J et prépare ses flashcards.'));
-      ecran.append(...vueAnatomie());
+      const a = vueAnatomie();
+      ecran.append(...(a.length && revision.enVacances() ? [h('div', { 'data-facultatif': '0' }, h('h3', { class: 'sous-groupe' }, 'Si tu veux avancer'), ...a)] : a));
     } else ecran.append(...vueAVerifier(), ...vueSansRessenti(), vueJour(), vueTableau());
     if (defilement !== undefined && ecran.parentElement) ecran.parentElement.scrollTop = defilement;
   };

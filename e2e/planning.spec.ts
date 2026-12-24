@@ -401,3 +401,10 @@ test('15 min d\'anatomie : commencer, app rouverte, annuler, fin au chronomètre
   await expect(page.locator('[data-entree]')).toHaveCount(1);
   await expect(page.locator('[data-anatomie]')).toHaveCount(0);
 });
+
+test('15 min d\'anatomie pendant les vacances, sans aucun cours suivi : dans « Si tu veux avancer »', async ({ page }) => {
+  const jour = Math.floor(Date.parse('2026-11-10T12:00:00Z') / 86_400_000);
+  await preparer(page, '2026-12-28T17:00:00Z', { flashcards: [carteDe('a1', { matiere: 'anat-tete' })] as never, 'niveaux-cartes': [{ id: 'a1', h: [[jour, 3, 3]] }] });
+  await expect(page.locator('[data-facultatif="0"]')).toContainText('Si tu veux avancer');
+  await expect(page.locator('[data-facultatif] [data-commencer-anatomie]')).toBeVisible();
+});

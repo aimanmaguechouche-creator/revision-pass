@@ -44,6 +44,7 @@ Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; 
   - Ce n'est pas un J : rien n'est écrit dans `lignes` ni `jours`. Séance de genre `anatomie` (`CIBLE_ANATOMIE`, `src/domain/seance.ts`, `m` toujours la première anatomie, `max` = durée fixée au départ), adresse `#/planning/anatomie`.
   - `Tableau.anatomie(jour)` décide de tout (ligne ou non, cartes, « fait ») ; `Revision.seanceAnatomie` lit la séance du jour ; `commencer`, l'écran, le temps qui reste et « Simuler une date » passent par elle. Rien de calculé n'est enregistré.
   - J fait sur papier aujourd'hui : ses cartes n'entrent pas non plus dans la ligne. Cartes d'un renfort du jour : elles peuvent y être (comme dans « cartes à revoir »).
+  - Limite connue : un J d'anatomie rangé dans « Plus tard » compte comme un J du jour, ses cartes n'entrent pas dans la ligne (le contenu de « Plus tard » dépend lui-même du temps retiré pour l'anatomie).
   - Pas de « Terminer » avant la fin (« Continuer plus tard »). Séance de la veille : jamais reprise (`perimee`, `jouable`) ; seule exception, finie d'une traite après 4 h, elle compte pour la veille.
   - Durée : réglage `tableau`, champ facultatif `anatomie` (absent ou invalide : 15 ; 0 : désactivé ; 120 au plus).
   - Tests : `tests/anatomie.test.ts`, `e2e/planning.spec.ts`, `e2e/reglages.spec.ts`.
