@@ -5,7 +5,7 @@ import { definition, magasinsRecreables, magasinsSauvegardes, NOMS_MAGASINS } fr
 import { compterCorbeilleSuivi, FORMAT_ACTUEL, type CompteSuivi, type Tables } from '../domain/sauvegarde';
 import { suiviParDefaut, type SuiviSoirs } from '../domain/soir';
 
-export const VERSION_BASE = 4; // numéro de la base IndexedDB (schéma des magasins : on n'y ajoute que des magasins)
+export const VERSION_BASE = 5; // numéro de la base IndexedDB (schéma des magasins : on n'y ajoute que des magasins)
 export type CodeBase = 'lecture-seule' | 'base-trop-recente' | 'format-trop-recent' | 'place' | 'ouverture' | 'modifie' | 'interrompue';
 export class ErreurBase extends Error {
   constructor(public code: CodeBase, message: string) {

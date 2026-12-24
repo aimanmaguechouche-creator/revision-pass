@@ -2,6 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
 import { MAGASINS, NOMS_MAGASINS } from '../src/domain/classement';
 import { BaseLocale, ErreurBase, VERSION_BASE } from '../src/services/base';
+import { baseVersion4, donneesEtape12 } from './aides/base4';
 
 const neuve = (nom = 'revision-pass', idb = new IDBFactory()) => ({ idb, base: new BaseLocale(nom, idb) });
 
@@ -63,6 +64,22 @@ describe('base du navigateur (IndexedDB)', () => {
     expect(await base.lireTout('seances')).toEqual([]);
     for (const [n, l] of Object.entries(avant)) expect(await base.lireTout(n)).toEqual([l]);
     expect((await base.lireMeta()).revisionLocale).toBe(0); // rien à renvoyer : aucune donnée changée
+  });
+
+  it('base de l\'étape 12 (version 4), remplie : les deux magasins du placement s\'ajoutent, tout le reste est identique', async () => {
+    const idb = new IDBFactory();
+    const nouveaux = ['placements', 'agenda-lu'];
+    const avant = donneesEtape12();
+    await baseVersion4(idb, 'revision-pass', avant);
+    const base = new BaseLocale('revision-pass', idb);
+    for (const n of nouveaux) expect(await base.lireTout(n)).toEqual([]);
+    for (const [n, l] of Object.entries(avant)) expect(await base.lireTout(n)).toEqual([...l].sort((a, b) => String(a.id).localeCompare(String(b.id))));
+    expect((await base.lireMeta()).revisionLocale).toBe(0); // rien à renvoyer
+    await base.ecrire([{ store: 'placements', put: { id: 'plan:1' } }]);
+    expect((await base.lireMeta()).revisionLocale).toBe(0); // un plan ne compte jamais comme une modification à sauvegarder
+    expect(Object.keys((await base.instantane()).tables).filter((n) => nouveaux.includes(n))).toEqual([]);
+    // Une ancienne version du site ne peut plus ouvrir cette base en écriture : elle le dit (test « format plus récent » plus bas).
+    await expect(new Promise((ok, ko) => { const r = idb.open('revision-pass', 4); r.onsuccess = ok; r.onerror = () => ko(r.error); })).rejects.toMatchObject({ name: 'VersionError' });
   });
 
   it('copie d\'une ligne sous un autre identifiant, lue dans la transaction ; sans ligne, rien', async () => {

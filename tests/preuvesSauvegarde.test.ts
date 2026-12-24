@@ -2,6 +2,10 @@
 // protections disparaît un jour.
 import { describe, expect, it } from 'vitest';
 import { metaParDefaut } from '../src/services/base';
+import { IDBFactory } from 'fake-indexeddb';
+import { decompresser } from '../src/domain/empreintes';
+import { espaceDe } from '../src/domain/espace';
+import { baseVersion4, donneesEtape12 } from './aides/base4';
 import { agir, ids, jeu, Monde } from './aides/monde';
 
 const reponse = (id: string) => ({ store: 'reponses', put: { id, question: 'q0' } });
@@ -110,6 +114,29 @@ describe('copie « Avant la version » : toujours faite AVANT le changement de f
     await b.sauv.demarrer();
     expect(etapes.filter((e, i) => e !== etapes[i - 1])).toEqual(['copie', 'migration']);
     expect((await b.base.lireMeta()).formatDonnees).toBeGreaterThan(0);
+  });
+});
+
+describe('base de l\'étape 12 (version 4) ouverte par l\'étape 13', () => {
+  for (const enLigne of [true, false]) it(enLigne ? 'copie sur le Drive' : 'hors connexion, copie dans l\'iPad', async () => {
+    const m = new Monde();
+    const idb = new IDBFactory();
+    const avant = donneesEtape12();
+    await baseVersion4(idb, espaceDe('stable').nomBase, avant, { ...metaParDefaut(), derniereVersionVue: 'etape12', premiereConfirmee: true, revisionLocale: 7, ...(enLigne ? {} : { revisionEnvoyee: 6 }) }); // hors ligne : ce navigateur a déjà envoyé sa sauvegarde
+    const c = m.contexte('A', { idb, build: 'etape13' });
+    c.etat.enLigne = enLigne;
+    const etapes: string[] = [];
+    const ecrire = c.base.ecrire.bind(c.base);
+    c.base.ecrire = async (ops, ...r) => { for (const o of ops) if ('store' in o) etapes.push(o.store); return ecrire(ops, ...r); };
+    await c.sauv.demarrer();
+    const tables = enLigne
+      ? Object.assign({}, ...await Promise.all((await c.sauv.listerCopies()).filter((x) => x.nom.includes('Avant la version')).flatMap((x) => [...m.drive.fichiers.values()].filter((f) => f.parents.includes(x.id) && f.appProperties.fi)
+        .map(async (f) => (JSON.parse(new TextDecoder().decode(await decompresser(f.contenu!))) as { tables: Record<string, unknown[]> }).tables)))) as Record<string, unknown[]>
+      : (await c.base.lireTout('avant-migration'))[0]!.tables as Record<string, unknown[]>;
+    const range = (l: unknown[]): unknown[] => [...(l as { id: string }[])].sort((a, b) => a.id.localeCompare(b.id));
+    for (const [n, l] of Object.entries(avant)) expect(range(tables[n]!), n).toEqual(range(l)); // la copie a tout
+    for (const [n, l] of Object.entries(avant)) expect(range(await c.base.lireTout(n)), n).toEqual(range(l)); // et rien n'a changé
+    expect(etapes.filter((s) => s in avant)).toEqual([]); // aucune donnée réécrite en ouvrant
   });
 });
 

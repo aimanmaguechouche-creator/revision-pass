@@ -22,6 +22,7 @@ export interface Ligne {
   long: Longueur;
   attente: boolean; // pas encore de pages : proposées quand la fiche arrive
   cree: number;
+  fin?: number; // heure de fin du CM, en minutes depuis minuit : son J0 n'est jamais placé avant (étape 13, facultatif)
 }
 export type Ressenti = 0 | 33 | 67 | 100;
 export const RESSENTIS: { valeur: Ressenti; nom: string }[] = [{ valeur: 0, nom: 'Pas du tout' }, { valeur: 33, nom: 'Partiellement' }, { valeur: 67, nom: 'Maîtrisé' }, { valeur: 100, nom: 'Tout à fait' }];
@@ -227,7 +228,7 @@ export function reponsesPassees(l: Ligne, x: Reponses, auj: number, v: Plage[], 
 }
 export const passes = (l: Pick<Ligne, 'j0'>, auj: number, v: Plage[]): Rang[] => RANGS.filter((r) => dateJ(l, r, v) < Math.min(auj, DERNIER_TOUR));
 
-// ---- horaires de révision -------------------------------------------------------------------------------------------------------------------------------
+// ---- horaires de révision de l'étape 12 : lus une dernière fois pour être convertis en plages (domain/plages.ts), jamais effacés -------------------------------------------------------------------------------------------------------------------------------
 export interface Horaire { debut: number; fin: number } // minutes depuis minuit
 export interface PeriodeHoraires { des: string; jours: Horaire[] } // 7 jours, du lundi au dimanche ; chaque période vaut jusqu'à la suivante
 const h = (debut: number, fin: number): Horaire => ({ debut: debut * 60, fin: fin * 60 });
@@ -238,17 +239,12 @@ export function lireHoraires(brut: unknown): PeriodeHoraires[] {
   const l = (Array.isArray(brut) ? (brut as (Partial<PeriodeHoraires> | null)[]) : []).filter((p): p is PeriodeHoraires => !!p && typeof p.des === 'string' && jourDe(p.des) !== null && Array.isArray(p.jours) && p.jours.length === 7 && p.jours.every(horaireValable));
   return l.length ? l.map((p) => ({ ...p, jours: p.jours.map((x) => ({ ...x })) })).sort((a, b) => a.des.localeCompare(b.des)) : horairesParDefaut();
 }
-export function horaireLe(l: PeriodeHoraires[], jour: number): Horaire {
-  const p = l.filter((x) => jourDe(x.des)! <= jour).at(-1) ?? l[0]!;
-  return p.jours[jourSemaine(jour)]!;
-}
-const PAUSES = 0.87; // 6 h 45 utiles entre 13 h et 20 h 45 (cahier, 10.5)
-export const tempsUtile = (x: Horaire, minute: number): number => Math.max(0, x.fin - Math.max(x.debut, minute)) * PAUSES;
 
 // ---- la liste du jour (point 3.5) ---------------------------------------------------------------------------------------------------------------------------
 // Groupes : 1 J0 ; 2 J1 ; 3 retards de plus de 10 jours ; 4 J du jour et renforts de 30 min du jour ; 5 autres retards ; 6 renforts de 20 et 10 min.
 export type Groupe = 1 | 2 | 3 | 4 | 5 | 6;
 export interface Entree {
+  id: string; // identifiant du J ou du renfort
   ligne: Ligne;
   renfort: boolean;
   r: Rang; // renfort : le J qui l'a laissé
@@ -261,57 +257,44 @@ export interface Entree {
   duree: number; // mon temps réel quand il est connu, sinon la durée de départ
   depart: number; // durée du cahier
   reel: boolean;
-  commence: boolean; // séance ouverte : son contenu est fixé, et elle n'est jamais remise à plus tard
-  soir: boolean; // J0 d'anatomie du jour : « ce soir, chez moi »
-  depasse: boolean; // J du jour qui ne rentre plus avant mon heure de fin : montré quand même, jamais remis à plus tard par le site
+  commence: boolean; // séance ouverte : son contenu est fixé, et elle passe avant tout
+  ouvert: Ouvert | null;
+  soir: boolean; // J0 d'anatomie du jour : le soir lui est réservé
+  dispo: number; // jamais placé avant cette minute du jour : la fin de son CM
 }
+export interface Ouvert { debut: number | null; actif: number } // séance ouverte : la minute où elle a commencé aujourd'hui (null : un autre jour), et les minutes déjà faites
 export interface OptionsListe {
   auj: number;
   vacances: Plage[];
-  horaire: Horaire;
-  minute: number; // maintenant, dans le jour de révision
-  limite: number | null; // rattrapage par jour, en minutes ; null : pause pédagogique, sans limite
-  cartes: number; // minutes de cartes à revoir hors des J
-  anatomie: number; // les minutes d'anatomie encore à faire
-  eclair: number;
-  soirAnatomie?: number | null; // étape 13 : l'heure où commence le soir d'anatomie, quand le J0 du soir a son propre créneau
   cartes4?: (l: Ligne) => number;
   regles?: ReglesJ;
   prevoir?: (l: Ligne, renfort: boolean, r: Rang, depart: number) => number | null; // mon temps réel (domain/faireJ.ts) ; null : pas encore assez de mesures
-  commence?: (id: string) => { ct: Contenu; prev: number } | null; // J ou renfort commencé, par son identifiant
+  commence?: (id: string) => { ct: Contenu; prev: number; ouvert?: Ouvert } | null; // J ou renfort commencé, par son identifiant
 }
+// Qui passe avant qui. Ce qui rentre dans la journée, c'est le plan qui le dit (domain/placement.ts).
 export interface ListeDuJour {
-  aujourdhui: Entree[];
-  plusTard: Entree[]; // rattrapage qui ne rentre pas aujourd'hui
-  facultatif: Entree[]; // pendant les vacances : rien n'est obligatoire
-  vacances: boolean;
-  utile: number; // minutes utiles qui restent avant l'heure de fin, une fois retirés cartes, anatomie et J éclair
-  rattrapage: number; // rattrapage d'aujourd'hui, déjà fait compris
+  ordre: Entree[];
+  vacances: boolean; // pendant les vacances : rien n'est obligatoire
+  rattrape: number; // minutes de rattrapage déjà faites aujourd'hui
 }
 export const RETARD_LONG = 10;
 export const CARTES_MAX = 45;
-// Un élément qui ne rentre pas est sauté, le suivant est essayé.
-export function choisir<T extends { duree: number; commence?: boolean }>(l: T[], reste: number, limite: number): { pris: T[]; sautes: T[]; total: number } {
-  const r = { pris: [] as T[], sautes: [] as T[], total: 0 };
-  for (const x of l) if (x.commence || r.total + x.duree <= Math.min(reste, limite)) { r.pris.push(x); r.total += x.duree; } else r.sautes.push(x);
-  return r;
-}
 const somme = (l: { duree: number }[]): number => l.reduce((s, x) => s + x.duree, 0);
 function entrees(l: Ligne, jours: JourJ[], o: OptionsListe): Entree[] {
   const { seance: s, renfort: n, score } = etatLigne(l, jours, o.auj, o.vacances, o.regles);
-  const commun = { ligne: l, score, depasse: false };
+  const commun = { ligne: l, score };
   const temps = (renfort: boolean, r: Rang, depart: number, prevu = true): Pick<Entree, 'duree' | 'depart' | 'reel'> => { const p = prevu ? o.prevoir?.(l, renfort, r, depart) ?? null : null; return { duree: p ?? depart, depart, reel: p !== null }; };
   if (s) {
     const ouvert = o.commence?.(idJ(l.id, s.r)) ?? null;
     const contenu = ouvert?.ct ?? contenuPour(s.r, score, o.regles);
     const groupe: Groupe = s.r === 0 ? 1 : s.r === 1 ? 2 : s.retard > RETARD_LONG ? 3 : s.date === o.auj ? 4 : 5;
-    return [{ ...commun, renfort: false, r: s.r, regroupes: s.regroupes, date: s.date, retard: s.retard, groupe, contenu, ...temps(false, s.r, ouvert?.prev ?? dureeJ(l, s.r, contenu, o.cartes4?.(l), o.regles)), commence: !!ouvert, soir: s.r === 0 && s.date === o.auj && !!matiere(l.m)?.anatomie }];
+    return [{ ...commun, id: idJ(l.id, s.r), renfort: false, r: s.r, regroupes: s.regroupes, date: s.date, retard: s.retard, groupe, contenu, ...temps(false, s.r, ouvert?.prev ?? dureeJ(l, s.r, contenu, o.cartes4?.(l), o.regles)), commence: !!ouvert, ouvert: ouvert?.ouvert ?? null, soir: s.r === 0 && s.date === o.auj && !!matiere(l.m)?.anatomie, dispo: s.r === 0 && s.date === o.auj ? l.fin ?? 0 : 0 }];
   }
   if (!n || n.date > o.auj) return [];
   const ouvert = o.commence?.(idRenfort(l.id, n.r)) ?? null;
   const contenu = ouvert?.ct ?? CONTENU_RENFORT[n.taille];
   const long = contenu === 'complet'; // les autres s'arrêtent au chronomètre : leur durée est connue
-  return [{ ...commun, renfort: true, r: n.r, regroupes: [], date: n.date, retard: n.retard, groupe: !long ? 6 : n.date === o.auj ? 4 : 5, contenu, ...temps(true, n.r, ouvert?.prev ?? n.duree, long), commence: !!ouvert, soir: false }];
+  return [{ ...commun, id: idRenfort(l.id, n.r), renfort: true, r: n.r, regroupes: [], date: n.date, retard: n.retard, groupe: !long ? 6 : n.date === o.auj ? 4 : 5, contenu, ...temps(true, n.r, ouvert?.prev ?? n.duree, long), commence: !!ouvert, ouvert: ouvert?.ouvert ?? null, soir: false, dispo: 0 }];
 }
 // Renfort long (30 min au départ) ; les tout premiers renforts notés, avant qu'on puisse régler les durées, n'ont pas de `ct`.
 export const renfortLong = (x: Pick<JourJ, 'ct' | 'prev'>): boolean => (x.ct ? x.ct === 'complet' : (x.prev ?? 20) >= 30);
@@ -335,20 +318,5 @@ export function listeDuJour(lignes: Ligne[], jours: JourJ[], o: OptionsListe): L
   const score = (x: Entree): number => (x.groupe === 1 || x.groupe === 3 ? 0 : x.score ?? 50);
   const toutes = lignes.flatMap((l) => entrees(l, de.get(l.id) ?? [], o))
     .sort((a, b) => a.groupe - b.groupe || score(a) - score(b) || b.retard - a.retard || a.date - b.date || a.ligne.cree - b.ligne.cree || a.ligne.id.localeCompare(b.ligne.id) || a.r - b.r);
-  const enVacances = !!vacancesLe(o.auj, o.vacances);
-  const soir = toutes.filter((x) => x.soir);
-  const fin = soir.length && o.soirAnatomie ? Math.min(o.horaire.fin, o.soirAnatomie) : o.horaire.fin;
-  const utile = Math.max(0, Math.floor(tempsUtile({ ...o.horaire, fin }, o.minute) - o.cartes - o.anatomie - o.eclair + 1e-6));
-  const deja = lignes.reduce((s, l) => s + dejaRattrape(l, de.get(l.id) ?? [], o), 0);
-  if (enVacances) return { aujourdhui: [], plusTard: [], facultatif: toutes, vacances: true, utile, rattrapage: deja };
-  const du = (...g: Groupe[]): Entree[] => toutes.filter((x) => g.includes(x.groupe) && !x.soir);
-  const premiers = du(1, 2);
-  const limite = Math.max(0, (o.limite ?? Infinity) - deja);
-  let reste = utile - somme(premiers) - (o.soirAnatomie ? 0 : somme(soir));
-  const vieux = choisir(du(3), reste, limite); // ils passent avant les J du jour : leur temps ne les compte pas
-  reste -= vieux.total;
-  const tient = new Set(choisir(du(4), reste, Infinity).pris);
-  const duJour = du(4).map((x) => ({ ...x, depasse: !tient.has(x) }));
-  const autres = choisir(du(5, 6), reste - somme(duJour), limite - vieux.total);
-  return { aujourdhui: [...premiers, ...vieux.pris, ...duJour, ...autres.pris, ...soir], plusTard: [...vieux.sautes, ...autres.sautes], facultatif: [], vacances: false, utile, rattrapage: deja + vieux.total + autres.total };
+  return { ordre: toutes, vacances: !!vacancesLe(o.auj, o.vacances), rattrape: lignes.reduce((s, l) => s + dejaRattrape(l, de.get(l.id) ?? [], o), 0) };
 }
