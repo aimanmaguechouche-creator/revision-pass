@@ -14,7 +14,7 @@ import type { Demande } from '../../src/services/gemini';
 import { Generateur } from '../../src/services/generation';
 import { Revision } from '../../src/services/revision';
 import { Tableau } from '../../src/services/tableau';
-import { horairesParDefaut } from '../../src/domain/methodeJ';
+import { horairesParDefaut, reglesJParDefaut } from '../../src/domain/methodeJ';
 import { numeroPour } from '../../src/domain/memeCours';
 import type { Plage } from '../../src/domain/revision';
 import { phrase } from './fiches';
@@ -22,7 +22,7 @@ import { phrase } from './fiches';
 export async function site(o: { tableau?: boolean; ecriture?: () => Promise<void> | void; fichiers: FichierSuivi[]; graines?: Record<string, string[]>; idb?: IDBFactory; base?: BaseLocale }) {
   const idb = o.idb ?? new IDBFactory();
   const base = o.base ?? new BaseLocale('b', idb); // `base` : celle d'un appareil du monde de test, avec sa vraie sauvegarde
-  const e = { t: Date.parse('2027-01-12T18:00:00Z'), choix: [] as ChoixVersion[], liens: [] as Lien[], vacances: [] as Plage[], pause: [] as Plage[], limite: 180, n: 0, travaille: true };
+  const e = { t: Date.parse('2027-01-12T18:00:00Z'), choix: [] as ChoixVersion[], liens: [] as Lien[], vacances: [] as Plage[], pause: [] as Plage[], limite: 180, regles: reglesJParDefaut(), panneJ: null as null | (() => void), n: 0, travaille: true };
   let cartes = new Map<string, Carte>();
   let generations = new Map<string, Generation>();
   let fichiers = o.fichiers;
@@ -91,8 +91,8 @@ export async function site(o: { tableau?: boolean; ecriture?: () => Promise<void
     revisee: (id) => revision.revisee(id), commencee: (m, n, p) => revision.commencee(m, n, p), journal: (_c, x) => { throw x; }, notifier: () => undefined,
   });
   const revision = new Revision({
-    lire: (x) => base.lireTout(x), ecrire: async (ops) => { await base.ecrire(ops); }, cartes: () => vues().cartes, numero: montre, visible: (c) => c.etat === 'active' && !dort(c.matiere, c.chapitre) && !tableau.endormie(c), dort,
-    ...(o.tableau ? { ligneDe: (c: Carte) => tableau.ligneDe(c), lignesCommencees: () => tableau.commencees() } : {}),
+    lire: (x) => base.lireTout(x), ecrire: async (ops) => { e.panneJ?.(); await base.ecrire(ops); }, cartes: () => vues().cartes, numero: montre, visible: (c) => c.etat === 'active' && !dort(c.matiere, c.chapitre) && !tableau.endormie(c), dort,
+    ...(o.tableau ? { j: () => tableau.lien, ligneDe: (c: Carte) => tableau.ligneDe(c), lignesCommencees: () => tableau.commencees() } : {}),
     paquets: () => paquetsDe('cours'), intervalles: () => intervallesParDefaut(), vacances: () => e.vacances, eclair: () => true, peutEcrire: () => true, horloge: () => e.t, nouvelId: () => crypto.randomUUID(), notifier: () => undefined,
   });
   const memo = { cle: '', c: cours() };
@@ -102,7 +102,7 @@ export async function site(o: { tableau?: boolean; ecriture?: () => Promise<void
     fichiers: () => fichiers, chapitres: () => coursVus().chapitres, trouver: (m, n) => trouverChapitre(coursVus().chapitres, m, numeroMontre(coursVus().liens, m, n)),
     numeroPour: (m, n, ed) => numeroPour(coursVus().liens, m, n, ed), aChoisir: (c) => aChoisir(coursVus().chapitres, c.matiere, c.numero),
     cartes: () => vues().cartes, versionCartes: () => e.n, affichee: (c) => c.etat === 'active' && !dort(c.matiere, c.chapitre), historique: (id) => revision.historique(id),
-    dues: (m, jour) => revision.matiere(m, jour).dues, eclair: () => false, vacances: () => e.vacances, pause: () => e.pause, horaires: horairesParDefaut, limite: () => e.limite,
+    dues: (m, jour) => revision.matiere(m, jour).dues, eclair: () => false, vacances: () => e.vacances, pause: () => e.pause, horaires: horairesParDefaut, limite: () => e.limite, regles: () => e.regles, commence: (id) => { const x = revision.seanceJ(id)?.seance; return x ? { ct: x.ct!, prev: x.prev! } : null; },
     preparer: (c, id, p, d) => generateur.preparerLigne(c.matiere, c.numero, id, p, d), oublier: (c, id, p, g) => generateur.sansLigne(c.matiere, c.numero, id, p, g), pasEcrites: (c) => generateur.pasEcrites(c.matiere, c.numero), seulGeneration: (f) => generateur.seul(f), lancer: (c) => generateur.lancer(c.cle),
     peutEcrire: () => true, horloge: () => e.t, notifier: () => undefined,
   });

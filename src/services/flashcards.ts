@@ -18,6 +18,7 @@ import { ErreurLecture } from './lecturePdf';
 import { lireElements, pageEnJpeg } from './pdf';
 import { ouvrirPdf } from './pdfjs';
 import { intervallesParDefaut, lireIntervalles, lireVacances, plages, VACANCES_PAR_DEFAUT, type Intervalles, type Periode, type Plage, type Suivi } from '../domain/revision';
+import type { Contenu } from '../domain/methodeJ';
 import { Revision } from './revision';
 import { Tableau } from './tableau';
 import { lireReglagesTableau, reglagesTableauParDefaut, type ReglagesTableau } from '../domain/tableau';
@@ -106,6 +107,7 @@ export const revision = new Revision({
   peutEcrire: () => charge && !base.lectureSeule,
   horloge: () => Date.now(),
   nouvelId: () => crypto.randomUUID(),
+  j: () => tableau.lien,
   ligneDe: (c) => tableau.ligneDe(c),
   lignesCommencees: () => tableau.commencees(),
   notifier,
@@ -113,6 +115,8 @@ export const revision = new Revision({
 
 // ---- tableau de suivi (étape 12) : tout passe par `tableau`, seul à écrire les lignes et les J ------------------------------------------------
 let reglagesTableau: ReglagesTableau = reglagesTableauParDefaut();
+// Séance ouverte d'un J : son contenu et sa durée, fixés au départ.
+const departDuJ = (id: string): { ct: Contenu; prev: number } | null => { const s = revision.seanceJ(id)?.seance; return s ? { ct: s.ct!, prev: s.prev! } : null; };
 export const lesReglagesTableau = (): ReglagesTableau => reglagesTableau;
 export const modifierReglagesTableau = (f: (r: ReglagesTableau) => void): Promise<boolean> => reglagesBase.changer('tableau', lireReglagesTableau, f, (n) => { reglagesTableau = n; notifier(); });
 export const tableau = new Tableau({
@@ -135,6 +139,8 @@ export const tableau = new Tableau({
   pause: () => plages(reglagesTableau.pause),
   horaires: () => reglagesTableau.horaires,
   limite: () => reglagesTableau.limite,
+  regles: () => reglagesTableau.j,
+  commence: departDuJ,
   preparer: (c, id, pages, depart) => generateur.preparerLigne(c.matiere, c.numero, id, pages, depart),
   oublier: (c, id, pages, gardees) => generateur.sansLigne(c.matiere, c.numero, id, pages, gardees),
   pasEcrites: (c) => generateur.pasEcrites(c.matiere, c.numero),

@@ -3,11 +3,18 @@
 import { cleChapitre, paquetsDe, trierCartes, type Carte, type Paquet } from './flashcards';
 import { MATIERES, type IdMatiere } from './matieres';
 import { rangNumero } from './versions';
+import type { Contenu } from './methodeJ';
+import { cartesDuJ } from './faireJ';
 import { joursEcoules, jourRevision, niveauDe, retour, vacancesLe, type Entree, type Maitrise, type Plage } from './revision';
 
-export type Genre = 'chapitre' | 'matiere' | 'eclair';
-export interface Cible { g: Genre; m: IdMatiere; c: number | null; p: number | null } // p : une seule partie du chapitre
-export interface Seance extends Cible {
+export type Genre = 'chapitre' | 'matiere' | 'eclair' | 'j';
+// p : une seule partie du chapitre. l et j (étape 12, genre « j ») : la ligne du tableau, et le J ou le renfort que je fais.
+export interface Cible { g: Genre; m: IdMatiere; c: number | null; p: number | null; l?: string; j?: string }
+// Séance d'un J : tout ce qui est fixé à son départ. `max` : minutes d'un renfort au chronomètre. `rl` : relecture de la fiche, d'abord ; `d` est l'heure
+// de « Relire la fiche » (le temps court même app quittée), `ms` ce qu'elle a duré, `f` finie. `tous` : ses cartes, gardées seulement tant qu'elle est ouverte.
+export interface Relecture { d: number | null; ms: number; f: boolean }
+export interface DonneesJ { ct: Contenu; prev: number; max?: number; rl?: Relecture; tous?: string[] }
+export interface Seance extends Cible, Partial<DonneesJ> {
   id: string;
   jour: number; // jour de révision pour lequel les réponses comptent
   debut: number;
@@ -25,7 +32,7 @@ export interface Seance extends Cible {
 // Ce qu'il faut pour annuler la toute dernière réponse, toutes séances confondues : l'historique de la carte et la séance, tels qu'avant.
 export interface Derniere { id: 'derniere'; seance: string; carte: string; niveau: Maitrise; h: Entree[] | null; avant: Seance }
 
-export const memeCible = (a: Cible, b: Cible): boolean => a.g === b.g && a.m === b.m && a.c === b.c && a.p === b.p;
+export const memeCible = (a: Cible, b: Cible): boolean => a.g === b.g && (a.g === 'j' ? a.j === b.j : a.m === b.m && a.c === b.c && a.p === b.p);
 export const PAUSE_MAX_MS = 2 * 3_600_000;
 // Une séance commencée à 3 h et finie à 5 h compte en entier pour la veille. Reprise après une vraie pause un autre jour, ses réponses comptent
 // pour ce jour-là : sinon une carte notée 1 aujourd'hui reviendrait « demain »… d'il y a trois jours.
@@ -48,6 +55,9 @@ export interface Etat {
 // Tour 1 : toutes les cartes. Une carte notée 1 ou 2 attend le tour suivant, et ainsi de suite jusqu'à ce que toutes soient réussies (décision du
 // 23/12/2026). Fin d'un tour : `file` est vide, `revoir` non, et rien ne bouge avant « Refaire les … cartes ».
 export const ECLAIR_MS = 20 * 60_000;
+// Séance arrêtée au chronomètre : J éclair, renforts de 10 et 20 min.
+export const chronoMs = (s: Pick<Seance, 'g' | 'max'>): number | null => (s.g === 'eclair' ? ECLAIR_MS : s.max ? s.max * 60_000 : null);
+const ecoulee = (s: Seance, ms: number): boolean => ms >= (chronoMs(s) ?? Infinity);
 type Lecture = Pick<Etat, 'suivis' | 'visible'>;
 // Cartes qui restent vraiment dans le tour : une carte supprimée, refaite ou cachée sort de la séance ; dans le paquet d'une matière, une carte
 // déjà revue ailleurs le même jour aussi (au tour 1 : ensuite, toutes ont été vues aujourd'hui).
@@ -68,15 +78,23 @@ export function apresReponse(s: Seance, { reste, revoir }: { reste: string[]; re
   if (s.tour === 1) niv[niveau - 1]!++;
   const ratee = niveau <= 2;
   const n: Seance = { ...s, jour: x.jour, dernier: x.maintenant, ms: x.ms, file: suite, revoir: ratee ? [...s.revoir, carte] : s.revoir, faits: s.faits + (s.tour === 1 ? 1 : 0), vus: s.vus + 1, niv };
-  return (!suite.length && !ratee && !revoir.length) || (s.g === 'eclair' && x.ms >= ECLAIR_MS) ? terminee(n, suite, x.maintenant) : n;
+  return (!suite.length && !ratee && !revoir.length) || ecoulee(s, x.ms) ? terminee(n, suite, x.maintenant) : n;
 }
 // « Refaire les … cartes ». `dernier` reste l'heure de la dernière réponse : c'est elle qui dit pour quel jour comptent les suivantes.
 export function tourSuivant(s: Seance, revoir: string[], x: { maintenant: number; ms: number }): Seance {
   const n: Seance = { ...s, ms: x.ms };
-  return s.g === 'eclair' && x.ms >= ECLAIR_MS ? terminee(n, [], x.maintenant) : { ...n, file: revoir, revoir: [], tour: s.tour + 1, vus: 0 };
+  return ecoulee(s, x.ms) ? terminee(n, [], x.maintenant) : { ...n, file: revoir, revoir: [], tour: s.tour + 1, vus: 0 };
 }
 // Ligne gardée d'une séance terminée ; un J éclair garde les cartes jamais vues, pour le suivant (au-delà du tour 1, toutes l'ont été).
-export const terminee = (s: Seance, reste: string[], fin: number): Seance => ({ ...s, fin, file: s.g === 'eclair' && s.tour === 1 ? reste : [], revoir: [] });
+export function terminee({ tous: _, ...s }: Seance, reste: string[], fin: number): Seance { return { ...s, fin, file: s.g === 'eclair' && s.tour === 1 ? reste : [], revoir: [] }; }
+// Relecture de la fiche, avant les cartes.
+export const aRelire = (s: Seance): boolean => s.fin === null && !!s.rl && !s.rl.f;
+export const relectureCommencee = (s: Seance, maintenant: number): Seance => ({ ...s, dernier: maintenant, rl: { d: maintenant, ms: 0, f: false } });
+export const relectureFinie = (s: Seance, maintenant: number): Seance => ({ ...s, dernier: maintenant, rl: { d: null, ms: s.rl!.d === null ? 0 : Math.max(0, maintenant - s.rl!.d), f: true } });
+export const tempsJ = (s: Seance): number => s.ms + (s.rl?.ms ?? 0);
+export const entamee = (s: Seance): boolean => s.faits > 0 || !!s.rl && (s.rl.f || s.rl.d !== null);
+// « Terminer » : toutes les cartes vues au moins une fois.
+export const toutVu = (s: Seance, reste: string[]): boolean => !aRelire(s) && (s.tour > 1 || !reste.length);
 // Tours où j'ai répondu au moins une fois ; 0 : séance terminée avant les tours, on ne sait pas.
 export const nbTours = (s: Seance): number => (s.vus ? s.tour : Math.max(0, s.tour - 1));
 // Séance écrite par la version d'avant les tours (23/12/2026) : une carte notée 1 y restait dans la file. Les réponses données restent comptées ;
@@ -105,6 +123,7 @@ function dansLOrdre(e: Etat, l: Carte[]): Carte[] {
   const parId = new Map(l.map((c) => [c.id, c]));
   return base.map((c) => parId.get(c.id)!).sort((a, b) => rangNumero(a.chapitre) - rangNumero(b.chapitre) || vue(a) - vue(b) || (vue(a) ? 0 : a.partie - b.partie) || urgente(a) - urgente(b) || rang(a) - rang(b));
 }
+export const duJ = (e: Etat, cartes: Carte[], renfort: boolean, contenu: Contenu): Carte[] => cartesDuJ(dansLOrdre(e, cartes), e.suivis, renfort, contenu);
 export const duChapitre = (e: Etat, m: IdMatiere, c: number, p: number | null = null): Carte[] => dansLOrdre(e, e.cartes.filter((x) => x.matiere === m && x.chapitre === c && (p === null || x.partie === p) && e.visible(x)));
 // Partie commencée (décision du 23/12/2026) : une de ses cartes a déjà été révisée, ou l'a été avant d'être refaite (sa séance, ou la ligne vide
 // laissée par « Refaire »). Une séance sur tout le chapitre ne dit pas jusqu'où elle est allée : elle ne compte que s'il n'a qu'une partie.
