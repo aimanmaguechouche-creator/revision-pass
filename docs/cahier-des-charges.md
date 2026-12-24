@@ -1374,7 +1374,7 @@ Elles font foi pour toute la section 10. Les règles exactes, les données, les 
    - Sans QCM, il utilise ce qui existe.
 5. **J0 non négociable** : jamais déplacé, regroupé ni supprimé, même par moi. Pas fait, il passe en premier le lendemain.
 6. **Ordre** : J0, puis J1, puis les retards de plus de 10 jours, puis les J du jour, puis les autres retards. Dans chaque groupe, le moins maîtrisé d'abord.
-7. **Anatomie** : J0 de 2 h, chez moi, en fin de journée (en janvier : BU jusqu'à 18 h 30, trajet, J0 de 19 h à 21 h, J éclair avant 18 h 30). Les autres jours : 15 min d'anatomie, n'importe où (durée réglable, 0 pour désactiver) : les cartes à revoir des 3 anatomies, mélangées, au chronomètre, une fois par jour ; ce n'est pas un J. Les autres J d'anatomie se placent comme les autres matières.
+7. **Anatomie** : J0 de 2 h, chez moi, en fin de journée (en janvier : BU jusqu'à 18 h 30, trajet, J0 de 19 h à 21 h, J éclair avant 18 h 30). Les autres jours : 15 min d'anatomie, n'importe où (durée réglable, 0 pour désactiver) : les cartes à revoir des 3 anatomies, mélangées, au chronomètre, une fois par jour, cartes des J3 et suivants en retard comprises ; ce n'est pas un J. Les autres J d'anatomie se placent comme les autres matières.
 8. **Horaires** : fin vers 21 h en janvier, puis d'autres heures : réglages avec une date de début. Week-end plus léger, sans nouveau cours. 3 rendez-vous par semaine pendant 2 mois : 5 h de moins par semaine.
 9. **Deuxième chapitre** commencé dans la même heure : je l'ajoute ou je l'ignore, toujours mon choix.
 10. **Séances par tours** (étape 10) : une séance finit quand toutes les cartes sont réussies.

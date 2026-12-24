@@ -67,6 +67,31 @@ describe('la ligne', () => {
     await ajouter(seul, 'l1', 1, true, { 0: 67 });
     expect(etat(seul)).toBeNull();
   });
+  it('J3 en retard : ses cartes sont dans la ligne, qu\'il soit dans la liste du jour ou dans « Plus tard » ; lui ne change pas', async () => {
+    const s = await ouvrir(TROIS());
+    await ajouter(s, 'l1', 5, true, { 0: 67, 1: 67 });
+    const liste = s.tableau.liste();
+    expect([liste.aujourdhui.map((e) => e.r), liste.plusTard, liste.anatomie!.cartes, liste.retires.cartes]).toEqual([[3], [], ['b1', 'c1', 'a1'], 0]);
+    s.e.limite = 0;
+    const tard = s.tableau.liste();
+    expect([tard.aujourdhui, tard.plusTard.map((e) => e.r), tard.anatomie!.cartes, tard.retires.cartes]).toEqual([[], [3], ['b1', 'c1', 'a1'], 0]);
+    expect(tard.plusTard).toEqual(liste.aujourdhui);
+    const x = await commencer(s);
+    for (let i = 0; i < 3; i++) await repondre(s, x.id, 3);
+    expect(s.tableau.liste().plusTard).toMatchObject([{ r: 3, contenu: liste.aujourdhui[0]!.contenu, duree: liste.aujourdhui[0]!.duree }]);
+    expect((await s.revision.commencer({ g: 'j', m: A, c: null, p: null, j: 'l1:3' }))!.file).toEqual(['a1']); // toujours toutes ses cartes
+  });
+  it('J7 dont c\'est le jour (même s\'il regroupe un J3 raté), J1 en retard, J en retard fait aujourd\'hui : cartes exclues', async () => {
+    for (const [avant, reponses, r] of [[7, { 0: 67, 1: 67, 3: 67 }, 7], [7, { 0: 67, 1: 67 }, 7], [2, { 0: 67 }, 1]] as const) {
+      const s = await ouvrir(TROIS());
+      await ajouter(s, 'l1', avant, true, reponses);
+      expect([s.tableau.liste().aujourdhui.map((e) => e.r), s.tableau.liste().anatomie!.cartes]).toEqual([[r], ['b1', 'c1']]);
+    }
+    const s = await ouvrir(TROIS());
+    await ajouter(s, 'l1', 5, true, { 0: 67, 1: 67 });
+    await s.tableau.fait('l1', 3, 67);
+    expect((await commencer(s)).file).toEqual(['b1', 'c1']);
+  });
   it('durée réglable, 0 pour désactiver ; une séance commencée garde la sienne', async () => {
     const s = await ouvrir(TROIS());
     s.e.anatomie = 0;

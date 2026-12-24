@@ -425,7 +425,7 @@ Même organisation que l'étape 10 : calculs purs dans `src/domain/`, un seul se
 ### Livraison 3 : anatomie
 **Contenu**
 - **Réduite aux 15 min d'anatomie** (décision du 24/12/2026). « Importer ma fiche » et les cartes provisoires passent en priorité 3 : rien n'en est codé, la ligne « fiche en attente » suffit d'ici là ;
-- 15 min d'anatomie : cartes à revoir des 3 anatomies, mélangées, au chronomètre, une fois par jour. Pas de ligne s'il n'y a rien à revoir, ni un jour où un J0 d'anatomie est à faire ou a été fait. Les cartes d'un J du jour n'y sont pas. Durée réglable, 0 pour désactiver.
+- 15 min d'anatomie : cartes à revoir des 3 anatomies, mélangées, au chronomètre, une fois par jour. Pas de ligne s'il n'y a rien à revoir, ni un jour où un J0 d'anatomie est à faire ou a été fait. Les cartes d'un cours n'y sont pas si son J tombe aujourd'hui, si c'est un J1, ou si un J de ce cours a été fait aujourd'hui ; celles d'un J en retard (J3 ou plus) y sont, même s'il est dans « Plus tard ». Durée réglable, 0 pour désactiver.
 
 **Tests** : 15 min absentes les jours de J0 d'anatomie, fin au chronomètre, reprise, séance de la veille, une fois par jour, temps qui reste sans double compte. Avec la priorité 3 : envoi coupé puis repris, un seul appel à Gemini, cartes provisoires archivées et jamais effacées.
 

@@ -149,7 +149,8 @@ export class Tableau {
   sansRessenti = (): { ligne: Ligne; jour: JourJ }[] => this.toutes().flatMap((ligne) => { const jour = dernierFait(this.joursDe(ligne.id)); return jour && (jour.s ?? null) === null && jour.ms !== undefined ? [{ ligne, jour }] : []; });
   // Lignes dont le J de ce jour contient déjà les cartes (J0 à part : ses cartes n'ont jamais été vues).
   private avecJ = (jour: number): Set<string> => new Set(this.toutes().filter((l) => (this.etat(l, jour).seance?.r ?? 0) > 0).map((l) => l.id));
-  // Les 15 min d'anatomie. Pas de ligne : durée à 0, rien à revoir, ou J0 d'anatomie à faire ou fait ce jour-là. Les cartes d'un J du jour sont dans ce J, même une fois fait.
+  // Les 15 min d'anatomie. Pas de ligne : durée à 0, rien à revoir, ou J0 d'anatomie à faire ou fait ce jour-là. Les cartes d'un cours sont laissées à son J
+  // si ce J tombe ce jour-là, si c'est un J1, ou si un J a été fait ce jour-là ; celles d'un J en retard (J3 ou plus) y entrent, où que soit ce J dans la liste.
   anatomie(jour = this.aujourdhui()): Anatomie | null {
     const min = this.d.anatomie?.minutes();
     if (!min) return null;
@@ -158,7 +159,7 @@ export class Tableau {
     if (lignes.some((l) => this.etat(l, jour).seance?.r === 0 || faitLe(l, true))) return null;
     const s = jour === this.aujourdhui() ? this.d.anatomie!.seance() : null;
     if (s) return s;
-    const ailleurs = new Set([...this.avecJ(jour), ...lignes.filter((l) => faitLe(l, false)).map((l) => l.id)]);
+    const ailleurs = new Set(lignes.filter((l) => { const j = this.etat(l, jour).seance; return j?.r === 1 || j?.date === jour || faitLe(l, false); }).map((l) => l.id));
     const cartes = this.d.anatomie!.dues(jour).filter((c) => { const l = this.ligneDe(c); return !l || !ailleurs.has(l); }).map((c) => c.id);
     return cartes.length ? { etat: 'a-faire', min, cartes } : null;
   }
