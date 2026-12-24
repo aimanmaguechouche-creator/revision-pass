@@ -4,6 +4,7 @@ import {
   ajouterJoursJ, choisir, contenuPour, dateJ, dateRenfort, dureeJ, etatLigne, finirJ, finirRenfort, annulerDernier, horaireLe, horairesParDefaut, idJ, idRenfort, joursSansVacances, lireHoraires, listeDuJour, minuteDuJour,
   RANGS, reponsesPassees, scoreDe, scoreLigne, tailleRenfort, tempsUtile, type JourJ, type Ligne, type OptionsListe, type Rang,
 } from '../src/domain/methodeJ';
+import { datesDesJ } from '../src/domain/tableau';
 import { isoDe, jourDe, jourRevision, plages, VACANCES_PAR_DEFAUT } from '../src/domain/revision';
 
 const V = plages(VACANCES_PAR_DEFAUT);
@@ -102,6 +103,13 @@ describe('score', () => {
     expect([0, 1].map((r) => [contenuPour(r as Rang, 10), contenuPour(r as Rang, 95)])).toEqual([['normal', 'normal'], ['normal', 'normal']]);
     expect([tailleRenfort(59), tailleRenfort(60), tailleRenfort(79), tailleRenfort(80), tailleRenfort(null)]).toEqual([30, 20, 20, 10, 20]);
   });
+  it('durée du CM : 1 h compte pour 0,6 (J0 de 54 min) ; rien ne change pour 2 h, plus de 2 h et l\'anatomie', () => {
+    const d = (long: Ligne['long'], r: Rang, m: Ligne['m'] = 'bca'): number => dureeJ(ligne('x', '4/1', m, { long }), r, 'normal');
+    expect(RANGS.map((r) => d('courte', r))).toEqual([54, 18, 27, 36, 36, 45]);
+    expect(RANGS.map((r) => d('moyenne', r))).toEqual([90, 30, 45, 60, 60, 75]);
+    expect(RANGS.map((r) => d('longue', r))).toEqual([113, 38, 56, 75, 75, 94]);
+    expect(RANGS.map((r) => d('courte', r, 'anat-tete'))).toEqual([120, 24, 36, 48, 48, 60]);
+  });
   it('durées : longueur, contenu, anatomie, cartes de niveau 4 d\'un J court', () => {
     expect(dureeJ(ligne('x', '4/1'), 7, 'complet')).toBe(75);
     expect(dureeJ(ligne('x', '4/1'), 3, 'complet')).toBe(56);
@@ -113,11 +121,24 @@ describe('score', () => {
   });
 });
 
+const jm = (j: number): string => { const [, m, d] = isoDe(j).split('-').map(Number) as [number, number, number]; return `${d}/${m}`; };
+const dates = (b: Bord, id: string, jour: string): string[] => datesDesJ(b.etat(id, jour), b.de(id), J(jour), jm).map((x) => `${x.nom} : ${x.texte}`);
+describe('dates des J dans le détail d\'un cours', () => {
+  it('J0 pas encore fait, J déjà passés sans trace, dernier tour', () => {
+    const b = new Bord([...COURS, ligne('T', '25/3')]);
+    expect(dates(b, 'A', '8/1')).toEqual(['J0 : prévu le 4/1, en retard', 'J1 : prévu le 5/1, après le J0', 'J3 : prévu le 7/1, après le J0', 'J7 : prévu le 11/1, après le J0', 'J14 : prévu le 18/1, après le J0', 'J30 : prévu le 3/2, après le J0']);
+    b.fait('A', '4/1');
+    expect(dates(b, 'A', '11/1').slice(1, 5)).toEqual(['J1 : prévu le 5/1, pas fait', 'J3 : prévu le 7/1, pas fait', 'J7 : prévu aujourd\'hui, le 11/1', 'J14 : prévu le 18/1']);
+    expect(dates(b, 'T', '25/3').at(-1)).toBe('J30 : pas de J, dernier tour à partir du 19/4');
+  });
+});
+
 describe('cours A : un J raté, regroupé, puis un renfort de 20 min', () => {
   const b = new Bord(COURS);
   it('jour après jour', () => {
     b.fait('A', '4/1', 67, null);
     b.fait('A', '5/1', 33, [12, 40]);
+    expect(dates(b, 'A', '8/1')).toEqual(['J0 : fait le 4/1', 'J1 : fait le 5/1', 'J3 : prévu le 7/1, en retard', 'J7 : prévu le 11/1', 'J14 : prévu le 18/1', 'J30 : prévu le 3/2']);
     expect(scoreLigne(b.de('A'))).toBe(31);
     expect(b.etat('A', '6/1').seance).toBeNull();
     expect(b.etat('A', '7/1').seance).toMatchObject({ r: 3, regroupes: [], retard: 0 });
@@ -128,9 +149,11 @@ describe('cours A : un J raté, regroupé, puis un renfort de 20 min', () => {
     b.fait('A', '11/1', 67, [26, 40]);
     expect(b.jours.get(idJ('A', 3))).toMatchObject({ etat: 'regroupe', avec: 7 });
     expect(scoreLigne(b.de('A'))).toBe(66);
+    expect(dates(b, 'A', '12/1')).toEqual(['J0 : fait le 4/1', 'J1 : fait le 5/1', 'J3 : regroupé avec le J7, le 11/1', 'J7 : fait le 11/1', 'Renfort du J7 : prévu le 16/1', 'J14 : prévu le 18/1', 'J30 : prévu le 3/2']);
     expect(b.etat('A', '12/1').renfort).toMatchObject({ r: 7, date: J('16/1'), taille: 20 });
     b.renfort('A', '16/1', [30, 40]);
     expect(scoreLigne(b.de('A'))).toBe(72);
+    expect(dates(b, 'A', '18/1').slice(4, 6)).toEqual(['Renfort du J7 : fait le 16/1', 'J14 : prévu aujourd\'hui, le 18/1']);
     const e = b.etat('A', '18/1');
     expect(e.renfort).toBeNull();
     expect(e.seance).toMatchObject({ r: 14, regroupes: [], retard: 0 });

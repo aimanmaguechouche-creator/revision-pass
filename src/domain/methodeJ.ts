@@ -90,13 +90,16 @@ export type Taille = 10 | 20 | 30;
 export const tailleRenfort = (score: number | null): Taille => (score === null ? 20 : score < SEUILS.complet ? 30 : score >= SEUILS.court ? 10 : 20);
 const DUREES: Record<Rang, number> = { 0: 90, 1: 30, 3: 45, 7: 60, 14: 60, 30: 75 };
 const J0_ANATOMIE = 120;
-const LONGUEURS: Record<Longueur, number> = { courte: 0.8, moyenne: 1, longue: 1.25 };
+// Durée du CM, sous son nom enregistré : courte = 1 h, moyenne = 2 h, longue = plus de 2 h. En anatomie, un CM de 1 h garde 0,8 (décision du 24/12/2026).
+const LONGUEURS: Record<Longueur, number> = { courte: 0.6, moyenne: 1, longue: 1.25 };
+const COURTE_ANATOMIE = 0.8;
 const CONTENUS: Record<Contenu, number> = { court: 0.75, normal: 1, complet: 1.25 };
 export const SECONDES_PAR_CARTE = 10; // au départ (cahier, 10.5)
 // `cartes4` : cartes de niveau 4 d'un J court. Elles sont toutes revues, leur temps s'ajoute donc.
 export function dureeJ(l: Pick<Ligne, 'm' | 'long'>, r: Rang, contenu: Contenu, cartes4 = 0): number {
-  if (r === 0 && matiere(l.m)?.anatomie) return J0_ANATOMIE;
-  return Math.round(DUREES[r] * LONGUEURS[l.long] * CONTENUS[contenu]) + (contenu === 'court' ? Math.round((cartes4 * SECONDES_PAR_CARTE) / 60) : 0);
+  const anatomie = !!matiere(l.m)?.anatomie;
+  if (r === 0 && anatomie) return J0_ANATOMIE;
+  return Math.round(DUREES[r] * (anatomie && l.long === 'courte' ? COURTE_ANATOMIE : LONGUEURS[l.long]) * CONTENUS[contenu]) + (contenu === 'court' ? Math.round((cartes4 * SECONDES_PAR_CARTE) / 60) : 0);
 }
 
 // ---- renfort : date ------------------------------------------------------------------------------------------------------------------------

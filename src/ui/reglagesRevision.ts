@@ -3,6 +3,7 @@
 import { MATIERES, matiere } from '../domain/matieres';
 import { BORNES, dateLisible, intervallesParDefaut, isoDe, jourDe, MAITRISES, NOMS_MAITRISE, periodeValable, VACANCES_PAR_DEFAUT, type Intervalles, type Periode } from '../domain/revision';
 import { horaireValable, type PeriodeHoraires } from '../domain/methodeJ';
+import { textePages } from '../domain/pagesLigne';
 import { nomEntree, reglagesTableauParDefaut, texteDuree } from '../domain/tableau';
 import { etatFlashcards, lesReglagesTableau, modifierIntervalles, modifierReglagesTableau, modifierVacances, revision, surChangementFlashcards, tableau } from '../services/flashcards';
 import { bouton } from './bouton';
@@ -194,7 +195,7 @@ export function blocSimuler(): Bloc {
 function simulerJ(jour: number): HTMLElement[] {
   if (jour < tableau.aujourdhui()) return [h('p', { class: 'detail' }, 'J : seulement pour aujourd\'hui et les jours qui viennent.')];
   const x = tableau.liste(jour);
-  const liste = (nom: string, l: typeof x.aujourdhui, attr: string): HTMLElement[] => (l.length ? [h('p', {}, h('strong', {}, nom)), h('ol', { class: 'liste-simple', [attr]: String(l.length) }, ...l.map((e) => h('li', {}, `${nomEntree(e)} : ${tableau.chapitreDe(e.ligne)?.titre ?? e.ligne.titre} (${matiere(e.ligne.m)!.court}), ${texteDuree(e.duree)}${e.retard ? `, prévu le ${dateLisible(e.date, { day: 'numeric', month: 'long' })}` : ''}`)))] : []);
+  const liste = (nom: string, l: typeof x.aujourdhui, attr: string): HTMLElement[] => (l.length ? [h('p', {}, h('strong', {}, nom)), h('ol', { class: 'liste-simple', [attr]: String(l.length) }, ...l.map((e) => h('li', {}, `${nomEntree(e)} : ${tableau.chapitreDe(e.ligne)?.titre ?? e.ligne.titre}, ${textePages(tableau.pages(e.ligne).pages) || 'fiche en attente'} (${matiere(e.ligne.m)!.court}), ${texteDuree(e.duree)}${e.retard ? `, prévu le ${dateLisible(e.date, { day: 'numeric', month: 'long' })}` : ''}`)))] : []);
   const l = [...liste('J de ce jour', x.aujourdhui, 'data-simulation-j'), ...liste('Plus tard', x.plusTard, 'data-simulation-plus-tard'), ...liste('Si tu veux avancer', x.facultatif, 'data-simulation-facultatif')];
   return l.length ? l : [h('p', { 'data-simulation-j': '0' }, 'Aucun J ce jour-là.')];
 }

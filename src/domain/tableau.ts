@@ -4,7 +4,7 @@ import type { Op } from '../services/base';
 import type { Chapitre, FichierSuivi } from './chapitres';
 import type { Carte } from './flashcards';
 import { estMatiere, type IdMatiere } from './matieres';
-import { horairesParDefaut, lireHoraires, type Entree, type JourJ, type Ligne, type PagesLigne, type PeriodeHoraires } from './methodeJ';
+import { DERNIER_TOUR, estRenfort, horairesParDefaut, lireHoraires, type Entree, type EtatLigne, type JourJ, type Ligne, type PagesLigne, type PeriodeHoraires } from './methodeJ';
 import { lireVacances, type Periode } from './revision';
 import { cartesDesLignes, suitePages, type VuePages } from './pagesLigne';
 
@@ -29,6 +29,17 @@ export function texteContenu(e: Pick<Entree, 'renfort' | 'r' | 'contenu' | 'dure
   if (e.renfort) return e.duree >= 30 ? 'relis les passages ratés, puis toutes les cartes' : e.duree >= 20 ? 'cartes de l\'essentiel et cartes pas encore maîtrisées' : 'cartes pas encore maîtrisées, puis cartes à étoiles';
   if (e.r === 0) return 'relis le cours, puis ses cartes';
   return e.contenu === 'complet' ? 'J complet : relis les pages, toutes les cartes, moitié plus de questions' : e.contenu === 'court' ? 'J court : toutes les cartes, moitié moins de questions' : 'J normal : toutes les cartes, questions prévues';
+}
+// Détail d'un cours : la date de chaque J, prévue ou faite, et celle de ses renforts, à leur place. `ecrire` : la date en toutes lettres.
+export function datesDesJ(e: EtatLigne, jours: JourJ[], auj: number, ecrire: (jour: number) => string): { nom: string; texte: string }[] {
+  const prevu = (date: number): string => (date === auj ? `prévu aujourd'hui, le ${ecrire(date)}` : `prévu le ${ecrire(date)}`);
+  return e.cases.flatMap(({ r, date, etat, jour }) => {
+    const texte = etat === 'fait' ? `fait le ${ecrire(jour!.d)}` : etat === 'regroupe' && jour ? `regroupé avec le J${jour.avec}, le ${ecrire(jour.d)}` : etat === 'dernier-tour' ? `pas de J, dernier tour à partir du ${ecrire(DERNIER_TOUR)}`
+      : `${prevu(date)}${etat === 'regroupe' || etat === 'rate' ? ', pas fait' : etat === 'attend-j0' ? ', après le J0' : etat === 'a-faire' && date < auj ? ', en retard' : ''}`;
+    const fait = jours.find((j) => estRenfort(j) && j.r === r && j.etat === 'fait');
+    const renfort = fait ? `fait le ${ecrire(fait.d)}` : e.renfort?.r === r ? prevu(e.renfort.date) : null;
+    return [{ nom: `J${r}`, texte }, ...(renfort ? [{ nom: `Renfort du J${r}`, texte: renfort }] : [])];
+  });
 }
 export const texteRetard = (n: number): string => (n > 0 ? `${n} jour${n > 1 ? 's' : ''} de retard` : '');
 

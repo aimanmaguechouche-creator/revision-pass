@@ -153,7 +153,7 @@ Il dépend du dernier score de la ligne, au moment où je commence le J. Il est 
   - Cartes et questions : le temps où l'app est à l'écran, déjà compté par les séances.
   - Relecture : de « Relire la fiche » à « Fait », même app quittée. Sinon, une relecture dans une autre app compterait zéro.
 - L'écran du ressenti montre la durée mesurée, avec « − » et « + » pour la corriger.
-- **Mesure = temps réel ÷ durée du cahier** pour ce J (longueur et contenu compris). Un cours long et un cours court se comparent donc.
+- **Mesure = temps réel ÷ durée du cahier** pour ce J (durée du CM et contenu compris). Un cours long et un cours court se comparent donc.
 - **Il faut 3 mesures.** La prévision prend la valeur du milieu (médiane) des 8 dernières :
   1. même rang et même matière, dès 3 mesures ;
   2. sinon, même rang, toutes matières, dès 3 mesures ;
@@ -187,7 +187,7 @@ Les magasins `lignes` et `jours` existent déjà, vides. Pas besoin d'une nouvel
 
 **`seances`** : la cible reçoit `l` (ligne) et `j` (identifiant du J ou du renfort), comparés par `memeCible`, et le contenu fixé au départ. Nouveau genre pour les 15 min d'anatomie.
 
-**Réglages de l'étape 12** : durées par J (avec 2 h pour le J0 d'anatomie, sans l'ajustement selon la longueur), seuils et durées du renfort, seuils du contenu, limite de rattrapage, et `horaires` : une liste de périodes `{des, jours}` avec le début et la fin des révisions pour chaque jour de la semaine. Chaque période vaut jusqu'à la suivante.
+**Réglages de l'étape 12** : durées par J (avec 2 h pour le J0 d'anatomie, sans l'ajustement selon la durée du CM), seuils et durées du renfort, seuils du contenu, limite de rattrapage, et `horaires` : une liste de périodes `{des, jours}` avec le début et la fin des révisions pour chaque jour de la semaine. Chaque période vaut jusqu'à la suivante.
 
 **Étape 13** : la même liste `horaires` reçoit en plus `bu`, `trajet` et `anatomieSoir`. Rien à convertir.
 
@@ -238,7 +238,7 @@ Deux semaines, 8 CM chacune, du lundi au jeudi. Y et Z sont d'avant Noël. O est
 | M, N, O | 13/01 | 14/01 | 16/01 | 20/01 | 27/01 | 12/02 |
 | P, **Q** | 14/01 | 15/01 | 17/01 | 21/01 | 28/01 | 13/02 |
 
-Minutes de J prévues, longueur moyenne, avant l'adaptation au score :
+Minutes de J prévues, CM de 2 h, avant l'adaptation au score :
 
 | | Lun | Mar | Mer | Jeu | Ven | Sam | Dim | Total |
 |---|---|---|---|---|---|---|---|---|
@@ -377,7 +377,7 @@ Pour mémoire, l'ancien cas « J plus courts par principe » donnait 107, 40 et 
 | 10.5 ter | Peut alléger tous les J gardés | Jamais le J0 |
 | 10.4 | Un J0 en période de révision finale rejoint le « dernier tour » | Le J0 d'un CM d'avant le 19 avril reste un J0, en premier |
 | 10.4, 10.5 | Sous 40 : J de rattrapage dès le lendemain (45 min) | À l'étape 14 bis, il remplace le renfort. Jamais les deux sur une ligne |
-| 10.5 | J0 de 1 h 30, plus ou moins selon la longueur | 2 h fixes en anatomie |
+| 10.5 | J0 de 1 h 30, plus ou moins selon la longueur | 2 h fixes en anatomie. Ailleurs, selon la durée du CM : 1 h × 0,6 (J0 de 54 min), 2 h × 1, plus de 2 h × 1,25 (décision du 24/12/2026) |
 | 10.5, 13.2 | Fin à 20 h 45, mêmes horaires toute l'année | Horaires avec une date de début |
 | 9.7 | J éclair au dernier créneau | Avant 18 h 30 les jours de J0 d'anatomie |
 | 5.3 | Saisie jusqu'à minuit | Jusqu'à 4 h, comme le reste du site |

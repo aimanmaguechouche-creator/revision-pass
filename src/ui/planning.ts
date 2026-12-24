@@ -5,7 +5,7 @@ import { dernierFait, estRenfort, passes, RESSENTIS, type Case, type Difficulte,
 import { borneMax, nbPages, pagesDe, textePages, type Etendue } from '../domain/pagesLigne';
 import { dateLisible, isoDe, jourDe } from '../domain/revision';
 import { ancreCours } from '../domain/routes';
-import { nomEntree, texteContenu, texteDuree, texteRetard } from '../domain/tableau';
+import { datesDesJ, nomEntree, texteContenu, texteDuree, texteRetard } from '../domain/tableau';
 import { base } from '../services/donnees';
 import { chapitres, surChangementCours } from '../services/cours';
 import { cartesDe as cartesDuChapitre, etatFlashcards, generationDe, surChangementFlashcards, tableau } from '../services/flashcards';
@@ -34,7 +34,7 @@ const neuf = (iso: string, m: IdMatiere | '' = ''): Formulaire => ({ id: crypto.
 const court = (jour: number): string => dateLisible(jour, { weekday: 'short', day: 'numeric', month: 'short' });
 const pluriel = (n: number, un: string, plusieurs = `${un}s`): string => `${n} ${n > 1 ? plusieurs : un}`;
 const DIFFICULTES: [Difficulte, string][] = [['facile', 'Facile'], ['moyen', 'Moyen'], ['difficile', 'Difficile']];
-const LONGUEURS: [Longueur, string][] = [['courte', 'Courte'], ['moyenne', 'Moyenne'], ['longue', 'Longue']];
+const LONGUEURS: [Longueur, string][] = [['courte', '1 h'], ['moyenne', '2 h'], ['longue', 'Plus de 2 h']]; // noms enregistrés gardés
 const nomChap = (c: Chapitre): string => `${ficheDe(c)}. ${c.titre}${c.jumeau ? ` (${c.document.edition})` : ''}`;
 const titreDe = (l: Ligne): string => tableau.chapitreDe(l)?.titre ?? l.titre;
 const trouver = (cle: string): Chapitre | undefined => chapitres().find((c) => c.cle === cle);
@@ -147,7 +147,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
       c && aCocher(c) ? questionFiche(c) : null,
       p ? champ('Pages vues', p.element) : null,
       c ? h('p', { class: 'detail', 'data-cartes-prevues': '' }, texteCartes(c, p?.vues ?? [])) : null,
-      champ('Difficulté', choix('Difficulté', f.dif, DIFFICULTES, (v) => { f.dif = v; }), h('span', { class: 'champ-nom' }, 'Longueur'), choix('Longueur', f.long, LONGUEURS, (v) => { f.long = v; })),
+      champ('Difficulté', choix('Difficulté', f.dif, DIFFICULTES, (v) => { f.dif = v; }), h('span', { class: 'champ-nom' }, 'Durée du CM'), choix('Durée du CM', f.long, LONGUEURS, (v) => { f.long = v; })),
       passesJ.length && f.cle ? h('div', { 'data-j-passes': '' }, h('p', {}, 'Ce cours est passé : dis ce que tu as déjà fait.'), j0Fait ? h('p', { class: 'detail' }, 'Tu as déjà révisé des cartes de ces pages : le J0 est proposé « fait ».') : null,
         ...passesJ.map((r) => champ(`J${r}, ${court(revisionDate(j0!, r))}`, choix<string>(`J${r}`, String(reponse(r)), [['non', 'Pas fait'], ...RESSENTIS.map((x) => [String(x.valeur), `Fait : ${x.nom.toLowerCase()}`] as const)], (v) => { f.reponses[r] = v === 'non' ? 'non' : Number(v) as Ressenti; redessine(); }))),
         reponse(0) === 'non' && passesJ.some((r) => r > 0 && reponse(r) !== 'non') ? h('p', { class: 'message alerte-texte' }, 'Le J0 n\'est pas fait : les autres J ne comptent pas encore.') : null) : null,
@@ -277,11 +277,11 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     const p = c && !aCocher(c) && v.pages.etat === 'ok' ? pages(c, corrections.get(l.id) ?? { morceau: null, fin: null }, v.pages.plage, (x) => corrections.set(l.id, x), l.id) : null;
     const change = p?.plage && JSON.stringify(p.plage) !== JSON.stringify(v.pages.plage);
     const g = c && generationDe(c.matiere, c.numero)?.travail;
-    const noms = v.etat.cases.filter((x) => x.jour).map((x) => { const j = x.jour!; return x.etat === 'fait' ? `J${x.r} fait le ${court(j.d)}${j.s !== undefined && j.s !== null ? ` (${RESSENTIS.find((y) => y.valeur === j.s)?.nom.toLowerCase()})` : ''}` : `J${x.r} regroupé avec le J${j.avec}`; });
+    const ressenti = (nom: string): string => { const s = jours.find((x) => x.etat === 'fait' && !estRenfort(x) && `J${x.r}` === nom)?.s; return s === undefined || s === null ? '' : ` (${RESSENTIS.find((y) => y.valeur === s)?.nom.toLowerCase()})`; };
     const faits = jours.filter((j) => j.etat === 'fait').length;
     const siennes = tableau.cartesDe(l).length;
     return h('div', { class: 'suivi-detail', 'data-detail': l.id },
-      noms.length ? h('p', { class: 'detail', 'data-historique': '' }, `${noms.join(' · ')}.`) : null,
+      h('ul', { class: 'liste-simple detail', 'data-dates-j': '' }, ...datesDesJ(v.etat, jours, auj, court).map((x) => h('li', {}, h('strong', {}, x.nom), ` : ${x.texte}${ressenti(x.nom)}`))),
       h('p', { class: 'detail' }, siennes ? `${pluriel(siennes, 'flashcard')} pour ce cours, ${v.cartes?.[0] ?? 0} maîtrisée${(v.cartes?.[0] ?? 0) > 1 ? 's' : ''}.` : c ? 'Pas encore de flashcards pour ce cours.' : 'Fiche en attente : pas encore de flashcards.', g ? ' Des flashcards de ce chapitre sont en préparation.' : ''),
       champ('Date du cours', date),
       c || !liste.length ? null : champ('Chapitre', choix<string>('Chapitre', '', [['', 'Fiche en attente'], ...liste.map((x) => [x.cle, nomChap(x)] as const)], (k) => {
@@ -292,7 +292,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
         void agir(() => tableau.corriger(l.id, { chapitre: x, plage: libre ? [libre.de, libre.a] : null, ...(libre ? { pagesVues: pagesDe(m!.suite, libre.de, libre.a) } : {}) }));
       })),
       p ? champ('Pages vues', p.element, change ? bouton('Enregistrer ces pages', async () => { if (await agir(() => tableau.corriger(l.id, { plage: p.plage, pagesVues: p.vues }))) { corrections.delete(l.id); redessine(); messageDiscret('Pages enregistrées'); } }, 'accent petit', { 'data-enregistrer-pages': '' }) : null) : null,
-      champ('Difficulté', choix('Difficulté', l.dif, DIFFICULTES, (dif) => corriger({ dif })), h('span', { class: 'champ-nom' }, 'Longueur'), choix('Longueur', l.long, LONGUEURS, (long) => corriger({ long }))),
+      champ('Difficulté', choix('Difficulté', l.dif, DIFFICULTES, (dif) => corriger({ dif })), h('span', { class: 'champ-nom' }, 'Durée du CM'), choix('Durée du CM', l.long, LONGUEURS, (long) => corriger({ long }))),
       derJ ? champ(`Ressenti du J${derJ.r}`, choix<string>(`Ressenti du J${derJ.r}`, String(derJ.s ?? ''), [...(derJ.s === undefined || derJ.s === null ? [['', 'Pas donné'] as const] : []), ...RESSENTIS.map((x) => [String(x.valeur), x.nom] as const)], (s) => { if (s !== '') void agir(() => tableau.corrigerRessenti(l.id, derJ.r, Number(s) as Ressenti)); })) : null,
       aSupprimer === l.id
         ? h('div', { class: 'confirmation', role: 'alertdialog', 'data-confirmer-suppression': '' }, h('p', {}, `Supprimer ce cours du tableau ? ${faits ? `${pluriel(faits, 'J fait part', 'J faits partent')} avec lui` : 'Ses J partent avec lui'}${siennes ? `, et ${siennes > 1 ? `ses ${siennes} flashcards sont mises` : 'sa flashcard est mise'} en sommeil, jamais effacée${siennes > 1 ? 's' : ''}` : ''}. Tu peux le restaurer pendant 30 jours.`),

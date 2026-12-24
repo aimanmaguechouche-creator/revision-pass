@@ -50,7 +50,7 @@ const remplir = async (page: Page, chapitre: string): Promise<void> => {
   await page.getByLabel('Matière', { exact: true }).selectOption('bca');
   await page.getByLabel('Chapitre', { exact: true }).selectOption({ label: chapitre });
 };
-const lignes = async (page: Page) => (await lireBase(page, 'lignes')) as unknown as { id: string; j0: number; pages: { fichier: string; de: number; a: number }[] }[];
+const lignes = async (page: Page) => (await lireBase(page, 'lignes')) as unknown as { id: string; j0: number; long: string; pages: { fichier: string; de: number; a: number }[] }[];
 const jours = async (page: Page) => (await lireBase(page, 'jours')).map((j) => `${String(j.r)}${String(j.id).includes(':R') ? 'R' : ''} ${String(j.etat)}`).sort();
 
 test('ajouter un cours, corriger la dernière page, 2ᵉ chapitre, « Fait », annuler, réouverture', async ({ page }, info) => {
@@ -110,13 +110,20 @@ test('cours passé : J faits et pas faits ; J raté regroupé, renfort, vacances
   expect(await jours(page)).toEqual(['0 fait', '1 fait', '3 regroupe', '7 fait', '7R prevu']);
   await aller(page, '#/reglages/diagnostic');
   await page.getByLabel('Date à simuler').fill('2027-01-16');
-  await expect(page.locator('[data-simulation-j]')).toContainText('Renfort du J7 : Lois fictives');
+  await expect(page.locator('[data-simulation-j]')).toContainText('Renfort du J7 : Lois fictives, p. ');
   await page.getByLabel('Date à simuler').fill('2027-01-18');
-  await expect(page.locator('[data-simulation-j]')).toContainText('J14 : Lois fictives');
+  await expect(page.locator('[data-simulation-j]')).toContainText('J14 : Lois fictives, p. ');
   expect(await jours(page)).toHaveLength(5); // lecture seule
   await aller(page, '#/planning');
   await page.locator('[data-ligne]').click();
-  await expect(page.locator('[data-historique]')).toContainText('J3 regroupé avec le J7');
+  const datesJ = page.locator('[data-dates-j] li');
+  await expect(datesJ).toHaveText([/^J0 : fait le lun\. 4 janv\./, /^J1 : fait le mar\. 5 janv\./, /^J3 : regroupé avec le J7, le lun\. 11 janv\./, /^J7 : fait le lun\. 11 janv\./, /^Renfort du J7 : prévu le sam\. 16 janv\./, /^J14 : prévu le lun\. 18 janv\./, /^J30 : prévu le mer\. 3 févr\./]);
+  // La durée du CM se choisit en heures ; la valeur enregistrée garde son ancien nom.
+  const duree = page.locator('[data-detail]').getByLabel('Durée du CM');
+  await expect(duree.locator('option')).toHaveText(['1 h', '2 h', 'Plus de 2 h']);
+  await expect(duree).toHaveValue('moyenne');
+  await duree.selectOption({ label: '1 h' });
+  await expect.poll(async () => (await lignes(page))[0]!.long).toBe('courte');
   await page.screenshot({ path: info.outputPath('detail.png'), fullPage: true });
 });
 
