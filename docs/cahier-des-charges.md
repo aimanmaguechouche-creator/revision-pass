@@ -249,7 +249,7 @@ Ma progression (planning et tableau de suivi, agenda, flashcards, QCM et examens
 
 **8. Suppressions récupérables**
 - Ce que je supprime à la main (flashcard, ligne du tableau de suivi, entrée du carnet, post-it, exercice, dessin) part dans une **corbeille** du site, restaurable pendant 30 jours, avant d'être vraiment effacé.
-- Supprimer une ligne du tableau de suivi demande une confirmation qui dit ce qui part avec elle (« 34 flashcards, 6 J, 2 séances de QCM »).
+- Supprimer une ligne du tableau de suivi demande une confirmation qui dit ce qui part avec elle (« 6 J, dont 2 faits ») et ce qui est mis en sommeil (« 34 flashcards »). Ses cartes ne sont **jamais effacées** : elles se réveillent si je restaure ou rajoute le cours. La ligne et ses J partent, reviennent et sont effacés ensemble.
 
 **9. Version de test isolée**
 - La version de test (`/preview/`, section 2.1) et la version stable ont la **même origine** sur GitHub Pages, donc par défaut le même stockage local et les mêmes fichiers de sauvegarde : une version de test boguée pourrait abîmer mes vraies données. Donc, quand l'adresse est sous `/preview/` :
@@ -596,7 +596,7 @@ Source : règlement des études PASS 2026-2027, Université de Lille.
 - **Panneau complet** : un clic sur le pense-bête (ou sur « + 4 autres ») ouvre un panneau avec **toutes** les alertes automatiques, classées par type, mes post-it, et la liste « Faits ».
 - Une alerte automatique d'information (bilan, rapport, fiche arrivée, nouvel examen blanc) disparaît dès que je l'ai ouverte, et sinon d'elle-même le lendemain. Les autres disparaissent quand le problème est réglé.
 - **Pas d'alerte** pour l'arrivée d'une nouvelle vidéo.
-- **À partir de 20 h 30** (heure de l'iPad), ce bloc affiche la **saisie des J du jour** (section 10.2), jusqu'à minuit. Un petit bouton permet de revenir aux notifications.
+- **À partir de 20 h 30** (heure de l'iPad), ce bloc affiche la **saisie des J du jour** (section 10.2), jusqu'à 4 h du matin, comme le reste du site. Un petit bouton permet de revenir aux notifications.
 
 ### 5.4 Échauffement à l'ouverture
 - À la **première ouverture de la journée**, une carte due (de préférence ✪ ou « Tombe à l'examen ») s'affiche avant l'accueil, avec les boutons de niveau habituels. Une seule carte, environ 30 secondes, puis l'accueil.
@@ -671,7 +671,7 @@ Source : règlement des études PASS 2026-2027, Université de Lille.
   - un clic sur un J ouvre ses tâches (fiche de J, section 10.3), toujours avec la fiche principale ;
   - si je change de fiche principale alors que des J existent : une **confirmation** le dit, les **J déjà faits sont gardés** (avec la fiche sur laquelle ils ont été faits), les **J à venir** gardent leur date et prennent la nouvelle fiche, et il n'y a **aucun J en double**, ni dans le site, ni dans Google Agenda (même J, même événement) ;
   - l'arrivée d'une fiche 2026-2027 ne demande rien : mêmes règles, **sans confirmation** (J faits gardés, J à venir avec la nouvelle fiche, aucun doublon) ;
-  - à régler à l'étape 12 : que deviennent les lignes si la nouvelle fiche n'est pas découpée dans les mêmes parties (une ligne par partie). Dans le doute, le site me le demande, il ne supprime aucune ligne.
+  - si la nouvelle fiche n'est pas découpée pareil : les pages de chaque ligne sont retrouvées par leur contenu (section 10.3 bis). Dans le doute, la ligne garde ses anciennes pages, porte « à vérifier », et le site propose les nouvelles ; il ne supprime aucune ligne.
 
 ### 6.2 Import initial
 - Règle par défaut : cours, QCM supplémentaires et annales sont importés depuis **l'année précédente**, puis remplacés au fur et à mesure par les actualisations de l'année en cours.
@@ -742,6 +742,8 @@ Source : règlement des études PASS 2026-2027, Université de Lille.
 - Cas des questions **2026** : elles sont dans CAPEC 25-26 dès le départ, mais pas encore dans les annales classées SupMédical 2025-2026. En attendant, Gemini leur propose un chapitre (section 6.1 bis). Quand les annales classées SupMédical 2026-2027 arrivent, leur chapitre SupMédical **remplace** celui proposé par Gemini, sans toucher à ma progression sur ces questions.
 
 ### 6.5 bis Chapitres en plusieurs parties : fichiers cumulatifs
+Une partie est un fichier de la fiche. Le tableau de suivi, lui, a **une ligne par CM**, même à l'intérieur d'une partie (section 10.3 bis).
+
 - **Constat** : un chapitre traité en plusieurs CM est distribué en **plusieurs PDF successifs**, un par partie : « Radioactivité 1sur4 », « 2sur4 », « 3sur4 », et la dernière partie s'appelle parfois « FIN » au lieu de « 4sur4 ». Autre variante vue en biologie cellulaire 2025-2026 : `FC actu 5 Communication partie 2 Pages 1 a 6.pdf` (16 févr.), puis `… Pages 1 a 15.pdf` (4 mars), puis `… partie 2 FIN.pdf` (25 mars).
 - **Ces fichiers sont cumulatifs** : chaque nouveau PDF **reprend tout le contenu des précédents** et ajoute les pages de la nouvelle partie. Exemple : la partie 1 fait 5 pages, le PDF de la partie 2 en fait 9 : ses 5 premières pages sont la partie 1 (déjà vue), seules les **4 dernières** sont nouvelles. Ce n'est ni un doublon ni une erreur : c'est le fonctionnement normal, à prévoir pour toutes les matières et pour les actualisations 2026-2027.
 - **Repérer les pages nouvelles** : comparer le nouveau fichier au précédent du même chapitre, page par page, avec les **numéros de page imprimés** et, pour les pages tapées, le **texte** de chaque page, comparé **sans** l'en-tête, le pied de page ni le numéro de page (qui peuvent changer d'un fichier à l'autre), après normalisation (forme Unicode NFC, espaces regroupés, ligatures « ﬁ » et « ﬂ » dépliées) : une page dont le texte est identique est déjà connue. Le nom du fichier ne sert que d'indice. La page de couverture (qui change à chaque partie : « 2sur4 », « 3sur4 ») n'est jamais comptée comme une page nouvelle.
@@ -1263,7 +1265,7 @@ Je n'ai pas accès aux corrigés des Séances SupMédical. Le site les génère,
 - La progression de chaque carte (niveau, date de retour) est **conservée** : seul le texte change.
 
 ### 9.7 J éclair
-- En fin de journée, **20 minutes maximum**, **une matière par jour, en rotation** (avec 8 matières, chacune revient environ tous les 8 jours). Pas de J éclair pendant la demi-journée de repos. Il prend le dernier créneau de révision de la journée : vers 20 h 25 – 20 h 45 en semaine, et à la fin de la plage de révision du jour le samedi et le jour de la demi-journée de repos (jamais pendant le repos). La rotation suit l'ordre des matières de la section 3 ; une veille de colle remplace le tour du jour sans décaler la suite.
+- En fin de journée, **20 minutes maximum**, **une matière par jour, en rotation** (avec 8 matières, chacune revient environ tous les 8 jours). Pas de J éclair pendant la demi-journée de repos. Il prend le dernier créneau de révision de la journée : vers 20 h 25 – 20 h 45 en semaine (avant 18 h 30 les jours de J0 d'anatomie), et à la fin de la plage de révision du jour le samedi et le jour de la demi-journée de repos (jamais pendant le repos). La rotation suit l'ordre des matières de la section 3 ; une veille de colle remplace le tour du jour sans décaler la suite.
 - Contenu, pour la matière du jour, **depuis son dernier J éclair** (14 jours au plus ; pour son premier J éclair, les 14 derniers jours) :
   1. flashcards de **maîtrise 1 et 2** vues sur cette période, étoilées en premier (environ 15 min) ;
   2. **relecture du carnet** : entrées de la matière ajoutées sur cette période, carnet d'erreurs et carnet de révision (environ 5 min).
@@ -1299,9 +1301,9 @@ Je n'ai pas accès aux corrigés des Séances SupMédical. Le site les génère,
 Deux pages : **Tableau de suivi** et **Saisie des J**, plus le formulaire **Semaine prochaine**.
 
 ### 10.1 Tableau de suivi
-Une ligne par cours, avec ces colonnes. Un chapitre en plusieurs parties a **une ligne par partie** (une par CM), et chaque ligne ne porte que sur les pages ajoutées par sa partie (section 6.5 bis) :
+Une ligne par cours, avec ces colonnes. **Une ligne par CM**, même à l'intérieur d'une partie, et chaque ligne ne porte que sur les pages vues à ce CM (section 10.3 bis ; pages ajoutées par une partie : section 6.5 bis) :
 - **Matière** : menu déroulant.
-- **Chapitre** : texte libre. Le site le rapproche du nom du cours dans le Drive, même si l'écriture diffère, et propose la correspondance à confirmer d'un clic. Ce lien rattache la ligne au PDF, aux flashcards et aux QCM. Si le chapitre a déjà une ligne, le site propose d'office la **partie suivante**.
+- **Chapitre** : choisi dans une liste ; le texte libre reste possible, jamais obligatoire. Ce lien rattache la ligne au PDF, aux flashcards et aux QCM. Le site **propose les pages vues** : le prochain morceau de la fiche qui n'a pas encore de ligne. Je corrige la dernière page avec « − » et « + ».
 - **Version du cours** (biostatistique, section 6.1 ter) : celle de la fiche principale, gardée dans la ligne (`version` et numéro de chapitre). Si plusieurs années existent et que je n'ai rien coché, elle m'est demandée à l'ajout, avant la génération des flashcards, et ma réponse coche la fiche principale. Un cours n'a jamais deux séries de lignes, une par année : la ligne suit la fiche principale quand j'en change.
 - **Difficulté** : facile, moyen, difficile. Dans l'agenda adaptatif, un cours **difficile** a des écarts entre J multipliés par **0,75** jusqu'à son premier score de maîtrise qui contient une note de QCM ou d'annales (le score calculé dès le J0, sans note, ne suffit pas ; facile et moyen : écarts normaux). L'agenda principal n'est pas modifié.
 - **Longueur** : courte, moyenne, longue. Elle sert à estimer la durée des J.
@@ -1323,14 +1325,14 @@ Une ligne par cours, avec ces colonnes. Un chapitre en plusieurs parties a **une
 - **Cas prévu** : j'importe le PDF d'emploi du temps de cette semaine (section 10.6 bis). Pour 2 cours, le prof a traité un autre chapitre que celui écrit dans l'emploi du temps : je corrige le nom du chapitre dans l'aperçu avant de valider.
 - **Ajout rétroactif** : dans le tableau de suivi, je peux ajouter une ligne avec une **date de J0 passée** (la date du CM). Pour aller plus vite, je peux importer les PDF d'emploi du temps des semaines passées (section 10.6 bis) : le site liste les cours qui ont eu lieu, et je coche ceux à ajouter, avec leur date. Les cours déjà passés ne sont **pas** écrits dans Google Agenda : ils servent seulement au tableau de suivi.
 - Pour chaque cours ajouté rétroactivement, un écran rapide me demande, pour chaque J qui serait déjà passé : **fait** (avec ressenti) ou **pas fait**.
-- Les J passés non faits ne sont **pas tous placés le premier jour** : le site les étale sur les premiers jours (au plus environ 2 h de rattrapage par jour en plus des J normaux), en commençant par les cours les plus anciens, puis la suite normale des J reprend à partir de là. Si ça ne rentre pas, l'alerte de charge (section 10.5) me propose quoi alléger.
+- Les J passés non faits ne sont **pas tous placés le premier jour** : les dates restent fixes, les J ratés d'une ligne sont regroupés, et le rattrapage suit l'ordre de la section 10.3 bis, avec 3 h par jour au plus, dans le temps qui reste après les J du jour. Si ça ne rentre pas, l'alerte de charge (section 10.5) me propose quoi alléger.
 - Les flashcards de ces cours sont générées au moment de l'ajout rétroactif, et leur premier passage devient la première tâche du chapitre.
 
 ### 10.2 Saisie des J
 - **Validation automatique** : un J lancé avec « Commencer » et mené au bout dans le site (flashcards et QCM du J terminés) est **marqué fait tout seul**. À la fin du J, un seul écran demande le **ressenti** (4 boutons, un appui), puis propose la tâche suivante.
 - La saisie du soir ne montre donc que les J **pas encore traités** (pas commencés, ou faits hors du site, par exemple sur papier). Pour chacun : **fait / pas fait**, et si fait, le **ressenti** sur les 4 niveaux. Les J déjà validés y apparaissent cochés, modifiables.
 - Objectif : **moins d'une minute** de saisie par soir.
-- **Pas fait** : le J est reporté au prochain créneau disponible, en priorité. Une alerte reste affichée tant qu'il n'est pas fait.
+- **Pas fait** : la date du J ne change pas. Il reste « en retard » jusqu'au J suivant de la ligne, puis il est **regroupé** avec lui et laisse un J de renfort (section 10.3 bis). Un J0 pas fait passe en premier le lendemain. Une alerte reste affichée tant qu'il n'est pas fait.
 - Cette saisie apparaît aussi sur l'accueil à partir de 20 h 30.
 
 ### 10.3 Méthode des J
@@ -1356,7 +1358,39 @@ Suite commune : **J0, J1, J3, J7, J14, J30**. Le contenu dépend du profil.
   - une coche par tâche déjà faite. Les tâches de lecture (« Relire la fiche », « Carnet du chapitre ») ont un bouton **« Fait »**, puisque le site ne peut pas savoir seul que je les ai lues. Une tâche vide (aucune question, aucune entrée) n'apparaît pas ;
   - le bouton **« Commencer »**, qui enchaîne toutes les tâches dans l'ordre en mode concentration (section 10.6 quinquies). Après une tâche ouverte seule, un bouton « Retour au J » ramène au panneau ;
   - le J est validé automatiquement quand toutes ses tâches sont faites (section 10.2), qu'elles aient été lancées une par une ou avec « Commencer ».
-- Le contenu exact de chaque tâche (quelles cartes, quelles questions, quelles années) est fixé **la première fois que le J est placé**, et refait seulement quand le J change de nature : score de maîtrise (renforcé ou allégé, section 10.4), allègement par le temps disponible (section 10.5 ter) ou par le contrôle de charge (section 10.5), regroupement de parties, ou changement de fiche principale en biostatistique (J à venir seulement, section 6.1 ter). Un simple déplacement ou recalcul de l'agenda ne le change pas. Exception : des cartes ou des questions **nouvelles** peuvent s'ajouter en tête d'un J déjà calculé (fiche d'anatomie arrivée, curseur de détail monté, nouvelle année d'annales).
+- Le contenu exact de chaque tâche (quelles cartes, quelles questions, quelles années) est fixé **la première fois que le J est placé**, et refait seulement quand le J change de nature : score de maîtrise (renforcé ou allégé, section 10.4), allègement par le temps disponible (section 10.5 ter) ou par le contrôle de charge (section 10.5) ou changement de fiche principale en biostatistique (J à venir seulement, section 6.1 ter). Un simple déplacement ou recalcul de l'agenda ne le change pas. Exception : des cartes ou des questions **nouvelles** peuvent s'ajouter en tête d'un J déjà calculé (fiche d'anatomie arrivée, curseur de détail monté, nouvelle année d'annales).
+
+### 10.3 bis Règles de la méthode des J (décisions du 24/12/2026)
+Elles font foi pour toute la section 10. Les règles exactes, les données, les pièges et l'exemple complet : `docs/etape-12-preparation-v3.md` (les numéros de point ci-dessous sont les siens).
+
+1. **Une ligne par CM**, dans toutes les matières, avec sa propre suite J0, J1, J3, J7, J14, J30. Trois CM du même chapitre ne sont jamais regroupés. Deux heures d'affilée du même cours = un seul CM.
+2. **Le site propose les pages vues.** Je ne tape rien en amphi.
+3. **Un J raté est regroupé** avec le J suivant de la même ligne. Il laisse un **J de renfort** quelques jours plus tard, de préférence le week-end, un seul à la fois par ligne.
+4. **Renfort selon le score** (seuils et durées réglables) :
+   - moins de 60 : 30 min, **classé avec les autres J**, le moins maîtrisé d'abord (relecture des passages ratés, toutes les cartes, QCM) ;
+   - 60 à 80 : 20 min, en dernier (cartes de l'essentiel, notions ratées) ;
+   - 80 ou plus : 10 min, en dernier (notions qui retombent le plus, notions ratées en QCM).
+   - Sans QCM, il utilise ce qui existe.
+5. **J0 non négociable** : jamais déplacé, regroupé ni supprimé, même par moi. Pas fait, il passe en premier le lendemain.
+6. **Ordre** : J0, puis J1, puis les retards de plus de 10 jours, puis les J du jour, puis les autres retards. Dans chaque groupe, le moins maîtrisé d'abord.
+7. **Anatomie** : J0 de 2 h, chez moi, en fin de journée (en janvier : BU jusqu'à 18 h 30, trajet, J0 de 19 h à 21 h, J éclair avant 18 h 30). Les autres jours : 15 min d'anatomie, n'importe où. Les autres J d'anatomie se placent comme les autres matières.
+8. **Horaires** : fin vers 21 h en janvier, puis d'autres heures : réglages avec une date de début. Week-end plus léger, sans nouveau cours. 3 rendez-vous par semaine pendant 2 mois : 5 h de moins par semaine.
+9. **Deuxième chapitre** commencé dans la même heure : je l'ajoute ou je l'ignore, toujours mon choix.
+10. **Séances par tours** (étape 10) : une séance finit quand toutes les cartes sont réussies.
+11. **Trois livraisons** (point 10 du document).
+12. **Pas de J raccourcis par principe.** Les durées du cahier servent au départ. Le site mesure mon temps réel, puis prévoit le vrai temps, par rang et par matière.
+13. **Le contenu s'adapte au score dès l'étape 12**, sans déplacer aucune date : moins de 60, J complet ; 60 à 80, J normal ; 80 ou plus, J court. J0 et J1 ne sont jamais raccourcis.
+14. **Rattrapage** : 3 h par jour au maximum, seulement dans le temps qui reste après les J du jour, jamais après mon heure de fin.
+
+**La fiche change après la création de la ligne** (point 3.11)
+
+Cas normal, dans toutes les matières : la fiche 2026-2027 arrive souvent quelques jours après le CM et remplace l'ancienne toute seule. Même règle quand je change moi-même de fiche principale en biostatistique.
+- La ligne, son J0, ses J faits, ses ressentis, ses scores et ses dates ne bougent pas. Aucune ligne ni aucun J en double.
+- Les J à venir, et un J pas encore commencé, prennent la fiche principale. Un J commencé finit avec le contenu fixé à son départ.
+- **Pages de la ligne** : retrouvées dans la nouvelle fiche par leur contenu. Si c'est sûr, elles sont mises à jour toutes seules. Sinon, la ligne garde ses anciennes pages, porte « à vérifier », et propose les nouvelles avec « − » et « + ». Jamais de ligne supprimée ni de page attribuée à deux CM sans me le dire.
+- **Cartes** : quand la fiche de l'année arrive, mes cartes et leurs niveaux continuent. Aucun appel à Gemini lancé tout seul, et les pages au contenu identique ne sont jamais proposées à la génération. Le tri fin des passages ajoutés ou modifiés est à l'étape 16.
+- Changement de fiche principale fait par moi alors que des J existent : confirmation d'abord.
+- Le numéro d'un chapitre peut changer d'une année à l'autre : la ligne se rattache avec les fonctions existantes (`CLAUDE.md`, « La fiche de cette année fait foi »), jamais avec le numéro affiché.
 
 ### 10.4 Score de maîtrise et agenda adaptatif
 Après chaque J, score du chapitre sur 100 :
@@ -1365,32 +1399,35 @@ Après chaque J, score du chapitre sur 100 :
 - **20 %** : ressenti au J (les 4 niveaux valent 0, 33, 67 et 100).
 
 - **Autre critère absent** (aucune flashcard comptée, par exemple une fiche d'anatomie en attente, ou aucun ressenti) : le score se calcule sur les critères disponibles, au prorata de leurs poids. Le cas « aucune note » garde sa règle 60 / 40 ci-dessus. Jamais de division par zéro.
-- **Chapitre en plusieurs parties** : chaque partie (ligne du tableau de suivi) a son propre score et sa propre suite de J. Le score du chapitre, affiché ailleurs (page chapitre, pastilles, classements), est la moyenne des scores de ses parties.
+- **Chapitre vu en plusieurs CM** : chaque ligne du tableau de suivi a son propre score et sa propre suite de J. Le score du chapitre, affiché ailleurs (page chapitre, pastilles, classements), est la moyenne des scores de ses lignes.
 - **Items « hésitant »** : pour le score de maîtrise seulement (pas pour la note affichée), un item juste donné en hésitant compte comme un demi-item faux (−0,1 au lieu de −0,2).
 - **Erreurs de colle** : chaque erreur notée dans le bilan de colle (section 10.7) retire 5 points au score du chapitre, 20 points au plus, jusqu'au J suivant de ce chapitre.
 - Ces deux valeurs (−0,1 et 5 points) sont modifiables dans les réglages.
 
 | Score | Fréquence du prochain J | Contenu du J |
 |---|---|---|
-| < 40 | J de rattrapage **dès le lendemain**, puis la suite reprend | Renforcé |
-| 40 à 60 | Écart réduit de moitié | Renforcé : toutes les flashcards, plus de questions |
+| < 40 | J de rattrapage **dès le lendemain**, puis la suite reprend (il remplace alors le renfort, jamais les deux sur une ligne) | Complet |
+| 40 à 60 | Écart réduit de moitié | Complet : relire les pages, toutes les flashcards, moitié plus de questions |
 | 60 à 80 | Écart normal | Normal |
-| 80 à 90 | Écart × 1,5 | Allégé : cartes de maîtrise 1 à 3 seulement, moitié moins de questions |
+| 80 à 90 | Écart × 1,5 | Court : toutes les cartes, moitié moins de questions |
 | 90 ou plus, deux J de suite | J suivant **supprimé**, chapitre en entretien | — |
+
+La colonne « Contenu du J » s'applique **dès l'étape 12**, sans toucher aux dates, avec le score arrondi, celui affiché ; le J0 et le J1 gardent toujours leur contenu normal. La colonne « Fréquence » arrive avec l'agenda adaptatif (étape 14 bis) : aucun J n'est supprimé ni déplacé par le score avant.
 
 Bornes et cas particuliers :
 - les tranches sont : moins de 40 ; de 40 (inclus) à 60 ; de 60 à 80 ; de 80 à 90 ; 90 et plus. Un seul score de 90 ou plus (pas deux de suite) compte comme « 80 à 90 » ;
 - aucun critère disponible : pas de score (affiché « — ») ;
-- la pénalité des erreurs de colle ne fait jamais descendre un score sous 0, et s'applique aux parties concernées (toutes les parties du chapitre si la colle porte sur le chapitre entier) ;
+- la pénalité des erreurs de colle ne fait jamais descendre un score sous 0, et s'applique aux lignes concernées (toutes les lignes du chapitre si la colle porte sur le chapitre entier) ;
 - les coefficients d'écart (× 0,75 d'un cours difficile, × 0,5 ou × 1,5 du score) se **multiplient** quand plusieurs s'appliquent (cours difficile avec un score de 40 à 60 : × 0,375), puis l'écart est arrondi une seule fois, à la fin, au jour le plus proche, 1 jour au minimum.
 
 Garde-fous :
 - le J0 et le J1 ne sont jamais supprimés ;
 - aucun J ne tombe pendant la période de révision finale (à partir du 19 avril 2027, section 10.8) ;
-- arbitrage entre les deux règles ci-dessus : un J0 ou un J1 qui tomberait dans la période de révision finale y est intégré (son contenu rejoint la séance « dernier tour » de son chapitre, section 10.8), sans alerte de suppression ;
+- arbitrage entre les deux règles ci-dessus : un J1 qui tomberait dans la période de révision finale y est intégré (son contenu rejoint la séance « dernier tour » de son chapitre, section 10.8), sans alerte de suppression ; le J0 d'un CM d'avant le 19 avril reste un J0, en premier ;
 - un chapitre en entretien qui retombe sous 60 récupère un J.
 
 ### 10.5 Placement des J dans la journée
+- Les horaires ci-dessous sont ceux de départ. Ce sont des réglages **avec une date de début** : chaque période vaut jusqu'à la suivante (fin vers 21 h en janvier, par exemple).
 - **Semaine** : cours 8 h-12 h, repas 12 h-13 h, **révisions 13 h-20 h 45** (environ 6 h 45 effectives).
 - **Samedi** : environ **6 h** de révision (par défaut 9 h-16 h 30 avec repas et pauses).
 - **Dimanche** : environ **4 h** le matin (par défaut 9 h-13 h 15), **après-midi de repos : aucun J**. Jour et horaires de la demi-journée de repos réglables.
@@ -1400,28 +1437,29 @@ Garde-fous :
 - **Aucun J pendant un événement** (cours, TD, séance du tutorat, colle). Un événement qui porte une étiquette privée du site, de la version stable ou de la version de test, n'est **jamais** compté comme un événement fixe (sinon un J de la version de test bloquerait un créneau de la version stable, et inversement). Les événements « toute la journée », annulés ou marqués « disponible » dans Google Agenda ne bloquent pas de créneau.
 - **Fin de journée régulière** en semaine : viser environ 20 h 45 chaque jour. Ne pas alterner une fin à 23 h et une fin à 17 h.
 - **Pauses indicatives** : 15 min toutes les 1 h 30 environ. Si un J ne rentre pas avant la pause, placer d'abord un J plus court. Sinon, le J déborde et la pause est décalée. Un J n'est jamais coupé (sauf un J0 long) et aucun créneau n'est laissé vide pour respecter l'heure exacte d'une pause.
-- **Tolérance** : un J peut glisser d'un jour avant à deux jours après sa date (un J7 entre J6 et J9). Choisir le jour le moins chargé. Jamais avant le lendemain du J précédent (un J1 ne tombe jamais le jour du J0).
+- **Tolérance** : un J peut glisser d'un jour avant à deux jours après sa date (un J7 entre J6 et J9). Choisir le jour le moins chargé. Jamais avant le lendemain du J précédent (un J1 ne tombe jamais le jour du J0). **Pas de tolérance pour le J0** : il n'est jamais déplacé.
 - **Stabilité** : un J futur déjà placé garde son jour et son créneau tant qu'ils restent possibles. Un recalcul (à l'ouverture, après un J fait, après un import) ne déplace que les J devenus impossibles (nouvel événement, temps disponible réduit, journée trop chargée), ceux dont la date change avec le score de maîtrise (section 10.4) ou un rattrapage, et ceux que je déplace ou allège moi-même. Le planning et Google Agenda ne bougent donc pas d'un jour à l'autre sans raison.
-- **Durées de départ** (réglables, section 13.2), ensuite ajustées selon le temps réellement passé :
+- **Durées de départ** (réglables, section 13.2), ensuite ajustées selon le temps réellement passé (valeur du milieu des 8 dernières mesures, à partir de 3 ; document de l'étape 12, point 3.10) :
 
 | J | Durée |
 |---|---|
-| J0 | 1 h 30 (selon la longueur du cours) |
+| J0 | 1 h 30 (selon la longueur du cours) ; 2 h fixes en anatomie |
 | J1 | 30 min |
 | J3 | 45 min |
 | J7, J14 | 1 h |
 | J30 | 1 h 15 |
-| J de rattrapage | 45 min |
+| J de renfort | 30, 20 ou 10 min selon le score (section 10.3 bis) |
+| J de rattrapage (étape 14 bis) | 45 min |
+| Anatomie, les jours sans J0 d'anatomie | 15 min |
 | J éclair | 20 min |
 
-- **Ajustement des durées** : longueur du cours courte × 0,8, moyenne × 1, longue × 1,25 ; contenu allégé × 0,75, renforcé × 1,25. Un « J0 long » (plus de 2 h) peut être coupé en deux blocs.
+- **Ajustement des durées** : longueur du cours courte × 0,8, moyenne × 1, longue × 1,25 ; contenu court × 0,75, complet × 1,25 (jamais pour J0 et J1). Un « J0 long » (plus de 2 h) peut être coupé en deux blocs.
 - **Journée trop chargée** : les J des chapitres les mieux maîtrisés glissent en premier. Un J qui ne trouve pas de place dans sa tolérance est placé au premier créneau libre qui suit ; ces J sont regroupés en une seule alerte dans le pense-bête (« 5 J placés hors de leur tolérance cette semaine »), jamais une alerte par J.
 - **Contrôle de charge hebdomadaire** : chaque dimanche, le site compare le temps de J prévu la semaine suivante dans l'agenda suivi, cartes dues comprises, au temps disponible. **La surcharge est probable en régime de croisière** : avec environ 8 CM de 2 h par semaine (une ligne et 6 J par CM), les durées de départ donnent environ 48 h de J par semaine à partir de février, pour environ 37 h disponibles une fois retirés le tutorat et les J éclair. Si ça dépasse, alerte dans le pense-bête avec des propositions, chacune avec le temps qu'elle fait gagner :
-  1. alléger les J des chapitres de score 80 ou plus ;
-  2. regrouper en un seul J les J de parties différentes d'un même chapitre qui tombent à deux jours ou moins d'écart (à partir du J7 de chacune) : le J regroupé réunit leurs tâches, sans faire deux fois les questions communes au chapitre, et compte comme fait pour chaque partie, avec le même ressenti ;
-  3. passer en entretien, après leur J14, les chapitres de score 85 ou plus ;
-  4. utiliser une partie de la demi-journée de repos, ou rallonger le samedi ;
-  5. réduire les durées de départ.
+  1. passer en entretien, après leur J14, les chapitres de score 85 ou plus ;
+  2. utiliser une partie de la demi-journée de repos, ou rallonger le samedi.
+
+  Alléger les J de score 80 ou plus et réduire les durées ne sont plus des propositions : c'est déjà fait par le contenu selon le score et par le temps réel mesuré. Les J de CM différents ne sont jamais regroupés.
 
   J'en choisis une ou plusieurs, avec un aperçu ; rien n'est appliqué sans mon accord, et un choix vaut jusqu'à ce que je le retire.
 
@@ -1429,7 +1467,7 @@ Garde-fous :
 - Dans les réglages, une liste de **périodes sans J** (date de début, date de fin). **Préremplie** avec les vacances de Noël : du **jeudi 17 décembre 2026 au dimanche 3 janvier 2027** inclus (reprise le lundi 4 janvier 2027). Les autres périodes, je les saisis moi-même : ne pas les deviner.
 - Pendant une période sans J : **aucun J, aucun J éclair, aucune alerte de J ou de flashcards en retard**. Les jours de la période **ne comptent pas** dans les écarts entre J : l'horloge de la méthode des J est mise en pause. Exemple : un cours vu le mercredi 16 décembre, la veille des vacances, a son J1 le lundi 4 janvier (premier jour de la rentrée), son J3 le mercredi 6 janvier, etc.
 - Même principe pour les flashcards **que je ne révise pas** : leurs dates de retour qui tombent pendant la période sont **décalées de la durée de la période**, sans changer leur ordre. Mais une carte que je révise pendant la période suit **normalement** la répétition espacée, même pendant la période (notée 1, elle revient le lendemain) : c'est ce qui permet de réviser pendant les vacances de Noël dès le jalon A (section 14). Si je ne la reprends pas avant la fin de la période, elle revient le premier jour qui suit, sans alerte de retard. Une carte créée pendant la période et jamais révisée (par exemple générée au jalon A) revient elle aussi le premier jour qui suit la période.
-- À la rentrée, si plusieurs J tombent en même temps, ils sont étalés selon la règle du rattrapage (section 10.1 bis : au plus environ 2 h de rattrapage par jour en plus des J normaux, les plus anciens d'abord).
+- À la rentrée, si plusieurs J tombent en même temps, ils sont étalés selon la règle du rattrapage (section 10.3 bis : 3 h par jour au plus, dans le temps qui reste, dans l'ordre fixé).
 - Le site **reste utilisable** pendant une période sans J : si je fais des QCM, des annales ou des flashcards de mon côté (par exemple en biostatistique et en biophysique pendant les vacances), ils sont enregistrés normalement et comptent dans le score de maîtrise. L'agenda adaptatif en tient compte à la rentrée : un chapitre bien travaillé aura des J allégés ou espacés. Rien d'autre à déclarer.
 - Si je n'utilise pas le site pendant la période, rien ne se passe : pas de retard accumulé.
 - La pause pédagogique (section 10.5 quinquies), la période de révision finale et le concours (section 10.8) suivent leurs propres règles et ne sont pas des périodes sans J.
@@ -1437,9 +1475,9 @@ Garde-fous :
 ### 10.5 ter Temps disponible du jour (journée réduite)
 - Certains jours, j'ai moins de temps (3 heures seulement un après-midi, par exemple). Bouton **« Temps disponible »** sur « Ma journée » et sur chaque jour de l'agenda : je choisis une durée (par pas de 30 minutes) ou un créneau, pour aujourd'hui ou pour un autre jour.
 - Le site refait le plan de ce jour **dans ce temps-là** :
-  1. il garde d'abord le J0 (et la préparation de ses flashcards), les J1, puis les J en retard des chapitres les moins maîtrisés ;
-  2. si ça ne rentre pas, il **allège** les J gardés (contenu allégé, section 10.4) avant d'en enlever ;
-  3. il **décale** les autres J aux jours suivants, en respectant la tolérance (section 10.5) et la règle du rattrapage (au plus environ 2 h de plus par jour, section 10.1 bis) ;
+  1. il garde les J dans l'ordre de la section 10.3 bis : J0 (et la préparation de ses flashcards), J1, retards de plus de 10 jours, J du jour, autres retards ;
+  2. si ça ne rentre pas, il **allège** les J gardés (contenu court, section 10.4) avant d'en enlever, jamais le J0 ;
+  3. il **décale** les autres J aux jours suivants, en respectant la tolérance (section 10.5) et la règle du rattrapage (3 h par jour au plus, section 10.3 bis) ;
   4. pour les flashcards du jour, il garde les ✪, les « Tombe à l'examen » et les cartes de maîtrise 1 et 2 ; les autres glissent d'un jour, sans pénalité ;
   5. le J éclair est gardé s'il reste 20 minutes, sinon il saute ce soir-là.
 - **Aperçu avant de valider** : « 2 J gardés (dont 1 allégé), 3 J décalés à demain et jeudi ».
@@ -1452,7 +1490,7 @@ Garde-fous :
 
 ### 10.5 quinquies Pause pédagogique
 - Une semaine (peut-être deux) **sans aucun cours** pendant le semestre, probablement mi-avril, peut-être début mars. Dates **à saisir dans les réglages** quand je les connais, jamais devinées. Si elles ne sont pas saisies au 1er mars, le pense-bête me le rappelle une fois.
-- Ce n'est **pas** une période sans J : les J continuent normalement.
+- Ce n'est **pas** une période sans J : les J continuent normalement. La limite de 3 h de rattrapage par jour ne s'applique pas pendant la pause ; l'heure de fin, si.
 - **Horaires** propres à la pause : de **10 h à 19 h 30** par défaut (réglables), avec repas et pauses, tous les jours sauf la demi-journée de repos.
 - Le site propose un **programme** pour le temps libéré par l'absence de cours, dans cet ordre : J du jour, J en retard, rattrapage prioritaire (section 10.5 quater), angles morts (section 12.4), un examen blanc par jour sur la matière la plus faible. Il propose aussi d'y placer un concours blanc complet (section 8.13).
 - Aperçu du programme jour par jour avant de valider ; je peux le modifier. Une fois validé, il est placé dans l'agenda du site.
@@ -1847,7 +1885,7 @@ Un interrupteur par petite fonction, pour alléger le site à ma guise, **rangé
 ### 13.2 Autres réglages, par rubrique
 
 **Planning et horaires**
-- Horaires de la semaine (révisions jusqu'à 20 h 45, pauses).
+- Horaires de révision, par jour de la semaine, **avec une date de début** : chaque période vaut jusqu'à la suivante. Limite de rattrapage par jour (3 h).
 - Horaires du samedi et du dimanche, jour et horaires de la demi-journée de repos.
 - Périodes sans J (vacances, section 10.5 bis), pause pédagogique (dates et horaires, section 10.5 quinquies), période de révision finale (dates et horaires, section 10.8).
 - Date du concours, et ordre des épreuves (facultatif).
@@ -2046,7 +2084,7 @@ En dehors de ces retouches, Claude Code se sert seul de Haiku pour ses sous-tâc
 | 10 bis | 2.4 (parties « iPad et Safari » et « Intelligence artificielle »), 8.9 ter (gestes stylet et doigts), 9.3, 9.3 bis, 10.3 (tâche schémas des J), 12 bis (« Schémas et caches ») |
 | 10 ter | 2.4 (parties « iPad et Safari » et « Intelligence artificielle »), 3 (note d'anatomie), 7.4, 8.9, 8.9 ter, 8.9 quater, 12.2, 12 bis (« Dessin à l'Apple Pencil »), 6.6 (exercices de schéma dont les pages ont changé), 2.3 (Taille : fichier traits des dessins, rythme et ordre d'envoi) |
 | 11 | 2.4 (partie « Intelligence artificielle »), 8.7, 8.8, 9.7 (veille de colle), 9.8, 10.3 (carnet dans les J), 10.6 quater, 10.7, 12.1, 12.1 bis, 13.2 (identifiant du tutorat) |
-| 12 | 2.3 (copie de la fiche perso, envoi par morceaux), 2.4 (partie « Intelligence artificielle »), 3, 6.1 ter, 6.2, 6.5 bis, 9.1, 10.1, 10.1 bis, 10.2, 10.3, 10.4, 10.5 bis (horloge des J en pause pendant les vacances) |
+| 12 | 10.3 bis, 2.3 (copie de la fiche perso, envoi par morceaux), 2.4 (partie « Intelligence artificielle »), 3, 6.1 ter, 6.2, 6.5 bis, 9.1, 10.1, 10.1 bis, 10.2, 10.3, 10.4, 10.5 bis (horloge des J en pause pendant les vacances) |
 | 13 | 2.3 bis (partie 7, Google Agenda), 2.4 (parties « Google », « Langue et formats »), 6.1 ter (fiche principale et J), 9.7 (placement du J éclair), 10.5, 10.5 bis, 11.1, 11.3 |
 | 13 bis | 2.4 (parties « Google », « Langue et formats », « Intelligence artificielle »), 6.2, 6.4 (tâches du soir), 9.1 (cartes préparées d'avance), 7.3 bis (rapprochement des fiches), 10.1 bis, 10.6, 10.6 bis, 10.6 bis-2, 10.6 bis-3, 13.2 (matières stables) |
 | 14 | 6.1 ter (fiche principale et J), 10.3 (fiche de J), 11.1, 11.3 |
