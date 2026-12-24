@@ -144,7 +144,7 @@ describe('magasin « meta » : suivi technique de cet appareil, jamais sauvegard
   const TECHNIQUES = [
     'revisionLocale', 'revisionEnvoyee', 'versionContenu', 'versionTraits', 'contenuEnvoye', 'traitsEnvoyes', 'formatDonnees', 'ctx', // numéros de version
     'derniereVersionVue', 'premiereConfirmee', 'restaurationEnCours', 'copieVersionEnAttente', 'dernierOp', 'serieVue', // où en est la sauvegarde
-    'comptesDernierDrive', 'idsDrive', 'derniereSauvegarde', 'dernierEnvoiTraits', 'imagesEnvoyees', 'misDeCote', 'alertesVues', // état du Drive vu d'ici
+    'comptesDernierDrive', 'suiviDernierDrive', 'idsDrive', 'derniereSauvegarde', 'dernierEnvoiTraits', 'imagesEnvoyees', 'misDeCote', 'alertesVues', // état du Drive vu d'ici
     'soirs', 'derniereVerification', // tâches du soir de cet appareil
   ];
   it('aucune clé qui ne soit connue et technique', () => {

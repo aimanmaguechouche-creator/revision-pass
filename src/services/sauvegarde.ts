@@ -7,7 +7,7 @@ import { compresser, decompresser, md5Hex, sha256Hex } from '../domain/empreinte
 import type { Espace } from '../domain/espace';
 import type { FichierSauvegarde } from '../domain/classement';
 import {
-  FICHIERS, FORMAT_ACTUEL, choisirCourants, coherenceVersions, compter, compterParMagasin, controleIntegrite, copieDuJourDue, copieHebdomadaireDue, copiesAElaguer,
+  FICHIERS, FORMAT_ACTUEL, choisirCourants, coherenceVersions, compter, compterSuivi, gardeFouSuivi, compterParMagasin, controleIntegrite, copieDuJourDue, copieHebdomadaireDue, copiesAElaguer,
   dateCourte, dateParis, decider, effacerIdentifiantsEcriture, estVide, etatSerie, gardeFou, heureParis, minuteParis, migrerEnveloppe, nomDossierCopie, referencesOrphelines, repartirTables,
   revisionApresRestauration, tablesPourFichier, validerEnveloppe, type Courants, type Decision, type Enveloppe, type FichierTrouve, type GenreCopie, type InfoCopie, type Proprietes, type Tables,
 } from '../domain/sauvegarde';
@@ -476,7 +476,7 @@ export class Sauvegarde {
     try {
       await this.d.base.remplacerSauvegarde(tables, inconnues, {
         revisionLocale: rev, revisionEnvoyee: rev, versionContenu: d.contenu.version, versionTraits: d.traits.version, contenuEnvoye: d.contenu.version, traitsEnvoyes: d.traits.version,
-        comptesDernierDrive: compter(tables), idsDrive: ids, premiereConfirmee: true, derniereSauvegarde: this.d.horloge(), misDeCote: orphelines,
+        comptesDernierDrive: compter(tables), suiviDernierDrive: compterSuivi(tables), idsDrive: ids, premiereConfirmee: true, derniereSauvegarde: this.d.horloge(), misDeCote: orphelines,
         restaurationEnCours: null, // une restauration coupée est remplacée par ces données : elle ne repart plus avec son ancien numéro
         ...patch,
       }, revAttendue);
@@ -791,7 +791,8 @@ export class Sauvegarde {
         this.fixerBlocage({ code: 'integrite', message: `Sauvegarde non envoyée : ${problemes[0]!.message}${problemes.length > 1 ? ` (et ${problemes.length - 1} autre${problemes.length > 2 ? 's' : ''})` : ''} Tes données restent en sécurité sur cet appareil.`, action: 'reessayer' });
         return;
       }
-      const garde = gardeFou(compter(tables), meta.comptesDernierDrive);
+      const global = gardeFou(compter(tables), meta.comptesDernierDrive);
+      const garde = global.bloque ? global : gardeFouSuivi(compterSuivi(tables), meta.suiviDernierDrive);
       if (garde.bloque && !this.forcerGarde) {
         this.fixerBlocage({ code: 'garde-fou', message: `${garde.raison} Envoi bloqué par prudence.`, action: 'envoyer-quand-meme' });
         return;
@@ -935,7 +936,7 @@ export class Sauvegarde {
     const traites = o.seulement ?? FICHIERS;
     await this.d.base.ecrireMeta({
       ...(traites.length === 3 ? { revisionEnvoyee: o.rev } : {}), ...(traites.includes('contenu') ? { contenuEnvoye: meta.versionContenu } : {}), ...(traites.includes('traits') ? { traitsEnvoyes: meta.versionTraits } : {}),
-      comptesDernierDrive: compter(tables), derniereSauvegarde: this.d.horloge(), idsDrive: ids, imagesEnvoyees: [...imagesEnvoyees],
+      comptesDernierDrive: compter(tables), suiviDernierDrive: compterSuivi(tables), derniereSauvegarde: this.d.horloge(), idsDrive: ids, imagesEnvoyees: [...imagesEnvoyees],
     });
     await this.rafraichirMeta();
     this.finPlein();

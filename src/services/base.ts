@@ -2,7 +2,7 @@
 // base d'un format plus récent respectée, un seul onglet qui écrit. Aucune attente étrangère à la base à l'intérieur
 // d'une transaction : tout est préparé AVANT de l'ouvrir (Safari la refermerait).
 import { definition, magasinsRecreables, magasinsSauvegardes, NOMS_MAGASINS } from '../domain/classement';
-import { FORMAT_ACTUEL, type Tables } from '../domain/sauvegarde';
+import { compterCorbeilleSuivi, FORMAT_ACTUEL, type CompteSuivi, type Tables } from '../domain/sauvegarde';
 import { suiviParDefaut, type SuiviSoirs } from '../domain/soir';
 
 export const VERSION_BASE = 4; // numéro de la base IndexedDB (schéma des magasins : on n'y ajoute que des magasins)
@@ -40,6 +40,7 @@ export interface Meta {
   premiereConfirmee: boolean;
   restaurationEnCours: RestaurationEnCours | null;
   comptesDernierDrive: number | null;
+  suiviDernierDrive: CompteSuivi | null; // lignes et J de la dernière sauvegarde : garde-fou propre au tableau de suivi
   idsDrive: IdsDrive;
   derniereSauvegarde: number | null;
   dernierEnvoiTraits: number;
@@ -55,7 +56,7 @@ export interface Meta {
 const nouveauCtx = (): string => crypto.randomUUID().slice(0, 8);
 export const metaParDefaut = (): Meta => ({
   revisionLocale: 0, revisionEnvoyee: 0, versionContenu: 0, versionTraits: 0, contenuEnvoye: 0, traitsEnvoyes: 0, formatDonnees: FORMAT_ACTUEL,
-  ctx: nouveauCtx(), derniereVersionVue: null, premiereConfirmee: false, restaurationEnCours: null, comptesDernierDrive: null, idsDrive: {},
+  ctx: nouveauCtx(), derniereVersionVue: null, premiereConfirmee: false, restaurationEnCours: null, comptesDernierDrive: null, suiviDernierDrive: null, idsDrive: {},
   derniereSauvegarde: null, dernierEnvoiTraits: 0, alertesVues: [], imagesEnvoyees: [], misDeCote: [], dernierOp: null, copieVersionEnAttente: null,
   soirs: suiviParDefaut(), derniereVerification: null, serieVue: null,
 });
@@ -305,6 +306,9 @@ export class BaseLocale {
         if (l.magasin === 'flashcards' && !(await requete(t.objectStore('flashcards').getKey(l.idOrigine as IDBValidKey)))) t.objectStore('niveaux-cartes').delete(l.idOrigine as IDBValidKey);
       }
       if (comptes !== null) t.objectStore('meta').put({ id: 'comptesDernierDrive', valeur: Math.max(0, comptes - lignes.length) });
+      const suivi = ((await requete(t.objectStore('meta').get('suiviDernierDrive'))) as { valeur: CompteSuivi | null } | undefined)?.valeur;
+      const vides = compterCorbeilleSuivi(lignes);
+      if (suivi) t.objectStore('meta').put({ id: 'suiviDernierDrive', valeur: { lignes: Math.max(0, suivi.lignes - vides.lignes), jours: Math.max(0, suivi.jours - vides.jours) } });
       return lignes.length;
     });
   }
