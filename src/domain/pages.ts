@@ -9,6 +9,13 @@ export interface PageBrute { lignes: string[]; images: number }
 // dans un autre fichier même légèrement modifiée (surlignage, coupure de page déplacée). Absente des pages lues avant le 21/12/2026.
 export interface InfoPage { type: TypePage; numero: number | null; empreinte: string | null; mots: number; sig?: string | null }
 
+// Écart habituel entre la position d'une page dans le fichier et son numéro imprimé (0 : inconnu, ou numérotées dès la couverture).
+export function ecartHabituel(pages: InfoPage[]): number {
+  const ecarts = new Map<number, number>();
+  pages.forEach((p, i) => { if (p.numero !== null) ecarts.set(i + 1 - p.numero, (ecarts.get(i + 1 - p.numero) ?? 0) + 1); });
+  return [...ecarts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+}
+
 // Normalisation avant comparaison : forme NFC, ligatures dépliées, espaces regroupés.
 export function normaliser(t: string): string {
   return t.normalize('NFC').replace(/\ufb01/g, 'fi').replace(/\ufb02/g, 'fl').replace(/\ufb00/g, 'ff').replace(/\ufb03/g, 'ffi').replace(/\ufb04/g, 'ffl')

@@ -40,9 +40,9 @@ export const CONSIGNE_COUVERTURE = [
   '- matiere : l\'intitulé de matière ou d\'UE écrit au-dessus du titre, tel quel.',
   '- numero : le numéro de la fiche (« Fiche de cours n°10 » → 10).',
   '- titre : le titre du chapitre.',
-  '- partie et total : « 2/4 » ou « 2sur4 » → partie 2, total 4 ; « Partie 3 » seule → partie 3, total null.',
-  '- fin : vrai si la page indique « FIN » ou la dernière partie.',
-  '- plages : chaque ligne du type « Partie 1 pages 1 à 14 », avec partie, debut et fin.',
+  '- partie et total : « 2/4 » ou « 2sur4 » → partie 2, total 4 ; « Partie 3 » seule → partie 3, total null. Si la page ne fait que lister plusieurs parties avec leurs pages, partie null et total null.',
+  '- fin : vrai si la page indique « FIN » ou la dernière partie ; « jusqu\'à la fin » ne compte pas.',
+  '- plages : chaque ligne qui donne les pages d\'une partie, avec partie, debut et fin : « Partie 1 pages 1 à 14 » → 1, 1, 14 ; « Partie 1 : jusqu\'à la page 4 incluse » → 1, null, 4 ; « Partie 2 : de la page 5 jusqu\'à la fin » → 2, 5, null. Mets null pour un début ou une fin qui n\'est pas écrit, sans le calculer. Aucune ligne de ce type : liste vide.',
   '- couverture : vrai si la page est bien une couverture de fiche de cours, faux sinon.',
 ].join('\n');
 export const SCHEMA_COUVERTURE = {
@@ -56,7 +56,7 @@ export const SCHEMA_COUVERTURE = {
     partie: { type: 'INTEGER', nullable: true },
     total: { type: 'INTEGER', nullable: true },
     fin: { type: 'BOOLEAN' },
-    plages: { type: 'ARRAY', items: { type: 'OBJECT', properties: { partie: { type: 'INTEGER' }, debut: { type: 'INTEGER' }, fin: { type: 'INTEGER' } }, required: ['partie', 'debut', 'fin'] } },
+    plages: { type: 'ARRAY', items: { type: 'OBJECT', properties: { partie: { type: 'INTEGER' }, debut: { type: 'INTEGER', nullable: true }, fin: { type: 'INTEGER', nullable: true } }, required: ['partie', 'debut', 'fin'] } },
   },
   required: ['couverture', 'edition', 'numero', 'titre', 'partie', 'total', 'fin', 'plages'],
 } as const;

@@ -147,3 +147,45 @@ describe('client Gemini', () => {
     expect(await c.listerModeles(CLE)).toEqual([{ id: 'a', nom: 'A', methodes: ['generateContent'] }, { id: 'b', nom: 'B', methodes: [] }]);
   });
 });
+
+// Test iPad du 24/12/2026 : première page très lisible, mais réponse inutilisable deux fois de suite… avec le même modèle.
+describe('première page : deuxième essai avec un autre modèle, sans boucle', () => {
+  const lecture = { ...demande, autreModele: [] as string[] };
+  const modeles = (m: ReturnType<typeof monde>) => m.appels.map((a) => a.modele);
+  const code = async (m: ReturnType<typeof monde>) => ((await m.client.generer(lecture).catch((x) => x as ErreurGemini)) as ErreurGemini).code;
+  it('réponse inutilisable ou coupée : un autre modèle répond', async () => {
+    for (const rate of [ok({ a: 2 }), ok({ a: 1 }, 'MAX_TOKENS')]) {
+      const m = monde((mod) => (mod === 'bas' ? rate : ok({ a: 1 })));
+      expect((await m.client.generer(lecture)).modele).toBe('bas2');
+      expect(modeles(m)).toEqual(['bas', 'bas2']);
+    }
+  });
+  it('encore inutilisable : deux appels en tout, jamais un troisième', async () => {
+    const m = monde(() => ok({ a: 2 }));
+    expect(await code(m)).toBe('invalide');
+    expect(modeles(m)).toEqual(['bas', 'bas2']);
+  });
+  it('deuxième modèle en panne ou coupé : la vraie raison, et le premier n\'est plus jamais rappelé pour cette page', async () => {
+    let libre = false;
+    const m = monde((mod) => (mod === 'bas' ? ok({ a: 2 }) : libre ? ok({ a: 1 }) : quota('GenerateRequestsPerDayPerProjectPerModel-FreeTier')));
+    let e = (await m.client.generer(lecture).catch((x) => x as ErreurGemini)) as ErreurGemini;
+    expect([e.code, e.inutilisables]).toEqual(['attente', ['bas']]);
+    for (let k = 0; k < 3; k++) e = (await m.client.generer({ ...lecture, autreModele: e.inutilisables }).catch((x) => x as ErreurGemini)) as ErreurGemini;
+    expect([e.code, e.inutilisables]).toEqual(['attente', ['bas']]);
+    expect(modeles(m).filter((x) => x === 'bas')).toHaveLength(1);
+    libre = true;
+    (await m.d.lireUsage())!.epuises.length = 0;
+    expect((await m.client.generer({ ...lecture, autreModele: e.inutilisables })).modele).toBe('bas2');
+    // Le deuxième répond mal lui aussi : deux réponses en tout, c'est fini.
+    expect(((await monde(() => ok({ a: 2 })).client.generer({ ...lecture, autreModele: ['bas'] }).catch((x) => x as ErreurGemini)) as ErreurGemini).code).toBe('invalide');
+  });
+  it('un seul modèle choisi : il est essayé une deuxième fois, pas plus', async () => {
+    const m = monde(() => ok({ a: 2 }));
+    m.d.reglages().classement.splice(0, 3);
+    expect(await code(m)).toBe('invalide');
+    expect(modeles(m)).toEqual(['bas2', 'bas2']);
+  });
+  it('panne avant toute réponse : l\'erreur habituelle, le fichier attend', async () => {
+    expect(await code(monde(() => quota('GenerateRequestsPerDayPerProjectPerModel-FreeTier')))).toBe('attente');
+  });
+});

@@ -2,6 +2,7 @@
 // Calculs purs : les cartes, l'historique et les séances sont passés, rien n'est lu ni écrit ici.
 import { cleChapitre, paquetsDe, trierCartes, type Carte, type Paquet } from './flashcards';
 import { MATIERES, type IdMatiere } from './matieres';
+import { rangNumero } from './versions';
 import { joursEcoules, jourRevision, niveauDe, retour, vacancesLe, type Entree, type Maitrise, type Plage } from './revision';
 
 export type Genre = 'chapitre' | 'matiere' | 'eclair';
@@ -98,7 +99,7 @@ function dansLOrdre(e: Etat, l: Carte[]): Carte[] {
   const urgente = (c: Carte): number => (jamaisVue(e, c) && c.signe ? 0 : 1);
   const base = trierCartes(l.map((c) => (jamaisVue(e, c) ? c : { ...c, signe: null })));
   const parId = new Map(l.map((c) => [c.id, c]));
-  return base.map((c) => parId.get(c.id)!).sort((a, b) => a.chapitre - b.chapitre || vue(a) - vue(b) || (vue(a) ? 0 : a.partie - b.partie) || urgente(a) - urgente(b) || rang(a) - rang(b));
+  return base.map((c) => parId.get(c.id)!).sort((a, b) => rangNumero(a.chapitre) - rangNumero(b.chapitre) || vue(a) - vue(b) || (vue(a) ? 0 : a.partie - b.partie) || urgente(a) - urgente(b) || rang(a) - rang(b));
 }
 export const duChapitre = (e: Etat, m: IdMatiere, c: number, p: number | null = null): Carte[] => dansLOrdre(e, e.cartes.filter((x) => x.matiere === m && x.chapitre === c && (p === null || x.partie === p) && e.visible(x)));
 // Partie commencée (décision du 23/12/2026) : une de ses cartes a déjà été révisée, ou l'a été avant d'être refaite (sa séance, ou la ligne vide

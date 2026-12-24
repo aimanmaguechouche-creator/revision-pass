@@ -1,17 +1,21 @@
 // Rubrique « Mes cours et le Drive » (suite de l'étape 2) : bouton « Actualiser », dossiers de matières, import de l'année
 // précédente, fiches rangées, fichiers en attente (à confirmer, signalés, Gemini), fichiers disparus, place de l'archive.
 // Tout texte venu du Drive ou de Gemini s'affiche comme du texte (textContent), jamais comme du HTML.
-import { construireChapitres, nombreDeFichiers, nouvellePasLue, sommaire, type FichierSuivi } from '../domain/chapitres';
-import { dossiersDe, matiere, MATIERES, situer, type IdMatiere } from '../domain/matieres';
-import { importDe, matiereDuDossier } from '../domain/rangement';
+import { ficheDe, nombreDeFichiers, nouvellePasLue, sommaire, type FichierSuivi } from '../domain/chapitres';
+import { indicesDuNom } from '../domain/fiches';
+import { ANNEE_COURANTE, dossiersDe, EDITIONS, matiere, MATIERES, situer, type IdMatiere } from '../domain/matieres';
+import { etatAncienne, importDe, matiereDuDossier } from '../domain/rangement';
 import { lireListe, surChangementFichiers } from '../services/fichiers';
-import { accepterDisparus, etatCours, modifierFichier, modifierReglagesMatieres, placeArchive, surChangementCours, verifierMaintenant } from '../services/cours';
+import { accepterDisparus, chapitres, etatCours, lesDeuxVersions, modifierFichier, modifierReglagesMatieres, placeArchive, reessayerFichier, surChangementCours, verifierMaintenant } from '../services/cours';
+import { surChangementFlashcards } from '../services/flashcards';
 import { getReglagesGoogle, jetonActuel } from '../services/google';
 import { consigner } from '../services/journal';
+import { PAGE_ILLISIBLE } from '../services/rangement';
 import { h, vider } from './dom';
 import { enregistrement } from './enregistre';
 import { redessinPrudent } from './redessin';
 import { ligneReglage } from './sauvegardes';
+import { listeFichesPrincipales } from './versionCours';
 
 const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false): HTMLButtonElement => {
   const b = h('button', { class: accent ? 'bouton accent' : 'bouton', type: 'button' }, texte);
@@ -36,6 +40,8 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
   let message = '';
   let place = '';
   let corrections = new Map<string, HTMLElement>(); // formulaires « Corriger » affichés : gardés tels quels d'un dessin à l'autre, avec ce que j'y ai tapé
+  let ficheAChanger: string | null = null; // « Changer » touché dans « Fiches principales »
+  const remplacees = { ouvert: false }; // liste « Remplacées par la fiche 2026-2027 » : repliée par défaut
   let autresOuvertes = false; // fiches sans rien à vérifier : repliées par défaut
   const ecrireFichier = async (f: FichierSuivi, patch: Partial<FichierSuivi>, texte: string, memeProposition = false): Promise<void> => {
     try {
@@ -63,7 +69,9 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
     const c = etatCours();
     const suivis = getReglagesGoogle().dossiers;
     if (!c.charge) return void zone.append(h('p', { class: 'vide' }, 'Lecture de tes réglages…')); // jamais les valeurs par défaut à la place des vraies
-    if (!suivis.length) return; // sans dossier suivi, rien à afficher ici (le bloc « Dossiers suivis » le dit)
+    const principales = ligneReglage('fiches-principales', listeFichesPrincipales(ficheAChanger, (cle) => { ficheAChanger = cle; dessiner(); }, remplacees));
+    // Sans dossier suivi, rien d'autre à afficher ici (le bloc « Dossiers suivis » le dit) ; mais c'est le seul endroit où changer de fiche principale.
+    if (!suivis.length) return void (chapitres().some((x) => x.choix) && zone.append(principales));
 
     // 1. Actualiser
     const p = c.progres;
@@ -107,21 +115,32 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
         return h('tr', {}, h('td', {}, m.court), caseA('cours'), caseA('qcm'), caseA('annales'));
       })))));
 
-    // 4. Fiches rangées : un chapitre = un document, avec ses parties
-    const chapitres = construireChapitres(c.fichiersSuivis);
+    // 4. Fiches principales, puis fiches rangées : un chapitre = un document, avec ses parties
+    zone.append(principales);
+    const rangees = lesDeuxVersions(); // les deux versions d'un même cours
     const parId = new Map(c.fichiersSuivis.map((f) => [f.id, f]));
     // Les fiches qui ont un « À vérifier » d'abord ; les autres dans une partie repliée.
-    const ligneChapitre = (ch: (typeof chapitres)[number]): HTMLElement => {
+    const ligneChapitre = (ch: (typeof rangees)[number]): HTMLElement => {
       const doc = parId.get(ch.document.fichier);
+      const n = doc?.identification?.partie.n ?? ch.decoupage ?? doc?.dernierePartie ?? null;
+      // Fiche déjà rangée : je peux dire que sa dernière partie est arrivée (le site ne le devine pas).
+      const corriger = doc && n !== null && (ch.incomplete !== false || !!ch.decoupage || doc.dernierePartie != null) ? ((): HTMLElement => {
+        const { element, box } = caseDernierePartie(doc.dernierePartie != null);
+        box.addEventListener('change', () => { box.blur(); void ecrireFichier(doc, { dernierePartie: box.checked ? n : null }, box.checked ? `Noté : la partie ${n} de « ${ch.titre} » est la dernière.` : `Noté : la partie ${n} de « ${ch.titre} » n'est peut-être pas la dernière.`); });
+        return h('details', { 'data-corriger-fiche': '' }, h('summary', {}, 'Corriger'), h('div', { class: 'actions' }, element));
+      })() : null;
       return h('li', { 'data-chapitre': ch.cle },
-        h('strong', {}, `${nomMatiere(ch.matiere)} · Fiche ${ch.numero} — ${ch.titre}`),
+        h('strong', {}, `${nomMatiere(ch.matiere)} · Fiche ${ficheDe(ch)} — ${ch.titre}`),
         h('span', { class: 'detail' }, ` ${ch.document.edition} · ${nombreDeFichiers(ch) > 1 ? `${nombreDeFichiers(ch)} fichiers (un par partie, pages comptées dans chacun)` : `${ch.document.pages} pages`}${doc?.lecture ? ` · ${LECTURE[doc.lecture]}` : ''}${ch.incomplete ? ' · incomplète' : ''}`),
         ch.parties.length ? h('div', { class: 'detail', 'data-sommaire': '' }, sommaire(ch)) : null,
+        ch.choix?.remplace ? h('div', { class: 'detail', 'data-remplace-annee': '' }, `Remplace la fiche ${ch.choix.remplace}.`) : null,
+        ch.choix?.nouveaux.length && ch.choix.principale !== ANNEE_COURANTE ? h('div', { class: 'detail', 'data-annee-ecartee': '' }, `Fiche ${ANNEE_COURANTE} mise de côté : ta fiche principale est ${ch.choix.principale ?? ch.choix.choisie}.`) : null,
         ...ch.remplaces.map((id) => h('div', { class: 'detail', 'data-remplace': '' }, `Remplacé par une version plus récente : ${parId.get(id)?.nom ?? id}`)),
-        ...ch.aVerifier.map((a) => h('div', { class: 'detail alerte-texte' }, `À vérifier : ${a}`)));
+        ...ch.aVerifier.map((a) => h('div', { class: 'detail alerte-texte' }, `À vérifier : ${a}`)), corriger);
     };
-    const aVoir = chapitres.filter((ch) => ch.aVerifier.length);
-    const sansSouci = chapitres.filter((ch) => !ch.aVerifier.length);
+    const dossierAncien = etatAncienne(suivis, c.fichiersSuivis, r).map((t) => h('p', { class: 'detail', 'data-annee-ancienne': '' }, t));
+    const aVoir = rangees.filter((ch) => ch.aVerifier.length);
+    const sansSouci = rangees.filter((ch) => !ch.aVerifier.length);
     let autres: HTMLElement | null = null;
     if (sansSouci.length) {
       autres = h('details', { class: 'repli', 'data-repli': 'fiches-sans-souci', open: autresOuvertes },
@@ -129,7 +148,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
         h('ul', { class: 'liste-simple' }, ...sansSouci.map(ligneChapitre)));
       autres.addEventListener('toggle', () => { autresOuvertes = (autres as HTMLDetailsElement).open; });
     }
-    zone.append(ligneReglage('fiches-rangees', chapitres.length ? h('div', {},
+    zone.append(ligneReglage('fiches-rangees', rangees.length || dossierAncien.length ? h('div', {}, ...dossierAncien,
       aVoir.length ? h('ul', { class: 'liste-simple', 'data-a-verifier': '' }, ...aVoir.map(ligneChapitre)) : h('p', { class: 'vide' }, 'Aucune fiche à vérifier.'),
       autres) : h('span', { class: 'vide' }, 'Aucune fiche rangée pour l\'instant.')));
 
@@ -138,20 +157,33 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
     const anciennes = corrections;
     corrections = new Map();
     zone.append(ligneReglage('fichiers-a-confirmer', attente.length ? h('ul', { class: 'liste-simple' }, ...attente.map((f) => {
+      const illisible = !!f.raison?.includes(PAGE_ILLISIBLE);
+      const reessayer = bouton('Réessayer', async () => {
+        message = jetonActuel() ? `Nouvelle lecture de « ${f.nom} »…` : 'Connecte-toi à Google (Réglages > Compte et Gemini) : la nouvelle lecture partira toute seule ensuite.';
+        dessiner();
+        const r = await reessayerFichier(f);
+        const x = etatCours().fichiersSuivis.find((y) => y.id === f.id);
+        message = r === 'passagere' || !x ? phraseVerification(r) : x.statut === 'range' && !nouvellePasLue(x) ? `« ${f.nom} » est lu et rangé.`
+          : x.statut === 'a-confirmer' ? `« ${f.nom} » est lu : regarde la proposition.` : `« ${f.nom} » n'est toujours pas lu. ${x.statut === 'signale' && x.pages ? 'Touche « Corriger » pour le ranger toi-même.' : ''}`.trim();
+        prudent.redessiner();
+      });
+      reessayer.disabled = p.phase !== 'repos';
       if (nouvellePasLue(f)) return h('li', { 'data-attente': 'nouvelle-version' }, h('strong', {}, f.nom), h('span', { class: 'detail' }, ` ${f.raison}`),
-        h('div', { class: 'detail' }, 'En attendant, l\'ancienne version et son rangement sont gardés. Le site réessaie à chaque vérification du Drive.'));
+        h('div', { class: 'detail' }, `En attendant, l'ancienne version et son rangement sont gardés.${illisible ? '' : ' Le site réessaie à chaque vérification du Drive.'}`), illisible ? h('div', { class: 'actions' }, reessayer) : null);
       const id = f.identification;
+      const sansReponse = f.statut === 'signale' || (f.statut === 'attente-gemini' && !!id); // première page mal lue : je peux décider moi-même
       const actions: HTMLElement[] = [];
-      if (f.statut === 'a-confirmer' && (id || f.genre === 'fond')) actions.push(bouton('Confirmer', () => ecrireFichier(f, { statut: 'range', confirme: true, raison: null }, `« ${f.nom} » est rangé.`, true)));
-      if (f.statut === 'a-confirmer' && f.genre === 'fiche') {
+      if ((f.statut === 'a-confirmer' && (id || f.genre === 'fond')) || (sansReponse && id && f.pages)) actions.push(bouton('Confirmer', () => ecrireFichier(f, { statut: 'range', confirme: true, raison: null }, `« ${f.nom} » est rangé.`, true)));
+      if (f.statut === 'signale') actions.push(reessayer);
+      if (f.genre === 'fiche' && (f.statut === 'a-confirmer' || (sansReponse && f.pages))) {
         const cle = JSON.stringify([f.id, f.md5, f.identification]); // une autre proposition a un nouveau formulaire
         corrections.set(cle, anciennes.get(cle) ?? formulaireCorrection(f, (patch) => ecrireFichier(f, patch, `« ${f.nom} » est corrigé et rangé.`)));
         actions.push(corrections.get(cle)!);
       }
-      if (f.statut !== 'attente-gemini') actions.push(bouton('Ignorer ce fichier', () => ecrireFichier(f, { statut: 'autre', confirme: true, raison: 'ignoré par moi' }, `« ${f.nom} » est ignoré (rien n'est supprimé).`)));
+      if (f.statut !== 'attente-gemini' || id) actions.push(bouton('Ignorer ce fichier', () => ecrireFichier(f, { statut: 'autre', confirme: true, raison: 'ignoré par moi' }, `« ${f.nom} » est ignoré (rien n'est supprimé).`)));
       return h('li', { 'data-attente': f.statut },
         h('strong', {}, f.nom),
-        h('span', { class: 'detail' }, ` ${f.statut === 'signale' ? 'Signalé' : f.statut === 'attente-gemini' ? 'En attente de Gemini' : 'À confirmer'} : ${f.raison ?? ''}`),
+        h('span', { class: 'detail' }, ` ${f.statut === 'signale' && !id ? 'Signalé' : f.statut === 'attente-gemini' ? 'En attente de Gemini' : 'À confirmer'} : ${f.raison ?? ''}`),
         id ? h('div', { class: 'detail' }, `Proposition : ${nomMatiere(f.matiere)} · fiche ${id.numero}${id.partie.n ? ` · partie ${id.partie.n}${id.partie.total ? ` sur ${id.partie.total}` : ''}` : ''}${id.partie.fin ? ' · FIN' : ''} · ${id.edition} — ${id.titre}`) : null,
         h('div', { class: 'actions' }, ...actions));
     })) : h('span', { class: 'vide' }, 'Aucun fichier en attente.')));
@@ -186,28 +218,41 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
   const prudent = redessinPrudent(zone, dessiner); // jamais sous mon doigt ni pendant une saisie (audit du 22/12/2026, n° 13)
   const a1 = surChangementCours(prudent.redessiner);
   const a2 = surChangementFichiers(prudent.redessiner);
-  return { element: zone, nettoyer: () => { a1(); a2(); prudent.nettoyer(); } };
+  // Mes cartes arrivent parfois après la rubrique : « Fiches principales » dit combien vont dormir.
+  const texteFiches = (): string => listeFichesPrincipales(ficheAChanger, () => undefined).textContent ?? '';
+  let fichesVues = texteFiches();
+  const a3 = surChangementFlashcards(() => { const t = texteFiches(); if (t !== fichesVues) { fichesVues = t; prudent.redessiner(); } });
+  return { element: zone, nettoyer: () => { a1(); a2(); a3(); prudent.nettoyer(); } };
 }
 
-// Corriger le rangement proposé : numéro, partie, nombre de parties, dernière partie, édition.
+// « C'est la seule partie (ou la dernière) » : le chapitre n'attend aucune suite, et toutes les pages du fichier comptent.
+function caseDernierePartie(cochee: boolean): { element: HTMLElement; box: HTMLInputElement } {
+  const box = h('input', { type: 'checkbox', checked: cochee });
+  return { box, element: h('label', { class: 'case-derniere' }, box, ' C\'est la seule partie (ou la dernière)') };
+}
+// Corriger le rangement proposé, ou ranger moi-même un fichier que Gemini n'a pas su lire : numéro, titre, partie, nombre de parties, édition.
 function formulaireCorrection(f: FichierSuivi, valider: (patch: Partial<FichierSuivi>) => void): HTMLElement {
-  const id = f.identification;
-  const champ = (label: string, v: string, type = 'number') => h('input', { class: 'champ court', type, value: v, 'aria-label': label, placeholder: label });
-  const numero = champ('n° de fiche', String(id?.numero ?? ''));
-  const partie = champ('partie', String(id?.partie.n ?? ''));
-  const total = champ('sur', String(id?.partie.total ?? ''));
-  const edition = champ('édition (2026-2027)', id?.edition ?? '', 'text');
-  const fin = h('input', { type: 'checkbox', checked: !!id?.partie.fin, 'aria-label': 'dernière partie (FIN)' });
+  const nom = indicesDuNom(f.nom);
+  const id = f.identification ?? { numero: nom.numero, titre: nom.titre, edition: f.annee ? EDITIONS[f.annee] : '', partie: nom.partie, plages: [] };
+  const champ = (label: string, v: string, type = 'number', classe = 'champ court') => h('input', { class: classe, type, value: v, 'aria-label': label, placeholder: label });
+  const numero = champ('n° de fiche', String(id.numero ?? ''));
+  const titre = champ('titre', id.titre ?? '', 'text', 'champ');
+  const partie = champ('partie', String(id.partie.n ?? ''));
+  const total = champ('sur', String(id.partie.total ?? ''));
+  const edition = champ('édition (2026-2027)', id.edition, 'text', 'champ court edition');
+  const finSansNumero = id.partie.fin && id.partie.n === null; // « FIN » dans le nom : déjà la dernière
+  const derniere = caseDernierePartie(f.dernierePartie != null || finSansNumero);
   const erreur = h('span', { class: 'detail alerte-texte', role: 'alert' });
-  const details = h('details', {}, h('summary', {}, 'Corriger'),
-    h('div', { class: 'actions' }, numero, partie, total, edition, h('label', {}, fin, ' FIN'),
+  return h('details', {}, h('summary', {}, 'Corriger'),
+    h('div', { class: 'actions' }, numero, titre, partie, total, edition, derniere.element,
       bouton('Enregistrer la correction', () => {
         const n = Number(numero.value);
         const ed = /^(20\d\d)-(20\d\d)$/.exec(edition.value.trim());
         if (!Number.isInteger(n) || n < 1 || !ed || Number(ed[2]) !== Number(ed[1]) + 1) { erreur.textContent = 'Indique un numéro de fiche et une édition du type 2026-2027.'; return; }
         const pn = partie.value ? Number(partie.value) : null;
         const pt = total.value ? Number(total.value) : null;
-        valider({ statut: 'range', confirme: true, raison: null, identification: { numero: n, titre: id?.titre ?? `Fiche ${n}`, edition: edition.value.trim(), partie: { n: pn, total: pt, fin: fin.checked }, plages: id?.plages ?? [] } });
+        const seule = derniere.box.checked;
+        valider({ statut: 'range', confirme: true, raison: null, dernierePartie: seule ? pn ?? 1 : null,
+          identification: { numero: n, titre: titre.value.trim() || `Fiche ${n}`, edition: edition.value.trim(), partie: { n: pn, total: pt, fin: id.partie.fin && (!finSansNumero || seule) }, plages: id.plages } });
       }, true), erreur));
-  return details;
 }

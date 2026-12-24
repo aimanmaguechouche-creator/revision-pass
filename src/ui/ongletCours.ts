@@ -1,14 +1,15 @@
 // Onglet Cours (étape 5, sections 7.1 à 7.4) : liste des matières, page d'une matière (chapitres, vidéos à classer, fonds de schéma
 // en anatomie), page d'un chapitre (sommaire des parties, vidéos rattachées, raccourcis, fichiers d'origine) et lecteur PDF.
 // Tout texte venu du Drive, d'un PDF ou de moi s'affiche avec textContent, jamais comme du HTML (section 2.4).
-import { construireChapitres, NOUVELLE_PAS_LUE, nouvellePasLue, sommaire, type Chapitre, type FichierSuivi } from '../domain/chapitres';
+import { ficheDe, fichePrincipale, nomDuChapitre, NOUVELLE_PAS_LUE, nouvellePasLue, sommaire, trouverChapitre, type Chapitre, type FichierSuivi } from '../domain/chapitres';
 import {
   aDesFonds, chapitresDe, dateCourte, fichiersDuChapitre, fondsDeMatiere, fondsDuChapitre, lienDrive, libelleEdition, nombreDeFonds, nomLisible, nomTelechargement,
-  ouvrirChapitre, pageDePartie, premierePage, sectionsDeMatiere, videosDeMatiere,
+  ouvrirChapitre, pageDePartie, premierePage, routeChapitre, sectionsDeMatiere, videosDeMatiere,
 } from '../domain/cours';
-import { MATIERES, matiere, type IdMatiere } from '../domain/matieres';
+import { ANNEE_ANCIENNE, ANNEE_COURANTE, MATIERES, matiere, type IdMatiere } from '../domain/matieres';
 import { ancreCours, ancreFiltre, type IdOnglet, type RouteCours } from '../domain/routes';
-import { etatCours, modifierFichier, surChangementCours } from '../services/cours';
+import { nomChapitre } from '../domain/versions';
+import { chapitreRegarde, chapitres as chapitresMontres, etatCours, lesDeuxVersions, modifierFichier, retenirAnnee, surChangementCours } from '../services/cours';
 import { consigner } from '../services/journal';
 import { apercuDuFond, lecture } from '../services/lectureCours';
 import { ErreurLecture } from '../services/lecturePdf';
@@ -19,17 +20,18 @@ import { cartesDe, surChangementFlashcards } from '../services/flashcards';
 import { redessinPrudent } from './redessin';
 import { icone } from './icones';
 import { partager, preparerPdf } from './partage';
+import { blocVersion } from './versionCours';
+import { blocMemeCours } from './memeCours';
 
 export interface EcranCours { element: HTMLElement; nettoyer: () => void }
-const titreChapitre = (c: Chapitre): string => `${c.numero}. ${c.titre}`;
+const titreChapitre = (c: Chapitre): string => `${ficheDe(c)}. ${c.titre}`; // l'année est à côté (`libelleEdition`)
 const lien = (route: RouteCours, contenu: (Node | string | null)[], attrs: Record<string, string> = {}): HTMLAnchorElement => h('a', { href: ancreCours(route), ...attrs }, ...contenu);
 const routeMatiere = (m: IdMatiere): RouteCours => ({ vue: 'matiere', matiere: m, chapitre: null, fichier: null, page: 1 });
 const routeFonds = (m: IdMatiere): RouteCours => ({ vue: 'fonds', matiere: m, chapitre: null, fichier: null, page: 1 });
-const routeChapitre = (c: Chapitre): RouteCours => ({ vue: 'chapitre', matiere: c.matiere, chapitre: c.numero, fichier: null, page: 1 });
 
 // Ce qui change l'affichage : sans changement, rien n'est redessiné (une saisie en cours n'est jamais interrompue).
 function signature(f: FichierSuivi[]): string {
-  return f.map((x) => [x.id, x.statut, x.genre, x.matiere, x.disparu, x.nomAffiche, x.rattache, x.md5, x.modifie, x.nom, x.identification?.numero, x.identification?.titre, x.identification?.partie.n, x.identification?.edition, x.pages?.length, x.couverture, nouvellePasLue(x)].join('|')).join('\n');
+  return f.map((x) => [x.id, x.statut, x.genre, x.matiere, x.disparu, x.nomAffiche, x.rattache, x.md5, x.modifie, x.nom, x.identification?.numero, x.identification?.titre, x.identification?.partie.n, x.dernierePartie, x.identification?.edition, x.pages?.length, x.couverture, nouvellePasLue(x)].join('|')).join('\n');
 }
 
 export function ecranCours(route: RouteCours | undefined): EcranCours {
@@ -66,6 +68,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
       c.incomplete === true ? h('span', { class: 'mention', 'data-incomplete': '' }, 'incomplète') : null,
       c.parties.length > 1 ? h('span', { class: 'mention' }, `${new Set(c.parties.map((p) => p.n)).size} parties`) : null,
       libelleEdition(c) ? h('span', { class: 'mention' }, libelleEdition(c)!) : null,
+      c.choix && !fichePrincipale(c) ? h('span', { class: 'mention', 'data-version-a-choisir': '' }, 'fiche principale à cocher') : null,
       c.aVerifier.length ? h('span', { class: 'mention alerte-texte', 'data-a-verifier-cours': '' }, 'à vérifier') : null,
     ];
     return h('li', {}, lien(ouvrirChapitre(c), [h('span', { class: 'chapitre-titre' }, titreChapitre(c)), ...marques], { class: 'ligne-chapitre', 'data-chapitre-cours': String(c.numero) }));
@@ -134,7 +137,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
       actions.push(b);
     } else {
       const sel = h('select', { class: 'champ petit', 'aria-label': `Rattacher « ${nomLisible(f)} » à un chapitre`, 'data-rattacher': '' },
-        h('option', { value: '', selected: true }, 'Rattacher à un chapitre…'), ...cibles.map((c) => h('option', { value: String(c.numero) }, titreChapitre(c))));
+        h('option', { value: '', selected: true }, 'Rattacher à un chapitre…'), ...cibles.map((c) => h('option', { value: String(c.commun ?? c.numero) }, nomDuChapitre(chapitres, c.matiere, c.numero))));
       sel.addEventListener('change', () => {
         if (!sel.value) return;
         sel.blur(); // choix fait : un menu qui garde le curseur retiendrait le dessin (`redessinPrudent`), et la vidéo ne bougerait pas
@@ -182,15 +185,26 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
   }
 
   // ---- 4. page d'un chapitre ----------------------------------------------------------------------------------------------
-  function vueChapitre(m: IdMatiere, numero: number): void {
-    const c = chapitres.find((x) => x.matiere === m && x.numero === numero);
+  function vueChapitre(m: IdMatiere, numero: number, annee?: string): void {
+    const c = chapitreRegarde(m, numero, annee);
     if (!c) {
-      ecran.append(entete(matiere(m)!.court, { route: null, texte: 'Cours' }), h('p', { class: 'vide' }, `Le chapitre ${numero} n'existe pas (ou plus) dans cette matière.`), h('p', {}, lien(routeMatiere(m), ['Retour à la matière'])));
+      ecran.append(entete(matiere(m)!.court, { route: null, texte: 'Cours' }), h('p', { class: 'vide' }, `Le ${nomChapitre(numero).toLowerCase()} n'existe pas (ou plus) dans cette matière.`), h('p', {}, lien(routeMatiere(m), ['Retour à la matière'])));
       return;
     }
+    retenirAnnee(c);
     const retour = { route: routeMatiere(m), texte: matiere(m)!.court };
     const marques = [c.incomplete === true ? h('span', { class: 'mention', 'data-incomplete': '' }, 'incomplète') : null, libelleEdition(c) ? h('span', { class: 'mention' }, libelleEdition(c)!) : null];
     ecran.append(entete(titreChapitre(c), retour, marques));
+    const version = blocVersion(c);
+    if (version) {
+      arretsObservateurs.push(version.nettoyer);
+      ecran.append(version.element);
+    }
+    const reunir = blocMemeCours(c);
+    if (reunir) {
+      arretsObservateurs.push(reunir.nettoyer);
+      ecran.append(reunir.element);
+    }
     // Les flashcards d'abord (demande de l'utilisateur, 22/12/2026).
     const flashcards = blocFlashcards(c);
     arretsObservateurs.push(flashcards.nettoyer);
@@ -212,11 +226,12 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     }
     if (c.incomplete === true) ecran.append(h('p', { class: 'detail' }, 'Cette fiche est incomplète : la dernière partie n\'est pas encore arrivée.'));
     for (const a of c.aVerifier) ecran.append(h('p', { class: 'detail alerte-texte' }, `À vérifier : ${a}`));
+    if (c.decoupage) ecran.append(h('p', { class: 'detail', 'data-decoupage': '' }, `Si la fiche ${ANNEE_COURANTE} est déjà complète, dis-le dans Réglages > Mes cours et le Drive > Fiches rangées, « Corriger » : coche « C'est la seule partie (ou la dernière) ». Les anciennes pages ne seront plus montrées.`));
 
-    const videos = videosDeMatiere(fichiers, m, chapitres).parChapitre.get(c.numero) ?? [];
+    const videos = videosDeMatiere(fichiers, m, chapitres).parChapitre.get(trouverChapitre(chapitres, m, c.numero)!.numero) ?? []; // les mêmes pour toutes les années
     if (videos.length) ecran.append(h('h2', { class: 'groupe' }, 'Vidéos'), h('ul', { class: 'liste-videos', 'data-videos-chapitre': '' }, ...videos.map((f) => ligneVideo(f, [], true))));
 
-    const filtre = { matiere: m, chapitre: c.numero };
+    const filtre = { matiere: m, chapitre: c.commun ?? c.numero }; // QCM, annales et carnet : les mêmes pour toutes les versions du cours
     const raccourcis: [string, IdOnglet][] = [['QCM supplémentaires', 'qcm'], ['Annales', 'qcm'], ['Carnet du chapitre', 'carnet']];
     ecran.append(h('h2', { class: 'groupe' }, 'Raccourcis'), h('div', { class: 'actions', 'data-raccourcis': '' },
       h('a', { class: 'bouton', href: '#/flashcards' }, 'Flashcards'), // l'onglet des séances, jamais la liste des cartes
@@ -261,7 +276,12 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
   // ---- 5. lecteur ----------------------------------------------------------------------------------------------------------
   function vueLecteur(r: RouteCours): void {
     const f = fichiers.find((x) => x.id === r.fichier);
-    const c = r.chapitre !== null ? chapitres.find((x) => x.matiere === r.matiere && x.numero === r.chapitre) ?? null : null;
+    let c = r.chapitre !== null ? chapitreRegarde(r.matiere, r.chapitre, r.version) ?? null : null;
+    // Plusieurs années pour ce cours : le titre est celui de la fiche ouverte, même si ce n'est pas (ou plus) ma fiche principale. Rien de coché : en
+    // sortir mène à l'année que je lisais, même si l'adresse ne la dit pas (« Voir dans le cours »).
+    const contient = (x: Chapitre | undefined): boolean => !!x && fichiersDuChapitre(x, fichiers).some((y) => y.id === r.fichier);
+    const sienne = !c?.choix || contient(c) ? c : c.choix.versions.map((v) => chapitreRegarde(r.matiere, v.numero, v.version)).find(contient) ?? lesDeuxVersions().find((x) => x.matiere === r.matiere && contient(x)) ?? c;
+    if (c?.choix && !fichePrincipale(c)) c = sienne;
     const pageChapitre = !!c && ouvrirChapitre(c).vue === 'chapitre';
     const retourRoute = f && f.genre === 'fond' ? routeFonds(r.matiere) : c && pageChapitre ? routeChapitre(c) : routeMatiere(r.matiere);
     const retourTexte = f && f.genre === 'fond' ? 'Fonds de schéma' : c && pageChapitre ? 'Chapitre' : matiere(r.matiere)!.court;
@@ -271,7 +291,10 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
       absente = { charge: etatCours().charge };
       return;
     }
-    const titre = c ? titreChapitre(c) : nomLisible(f);
+    // Page d'une autre année que celle du chapitre (partie pas encore remplacée, carte écrite d'après l'ancienne fiche) : l'année et le titre du fichier.
+    const annee = f.annee === 'ancienne' ? ANNEE_ANCIENNE : f.identification?.edition;
+    const titre = !sienne ? nomLisible(f) : !c!.choix || (sienne.version === annee && !libelleEdition(sienne)) ? nomDuChapitre(chapitres, sienne.matiere, sienne.numero)
+      : sienne.version === annee || f.genre !== 'fiche' || !f.identification ? `${titreChapitre(sienne)} (${sienne.version})` : `${f.identification.numero}. ${f.identification.titre} (${annee})`;
     // Le début de la barre (retour, titre, accès à la page du chapitre) est recréé à chaque fois : un nœud n'a qu'un parent.
     const debut = (): Node[] => ([
       h('a', { class: 'retour', href: ancreCours(retourRoute), 'data-retour': '' }, icone('ChevronLeft', 18), retourTexte),
@@ -330,20 +353,20 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     ecran.className = 'ecran ecran-cours';
     const etat = etatCours();
     fichiers = etat.fichiersSuivis;
-    chapitres = construireChapitres(fichiers);
-    sig = signature(fichiers);
+    chapitres = chapitresMontres();
+    sig = signature(fichiers) + JSON.stringify([etat.choixVersions, etat.liens]);
     absente = null;
     if (!route) vueMatieres();
     else if (route.vue === 'matiere') vueMatiere(route.matiere);
     else if (route.vue === 'fonds') (aDesFonds(route.matiere) ? vueFonds(route.matiere) : vueMatiere(route.matiere));
-    else if (route.vue === 'chapitre') vueChapitre(route.matiere, route.chapitre ?? 0);
+    else if (route.vue === 'chapitre') vueChapitre(route.matiere, route.chapitre ?? 0, route.version);
     else vueLecteur(route);
   }
   function majSiBesoin(): void {
     if (saisie) return;
     if (route?.vue === 'lecteur' && !absente) return; // le lecteur ouvert n'est jamais redessiné sous mes yeux
     if (absente && absente.charge !== etatCours().charge) return dessiner();
-    if (signature(etatCours().fichiersSuivis) === sig) return;
+    if (signature(etatCours().fichiersSuivis) + JSON.stringify([etatCours().choixVersions, etatCours().liens]) === sig) return;
     dessiner();
   }
   dessiner();

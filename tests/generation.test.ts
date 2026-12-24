@@ -2,7 +2,8 @@
 // réponses coupées ou inutilisables, quota atteint, fiche remplacée. Textes fictifs, aucun contenu de cours.
 import { describe, expect, it } from 'vitest';
 import type { Chapitre, FichierSuivi } from '../src/domain/chapitres';
-import { sansAncienneAttente, type Carte, type Generation, type Profil } from '../src/domain/flashcards';
+import { lotsAFaire, sansAncienneAttente, type Carte, type Generation, type Profil } from '../src/domain/flashcards';
+import { cartesVues, generationsVues, pourLaBase, type Lien } from '../src/domain/memeCours';
 import type { InfoPage } from '../src/domain/pages';
 import type { ElementTexte, PageElements } from '../src/domain/texteFiche';
 import type { Op } from '../src/services/base';
@@ -42,13 +43,13 @@ function monde(o: Options = {}) {
   const e = { t: 1_000_000, ids: 0, relecture: o.relecture ?? true, journal: [] as unknown[], coupe: null as null | number, ecritures: 0, prets: true, modeles: true, enLigne: true, drive: null as Error | null, ouvertures: 0 };
   const appels: { genre: 'cartes' | 'ciblee' | 'relecture' | 'page'; texte: string; dem: Demande<unknown> }[] = [];
   const m = {
-    e, f, c, store, appels, corbeille, autres,
+    e, f, c, store, appels, corbeille, autres, decalages,
     repondre: null as null | ((genre: string, texte: string, n: number) => Reponse | undefined | Promise<Reponse | undefined>),
     generer: null as null | DepsGeneration['generer'],
     oublierPauses: null as null | (() => Promise<void>),
     cartes: () => [...store.cartes.values()],
     g: () => store.generations.get(c.cle)!,
-    neuf: (x: { revisee?: (id: string) => boolean; commencee?: DepsGeneration['commencee']; espion?: (ops: Op[]) => void } = {}) => new Generateur({ ...deps, ...(x.revisee ? { revisee: x.revisee } : {}), ...(x.commencee ? { commencee: x.commencee } : {}), ecrire: async (ops) => { x.espion?.(ops); await deps.ecrire(ops); } }),
+    neuf: (x: { autour?: (d: DepsGeneration) => DepsGeneration; dort?: DepsGeneration['dort']; revisee?: (id: string) => boolean; commencee?: DepsGeneration['commencee']; espion?: (ops: Op[]) => void } = {}) => new Generateur({ ...(x.autour?.(deps) ?? deps), ...(x.dort ? { dort: x.dort } : {}), ...(x.revisee ? { revisee: x.revisee } : {}), ...(x.commencee ? { commencee: x.commencee } : {}), ecrire: async (ops) => { x.espion?.(ops); await (x.autour?.(deps) ?? deps).ecrire(ops); } }),
   };
   // Réponse par défaut : une carte par notion étoilée du texte (ou demandée), et tout est « bonne » à la relecture.
   const defaut = (genre: string, texte: string): unknown => {
@@ -1493,5 +1494,215 @@ describe('génération des flashcards', () => {
     expect(m.appels[1]!.texte).toContain('notion lue sur image ⟦N1 ✪✪⟧');
     expect(m.appels[1]!.texte).not.toContain('passage barré');
     expect(m.cartes()).toHaveLength(1);
+  });
+});
+
+describe('biostatistique : choisir la version du cours', () => {
+  const DEUX = [{ version: '2025-2026', numero: 1 }, { version: '2024-2025', numero: 202401 }];
+  // `dort` : ce chapitre est la version que je n'ai pas choisie.
+  function versions(o: Options = {}) {
+    const m = monde({ matiere: 'biostat', ...o });
+    const v = { dort: false };
+    m.c.choix = { versions: DEUX, principale: '2025-2026', remplace: null, choisie: '2025-2026', numeroChoisi: 1, absente: null, nouveaux: [], aussi: [] };
+    return { m, v, g: m.neuf({ dort: () => v.dort }) };
+  }
+  it('fiche principale disparue du site : pas d\'appel non plus avant ma réponse', async () => {
+    const { m, g } = versions();
+    m.c.choix = { ...m.c.choix!, choisie: '2026-2027', principale: null, absente: '2026-2027' };
+    await expect(g.demander('biostat', 1)).rejects.toThrow(/fiche principale/);
+    await expect(g.refaire('biostat', 1)).rejects.toThrow(/fiche principale/);
+  });
+  it('sans version choisie : ni « Générer » ni « Refaire » ne part, aucun appel, rien d\'écrit', async () => {
+    const { m, g } = versions();
+    m.c.choix!.choisie = m.c.choix!.principale = null;
+    await expect(g.demander('biostat', 1)).rejects.toThrow(/fiche principale/);
+    await expect(g.refaire('biostat', 1)).rejects.toThrow(/fiche principale/);
+    expect([m.appels.length, m.e.ecritures, m.store.generations.size]).toEqual([0, 0, 0]);
+    m.c.choix!.choisie = m.c.choix!.principale = '2025-2026';
+    await finir(g, m);
+    expect(m.cartes().filter((c) => c.etat === 'active').length).toBeGreaterThan(0);
+  });
+  it('version en sommeil : rien ne part, même « Réessayer » ; de retour, elle reprend où elle en était', async () => {
+    const { m, v, g } = versions({ parties: [3, 3] });
+    // Je change de version pendant que Gemini écrit la partie 1 : la réponse déjà payée est gardée, plus rien n'est envoyé ensuite.
+    m.repondre = async (genre) => { if (genre === 'cartes') v.dort = true; return undefined; };
+    await finir(g, m);
+    expect(genres(m)).toEqual(['cartes']);
+    expect(m.cartes().map((c) => c.partie)).toEqual(m.cartes().map(() => 1));
+    expect(m.cartes().length).toBeGreaterThan(0);
+    expect(m.g().travail).toMatchObject({ erreur: null, etape: 'ciblee', lots: [{ partie: 1 }, { partie: 2 }] }); // la partie 1 est écrite, elle n'est pas encore close
+    const ecritures = m.e.ecritures;
+    await g.reprendre();
+    await g.reessayer('biostat:1');
+    await attendre(g);
+    expect([m.appels.length, m.e.ecritures]).toEqual([1, ecritures]);
+    m.repondre = null;
+    v.dort = false;
+    await g.reprendre();
+    await attendre(g);
+    expect(genres(m)).toEqual(['cartes', 'cartes', 'relecture']); // la partie 1 n'est pas réécrite
+    expect(m.g().travail).toBeNull();
+    expect(new Set(m.cartes().filter((c) => c.etat === 'active').map((c) => c.partie))).toEqual(new Set([1, 2]));
+  });
+  it('changement pendant la lecture des pages : arrêt avant la page suivante, sans erreur notée', async () => {
+    const { m, v, g } = versions({ profil: 'methode', pages: 4 });
+    m.repondre = async (genre) => { if (genre === 'page' && m.appels.length === 2) v.dort = true; return undefined; };
+    await finir(g, m);
+    expect(genres(m)).toEqual(['page', 'page']);
+    expect(m.g().travail).toMatchObject({ erreur: null });
+    expect(m.e.journal).toEqual([]);
+    v.dort = false;
+    await g.reprendre();
+    await attendre(g);
+    expect(genres(m).filter((x) => x === 'page')).toHaveLength(4); // les deux premières ne sont pas relues
+    expect(m.g().travail).toBeNull();
+  });
+  it('une génération d\'un autre chapitre passe quand même', async () => {
+    const { m, v, g } = versions();
+    v.dort = true;
+    await expect(g.demander('biostat', 1)).rejects.toThrow(/fiche principale/);
+    expect(m.appels).toHaveLength(0);
+    const autre = monde();
+    const g2 = autre.neuf({ dort: (x) => x === 'biostat' });
+    await finir(g2, autre);
+    expect(autre.g().travail).toBeNull();
+    expect(autre.appels.length).toBeGreaterThan(0);
+  });
+  it('2026-2027 acceptée ou refusée pendant une génération (même chapitre) : la suite est écrite d\'après la fiche choisie, sans boucler', async () => {
+    const { m, g } = versions({ parties: [3, 3] });
+    const actuelle = structuredClone(m.c.parties[1]!);
+    m.autres.push({ ...m.autres[0]!, id: 'f9', drive: 'f9', md5: 'm9' });
+    m.decalages.set('f9', 3);
+    m.repondre = async (genre) => { if (genre === 'cartes' && m.appels.length === 1) m.c.parties[1] = { ...actuelle, fichier: 'f9', document: 'f9' }; return undefined; };
+    await finir(g, m);
+    expect(m.g().travail).toBeNull();
+    expect(new Set(m.cartes().map((c) => `${c.partie}:${c.source.fichier}`))).toEqual(new Set(['1:f1', '2:f9']));
+  });
+  // Relecture du 24/12/2026 : « Réessayer » après un passage à 2026-2027 réécrivait toute la partie, au lieu de la notion demandée.
+  const avecManquante = async () => {
+    const x = versions();
+    x.m.c.choix!.versions = [{ version: '2026-2027', numero: 1 }, ...DEUX];
+    await finir(x.g, x.m);
+    const g = x.m.g();
+    x.m.store.generations.set('biostat:1', { ...g, manquantes: [{ cle: 'k', texte: 'notion', etoiles: 1, page: 2, lot: { partie: 1, etape: null, edition: '2025-2026', fichier: 'f1', md5: x.m.f.md5, pages: [2] } }] });
+    x.m.appels.length = 0;
+    return x;
+  };
+  const passerA = (m: ReturnType<typeof monde>, meme: boolean): void => {
+    m.autres.push({ ...m.f, id: 'f9', drive: 'f9', md5: 'm9', pages: m.f.pages!.map((p) => ({ ...p, sig: meme || !p.sig ? p.sig : p.sig.split(' ').map((y) => `autre${y}`).join(' ') })) });
+    m.decalages.set('f9', meme ? 0 : 50);
+    m.c.parties[0] = { ...m.c.parties[0]!, fichier: 'f9', document: 'f9', edition: '2026-2027' };
+  };
+  it('notion à étoiles redemandée après un changement de fiche : seule sa page est demandée, dans la fiche montrée', async () => {
+    const { m, g } = await avecManquante();
+    passerA(m, true);
+    await g.demanderManquantes('biostat:1');
+    expect(m.g().travail?.lots).toEqual([expect.objectContaining({ fichier: 'f9', md5: 'm9', pages: [2] })]);
+    await attendre(g);
+    expect(m.g().travail).toBeNull();
+    expect(genres(m)).not.toContain('cartes');
+  });
+  it('sa page n\'est pas dans la fiche montrée : c\'est dit, aucun appel', async () => {
+    const { m, g } = await avecManquante();
+    passerA(m, false);
+    await expect(g.demanderManquantes('biostat:1')).rejects.toThrow(/2025-2026/);
+    expect([m.appels.length, m.g().travail, m.g().manquantes.length]).toEqual([0, null, 1]);
+  });
+  it('redemandée, puis je change de fiche avant qu\'elle parte : aucun appel, elle reste signalée', async () => {
+    const { m, v, g } = await avecManquante();
+    v.dort = true; // en pause
+    await g.demanderManquantes('biostat:1');
+    await attendre(g);
+    passerA(m, false);
+    v.dort = false;
+    await g.reprendre();
+    await attendre(g);
+    expect([m.appels.length, m.g().travail, m.g().manquantes.length, m.g().bilans.length]).toEqual([0, null, 1, 1]);
+  });
+  it('journal : le numéro de la fiche et son année, jamais le numéro interne', async () => {
+    const m = monde({ matiere: 'biostat' });
+    Object.assign(m.c, { numero: 202401, cle: 'biostat:202401' });
+    const g = m.neuf();
+    await g.demander('biostat', 202401);
+    await attendre(g);
+    expect(m.appels.length).toBeGreaterThan(0);
+    for (const a of m.appels) expect(a.dem.contexte).toContain('biostat:1 (2024-2025)');
+  });
+  it('Gemini reçoit le numéro de la fiche, jamais celui de l\'année', async () => {
+    const { m, g } = versions();
+    Object.assign(m.c, { numero: 202401, cle: 'biostat:202401' });
+    await g.demander('biostat', 202401);
+    await attendre(g);
+    expect(m.appels.map((a) => a.texte + a.dem.consigne).join()).not.toMatch(/202401/); // le journal : test précédent
+    expect(m.appels[0]!.texte).toMatch(/hapitre 1 /);
+    expect(m.cartes().every((c) => c.chapitre === 202401)).toBe(true);
+  });
+});
+
+// « C'est le même cours » (toutes les matières sauf la biostatistique) : le générateur lit le chapitre réuni, la base garde chaque ligne à sa fiche.
+describe('deux fiches réunies par « C\'est le même cours »', () => {
+  const lien: Lien = { m: 'bca', n: 1, neufs: 202601, avant: 1 };
+  // f1 : partie 1, 2025-2026 ; f2 : partie 2, 2026-2027 et la même partie 1 déjà en cartes sous son propre numéro.
+  function reunis() {
+    const m = monde({ parties: [3, 3] });
+    const edition = (f: FichierSuivi, e: string): void => { f.identification = { numero: 1, titre: 'x', edition: e, partie: { n: null, total: null, fin: false }, plages: [] }; };
+    edition(m.f, '2025-2026');
+    edition(m.autres[0]!, '2026-2027');
+    m.c.parties[0]!.edition = '2025-2026';
+    const etat = { liens: [lien] };
+    const vues = () => ({ cartes: cartesVues(etat.liens, m.store.cartes), generations: generationsVues(etat.liens, m.store.generations) });
+    const g = m.neuf({ autour: (d) => ({ ...d, cartes: () => [...vues().cartes.values()], generations: () => [...vues().generations.values()],
+      ecrire: (ops) => d.ecrire(pourLaBase(ops, { liens: etat.liens, cartes: m.store.cartes, generations: m.store.generations, fichiers: [m.f, ...m.autres] })) }) });
+    return { m, g, etat, vues };
+  }
+  const chapitres = (m: ReturnType<typeof monde>): string[] => m.cartes().filter((c) => c.etat === 'active').map((c) => `${c.source.fichier} ${c.chapitre}`);
+  it('chaque carte et chaque page traitée va à la ligne de sa fiche ; rien n\'est redemandé ensuite, ni réunis, ni après « Annuler »', async () => {
+    const { m, g, etat, vues } = reunis();
+    await finir(g, m);
+    expect(genres(m)).toEqual(['cartes', 'cartes', 'relecture']);
+    expect(new Set(chapitres(m))).toEqual(new Set(['f1 1', 'f2 202601']));
+    expect([...m.store.generations.values()].map((x) => [x.id, [...new Set(x.faites.map((p) => p.fichier))], x.travail])).toEqual([['bca:1', ['f1'], null], ['bca:202601', ['f2'], null]]);
+    expect(lotsAFaire(m.c, [m.f, ...m.autres], vues().generations.get('bca:1')!)).toEqual([]);
+    etat.liens = [];
+    for (const [id, n] of [['f1', 1], ['f2', 202601]] as const) {
+      const seul = { ...m.c, numero: n, parties: m.c.parties.filter((p) => p.fichier === id) };
+      expect(lotsAFaire(seul, [m.f, ...m.autres], m.store.generations.get(`bca:${n}`)!), id).toEqual([]);
+    }
+  });
+  it('« Refaire » réunis : les anciennes cartes des deux fiches sont remplacées, chacune sous son numéro ; app fermée au milieu : rien de perdu', async () => {
+    const { m, g } = reunis();
+    await finir(g, m);
+    const avant = m.cartes().map((c) => c.id);
+    m.e.coupe = m.e.ecritures + 3;
+    await g.refaire('bca', 1).catch(() => undefined);
+    await attendre(g).catch(() => undefined);
+    expect(avant.every((id) => m.store.cartes.has(id))).toBe(true); // les anciennes restent jusqu'à la fin
+    m.e.coupe = null;
+    await g.reprendre();
+    await attendre(g);
+    expect(new Set(chapitres(m))).toEqual(new Set(['f1 1', 'f2 202601']));
+    expect(couvertes(m.cartes())).toBe(12);
+    expect(sansDoublon(m.cartes().filter((c) => c.etat === 'active'))).toBe(true);
+    expect([...m.store.generations.values()].map((x) => x.travail)).toEqual([null, null]);
+  });
+  it('« Refaire » réunis, puis « Annuler » : les cartes remplacées sont dans la corbeille sous leur numéro, et la fiche qui n\'en a plus se génère à nouveau', async () => {
+    const { m, g, etat } = reunis();
+    // Les deux fiches portent la même partie : réunies, seule celle de 2026-2027 est montrée.
+    const [vieille, neuve] = m.c.parties as [Chapitre['parties'][number], Chapitre['parties'][number]];
+    m.c.parties = [vieille];
+    etat.liens = [];
+    await finir(g, m);
+    const cartes2025 = m.cartes().map((c) => c.id);
+    etat.liens = [lien];
+    m.c.parties = [{ ...neuve, n: 1 }];
+    await g.refaire('bca', 1);
+    await attendre(g);
+    expect(new Set(chapitres(m))).toEqual(new Set(['f2 202601']));
+    expect(cartes2025.map((id) => m.corbeille.get(id)?.chapitre)).toEqual(cartes2025.map(() => 1));
+    etat.liens = [];
+    m.c.parties = [vieille];
+    expect(lotsAFaire(m.c, [m.f, ...m.autres], m.store.generations.get('bca:1')!).flatMap((l) => l.pages)).toEqual([2, 3, 4]); // pas d'impasse
+    await finir(g, m);
+    expect(new Set(chapitres(m))).toEqual(new Set(['f1 1', 'f2 202601']));
   });
 });

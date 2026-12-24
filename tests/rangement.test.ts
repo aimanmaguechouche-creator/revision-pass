@@ -87,7 +87,7 @@ import { ErreurGemini } from '../src/services/gemini';
 import { lirePages } from '../src/services/pdf';
 import { REGLES, Rangement, type DepsRangement } from '../src/services/rangement';
 import { creerPdf } from './aides/pdf';
-import { couverture, fichier } from './aides/fiches';
+import { couverture, fichier, tapee } from './aides/fiches';
 
 const polices = new URL('../node_modules/pdfjs-dist/standard_fonts/', import.meta.url).pathname;
 const CHEMIN_BCA = `${COUR} / Biologie cellulaire approfondie / Cours`;
@@ -802,5 +802,284 @@ describe('un fichier en panne', () => {
     m.sondeEnPanne = null;
     await r.verifier();
     expect(m.archives).toEqual(['b', 'c', 'd', 'e', 'f']);
+  });
+});
+
+describe('biostatistique 2024-2025 (dossier suivi à part)', () => {
+  const PREC = 'PREPA AVANT 2026-2027 / PREPA 2025-2026 / Supmed / S2 / Biostatistiques / Cours';
+  const ANC = 'Drive PASS 2026/2027 / PREPA AVANT 2026-2027 / PREPA 2024-2025 / Supmed / S2 / Biostatistiques';
+  const pages = (edition: string, titre = 'Lois fictives', nb = 3) => [couverture({ numero: 3, titre, edition }), ...Array.from({ length: nb }, (_, i) => tapee(i + 1, `${edition}${titre}${i}`))];
+  function monde(noms: Record<string, string> = { R: 'Drive PASS 2026/2027', A: ANC }) {
+    const t = mondeDrive();
+    t.d.lister = async () => ({ fichiers: [...t.m.fichiers.values()].map((x) => x.f), noms });
+    t.m.ajouter('p3', 'FC actu 3 - Lois fictives.pdf', pages('2025-2026'), { chemin: PREC });
+    t.m.ajouter('a3', 'FC actu 3 - Lois fictives (1).pdf', pages('2024-2025', 'Loi fictive', 5), { chemin: 'Cours' });
+    t.m.fichiers.get('a3')!.f.racine = 'A';
+    return t;
+  }
+  it('les deux fiches sont lues et rangées chacune dans son année ; un seul chapitre, avec le choix', async () => {
+    const { m, r } = monde();
+    expect(await r.verifier()).toBe('fait');
+    expect(m.store.get('a3')).toMatchObject({ statut: 'range', matiere: 'biostat', annee: 'ancienne', identification: { numero: 3, edition: '2024-2025' } });
+    expect(m.store.get('p3')).toMatchObject({ statut: 'range', annee: 'precedente' });
+    expect(construireChapitres([...m.store.values()])).toMatchObject([{ numero: 3, version: '2025-2026', choix: { versions: [{ version: '2025-2026' }, { version: '2024-2025' }] } }]);
+  });
+  it('le même PDF dans les deux années : les deux sont gardés, aucun n\'est « doublon » ; dans une même année, si', async () => {
+    const { m, r } = monde();
+    const { octets } = m.fichiers.get('p3')!;
+    m.fichiers.set('a3', { octets, f: { ...m.fichiers.get('a3')!.f, md5: 'md5-p3', taille: octets.length } });
+    m.ajouter('p3b', 'FC actu 3 - Lois fictives (2).pdf', pages('2025-2026'), { chemin: PREC, md5: 'md5-p3' });
+    await r.verifier();
+    // La première page dit 2025-2026 dans le dossier 2024-2025 : ma confirmation est demandée, rien n'est rangé de travers.
+    expect(m.store.get('a3')).toMatchObject({ statut: 'a-confirmer', annee: 'ancienne' });
+    expect(m.store.get('p3')).toMatchObject({ statut: 'range' });
+    expect(m.store.get('p3b')).toMatchObject({ statut: 'autre', raison: expect.stringMatching(/^doublon/) });
+  });
+  it('dossier ajouté après coup, déjà vu par un dossier plus large : les fiches ignorées sont lues à la vérification suivante', async () => {
+    const noms: Record<string, string> = { R: 'Drive PASS 2026/2027' };
+    const { m, r } = monde(noms);
+    Object.assign(m.fichiers.get('a3')!.f, { racine: 'R', chemin: `${ANC.split(' / ').slice(1).join(' / ')} / Cours` });
+    await r.verifier();
+    expect(m.store.get('a3')).toMatchObject({ statut: 'autre', matiere: null, raison: 'année 2024-2025 non utilisée' });
+    expect(m.telecharges).toEqual(['p3']);
+    noms.A = ANC;
+    await r.verifier();
+    expect(m.store.get('a3')).toMatchObject({ statut: 'range', matiere: 'biostat', annee: 'ancienne' });
+  });
+  it('un dossier 2024-2025 entier, ou d\'une autre matière : rien n\'est téléchargé', async () => {
+    for (const racine of [ANC.replace(' / Biostatistiques', ''), ANC.replace('Biostatistiques', 'Biologie cellulaire approfondie')]) {
+      const { m, r } = monde({ R: 'Drive PASS 2026/2027', A: racine });
+      m.fichiers.get('a3')!.f.chemin = racine.endsWith('S2') ? 'Biostatistiques / Cours' : 'Cours';
+      await r.verifier();
+      expect(m.telecharges).toEqual(['p3']);
+      expect(m.store.get('a3')).toMatchObject({ statut: 'autre', matiere: null, raison: 'année 2024-2025 non utilisée' });
+    }
+  });
+});
+
+describe('test iPad du 24/12/2026 : première page illisible, parties annoncées, partie unique', () => {
+  const ANC = 'Drive PASS 2026/2027 / PREPA AVANT 2026-2027 / PREPA 2024-2025 / Supmed / S2 / Biostatistiques';
+  const L = ['Partie 1 : jusqu\'à la page 4 incluse', 'Partie 2 : de la page 5 jusqu\'à la fin'];
+  const NOM2 = 'FC actualisée - N°3 - Partie 2 sur 2 - Chapitre Titre fictif.pdf';
+  const NOM1 = 'FC actualisée - N°3 - Partie 1 - Chapitre Titre fictif.pdf';
+  const pages = (nb: number, ...l: string[]) => { const p = fichier(3, nb); p[0] = couverture({ numero: 3, titre: 'Titre lu', edition: '2024-2025' }); p[0].lignes.push(...l); return p; };
+  const lue = (o: Partial<Couverture> = {}): Couverture => ({ reconnue: true, matiere: null, numero: 3, titre: 'Titre lu', edition: '2024-2025', partie: { n: 1, total: null, fin: false }, plages: [], actualisation: false, ...o });
+  const invalide = async (): Promise<never> => { throw new ErreurGemini('invalide', 'x'); };
+  function monde() {
+    const t = mondeDrive();
+    t.d.lister = async () => ({ fichiers: [...t.m.fichiers.values()].map((x) => ({ ...x.f, racine: 'A' })), noms: { A: ANC } });
+    const lire = t.d.lireCouvertureGemini;
+    return { ...t, lire, ajouter: (id: string, nom: string, p: ReturnType<typeof pages>, scan = false) => t.m.ajouter(id, nom, p, { chemin: 'Cours', scan }), f: (id: string) => t.m.store.get(id)! };
+  }
+  // Ce qu'a laissé la version ae1c69f.
+  const avant = (w: ReturnType<typeof monde>, id: string, o: Partial<FichierSuivi>): void => { w.m.store.set(id, { ...w.f(id), regles: 5, ...o }); };
+  const parties = (w: ReturnType<typeof monde>) => construireChapitres([...w.m.store.values()]).map((c) => c.parties.map((p) => [p.n, p.fichier, p.debut, p.fin]));
+
+  it('« Partie 2 sur 2 », deux parties annoncées : rangé sans question, chaque page une seule fois, avec ou sans le fichier de la partie 1', async () => {
+    const w = monde();
+    w.ajouter('b', NOM2, pages(8, ...L));
+    await w.r.verifier();
+    expect(w.f('b')).toMatchObject({ statut: 'range', raison: null, identification: { numero: 3, partie: { n: 2, total: 2 } } });
+    expect(parties(w)).toEqual([[[1, 'b', 2, 5], [2, 'b', 6, 9]]]);
+    w.ajouter('a', 'FC actualisée - N°3 - Partie 1 sur 2 - Chapitre Titre fictif.pdf', pages(4, L[0]!));
+    await w.r.verifier();
+    expect(parties(w)).toEqual([[[1, 'a', 2, 5], [2, 'b', 6, 9]]]);
+  });
+  it('fichier resté « à confirmer » pour sa partie : relu une fois ; la réponse déjà donnée par Gemini ressert si elle suffit, sinon une seule demande', async () => {
+    for (const suffit of [true, false]) {
+      const w = monde();
+      const plages = suffit ? [{ n: 1, debut: 1, fin: 4 }, { n: 2, debut: 5, fin: 8 }] : [];
+      w.m.geminiRepond = () => lue({ plages });
+      w.ajouter('b', NOM2, pages(8), true);
+      await w.r.verifier();
+      const raison = 'partie différente dans le nom (2) et sur la première page (1)';
+      avant(w, 'b', { statut: 'a-confirmer', raison, couvGemini: lue({ plages }), identification: { numero: 3, titre: 'Titre lu', edition: '2024-2025', partie: { n: 1, total: 2, fin: false }, plages } });
+      w.m.gemini.length = 0;
+      if (!suffit) {
+        // Gemini en panne : la proposition et ses boutons restent, la demande est refaite plus tard.
+        w.m.geminiRepond = null;
+        await w.r.verifier();
+        expect(w.f('b')).toMatchObject({ statut: 'a-confirmer', raison, regles: 5 });
+        w.m.gemini.length = 0;
+      }
+      w.m.geminiRepond = () => lue({ partie: { n: null, total: null, fin: false }, plages: [{ n: 1, debut: null, fin: 4 }, { n: 2, debut: 5, fin: null }] });
+      for (let k = 0; k < 3; k++) await w.r.verifier();
+      expect(w.m.gemini, String(suffit)).toHaveLength(suffit ? 0 : 1);
+      expect(w.f('b')).toMatchObject({ statut: 'range', raison: null, identification: { partie: { n: 2, total: 2 } } });
+      expect(construireChapitres([...w.m.store.values()])[0]!.parties.map((p) => p.n)).toEqual([1, 2]);
+    }
+  });
+  it('la nouvelle demande est inutilisable : l\'ancienne proposition reste, à confirmer, sans autre appel', async () => {
+    const w = monde();
+    w.m.geminiRepond = () => lue();
+    w.ajouter('b', NOM2, pages(8), true);
+    await w.r.verifier();
+    avant(w, 'b', {});
+    let n = 0;
+    w.d.lireCouvertureGemini = async () => { n++; return invalide(); };
+    for (let k = 0; k < 3; k++) await w.r.verifier();
+    expect(n).toBe(1);
+    expect(w.f('b')).toMatchObject({ statut: 'a-confirmer', raison: expect.stringMatching(/partie différente/), identification: { titre: 'Titre lu', partie: { n: 1 } } });
+  });
+  it('première page illisible : une proposition tirée du nom, jamais rangée toute seule ni redemandée', async () => {
+    const w = monde();
+    let n = 0;
+    w.d.lireCouvertureGemini = async () => { n++; return invalide(); };
+    w.ajouter('a', NOM1, pages(6), true);
+    for (let k = 0; k < 3; k++) await w.r.verifier();
+    expect(n).toBe(1);
+    expect(w.f('a')).toMatchObject({ statut: 'signale', confirme: false, raison: expect.stringMatching(/illisible.*nom du fichier/), matiere: 'biostat',
+      identification: { numero: 3, titre: 'Titre fictif', edition: '2024-2025', partie: { n: 1, total: null, fin: false } } });
+    expect(w.f('a').pages).toHaveLength(7);
+    expect(construireChapitres([...w.m.store.values()])).toEqual([]);
+  });
+  it('fichiers signalés par la version d\'avant : relus à la prochaine vérification, une seule fois', async () => {
+    for (const raison of ['première page illisible par Gemini', 'première page déjà lue par Gemini sans résultat utilisable : à vérifier (Gemini n\'est pas rappelé)']) for (const lisible of [true, false]) {
+      const w = monde();
+      w.d.lireCouvertureGemini = invalide;
+      w.ajouter('a', NOM1, pages(6), true);
+      await w.r.verifier();
+      avant(w, 'a', { statut: 'signale', raison, identification: null });
+      let n = 0;
+      w.d.lireCouvertureGemini = async () => { n++; return lisible ? { couverture: lue(), modele: 'autre' } : invalide(); };
+      for (let k = 0; k < 3; k++) await w.r.verifier();
+      expect(n, raison).toBe(1);
+      expect(w.f('a')).toMatchObject(lisible ? { statut: 'range', raison: null, identification: { titre: 'Titre lu', partie: { n: 1 } } } : { statut: 'signale', identification: { titre: 'Titre fictif' } });
+    }
+  });
+  it('premier modèle inutilisable, deuxième en panne ou app quittée : le fichier attend, avec une proposition, et le premier modèle n\'est pas redemandé', async () => {
+    const essais: string[][] = [];
+    const panne = (): never => { throw Object.assign(new ErreurGemini('interrompue', 'Tu as quitté l\'app.'), { inutilisables: ['A'] }); };
+    let repondre: () => { couverture: Couverture; modele: string } = panne;
+    const lire = async (_j: Uint8Array, _n: number, rates: readonly string[]) => { essais.push([...rates]); return repondre(); };
+    // Nouveau fichier.
+    const w = monde();
+    w.d.lireCouvertureGemini = lire;
+    w.ajouter('a', NOM1, pages(6), true);
+    for (let k = 0; k < 2; k++) await w.r.verifier();
+    expect(w.f('a')).toMatchObject({ statut: 'attente-gemini', raison: 'Tu as quitté l\'app.', identification: { titre: 'Titre fictif' } });
+    repondre = () => ({ couverture: lue(), modele: 'B' });
+    await w.r.verifier();
+    expect(w.f('a')).toMatchObject({ statut: 'range', identification: { titre: 'Titre lu' } });
+    expect(w.f('a').modelesRates).toBeUndefined();
+    expect(essais.splice(0)).toEqual([[], ['A'], ['A']]);
+    // Nouvelle version d'une fiche rangée : pareil ; une autre version repart de zéro.
+    Object.assign(w.m.fichiers.get('a')!.f, { md5: 'neuf' });
+    repondre = panne;
+    for (let k = 0; k < 2; k++) await w.r.verifier();
+    Object.assign(w.m.fichiers.get('a')!.f, { md5: 'encore' });
+    await w.r.verifier();
+    expect(essais.splice(0)).toEqual([[], ['A'], []]);
+    expect(w.f('a')).toMatchObject({ statut: 'range', md5: 'md5-a' });
+    // Le deuxième répond mal aussi : c'est fini, et « Réessayer » repart avec deux essais.
+    repondre = () => { throw new ErreurGemini('invalide', 'x'); };
+    for (let k = 0; k < 2; k++) await w.r.verifier();
+    w.r.redemander('a');
+    await w.r.verifier();
+    expect(essais.splice(0)).toEqual([['A'], []]);
+    repondre = panne;
+    // Signalé avant, ou à confirmer pour sa partie.
+    for (const patch of [{ statut: 'signale', raison: 'première page illisible par Gemini' }, { statut: 'a-confirmer', raison: 'partie différente dans le nom (2) et sur la première page (1)', modele: 'A', couvGemini: lue() }] as const) {
+      const v = monde();
+      v.m.geminiRepond = () => lue();
+      v.ajouter('b', NOM2, pages(8), true);
+      await v.r.verifier();
+      avant(v, 'b', patch);
+      if (patch.statut === 'signale') { v.m.store.set('b', { ...v.f('b'), modele: null, couvGemini: null }); }
+      v.d.lireCouvertureGemini = lire;
+      for (let k = 0; k < 3; k++) await v.r.verifier();
+      expect(essais.splice(0), patch.statut).toEqual([[], ['A'], ['A']]);
+      expect(v.f('b').statut).toBe(patch.statut);
+    }
+  });
+  it('« Réessayer » : une nouvelle demande, tout de suite ; Gemini en panne, le fichier garde sa proposition et dit pourquoi', async () => {
+    const w = monde();
+    w.d.lireCouvertureGemini = invalide;
+    w.ajouter('a', NOM1, pages(6), true);
+    await w.r.verifier();
+    w.d.lireCouvertureGemini = async () => { throw new ErreurGemini('surcharge', 'Google est surchargé.'); };
+    w.r.redemander('a');
+    await w.r.verifier();
+    expect(w.f('a')).toMatchObject({ statut: 'signale', raison: expect.stringMatching(/illisible.*Google est surchargé/), identification: { titre: 'Titre fictif' } });
+    w.d.lireCouvertureGemini = w.lire;
+    w.m.geminiRepond = () => lue();
+    await w.r.verifier();
+    expect(w.m.gemini).toEqual([]); // rien tant que je ne touche pas le bouton
+    w.r.redemander('a');
+    await w.r.verifier();
+    expect(w.f('a')).toMatchObject({ statut: 'range', raison: null, identification: { titre: 'Titre lu' } });
+    await w.r.verifier();
+    expect(w.m.gemini).toHaveLength(1);
+  });
+  it('« Réessayer » sur un PDF illisible ou refusé : il est téléchargé de nouveau', async () => {
+    const w = monde();
+    w.d.journal = () => undefined;
+    w.ajouter('a', NOM1, pages(6, L[0]!));
+    const bon = w.m.fichiers.get('a')!.octets;
+    w.m.fichiers.get('a')!.octets = new TextEncoder().encode('pas un pdf');
+    await w.r.verifier();
+    await w.r.verifier();
+    expect(w.f('a')).toMatchObject({ statut: 'signale', raison: 'PDF illisible' });
+    expect(w.m.telecharges).toHaveLength(1);
+    w.m.fichiers.get('a')!.octets = bon;
+    w.r.redemander('a');
+    await w.r.verifier();
+    expect(w.f('a')).toMatchObject({ statut: 'range' });
+    // Lu cette fois, mais première page scannée et Gemini en panne : il attend, comme un nouveau fichier.
+    w.m.store.set('a', { ...w.f('a'), statut: 'signale', raison: 'PDF illisible', pages: null, identification: null });
+    w.ajouter('a', NOM1, pages(6), true);
+    w.r.redemander('a');
+    await w.r.verifier();
+    expect(w.f('a')).toMatchObject({ statut: 'attente-gemini', raison: expect.stringMatching(/clé Gemini/) });
+  });
+  it('nouvelle version illisible d\'une fiche rangée : redemandée une fois avec la nouvelle lecture, puis par « Réessayer » seulement', async () => {
+    const w = monde();
+    w.ajouter('a', NOM1, pages(6, L[0]!));
+    await w.r.verifier();
+    w.ajouter('a', NOM1, pages(7), true);
+    Object.assign(w.m.fichiers.get('a')!.f, { md5: 'neuf', modifie: '2027-01-05T10:00:00Z' });
+    w.d.lireCouvertureGemini = invalide;
+    await w.r.verifier();
+    const s = w.f('a');
+    expect(s).toMatchObject({ statut: 'range', raison: expect.stringMatching(/illisible/) });
+    w.m.store.set('a', { ...s, raison: s.raison!.replace(/illisible par Gemini.*$/, 'illisible par Gemini') }); // la mention d'avant
+    let n = 0;
+    w.d.lireCouvertureGemini = async () => { n++; return invalide(); };
+    for (let k = 0; k < 3; k++) await w.r.verifier();
+    expect(n).toBe(1);
+    w.d.lireCouvertureGemini = async () => ({ couverture: lue(), modele: 'autre' });
+    w.r.redemander('a');
+    await w.r.verifier();
+    expect(w.f('a')).toMatchObject({ statut: 'range', raison: null, md5: 'neuf' });
+  });
+  it('« C\'est la seule partie » : retenu quand la fiche est relue, remplacée, ou choisi pendant sa lecture', async () => {
+    const w = monde();
+    w.ajouter('a', NOM1, pages(12, 'Partie 1 : jusqu\'à la page 10 incluse'));
+    await w.r.verifier();
+    expect(parties(w)).toEqual([[[1, 'a', 2, 13]]]); // toutes les pages, même après la page 10
+    w.m.store.set('a', { ...w.f('a'), dernierePartie: 1, regles: 2 });
+    await w.r.verifier();
+    expect(w.f('a')).toMatchObject({ dernierePartie: 1, regles: REGLES });
+    w.m.fichiers.get('a')!.f.md5 = 'neuf';
+    const ouvrir = w.d.ouvrirPdf;
+    w.d.ouvrirPdf = async (o) => { w.m.store.set('a', { ...w.f('a'), dernierePartie: 1 }); return ouvrir(o); };
+    w.m.store.set('a', { ...w.f('a'), dernierePartie: null });
+    await w.r.verifier();
+    expect(w.f('a')).toMatchObject({ md5: 'neuf', dernierePartie: 1 });
+    expect(construireChapitres([...w.m.store.values()])[0]!.incomplete).toBe(false);
+  });
+  it('rien d\'autre n\'est relu : fiches rangées, confirmées, correction gardée « à confirmer », autres doutes', async () => {
+    const w = monde();
+    for (const id of ['range', 'confirme', 'corrige', 'edition']) w.ajouter(id, `FC actualisée - N°3 - Chapitre ${id}.pdf`, pages(3, id));
+    await w.r.verifier();
+    avant(w, 'range', {});
+    avant(w, 'confirme', { confirme: true });
+    avant(w, 'corrige', { statut: 'a-confirmer', raison: 'nouvelle version : ta correction précédente est gardée, à confirmer', identification: { ...w.f('corrige').identification!, titre: 'Ma correction' } });
+    avant(w, 'edition', { statut: 'a-confirmer', raison: 'édition 2025-2026 rangée dans le dossier de l\'année 2024-2025' });
+    const photo = JSON.stringify([...w.m.store.entries()]);
+    w.m.telecharges.length = 0;
+    await w.r.verifier();
+    expect(w.m.telecharges).toEqual([]);
+    expect(JSON.stringify([...w.m.store.entries()])).toBe(photo);
   });
 });

@@ -144,6 +144,13 @@ export const REGLAGES: Reglage[] = [
     mots: ['année précédente', '2025-2026', 'import', 'cours', 'annales', 'qcm sup'],
   },
   {
+    id: 'fiches-principales',
+    rubrique: 'cours',
+    nom: 'Fiches principales',
+    explication: 'Quand un cours existe pour plusieurs années : la fiche 2026-2027 dès qu\'elle est là ; sinon, en biostatistique, celle que tu as cochée sur la page du chapitre. Tout suit cette fiche ; c\'est ici, et seulement ici, que tu en changes.',
+    mots: ['fiche principale', 'biostatistique', 'version', 'année', '2024-2025', '2025-2026', 'changer'],
+  },
+  {
     id: 'fiches-rangees',
     rubrique: 'cours',
     nom: 'Fiches rangées',

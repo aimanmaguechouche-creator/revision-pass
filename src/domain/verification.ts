@@ -24,12 +24,14 @@ const change = (s: FichierSuivi, l: FichierListe): boolean => (s.md5 && l.md5 ? 
 
 // `suivis` : les dossiers suivis lus à l'instant. Un fichier d'un dossier que je ne suis plus, ou d'un dossier laissé de côté, n'a pas disparu :
 // il reste tel quel.
-export function comparerListes(stockes: FichierSuivi[], liste: FichierListe[], suivis?: Set<string>, illisibles: DossierIllisible[] = []): Ecart {
+// `ancienne` : fichier du dossier de biostatistique 2024-2025. Le même PDF peut servir deux années : l'un n'est jamais pris pour l'autre déplacé.
+export function comparerListes(stockes: FichierSuivi[], liste: FichierListe[], suivis?: Set<string>, illisibles: DossierIllisible[] = [], ancienne: (l: FichierListe) => boolean = () => false): Ecart {
   const parId = new Map(stockes.map((s) => [s.drive, s]));
   const vus = new Set(liste.map((l) => l.id));
   const e: Ecart = { nouveaux: [], modifies: [], deplaces: [], rattaches: [], disparus: [], reapparus: [] };
   const absents = stockes.filter((s) => !vus.has(s.drive));
-  const parMd5 = new Map(absents.filter((s) => s.md5).map((s) => [s.md5!, s]));
+  const cle = (md5: string, a: boolean): string => (a ? `${md5}:ancienne` : md5);
+  const parMd5 = new Map(absents.filter((s) => s.md5).map((s) => [cle(s.md5!, s.annee === 'ancienne'), s]));
   for (const l of liste) {
     const s = parId.get(l.id);
     if (s) {
@@ -38,10 +40,11 @@ export function comparerListes(stockes: FichierSuivi[], liste: FichierListe[], s
       else if (s.nom !== l.nom || s.chemin !== l.chemin || s.racine !== l.racine) e.deplaces.push(l);
       continue;
     }
-    const meme = l.md5 ? parMd5.get(l.md5) : undefined;
+    const k = l.md5 ? cle(l.md5, ancienne(l)) : '';
+    const meme = parMd5.get(k);
     if (meme) {
       e.rattaches.push({ ancien: meme.id, nouveau: l });
-      parMd5.delete(l.md5!);
+      parMd5.delete(k);
     } else e.nouveaux.push(l);
   }
   const rattachesIds = new Set(e.rattaches.map((r) => r.ancien));
