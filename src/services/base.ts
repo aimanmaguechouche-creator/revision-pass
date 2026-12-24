@@ -188,9 +188,14 @@ export class BaseLocale {
     this.ecritures = fin;
     return p;
   }
+  // Une lecture demandée après des écritures les attend : elle ne voit jamais un état d'avant elles (sinon l'envoi croyait n'avoir rien à envoyer).
+  private lecture<T>(stores: string[], fn: (t: IDBTransaction) => Promise<T>): Promise<T> {
+    const f = (): Promise<T> => this.tx(stores, 'readonly', fn);
+    return this.ecritures ? this.ecritures.then(f) : f();
+  }
 
   async lireMeta(): Promise<Meta> {
-    const lignes = await this.tx(['meta'], 'readonly', (t) => requete(t.objectStore('meta').getAll()));
+    const lignes = await this.lecture(['meta'], (t) => requete(t.objectStore('meta').getAll()));
     const m = metaParDefaut();
     const brut = Object.fromEntries((lignes as { id: string; valeur: unknown }[]).map((l) => [l.id, l.valeur]));
     Object.assign(m, brut);
@@ -204,15 +209,15 @@ export class BaseLocale {
     }));
   }
   async lireTout(magasin: string): Promise<Record<string, unknown>[]> {
-    return this.tx([magasin], 'readonly', (t) => requete(t.objectStore(magasin).getAll()));
+    return this.lecture([magasin], (t) => requete(t.objectStore(magasin).getAll()));
   }
   async lire(magasin: string, id: unknown): Promise<Record<string, unknown> | undefined> {
-    return this.tx([magasin], 'readonly', (t) => requete(t.objectStore(magasin).get(id as IDBValidKey)));
+    return this.lecture([magasin], (t) => requete(t.objectStore(magasin).get(id as IDBValidKey)));
   }
   // Lecture cohérente de toutes les données sauvegardées, dans une seule transaction.
   async instantane(): Promise<{ tables: Tables; meta: Meta }> {
     const noms = [...magasinsSauvegardes(), 'meta'];
-    const lus = await this.tx(noms, 'readonly', async (t) => Object.fromEntries(await Promise.all(noms.map(async (n) => [n, await requete(t.objectStore(n).getAll())] as const))));
+    const lus = await this.lecture(noms, async (t) => Object.fromEntries(await Promise.all(noms.map(async (n) => [n, await requete(t.objectStore(n).getAll())] as const))));
     const tables: Tables = {};
     for (const n of magasinsSauvegardes()) tables[n] = lus[n] as Record<string, unknown>[];
     const m = metaParDefaut();

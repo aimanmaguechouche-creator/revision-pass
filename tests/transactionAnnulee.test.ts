@@ -52,6 +52,18 @@ describe('base du navigateur : transaction annulée par iPadOS', () => {
     await b.ecrire([rep('r1')]);
     expect((await b.lireMeta()).revisionLocale).toBe(2);
   });
+  it('une lecture demandée après des écritures les voit toujours, annulées ou non', async () => {
+    for (const n of [0, 1, 3]) {
+      const b = neuve();
+      await b.ecrire([rep('r0')]);
+      prochaines(n);
+      const ecritures = [b.ecrireMeta({ derniereSauvegarde: 5 }), b.ecrire([rep('r1')]), b.ecrire([rep('r2')])];
+      const [meta, lues, tout] = await Promise.all([b.lireMeta(), b.lireTout('reponses'), b.instantane()]);
+      expect([meta.revisionLocale, lues.length, tout.tables.reponses!.length, tout.meta.revisionLocale]).toEqual([3, 3, 3, 3]);
+      await Promise.all(ecritures);
+      remettre();
+    }
+  });
   it('écriture refaite : jamais après une écriture plus récente de la même ligne', async () => {
     for (const genre of ['fin', 'pendant'] as const) for (const n of [1, 2, 3]) {
       const b = neuve();
