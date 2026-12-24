@@ -1571,12 +1571,62 @@ describe('biostatistique : choisir la version du cours', () => {
     expect(m.g().travail).toBeNull();
     expect(new Set(m.cartes().map((c) => `${c.partie}:${c.source.fichier}`))).toEqual(new Set(['1:f1', '2:f9']));
   });
+  // Relecture du 24/12/2026 : « Réessayer » après un passage à 2026-2027 réécrivait toute la partie, au lieu de la notion demandée.
+  const avecManquante = async () => {
+    const x = versions();
+    x.m.c.choix!.versions = [{ version: '2026-2027', numero: 1 }, ...DEUX];
+    await finir(x.g, x.m);
+    const g = x.m.g();
+    x.m.store.generations.set('biostat:1', { ...g, manquantes: [{ cle: 'k', texte: 'notion', etoiles: 1, page: 2, lot: { partie: 1, etape: null, edition: '2025-2026', fichier: 'f1', md5: x.m.f.md5, pages: [2] } }] });
+    x.m.appels.length = 0;
+    return x;
+  };
+  const passerA = (m: ReturnType<typeof monde>, meme: boolean): void => {
+    m.autres.push({ ...m.f, id: 'f9', drive: 'f9', md5: 'm9', pages: m.f.pages!.map((p) => ({ ...p, sig: meme || !p.sig ? p.sig : p.sig.split(' ').map((y) => `autre${y}`).join(' ') })) });
+    m.decalages.set('f9', meme ? 0 : 50);
+    m.c.parties[0] = { ...m.c.parties[0]!, fichier: 'f9', document: 'f9', edition: '2026-2027' };
+  };
+  it('notion à étoiles redemandée après un changement de fiche : seule sa page est demandée, dans la fiche montrée', async () => {
+    const { m, g } = await avecManquante();
+    passerA(m, true);
+    await g.demanderManquantes('biostat:1');
+    expect(m.g().travail?.lots).toEqual([expect.objectContaining({ fichier: 'f9', md5: 'm9', pages: [2] })]);
+    await attendre(g);
+    expect(m.g().travail).toBeNull();
+    expect(genres(m)).not.toContain('cartes');
+  });
+  it('sa page n\'est pas dans la fiche montrée : c\'est dit, aucun appel', async () => {
+    const { m, g } = await avecManquante();
+    passerA(m, false);
+    await expect(g.demanderManquantes('biostat:1')).rejects.toThrow(/2025-2026/);
+    expect([m.appels.length, m.g().travail, m.g().manquantes.length]).toEqual([0, null, 1]);
+  });
+  it('redemandée, puis je change de fiche avant qu\'elle parte : aucun appel, elle reste signalée', async () => {
+    const { m, v, g } = await avecManquante();
+    v.dort = true; // en pause
+    await g.demanderManquantes('biostat:1');
+    await attendre(g);
+    passerA(m, false);
+    v.dort = false;
+    await g.reprendre();
+    await attendre(g);
+    expect([m.appels.length, m.g().travail, m.g().manquantes.length, m.g().bilans.length]).toEqual([0, null, 1, 1]);
+  });
+  it('journal : le numéro de la fiche et son année, jamais le numéro interne', async () => {
+    const m = monde({ matiere: 'biostat' });
+    Object.assign(m.c, { numero: 202401, cle: 'biostat:202401' });
+    const g = m.neuf();
+    await g.demander('biostat', 202401);
+    await attendre(g);
+    expect(m.appels.length).toBeGreaterThan(0);
+    for (const a of m.appels) expect(a.dem.contexte).toContain('biostat:1 (2024-2025)');
+  });
   it('Gemini reçoit le numéro de la fiche, jamais celui de l\'année', async () => {
     const { m, g } = versions();
     Object.assign(m.c, { numero: 202401, cle: 'biostat:202401' });
     await g.demander('biostat', 202401);
     await attendre(g);
-    expect(m.appels.map((a) => a.texte + a.dem.consigne).join()).not.toMatch(/202401/); // `contexte` ne sert qu'au journal
+    expect(m.appels.map((a) => a.texte + a.dem.consigne).join()).not.toMatch(/202401/); // le journal : test précédent
     expect(m.appels[0]!.texte).toMatch(/hapitre 1 /);
     expect(m.cartes().every((c) => c.chapitre === 202401)).toBe(true);
   });

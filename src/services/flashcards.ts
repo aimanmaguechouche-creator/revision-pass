@@ -7,7 +7,7 @@ import { matiere, type IdMatiere } from '../domain/matieres';
 import type { PageElements } from '../domain/texteFiche';
 import { nomChapitre } from '../domain/versions';
 import type { Op } from './base';
-import { chapitres, dort, etatCours, gemini, surChangementCours } from './cours';
+import { chapitres, dort, etatCours, gemini, noterOccupation, surChangementCours, versionAChoisir } from './cours';
 import { base, enregistrer, reglagesBase, sauvegarde, surRestauration } from './donnees';
 import { Generateur, type DocumentOuvert } from './generation';
 import { lireEtatGoogle, surChangementGoogle } from './google';
@@ -59,7 +59,10 @@ async function ecrire(ops: Op[]): Promise<void> {
   for (const o of ops) {
     if ('vers' in o) { if (o.magasin === 'flashcards') cartes.delete(o.id as string); } else if ('put' in o) {
       if (o.store === 'flashcards') cartes.set(o.put.id as string, o.put as unknown as Carte);
-      if (o.store === 'generations') generations.set(o.put.id as string, o.put as unknown as Generation);
+      if (o.store === 'generations') {
+        generations.set(o.put.id as string, o.put as unknown as Generation);
+        noterOccupation(o.put as unknown as Generation);
+      }
       if (o.store === 'niveaux-cartes') revision.recevoir(o.put as unknown as Suivi);
     } else if ('copier' in o) revision.copier(o.copier as string, o.sous as string);
   }
@@ -135,10 +138,12 @@ async function ouvrir(f: FichierSuivi): Promise<DocumentOuvert> {
     throw e;
   }
 }
+// Aucun appel : version en sommeil, ou deux versions et aucune choisie (même si la génération a commencé quand il n'y en avait qu'une).
+const enPause = (m: IdMatiere, n: number): boolean => dort(m, n) || versionAChoisir(m, n);
 export const generateur = new Generateur({
   fichiers: () => etatCours().fichiersSuivis,
   chapitre: (m, n) => chapitres().find((c) => c.matiere === m && c.numero === n),
-  dort,
+  dort: enPause,
   ouvrir,
   generer: (d) => gemini.generer(d),
   cartes: () => [...cartes.values()],
@@ -180,7 +185,7 @@ function suivreTravail(): void {
   // Quota du jour atteint : alerte dans le nuage, et reprise toute seule à la remise à zéro. Autre arrêt passager : reprise à l'heure notée.
   let prochaine = Infinity;
   for (const g of generations.values()) {
-    const e = dort(g.matiere, g.chapitre) ? null : g.travail?.erreur; // version en sommeil : ni alerte, ni reprise à prévoir
+    const e = enPause(g.matiere, g.chapitre) ? null : g.travail?.erreur; // version en sommeil ou à choisir : ni alerte, ni reprise à prévoir
     const id = `flashcards-${g.id}`;
     if (e?.code === 'attente' && e.reprise && !sansModele(e)) {
       prochaine = Math.min(prochaine, e.reprise);

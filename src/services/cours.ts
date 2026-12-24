@@ -1,6 +1,6 @@
 // Branchement de l'étape 4 sur le reste du site : réglages des matières et de Gemini (dans la base), clés Gemini (magasin
 // « secrets », jamais sauvegardé), client Gemini, vérification du Drive et rangement, archive des cours, tâches du soir.
-import { construireChapitres, type Chapitre, type FichierSuivi } from '../domain/chapitres';
+import { aChoisir, construireChapitres, endormi, toutesLesFiches, type Chapitre, type FichierSuivi } from '../domain/chapitres';
 import { CONSIGNE_COUVERTURE, SCHEMA_COUVERTURE } from '../domain/consignes';
 import { couvertureDepuisGemini, identifier, indicesDuNom, lireCouverture, type Couverture, type Identification } from '../domain/fiches';
 import { analyserPages, lecture, type InfoPage } from '../domain/pages';
@@ -8,7 +8,8 @@ import { seuilReserve, type UsageGemini } from '../domain/gemini';
 import { avecPlafondTest, completer, lireReglagesGemini, nomModele, preselectionner, reglagesGeminiParDefaut, type ModeleDispo, type ReglagesGemini } from '../domain/modeles';
 import { reglagesMatieresParDefaut, type ReglagesMatieres } from '../domain/rangement';
 import type { IdMatiere } from '../domain/matieres';
-import { avecChoix, choixPour, enSommeil, lireChoix, type ChoixVersion } from '../domain/versions';
+import type { Generation } from '../domain/flashcards';
+import { aDesVersions, avecChoix, choixPour, lireChoix, occupationDe, type ChoixVersion, type Occupation } from '../domain/versions';
 import { apresTache, delaiAvantSoir, tachesAFaire } from '../domain/soir';
 import type { Proprietes } from '../domain/sauvegarde';
 import type { Op } from './base';
@@ -31,6 +32,7 @@ let usage: UsageGemini | null = null;
 let cles: { normale: string | null; secours: string | null } = { normale: null, secours: null };
 let modelesDispo: ModeleDispo[] = [];
 let fichiersSuivis: FichierSuivi[] = [];
+let occupes: Occupation[] = []; // numéros de chapitre qui ont déjà des cartes, en biostatistique (domain/versions.ts)
 let choixVersions: ChoixVersion[] = []; // version choisie, cours par cours (biostatistique ; domain/versions.ts)
 let derniereVerification: number | null = null;
 let charge = false; // tant que c'est faux, les réglages ci-dessus ne sont PAS les vrais : rien ne doit les montrer ni les enregistrer
@@ -50,6 +52,8 @@ const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
     modelesPerdus = !reglagesGemini.classement.length;
     reglagesMatieres = lireMatieres(await valeur('matieres'));
     choixVersions = lireChoix(await valeur('versions-cours'));
+    occupes = [];
+    for (const g of await base.lireTout('generations')) noterOccupation(g as unknown as Generation);
     usage = ((await valeur('usage-gemini')) as UsageGemini | undefined) ?? null;
     cles = await lireCles();
     fichiersSuivis = (await base.lireTout('fichiers-drive')) as unknown as FichierSuivi[];
@@ -97,13 +101,27 @@ export const modifierReglagesGemini = (f: (r: ReglagesGemini) => void): Promise<
 export const modifierReglagesMatieres = (f: (r: ReglagesMatieres) => void): Promise<boolean> =>
   reglagesBase.changer('matieres', lireMatieres, f, (n) => { reglagesMatieres = n; notifier(); });
 // ---- chapitres et version du cours ---------------------------------------------------------------------------------------
-let construits: { f: FichierSuivi[]; x: ChoixVersion[]; l: Chapitre[] } | null = null;
+let construits: { f: FichierSuivi[]; x: ChoixVersion[]; o: Occupation[]; l: Chapitre[]; toutes?: Chapitre[] } | null = null;
+// Une génération vient d'être écrite : le numéro de son cours est retenu. Ne change rien aux chapitres affichés à cet instant.
+export function noterOccupation(g: Generation): void {
+  if (!aDesVersions(g.matiere)) return;
+  const o = occupationDe(g);
+  const avant = occupes.find((x) => x.m === o.m && x.numero === o.numero);
+  if (avant ? avant.fichiers.join() === o.fichiers.join() : !o.fichiers.length) return;
+  occupes = [...occupes.filter((x) => x !== avant), ...(o.fichiers.length ? [o] : [])];
+}
 // Les chapitres tels que je les vois, avec mes choix de version. Recalculés seulement si les fiches ou les choix ont changé.
 export function chapitres(): Chapitre[] {
-  if (construits?.f !== fichiersSuivis || construits.x !== choixVersions) construits = { f: fichiersSuivis, x: choixVersions, l: construireChapitres(fichiersSuivis, choixVersions) };
+  if (construits?.f !== fichiersSuivis || construits.x !== choixVersions || construits.o !== occupes) construits = { f: fichiersSuivis, x: choixVersions, o: occupes, l: construireChapitres(fichiersSuivis, choixVersions, occupes) };
   return construits.l;
 }
-export const dort = (m: IdMatiere, chapitre: number): boolean => enSommeil(choixVersions, m, chapitre);
+// Les deux versions de chaque cours, chacune sous son propre numéro (titres, « Fiches rangées »).
+export function lesDeuxVersions(): Chapitre[] {
+  chapitres();
+  return construits!.toutes ??= toutesLesFiches(fichiersSuivis, choixVersions, occupes);
+}
+export const dort = (m: IdMatiere, chapitre: number): boolean => endormi(chapitres(), choixVersions, m, chapitre);
+export const versionAChoisir = (m: IdMatiere, chapitre: number): boolean => aChoisir(chapitres(), m, chapitre);
 // Seul mon choix est écrit : aucune carte, aucun niveau, aucune date ne bouge.
 export const choisirVersion = (c: Chapitre, version: string): Promise<boolean> =>
   reglagesBase.changer('versions-cours', lireChoix, (l) => {

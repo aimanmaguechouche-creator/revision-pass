@@ -177,12 +177,24 @@ export class Generateur {
     const g = this.lire(id);
     if (!g || !g.manquantes.length || g.travail) return;
     // Fiche remplacée depuis : la page de chaque notion est retrouvée dans la nouvelle version par son contenu.
+    // Fiche que je ne montre plus (2025-2026 ou 2026-2027) : pareil, dans celle qui est montrée.
+    const c = this.d.chapitre(g.matiere, g.chapitre);
+    const ailleurs = g.manquantes.filter((x) => this.horsVersion(g, x.lot));
     const manquantes = g.manquantes.flatMap((x) => {
+      if (ailleurs.includes(x)) {
+        for (const p of c!.parties.filter((y) => y.n === x.lot.partie)) {
+          const f = this.d.fichiers().find((y) => y.id === p.document);
+          const page = pageDeLaSource({ fichier: x.lot.fichier, md5: x.lot.md5, page: x.page, edition: '', extrait: '' }, f, g);
+          if (page !== null) return [{ ...x, page, lot: { ...x.lot, edition: p.edition, fichier: f!.id, md5: f!.md5, pages: [page] } }];
+        }
+        return [];
+      }
       const f = this.d.fichiers().find((y) => y.id === x.lot.fichier);
       if (f && f.md5 === x.lot.md5) return [x];
       const page = pageDeLaSource({ fichier: x.lot.fichier, md5: x.lot.md5, page: x.page, edition: '', extrait: '' }, f, g);
       return page === null ? [] : [{ ...x, page, lot: { ...x.lot, md5: f!.md5, pages: [page] } }];
     });
+    if (manquantes.length < g.manquantes.length && ailleurs.length) throw new Error(`Ces notions viennent de la fiche ${[...new Set(ailleurs.map((x) => x.lot.edition))].join(' et ')}, et leur page n'est pas dans celle que tu vois. Reviens à cette version pour les redemander.`);
     if (manquantes.length < g.manquantes.length) throw new Error('La fiche a changé et cette page n\'y est plus : génère d\'abord les nouvelles pages du chapitre.');
     const lots = new Map(manquantes.map((x) => [`${x.lot.fichier}:${x.lot.pages.join()}`, x.lot]));
     await this.d.ecrire([{ store: 'generations', put: ligne({ ...sansRates(g), manquantes, travail: { lots: [...lots.values()], total: lots.size, etape: 'ciblee', essais: 0, appels: { 1: 0, 2: 0, 3: 0 }, cartes: 0, pages: 0, parties: [], debut: this.d.horloge(), erreur: null } }) }]);
@@ -305,6 +317,7 @@ export class Generateur {
       const t = g?.travail;
       if (!g || !t || this.dort(g)) return;
       if (t.erreur) { await this.maj(id, (x) => ({ ...x, erreur: null })); continue; }
+      if (await this.laisserRedemandees(g)) continue;
       const lot = t.lots[0];
       // La fiche a été remplacée sur le Drive depuis la demande (ou depuis l'écriture, quand il ne reste que la relecture).
       if (lot ? this.perime(lot) || t.lots.some((l) => this.horsVersion(g, l)) : (t.ecrits ?? []).some((l) => this.perime(l))) { await this.recalculer(id); continue; }
@@ -333,6 +346,17 @@ export class Generateur {
   private horsVersion(g: Generation, l: Lot): boolean {
     const c = this.d.chapitre(g.matiere, g.chapitre);
     return !!c?.choix && !c.parties.some((p) => p.document === l.fichier);
+  }
+  // Notions redemandées (« Réessayer ») dans une fiche que je ne montre plus : elles restent signalées, sans aucun appel. Les recalculer ferait
+  // réécrire toute la partie d'après l'autre fiche, ce que je n'ai pas demandé.
+  private async laisserRedemandees(g: Generation): Promise<boolean> {
+    const t = g.travail!;
+    const faite = (l: Lot): boolean => l.pages.every((n) => g.faites.some((x) => !x.ancienne && x.fichier === l.fichier && x.md5 === l.md5 && x.page === n));
+    const lots = t.lots.filter((l) => !(this.horsVersion(g, l) && faite(l)));
+    if (lots.length === t.lots.length) return false;
+    const rien = !lots.length && !t.ecrits?.length && !t.cartes && !(t.appels[1] + t.appels[2] + t.appels[3]);
+    await this.maj(g.id, (x) => (rien ? null : { ...x, lots, total: x.total - x.lots.length + lots.length, etape: !lots.length ? 'relecture' : faite(lots[0]!) ? 'ciblee' : 'cartes', essais: 0 }));
+    return true;
   }
   // Les pages à traiter sont recalculées sur la nouvelle version de la fiche. Un morceau déjà écrit n'est pas réécrit : ses pages y sont
   // retrouvées par leur contenu, pour la relecture. Celles qui ont disparu laissent des cartes sans relecture (voir `terminer`).
@@ -371,7 +395,8 @@ export class Generateur {
     const travail = this.lire(id)!.travail!;
     const lot = travail.lots[0];
     const detail = this.detail;
-    const contexte = `chapitre ${id}, ${[...(lot ? [`morceau ${travail.total - travail.lots.length + 1} sur ${travail.total} (${lot.pages.length} page${lot.pages.length > 1 ? 's' : ''})`] : []), quoi || (dem.tache === 'lecture-page' ? 'lecture d\'une page' : NOMS_ETAPES[travail.etape])].join(', ')}`;
+    const { fiche, annee } = lireNumero(this.lire(id)!.chapitre);
+    const contexte = `chapitre ${this.lire(id)!.matiere}:${fiche}${annee ? ` (${annee})` : ''}, ${[...(lot ? [`morceau ${travail.total - travail.lots.length + 1} sur ${travail.total} (${lot.pages.length} page${lot.pages.length > 1 ? 's' : ''})`] : []), quoi || (dem.tache === 'lecture-page' ? 'lecture d\'une page' : NOMS_ETAPES[travail.etape])].join(', ')}`;
     const surEtat = (texte: string, modele: boolean, surcharge: boolean): void => {
       if (modele) this.relais = texte;
       this.surcharge = surcharge;

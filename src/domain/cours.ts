@@ -5,7 +5,7 @@ import { comparer, estEditionCourante, type Chapitre, type FichierSuivi } from '
 import { indicesDuNom } from './fiches';
 import { matiere, type IdMatiere } from './matieres';
 import type { RouteCours } from './routes';
-import { rangNumero } from './versions';
+import { lireNumero, rangNumero } from './versions';
 
 export const sansExtension = (nom: string): string => nom.replace(/\.[A-Za-z0-9]{2,5}$/, '');
 const propre = (t: string | null | undefined): string => (t ?? '').replace(/\s+/g, ' ').trim();
@@ -49,7 +49,8 @@ export function fichiersDuChapitre(c: Chapitre, fichiers: FichierSuivi[]): Fichi
   const ids = new Set([c.document.fichier, ...c.parties.flatMap((p) => [p.document, p.fichier]), ...c.remplaces]);
   return fichiers.filter((f) => ids.has(f.id) && f.genre === 'fiche' && f.statut === 'range').sort((a, b) => comparer(a, b) || a.nom.localeCompare(b.nom, 'fr', { numeric: true }));
 }
-export const libelleEdition = (c: Chapitre): string | null => (estEditionCourante(c.document.edition) ? null : `édition ${c.document.edition}`);
+// L'année en cours n'est pas écrite, sauf si ce cours a son propre numéro : un autre chapitre du même numéro existe alors (domain/versions.ts).
+export const libelleEdition = (c: Chapitre): string | null => (estEditionCourante(c.document.edition) && !lireNumero(c.numero).annee ? null : `édition ${c.document.edition}`);
 
 // ---- vidéos (sections 6.7 et 7.2) ------------------------------------------------------------------------------------------
 export interface VideosDeMatiere { aClasser: FichierSuivi[]; parChapitre: Map<number, FichierSuivi[]> }

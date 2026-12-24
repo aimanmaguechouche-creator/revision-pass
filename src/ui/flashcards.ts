@@ -1,6 +1,6 @@
 // Flashcards : bloc de la page chapitre (génération, avancement, curseur), onglet Flashcards (lancer ou reprendre une séance), « Gérer les
 // cartes » (liste d'un chapitre, « Modifier / Supprimer »), réglages et corbeille. Tout texte venu de Gemini s'affiche avec textContent (section 2.4).
-import { toutesLesFiches, type Chapitre } from '../domain/chapitres';
+import type { Chapitre } from '../domain/chapitres';
 import {
   cleChapitre, detailAffiche, estPassagere, estVisible, etatParties, modelesIndisponibles, nbEtoilees, NOMS_DETAILS, NOMS_PAQUETS, pageDeLaSource, paquetsDe, profilDe, reglagesFlashcardsParDefaut, texteAppelsBilan, texteReprise, trierCartes, totalAppels,
   type Carte, type Detail, type Generation, type Paquet,
@@ -13,7 +13,7 @@ import { nomChapitre, rangNumero } from '../domain/versions';
 import { ANCRE_GERER, ancreCours, ancreFiltre, ancreSeance, type FiltreChapitre, type RouteSeance } from '../domain/routes';
 import { COURTS_MAITRISE, dateLisible, retour } from '../domain/revision';
 import type { PaquetMatiere } from '../domain/seance';
-import { choisirVersion, dort, etatCours, remettreGeminiParDefaut, remettreMatieresParDefaut, surChangementCours } from '../services/cours';
+import { choisirVersion, dort, etatCours, lesDeuxVersions, remettreGeminiParDefaut, remettreMatieresParDefaut, surChangementCours } from '../services/cours';
 import {
   cartesDe, cartesSupprimees, etatFlashcards, generateur, generationDe, modifierReglagesFlashcards, pretAGenerer, reglerEclair, reglerRelecture, restaurerCarte, revision, supprimerCarte, surChangementFlashcards,
 } from '../services/flashcards';
@@ -179,11 +179,13 @@ export function blocFlashcards(c: Chapitre): Bloc {
     if (!c.choix && c.version === ANNEE_ANCIENNE) await choisirVersion(c, c.version);
     return lancer(c.numero);
   };
-  const quelleVersion = (): HTMLElement => h('div', { class: 'encadre', role: 'group', 'aria-label': 'Choisir la version du cours', 'data-choisir-version': '' },
+  // `pause` : l'autre version est arrivée pendant une génération. Mon choix suffit : celle de la version choisie repart toute seule.
+  const quelleVersion = (pause = false): HTMLElement => h('div', { class: 'encadre', role: 'group', 'aria-label': 'Choisir la version du cours', 'data-choisir-version': '' },
     h('p', {}, h('strong', {}, 'Quelle version du cours le prof reprend-il ?')),
+    pause ? h('p', { class: 'detail', 'data-pause-version': '' }, 'Une autre version de ce cours est arrivée : la génération est en pause, ce qui est déjà fait est gardé. Elle reprend si tu gardes la même version.') : null,
     h('p', { class: 'detail' }, 'Les flashcards sont écrites d\'après cette version. Rien n\'est envoyé à Gemini avant ta réponse, et tu pourras changer plus tard.'),
-    h('div', { class: 'actions' }, ...c.choix!.versions.map((v) => bouton(v.version, () => question?.(v.version), '', { 'data-generer-version': v.version })),
-      bouton('Annuler', () => { question = null; dessiner(); }, '', { 'data-choisir-version-non': '' })));
+    h('div', { class: 'actions' }, ...c.choix!.versions.map((v) => bouton(v.version, () => (pause ? enregistrement(choisirVersion(c, v.version), 'version du cours') : question?.(v.version)), '', { 'data-generer-version': v.version })),
+      pause ? null : bouton('Annuler', () => { question = null; dessiner(); }, '', { 'data-choisir-version-non': '' })));
   function dessiner(): void {
     const g = generationDe(c.matiere, c.numero);
     const cartes = cartesDe(c.matiere, c.numero);
@@ -208,6 +210,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
     } else if (!g?.travail) contenu.push(h('p', { class: 'detail' }, 'Pas encore de flashcards pour ce chapitre.'));
 
     if (question && !g?.travail) contenu.push(quelleVersion());
+    else if (g?.travail && c.choix && !c.choix.choisie) contenu.push(quelleVersion(true));
     else if (g?.travail) contenu.push(...avancement(g));
     else if (!etatFlashcards().charge) contenu.push(h('p', { class: 'message' }, 'Chargement…'));
     else if (!parties.length || c.parties.every((p) => !fichiers.find((f) => f.id === p.document)?.pages)) contenu.push(h('p', { class: 'message' }, 'Les pages de cette fiche ne sont pas encore lues : touche « Actualiser » dans Réglages > Mes cours et le Drive.'));
@@ -455,7 +458,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
     if (k === avant) return;
     avant = k;
     vider(ecran);
-    const chapitres = toutesLesFiches(fichiers, etatCours().choixVersions); // chaque version sous son propre numéro : jamais le titre de l'autre
+    const chapitres = lesDeuxVersions(); // chaque version sous son propre numéro : jamais le titre de l'autre
     if (filtre) vueChapitre(chapitres, filtre.matiere, filtre.chapitre);
     else if (gerer) vueGerer(chapitres);
     else vueOnglet(chapitres);

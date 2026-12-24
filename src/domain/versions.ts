@@ -2,6 +2,7 @@
 // choisis chapitre par chapitre. Une fiche de 2024-2025 a son propre numéro de chapitre, année comprise (fiche 3 : 202403) : ses cartes, ses séances
 // et sa génération ne peuvent donc jamais se mélanger à celles de 2025-2026, qui gardent le numéro simple (3). Calculs purs.
 import type { Chapitre } from './chapitres';
+import type { Generation } from './flashcards';
 import { sansBruit } from './fiches';
 import { ANNEE_COURANTE, estMatiere, type IdMatiere } from './matieres';
 import { sansAccents } from './reglages';
@@ -40,6 +41,12 @@ export function memeTitre(a: string, b: string): boolean {
   if (!x.size || !y.size || !(inclus(x, y) || inclus(y, x))) return false;
   return [...x, ...y].every((m) => !DECISIFS.test(m) || (x.has(m) && y.has(m)));
 }
+
+// ---- qui occupe un numéro ------------------------------------------------------------------------------------------------------------
+// Les fichiers dont viennent les cartes d'un numéro de chapitre, relus dans sa génération (rien de plus n'est enregistré). Un numéro qui a des
+// cartes reste au même cours, même si une autre fiche arrive, disparaît ou change de titre : ses cartes ne passent jamais sous un autre titre.
+export interface Occupation { m: IdMatiere; numero: number; fichiers: string[] }
+export const occupationDe = (g: Generation): Occupation => ({ m: g.matiere, numero: g.chapitre, fichiers: [...new Set([...g.faites, ...(g.travail?.lots ?? []), ...(g.travail?.ecrits ?? [])].map((x) => x.fichier))].sort() });
 
 // ---- mon choix ------------------------------------------------------------------------------------------------------------------------
 // Une ligne par cours où j'ai choisi (magasin « reglages », ligne « versions-cours », donc dans la sauvegarde). Rien d'autre n'est écrit en

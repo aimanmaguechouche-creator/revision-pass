@@ -1,7 +1,6 @@
 // Séance de flashcards (étape 10) : la carte qui se retourne, les 4 niveaux avec le prochain retour, annuler, modifier, supprimer, le bilan.
 // Aucune donnée ici : tout passe par `revision` (services/revision.ts), qui a déjà écrit la réponse quand l'écran avance.
 import { pageDeLaSource, NOMS_PAQUETS, type Carte } from '../domain/flashcards';
-import { toutesLesFiches } from '../domain/chapitres';
 import { lireNumero } from '../domain/versions';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { COURTS_MAITRISE, joursAvantRetour, MAITRISES, NOMS_MAITRISE, texteRetour, type Maitrise } from '../domain/revision';
@@ -9,7 +8,7 @@ import { ancreCours, ancreSeance, type RouteSeance } from '../domain/routes';
 import { ECLAIR_MS, memeCible, nbTours, type Cible, type Place, type Seance } from '../domain/seance';
 import { ErreurBase } from '../services/base';
 import { brouillons } from '../services/brouillons';
-import { dort, etatCours, surChangementCours } from '../services/cours';
+import { dort, etatCours, lesDeuxVersions, surChangementCours } from '../services/cours';
 import { base, sauvegarde } from '../services/donnees';
 import { type EnCours } from '../services/revision';
 import { etatFlashcards, generationDe, restaurerCarte, revision, supprimerCarte, surChangementFlashcards, validerCarte } from '../services/flashcards';
@@ -124,7 +123,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   // ---- la carte ------------------------------------------------------------------------------------------------------------------
   const titreChapitre = (m: IdMatiere, n: number): string => {
     const { fiche, annee } = lireNumero(n);
-    return `${toutesLesFiches(etatCours().fichiersSuivis, etatCours().choixVersions).find((x) => x.matiere === m && x.numero === n)?.titre ?? `Chapitre ${fiche}`}${annee ? ` (${annee})` : ''}`;
+    return `${lesDeuxVersions().find((x) => x.matiere === m && x.numero === n)?.titre ?? `Chapitre ${fiche}`}${annee ? ` (${annee})` : ''}`;
   };
   // La version de ce cours que je n'ai pas choisie : ni carte ni bilan ici, et sa séance reste ouverte pour plus tard.
   const dormante = (): boolean => route.g === 'chapitre' && dort(route.m, route.c);

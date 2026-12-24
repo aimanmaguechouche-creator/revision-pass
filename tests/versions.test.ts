@@ -1,14 +1,14 @@
 // Versions d'un cours de biostatistique (étape à part, 23/12/2026) : le dossier 2024-2025 accepté, deux fiches du même numéro jamais mélangées,
 // le choix chapitre par chapitre, la mise en sommeil. Et la preuve que rien ne change pour les autres matières. Textes fictifs.
 import { describe, expect, it } from 'vitest';
-import { construireChapitres, toutesLesFiches, trouverChapitre, type FichierSuivi } from '../src/domain/chapitres';
+import { aChoisir, construireChapitres, endormi, toutesLesFiches, trouverChapitre, type FichierSuivi } from '../src/domain/chapitres';
 import { chapitresDe, fichiersDuChapitre, ouvrirChapitre, videosDeMatiere } from '../src/domain/cours';
 import { indicesDuNom, identifier, lireCouverture } from '../src/domain/fiches';
 import { MATIERES, type Annee, type IdMatiere } from '../src/domain/matieres';
 import { analyserPages } from '../src/domain/pages';
 import { ancienneAcceptee, classer, etatAncienne, reglagesMatieresParDefaut } from '../src/domain/rangement';
 import { analyserAncre, ancreCours, ancreSeance } from '../src/domain/routes';
-import { avecChoix, enSommeil, lireChoix, lireNumero, memeTitre, nomChapitre, numeroVersion, titreIdentique, type ChoixVersion } from '../src/domain/versions';
+import { avecChoix, choixPour, enSommeil, lireChoix, lireNumero, memeTitre, nomChapitre, numeroVersion, titreIdentique, type ChoixVersion, type Occupation } from '../src/domain/versions';
 import { comparerListes, type FichierListe } from '../src/domain/verification';
 import { couverture, tapee } from './aides/fiches';
 
@@ -127,6 +127,58 @@ describe('les deux versions du même chapitre : un seul chapitre, un choix', () 
   });
   it('dossier sans année lisible : la première page dit 2024-2025, la fiche n\'est pas mélangée', () => {
     expect(construireChapitres([p3, { ...a3, annee: null }])[0]!.choix!.versions).toHaveLength(2);
+  });
+});
+
+// Relecture du 24/12/2026 : le numéro d'un cours dépendait des fiches présentes à cet instant. Il est maintenant fixé par ses cartes.
+describe('un cours qui a des cartes garde son numéro, quoi qu\'il arrive aux fiches', () => {
+  const lois = (o = {}) => suivi('p3', 'precedente', 3, 'Lois fictives', o), tableaux = suivi('c3', 'courante', 3, 'Tableaux fictifs'), a3 = suivi('a3', 'ancienne', 3, 'Loi fictive');
+  const occ = (numero: number, ...fichiers: string[]): Occupation => ({ m: 'biostat', numero, fichiers });
+  const numeros = (l: FichierSuivi[], o: Occupation[], x: ChoixVersion[] = []) => construireChapitres(l, x, o).map((c) => [c.numero, c.titre]);
+  it('cartes faites sur 2026-2027 seule, puis la fiche 2025-2026 d\'un autre titre arrive : elles restent sous le bon titre', () => {
+    expect(numeros([tableaux], [occ(3, 'c3')])).toEqual([[3, 'Tableaux fictifs']]);
+    expect(numeros([tableaux, lois()], [occ(3, 'c3')])).toEqual([[3, 'Tableaux fictifs'], [202503, 'Lois fictives']]);
+    expect(construireChapitres([tableaux, lois()], [], [occ(3, 'c3')]).map((c) => c.version)).toEqual(['2026-2027', '2025-2026']);
+    // Même titre : un seul cours, comme avant.
+    expect(numeros([suivi('c3', 'courante', 3, 'Loi fictive'), lois()], [occ(3, 'c3')])).toEqual([[3, 'Loi fictive']]);
+  });
+  it('titre corrigé, ou fiche de l\'autre année retirée : un chapitre à part qui a des cartes ne disparaît pas', () => {
+    const o = [occ(3, 'p3'), occ(202603, 'c3')];
+    expect(numeros([lois(), tableaux], o)).toEqual([[3, 'Lois fictives'], [202603, 'Tableaux fictifs']]);
+    expect(numeros([lois(), suivi('c3', 'courante', 3, 'Lois fictives')], o)).toEqual([[3, 'Lois fictives'], [202603, 'Lois fictives']]);
+    expect(numeros([tableaux], o)).toEqual([[202603, 'Tableaux fictifs']]);
+    expect(numeros([tableaux, { ...lois(), statut: 'a-confirmer' }], [occ(3, 'p3')])).toEqual([[202603, 'Tableaux fictifs']]); // le numéro 3 est pris
+  });
+  it('cartes venues des deux éditions du même cours : un titre corrigé ne les sépare pas', () => {
+    expect(numeros([lois(), tableaux], [occ(3, 'p3', 'c3')])).toHaveLength(1);
+    expect(numeros([lois(), tableaux], [occ(3, 'p3')], [choix('2026-2027', 3, [3])])).toHaveLength(1);
+  });
+  it('mes cartes de 2025-2026 gardent leur numéro simple dans tous les cas', () => {
+    for (const autres of [[], [tableaux], [a3], [tableaux, a3], [suivi('q3', 'precedente', 3, 'Autre titre')], [suivi('c3', 'courante', 3, 'Loi fictive')]]) {
+      for (const titre of ['Lois fictives', 'Titre corrigé']) expect(construireChapitres([suivi('p3', 'precedente', 3, titre), ...autres], [], [occ(3, 'p3')]).some((c) => c.numero === 3 && c.parties.length > 0), titre).toBe(true);
+    }
+  });
+  it('deux chapitres réunis par un titre corrigé, version déjà choisie : les cartes de l\'autre dorment', () => {
+    const l = [choix('2024-2025', 202403, [202403])]; // choisie en générant, quand elle était seule
+    const dort = (f: FichierSuivi[], n: number) => endormi(construireChapitres(f, l, [occ(3, 'p3'), occ(202403, 'a3')]), l, 'biostat', n);
+    const avant = [suivi('p3', 'precedente', 3, 'Autre titre'), a3];
+    expect([dort(avant, 3), dort(avant, 202403)]).toEqual([false, false]);
+    expect([dort([lois(), a3], 3), dort([lois(), a3], 202403)]).toEqual([true, false]);
+    expect(endormi(construireChapitres([lois(), a3], []), [], 'biostat', 202403)).toBe(false); // rien choisi : rien ne dort
+    expect(endormi(construireChapitres([lois(), a3], l), l, 'bca', 3)).toBe(false);
+  });
+  it('version à choisir : les deux numéros du cours, jusqu\'à mon choix', () => {
+    const x = (l: ChoixVersion[]) => { const c = construireChapitres([lois(), a3, tableaux], l); return [3, 202403, 202603, 5].map((n) => aChoisir(c, 'biostat', n)); };
+    expect(x([])).toEqual([true, true, false, false]);
+    expect(x([choix('2025-2026', 3, [3, 202403])])).toEqual([false, false, false, false]);
+  });
+  it('mon choix retient tous les numéros du cours, et mes refus de 2026-2027', () => {
+    const c3 = suivi('c3', 'courante', 3, 'Lois fictives');
+    const c = construireChapitres([lois(), a3, c3])[0]!;
+    expect(choixPour([], c, '2025-2026')).toEqual(choix('2025-2026', 3, [3, 202403], ['c3']));
+    expect(choixPour([], c, '2026-2027')).toEqual(choix('2026-2027', 3, [3, 202403]));
+    expect(choixPour([choix('2025-2026', 3, [3, 202405])], c, '2024-2025')).toEqual(choix('2024-2025', 202403, [3, 202403, 202405], ['c3']));
+    expect(choixPour([], c, '2023-2024')).toBeNull();
   });
 });
 

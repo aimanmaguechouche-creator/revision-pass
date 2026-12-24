@@ -1,7 +1,7 @@
 // Onglet Cours (étape 5, sections 7.1 à 7.4) : liste des matières, page d'une matière (chapitres, vidéos à classer, fonds de schéma
 // en anatomie), page d'un chapitre (sommaire des parties, vidéos rattachées, raccourcis, fichiers d'origine) et lecteur PDF.
 // Tout texte venu du Drive, d'un PDF ou de moi s'affiche avec textContent, jamais comme du HTML (section 2.4).
-import { NOUVELLE_PAS_LUE, nouvellePasLue, sommaire, toutesLesFiches, trouverChapitre, type Chapitre, type FichierSuivi } from '../domain/chapitres';
+import { NOUVELLE_PAS_LUE, nouvellePasLue, sommaire, trouverChapitre, type Chapitre, type FichierSuivi } from '../domain/chapitres';
 import {
   aDesFonds, chapitresDe, dateCourte, fichiersDuChapitre, fondsDeMatiere, fondsDuChapitre, lienDrive, libelleEdition, nombreDeFonds, nomLisible, nomTelechargement,
   ouvrirChapitre, pageDePartie, premierePage, sectionsDeMatiere, videosDeMatiere,
@@ -9,7 +9,7 @@ import {
 import { MATIERES, matiere, type IdMatiere } from '../domain/matieres';
 import { ancreCours, ancreFiltre, type IdOnglet, type RouteCours } from '../domain/routes';
 import { lireNumero, nomChapitre } from '../domain/versions';
-import { chapitres as chapitresMontres, etatCours, modifierFichier, surChangementCours } from '../services/cours';
+import { chapitres as chapitresMontres, etatCours, lesDeuxVersions, modifierFichier, surChangementCours } from '../services/cours';
 import { consigner } from '../services/journal';
 import { apercuDuFond, lecture } from '../services/lectureCours';
 import { ErreurLecture } from '../services/lecturePdf';
@@ -278,7 +278,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
       return;
     }
     // Plusieurs versions du cours : le titre et l'année sont ceux de la fiche ouverte, même si elle n'est pas (ou plus) celle que j'ai choisie.
-    const sienne = c?.choix ? toutesLesFiches(fichiers, etatCours().choixVersions).find((x) => x.matiere === c.matiere && fichiersDuChapitre(x, fichiers).some((y) => y.id === f.id)) ?? c : c;
+    const sienne = c?.choix ? lesDeuxVersions().find((x) => x.matiere === c.matiere && fichiersDuChapitre(x, fichiers).some((y) => y.id === f.id)) ?? c : c;
     const titre = !sienne ? nomLisible(f) : c!.choix ? `${titreChapitre(sienne)} (${sienne.version})` : nomChapitre(sienne.numero, sienne.titre);
     // Le début de la barre (retour, titre, accès à la page du chapitre) est recréé à chaque fois : un nœud n'a qu'un parent.
     const debut = (): Node[] => ([

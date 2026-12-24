@@ -1,12 +1,12 @@
 // Rubrique « Mes cours et le Drive » (suite de l'étape 2) : bouton « Actualiser », dossiers de matières, import de l'année
 // précédente, fiches rangées, fichiers en attente (à confirmer, signalés, Gemini), fichiers disparus, place de l'archive.
 // Tout texte venu du Drive ou de Gemini s'affiche comme du texte (textContent), jamais comme du HTML.
-import { toutesLesFiches, nombreDeFichiers, nouvellePasLue, sommaire, type FichierSuivi } from '../domain/chapitres';
+import { nombreDeFichiers, nouvellePasLue, sommaire, type FichierSuivi } from '../domain/chapitres';
 import { dossiersDe, matiere, MATIERES, situer, type IdMatiere } from '../domain/matieres';
 import { etatAncienne, importDe, matiereDuDossier } from '../domain/rangement';
 import { lireNumero } from '../domain/versions';
 import { lireListe, surChangementFichiers } from '../services/fichiers';
-import { accepterDisparus, etatCours, modifierFichier, modifierReglagesMatieres, placeArchive, surChangementCours, verifierMaintenant } from '../services/cours';
+import { accepterDisparus, etatCours, lesDeuxVersions, modifierFichier, modifierReglagesMatieres, placeArchive, surChangementCours, verifierMaintenant } from '../services/cours';
 import { getReglagesGoogle, jetonActuel } from '../services/google';
 import { consigner } from '../services/journal';
 import { h, vider } from './dom';
@@ -109,7 +109,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
       })))));
 
     // 4. Fiches rangées : un chapitre = un document, avec ses parties
-    const chapitres = toutesLesFiches(c.fichiersSuivis, c.choixVersions); // les deux versions d'un même cours
+    const chapitres = lesDeuxVersions(); // les deux versions d'un même cours
     const parId = new Map(c.fichiersSuivis.map((f) => [f.id, f]));
     // Les fiches qui ont un « À vérifier » d'abord ; les autres dans une partie repliée.
     const ligneChapitre = (ch: (typeof chapitres)[number]): HTMLElement => {

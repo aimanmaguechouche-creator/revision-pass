@@ -129,9 +129,11 @@ test('choisir la version : fiche, parties et cartes suivent ; l\'autre dort sans
 
 test('titres différents : deux chapitres séparés avec leur année ; fiche 2026-2027 : proposée, jamais imposée', async ({ page }, info) => {
   const choix = { id: 'versions-cours', valeur: [{ m: 'biostat', version: '2025-2026', numero: 3, membres: [3, 202403], refus: [] }] };
-  await preparer(page, { 'fichiers-drive': [...FICHES, fiche('c3', 'courante', '2026-2027', 'Lois fictives', 7), fiche('p5', 'precedente', '2025-2026', 'Tests fictifs', 6, 5), fiche('a5', 'ancienne', '2024-2025', 'Tableaux fictifs', 6, 5)], reglages: [choix] });
+  await preparer(page, { 'fichiers-drive': [...FICHES, fiche('c3', 'courante', '2026-2027', 'Lois fictives', 7), fiche('p5', 'precedente', '2025-2026', 'Tests fictifs', 6, 5), fiche('a5', 'ancienne', '2024-2025', 'Tableaux fictifs', 6, 5),
+    fiche('p6', 'precedente', '2025-2026', 'Mesures fictives', 6, 6), fiche('c6', 'courante', '2026-2027', 'Graphes fictifs', 6, 6)], reglages: [choix] });
   await aller(page, '#/cours/biostat');
-  await expect(page.locator('[data-chapitres] li .chapitre-titre')).toHaveText(['3. Lois fictives', '5. Tests fictifs', '5. Tableaux fictifs']);
+  await expect(page.locator('[data-chapitres] li .chapitre-titre')).toHaveText(['3. Lois fictives', '5. Tests fictifs', '5. Tableaux fictifs', '6. Mesures fictives', '6. Graphes fictifs']);
+  await expect(page.locator('[data-chapitre-cours="202606"]')).toContainText('édition 2026-2027');
   await expect(page.locator('[data-chapitre-cours="202405"]')).toContainText('édition 2024-2025');
   await expect(page.locator('[data-chapitre-cours="5"]')).toContainText('édition 2025-2026');
   await expect(page.locator('[data-version-proposee-liste]')).toHaveCount(1);
@@ -147,6 +149,20 @@ test('titres différents : deux chapitres séparés avec leur année ; fiche 202
   await expect(page.locator('[data-version-proposee]')).toHaveCount(0);
   await version(page, '2026-2027').click(); // je peux toujours changer d'avis
   await expect(page.locator('[data-fichiers-origine]')).toContainText('Fiche fictive c3.pdf');
+});
+
+test('génération commencée avant l\'arrivée de l\'autre version : en pause, la question d\'abord ; mon choix suffit', async ({ page }) => {
+  const lot = { partie: 1, etape: null, edition: '2025-2026', fichier: 'p3', md5: 'mp3', pages: [2, 3] };
+  const travail = { lots: [lot], total: 1, etape: 'cartes', essais: 0, appels: { 1: 0, 2: 0, 3: 0 }, cartes: 0, pages: 0, parties: [], debut: 1, erreur: { code: 'attente', message: 'Quota du jour atteint.', reprise: Date.parse('2027-01-20T08:00:00Z') } };
+  await preparer(page, { 'fichiers-drive': FICHES, generations: [{ id: 'biostat:3', matiere: 'biostat', chapitre: 3, faites: [], lectures: {}, bilans: [], manquantes: [], travail }] });
+  await aller(page, '#/cours/biostat/3');
+  await expect(page.locator('[data-pause-version]')).toContainText('la génération est en pause');
+  await expect(page.locator('[data-choisir-version-non]')).toHaveCount(0);
+  await page.locator('[data-generer-version="2025-2026"]').click();
+  await expect(page.locator('[data-version-cours]')).toHaveAttribute('data-version-choisie', '2025-2026');
+  await expect(page.locator('[data-pause-version]')).toHaveCount(0);
+  await expect(page.locator('main')).toContainText('Quota Gemini du jour atteint, reprise');
+  expect((await lireBase(page, 'generations'))[0]!.travail).toEqual(travail); // rien de perdu
 });
 
 test('de bout en bout : dossier 2024-2025 ajouté par son lien, « Générer » demande la version avant tout appel à Gemini', async ({ page }, info) => {
