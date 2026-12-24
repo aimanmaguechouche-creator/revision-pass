@@ -237,7 +237,7 @@ function simulerJ(jour: number): HTMLElement[] {
   // Couleur de chaque cours ce jour-là, si je ne travaille pas d'ici là. Aucun bouton : rien ne se commence ici.
   const couleurs = cours.length ? [h('p', {}, h('strong', {}, 'Couleur des cours')), h('ul', { class: 'liste-simple', 'data-simulation-couleurs': '' }, ...cours.map((c) => {
     const { fraicheur: f, etat: { score } } = tableau.vue(c, jour);
-    return h('li', {}, h('span', { class: `fraicheur ${f?.couleur ?? 'jamais'}`, 'data-couleur': f?.couleur ?? '' }, texteFraicheur(f)), ` ${tableau.chapitreDe(c)?.titre ?? c.titre}${score === null ? '' : `, score ${score}`}`);
+    return h('li', {}, h('span', { class: `fraicheur ${f?.couleur ?? 'jamais'}`, 'data-couleur': f?.couleur ?? '' }, texteFraicheur(f)), ` ${tableau.chapitreDe(c)?.titre ?? c.titre}, ${textePages(tableau.pages(c).pages) || 'fiche en attente'}${score === null ? '' : `, score ${score}`}`);
   }))] : [];
   return [...(l.length ? l : [h('p', { 'data-simulation-j': '0' }, 'Aucun J ce jour-là.')]), ...couleurs];
 }

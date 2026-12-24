@@ -59,8 +59,9 @@ describe('les cartes d\'un J ou d\'un renfort', () => {
   const ids = (renfort: boolean, ct: 'court' | 'normal' | 'complet', s = suivis, l = cartes): string[] => cartesDuJ(l, s, renfort, ct).map((c) => c.id);
   it('un J a toujours toutes ses cartes ; renforts de 10, 20 et 30 min', () => {
     for (const ct of ['court', 'normal', 'complet'] as const) expect(ids(false, ct)).toHaveLength(7);
-    expect(ids(true, 'court')).toEqual(['faible1', 'faible2', 'etoile3', 'etoile1']);
-    expect(ids(true, 'normal')).toEqual(['faible1', 'faible2', 'essentielle', 'etoile1', 'etoile3']);
+    expect(ids(true, 'court')).toEqual(['faible1', 'faible2', 'neuve', 'essentielle', 'etoile3', 'etoile1']); // jamais vues (« neuve », « essentielle ») : juste après celles de niveau 1 et 2
+    expect(ids(true, 'normal')).toEqual(['faible1', 'faible2', 'neuve', 'essentielle', 'etoile1', 'etoile3']);
+    expect(ids(true, 'normal', new Map([...suivis, ['neuve', []], ['essentielle', h(3)]]))).toEqual(['faible1', 'faible2', 'neuve', 'essentielle', 'etoile1', 'etoile3']); // historique vide : jamais vue
     expect(ids(true, 'complet')).toHaveLength(7);
     expect(ids(true, 'court', new Map([['sue', h(4)]]), [cartes[3]!])).toEqual(['sue']); // rien de faible, aucune étoile : toutes
     expect(ids(true, 'court', new Map(), [])).toEqual([]);
@@ -118,6 +119,9 @@ describe('couleurs', () => {
     expect(fraicheur(j, vues(10, 30, '15/1'), J('12/1'), V)!.n).toBe(8); // jamais dans le futur
     const noel = fraicheur([{ ...j[0]!, d: J('16/12') }], [], J('5/1'), V);
     expect([noel!.n, texteFraicheur(noel)]).toEqual([2, 'il y a 2 jours, hors vacances']);
+    const noel0 = (fait: string, auj: string) => { const f = fraicheur([{ ...j[0]!, d: J(fait) }], [], J(auj), V)!; return [f.n, f.couleur, texteFraicheur(f)]; };
+    for (const [fait, auj] of [['16/12', '20/12'], ['16/12', '3/1'], ['20/12', '28/12']] as const) expect(noel0(fait, auj)).toEqual([0, 'vert-fonce', 'travaillé juste avant ou pendant les vacances']);
+    expect(noel0('20/12', '20/12')).toEqual([0, 'vert-fonce', 'travaillé aujourd\'hui']);
     expect([texteFraicheur(fraicheur(j, [], J('4/1'), V)), texteFraicheur(fraicheur(j, [], J('5/1'), V)), texteFraicheur(null)]).toEqual(['travaillé aujourd\'hui', 'il y a 1 jour', 'pas encore travaillé']);
   });
 });

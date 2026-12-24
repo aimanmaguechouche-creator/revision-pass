@@ -78,8 +78,8 @@ Deux points sont marqués **[proposé]** : ils corrigent une règle que la simul
 - **Date** : premier samedi ou dimanche, 2 jours plus tard au minimum, et avant le J suivant de la ligne. Sinon, 2 jours plus tard si c'est encore avant le J suivant. Sinon, pas de renfort : le J suivant est trop proche. Jamais pendant les vacances ni à partir du 19 avril.
 - **Taille** : selon le score obtenu juste après la séance. Aucun score : 20 min.
 - **Contenu sans QCM** :
-  - 10 min : cartes de niveau 1 et 2, puis cartes à étoiles, les plus étoilées d'abord ;
-  - 20 min : cartes de l'essentiel, plus toutes celles de niveau 1 et 2 ;
+  - 10 min : cartes de niveau 1 et 2, puis cartes jamais vues, puis cartes à étoiles, les plus étoilées d'abord ;
+  - 20 min : cartes de niveau 1 et 2, puis cartes jamais vues, puis cartes de l'essentiel ;
   - 30 min : « Relire la fiche » sur les pages des cartes ratées, puis toutes les cartes.
 - Les renforts de 10 et 20 min s'arrêtent au chronomètre, comme le J éclair, et comptent comme faits.
 - **Pas fait** : il reste proposé jusqu'au J suivant de la ligne, puis disparaît dedans. Un renfort n'en crée jamais un autre.

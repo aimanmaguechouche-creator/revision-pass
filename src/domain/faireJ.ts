@@ -15,13 +15,15 @@ export const idDe = (ligne: string, r: Rang, renfort: boolean): string => (renfo
 
 // ---- ce qu'il y a à faire --------------------------------------------------------------------------------------------------------------
 // `cartes` : celles de la ligne, déjà dans l'ordre d'une séance. Un J et le renfort long les voient toutes, quel que soit le contenu : seules les
-// questions changent (point 3.9). Renforts au chronomètre : le plus utile d'abord. Rien à y mettre (tout est su, aucune étoile) : toutes les cartes.
+// questions changent (point 3.9). Renforts au chronomètre : le plus utile d'abord
+// (niveaux 1 et 2, puis jamais vues, puis le reste). Rien à y mettre (tout est su, aucune étoile) : toutes les cartes.
 export function cartesDuJ(cartes: Carte[], suivis: Pick<ReadonlyMap<string, Entree[]>, 'get'>, renfort: boolean, contenu: Contenu): Carte[] {
   if (!renfort || contenu === 'complet') return cartes;
-  const faible = (c: Carte): boolean => (niveauDe(suivis.get(c.id)) ?? 4) <= 2;
-  const reste = cartes.filter((c) => !faible(c));
+  const niveau = (c: Carte): number | null => niveauDe(suivis.get(c.id)) ?? null;
+  const faibles = cartes.filter((c) => (niveau(c) ?? 4) <= 2), jamaisVues = cartes.filter((c) => niveau(c) === null);
+  const reste = cartes.filter((c) => (niveau(c) ?? 0) > 2);
   const suite = contenu === 'court' ? reste.filter((c) => c.etoiles > 0).sort((a, b) => b.etoiles - a.etoiles) : reste.filter((c) => c.etoiles > 0 || c.detail === 1);
-  const l = [...cartes.filter(faible), ...suite];
+  const l = [...faibles, ...jamaisVues, ...suite];
   return l.length ? l : cartes;
 }
 // Relecture prévue : J0, J complet, renfort long. Sans aucune carte, c'est tout ce qu'il y a à faire.
@@ -66,4 +68,4 @@ export function fraicheur(jours: JourJ[], histoires: Entree[][], auj: number, v:
   const n = joursSansVacances(jour, auj, v);
   return { jour, n, couleur: couleurDe(n), vacances: n < auj - jour };
 }
-export const texteFraicheur = (f: Fraicheur | null): string => (!f ? 'pas encore travaillé' : f.n === 0 && !f.vacances ? 'travaillé aujourd\'hui' : `il y a ${f.n} jour${f.n > 1 ? 's' : ''}${f.vacances ? ', hors vacances' : ''}`);
+export const texteFraicheur = (f: Fraicheur | null): string => (!f ? 'pas encore travaillé' : f.n === 0 ? (f.vacances ? 'travaillé juste avant ou pendant les vacances' : 'travaillé aujourd\'hui') : `il y a ${f.n} jour${f.n > 1 ? 's' : ''}${f.vacances ? ', hors vacances' : ''}`);

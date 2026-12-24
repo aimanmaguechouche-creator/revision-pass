@@ -316,8 +316,8 @@ test('J complet : relecture chronométrée même app quittée, retour depuis la 
 
 test('saisie du soir en un bloc ; temps réel après 3 J ; couleurs simulées ; J d\'un autre jour ou cours supprimé : rien ne se commence', async ({ page }, info) => {
   const mesures = [1, 2, 3].flatMap((n) => [ligneDe(`m${n}`, 2, { c: null, titre: `Cours ${n}`, pages: [] })]);
-  await preparer(page, LUNDI, { lignes: [...mesures, ligneDe('a', 1, { c: null, titre: 'Cours a', pages: [] }), ligneDe('b', 1, { c: null, titre: 'Cours b', pages: [] })],
-    jours: [...[14, 18, 12].flatMap((min, i) => [jourDuJ(`m${i + 1}`, 0, 2, { f: null }), jourDuJ(`m${i + 1}`, 1, 1, { f: null, ms: min * 60_000, t: 1, q: false })]), jourDuJ('a', 0, 1, { f: null }), jourDuJ('b', 0, 1, { f: null })] });
+  await preparer(page, LUNDI, { 'fichiers-drive': FICHES, lignes: [...mesures, ligneDe('x1', 0), ligneDe('x2', 0, { pages: [{ fichier: 'p1', md5: 'mp1', ed: '2025-2026', de: 5, a: 7 }], cree: 2 }), ligneDe('a', 1, { c: null, titre: 'Cours a', pages: [] }), ligneDe('b', 1, { c: null, titre: 'Cours b', pages: [] })],
+    jours: [...[14, 18, 12].flatMap((min, i) => [jourDuJ(`m${i + 1}`, 0, 2, { f: null }), jourDuJ(`m${i + 1}`, 1, 1, { f: null, ms: min * 60_000, t: 1, q: false })]), jourDuJ('a', 0, 1, { f: null }), jourDuJ('b', 0, 1, { f: null }), jourDuJ('x1', 0, 0), jourDuJ('x2', 0, 0)] });
   await expect(page.locator('[data-entree="a:1"] [data-duree="14"]')).toHaveText('environ 14 min (ton temps réel)');
   await page.locator('[data-ouvrir-saisie]').click();
   await page.locator('[data-saisie="a:1"] [data-valeur="67"]').click();
@@ -329,6 +329,12 @@ test('saisie du soir en un bloc ; temps réel après 3 J ; couleurs simulées ; 
   expect((await jours(page)).filter((x) => x === '1 fait')).toHaveLength(5);
   await page.screenshot({ path: info.outputPath('tableau.png'), fullPage: true });
   await aller(page, '#/reglages/diagnostic');
+  await page.getByLabel('Date à simuler').fill('2027-01-13');
+  const deux = page.locator('[data-simulation-couleurs] li', { hasText: 'Lois fictives' }); // même chapitre, même nom : les pages les distinguent
+  await expect(deux).toHaveCount(2);
+  await expect(deux.nth(0)).toContainText('Lois fictives, p. 2 à 4');
+  await expect(deux.nth(1)).toContainText('Lois fictives, p. 5 à 7');
+  await expect(page.locator('[data-simulation-couleurs] li', { hasText: 'Cours a' })).toContainText('Cours a, fiche en attente');
   for (const [date, couleur] of [['2027-01-13', 'vert-fonce'], ['2027-01-14', 'vert'], ['2027-01-17', 'vert-clair'], ['2027-01-22', 'orange'], ['2027-02-01', 'rouge']] as const) {
     await page.getByLabel('Date à simuler').fill(date);
     await expect(page.locator('[data-simulation-couleurs] li', { hasText: 'Cours a' }).locator('[data-couleur]')).toHaveAttribute('data-couleur', couleur);
