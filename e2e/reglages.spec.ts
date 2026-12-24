@@ -171,6 +171,11 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await page.getByLabel('Début d\'une nouvelle pause').fill('2027-03-01');
   await page.getByLabel('Fin d\'une nouvelle pause').fill('2027-03-07');
   await changer(() => page.getByRole('button', { name: 'Ajouter une pause' }).click());
+  const reglesJ = [['Durée du J7', '50'], ['Durée du J0 d\'anatomie', '100'], ['Seuil du J complet', '55'], ['Seuil du J court', '85'], ['Seuil du renfort long', '50'], ['Seuil du renfort court', '90'], ['Durée : Renfort court', '12']] as const;
+  for (const [nom, v] of reglesJ) await changer(() => page.getByLabel(nom, { exact: true }).fill(v));
+  await page.getByLabel('Seuil du J complet', { exact: true }).fill('90'); // au-dessus de l'autre seuil : refusé
+  await page.getByLabel('Seuil du J complet', { exact: true }).blur();
+  await expect(page.getByLabel('Seuil du J complet', { exact: true })).toHaveValue('55');
   await aller(page, '#/reglages/fonctions/flashcards');
   await changer(() => page.locator('[data-relecture]').click());
   await changer(() => page.locator('[data-j-eclair]').click());
@@ -205,6 +210,9 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await expect(p.locator('[data-horaires="2027-03-01"]')).toBeVisible();
   await expect(p.getByLabel('Rattrapage par jour, en minutes')).toHaveValue('150');
   await expect(p.locator('[data-pause="2027-03-01/2027-03-07"]')).toBeVisible();
+  for (const [nom, v] of reglesJ) await expect(p.getByLabel(nom, { exact: true })).toHaveValue(v);
+  await p.locator('[data-j-depart]').click();
+  for (const [nom, v] of [['Durée du J7', '60'], ['Durée du J0 d\'anatomie', '120'], ['Seuil du J court', '80'], ['Durée : Renfort court', '10']] as const) await expect(p.getByLabel(nom, { exact: true })).toHaveValue(v);
   // « Valeurs par défaut » : les vacances de Noël reviennent.
   await p.getByRole('button', { name: 'Valeurs par défaut' }).click();
   await p.getByRole('button', { name: 'Confirmer', exact: true }).click();

@@ -5,13 +5,18 @@ import { ficheDe, nomDuChapitre, trouverChapitre } from '../domain/chapitres';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { COURTS_MAITRISE, joursAvantRetour, MAITRISES, NOMS_MAITRISE, texteRetour, type Maitrise } from '../domain/revision';
 import { ancreCours, ancreSeance, type RouteSeance } from '../domain/routes';
-import { ECLAIR_MS, nbTours, type Cible, type Place, type Seance } from '../domain/seance';
+import { aRelire, chronoMs, ECLAIR_MS, entamee, nbTours, toutVu, type Cible, type Place, type Seance } from '../domain/seance';
+import { corrigerMinutes, lireIdJ, texteFraicheur } from '../domain/faireJ';
+import { dernierFait, idJ, idRenfort, RESSENTIS, type JourJ, type Ligne } from '../domain/methodeJ';
+import { textePages } from '../domain/pagesLigne';
+import { nomEntree, texteDuree } from '../domain/tableau';
+import { dateLisible, niveauDe } from '../domain/revision';
 import { ErreurBase } from '../services/base';
 import { brouillons } from '../services/brouillons';
 import { dort, etatCours, lesDeuxVersions, surChangementCours } from '../services/cours';
 import { base, sauvegarde } from '../services/donnees';
 import { type EnCours } from '../services/revision';
-import { etatFlashcards, generationDe, restaurerCarte, revision, supprimerCarte, surChangementFlashcards, validerCarte } from '../services/flashcards';
+import { etatFlashcards, generationDe, restaurerCarte, revision, supprimerCarte, surChangementFlashcards, tableau, validerCarte } from '../services/flashcards';
 import { consigner } from '../services/journal';
 import { bloquerMiseAJour } from '../services/miseAJour';
 import { bouton } from './bouton';
@@ -29,6 +34,7 @@ const DOUBLE_APPUI_MS = 350; // juste après un changement à l'écran, un secon
 export function cibleDe(r: RouteSeance): Cible | null {
   if (r.g === 'chapitre') return { g: 'chapitre', m: r.m, c: r.c, p: r.p };
   if (r.g === 'matiere') return { g: 'matiere', m: r.m, c: null, p: null };
+  if (r.g === 'j') { const l = tableau.ligne(lireIdJ(r.j)?.ligne ?? ''); return l ? { g: 'j', m: l.m, c: l.c, p: null, l: l.id, j: r.j } : null; }
   const e = revision.eclair();
   return 'm' in e ? { g: 'eclair', m: e.m, c: null, p: null } : null;
 }
@@ -39,7 +45,7 @@ export async function lancerSeance(r: RouteSeance): Promise<void> {
   try {
     const cible = cibleDe(r);
     if (base.lectureSeule) throw new Error(base.lectureSeule);
-    if (!cible || (!revision.enCours(cible) && !(await revision.commencer(cible)))) throw new Error('Rien à réviser ici pour l\'instant.');
+    if (!cible || (!revision.enCours(cible) && !(await revision.commencer(cible)))) throw new Error(r.g === 'j' ? 'Ce J n\'est plus à faire aujourd\'hui.' : 'Rien à réviser ici pour l\'instant.');
     location.hash = ancreSeance(r);
   } finally {
     lancement = false;
@@ -88,7 +94,9 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   document.addEventListener('visibilitychange', surVisibilite);
 
   const cible = (): Cible | null => cibleDe(route);
+  let aConfirmer = false; // « Compter ce J comme fait ? »
   const trouver = (): Seance | null => {
+    if (route.g === 'j') { const x = revision.seanceJ(route.j); return x?.j === 'a-faire' ? x.seance : null; } // finie : c'est le J fait qui est montré
     if (vue) { const s = revision.seance(vue); if (s) return s; vue = null; }
     const c = cible();
     const x = c && revision.enCours(c);
@@ -130,18 +138,27 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   const dormante = (): boolean => route.g === 'chapitre' && dort(route.m, route.c);
   // Quitter ou terminer ramène là d'où la séance a été lancée : la page du chapitre ou l'onglet Flashcards.
   const versChapitre = route.g === 'chapitre' && !route.onglet ? `#/cours/${route.m}/${route.c}` : null;
-  const lienRetour = (): HTMLElement => h('a', { class: 'retour', href: versChapitre ?? '#/flashcards', 'data-quitter': '' }, icone('ChevronLeft', 18), versChapitre ? 'Page du chapitre' : 'Flashcards');
-  const lienFin = (classe: string): HTMLElement => h('a', { class: classe, href: versChapitre ?? '#/flashcards', 'data-fini': '' }, versChapitre ? 'Page du chapitre' : 'Retour aux flashcards');
-  const sousTitre = (s: Cible): string => `Flashcards · ${matiere(s.m)!.court}${s.g === 'matiere' ? ' · cartes à revoir aujourd\'hui' : s.g === 'eclair' ? ' · 20 minutes au plus' : ''}`;
-  const titre = (s: Cible): string => (s.g === 'eclair' ? 'J éclair' : s.g === 'matiere' ? 'Paquet par matière' : `${numeroFiche(s.m, s.c!)}. ${titreChapitre(s.m, s.c!)}${s.p !== null ? `, partie ${s.p}` : ''}`);
+  const quitter = route.g === 'j' ? '#/planning' : versChapitre ?? '#/flashcards';
+  const lienRetour = (): HTMLElement => h('a', { class: 'retour', href: quitter, 'data-quitter': '' }, icone('ChevronLeft', 18), route.g === 'j' ? 'Planning' : versChapitre ? 'Page du chapitre' : 'Flashcards');
+  const lienFin = (classe: string): HTMLElement => h('a', { class: classe, href: quitter, 'data-fini': '' }, route.g === 'j' ? 'Retour au Planning' : versChapitre ? 'Page du chapitre' : 'Retour aux flashcards');
+  const nomJ = (j: string): string => { const x = lireIdJ(j); return x ? nomEntree({ renfort: x.renfort, r: x.r, regroupes: [] }) : 'J'; };
+  const ceJ = (): string => (route.g === 'j' && lireIdJ(route.j)?.renfort ? 'ce renfort' : 'ce J');
+  const titreLigne = (l: Ligne | undefined): string => (l ? tableau.chapitreDe(l)?.titre ?? l.titre : 'Cours supprimé');
+  const sousTitre = (s: Cible): string => (s.g === 'j' ? `${nomJ(s.j!)} · ${matiere(s.m)!.court}` : '') || `Flashcards · ${matiere(s.m)!.court}${s.g === 'matiere' ? ' · cartes à revoir aujourd\'hui' : s.g === 'eclair' ? ' · 20 minutes au plus' : ''}`;
+  const titre = (s: Cible): string => (s.g === 'j' ? titreLigne(tableau.ligne(s.l!)) : s.g === 'eclair' ? 'J éclair' : s.g === 'matiere' ? 'Paquet par matière' : `${numeroFiche(s.m, s.c!)}. ${titreChapitre(s.m, s.c!)}${s.p !== null ? `, partie ${s.p}` : ''}`);
   const entete = (s: Cible | null, ...droite: (Node | null)[]): HTMLElement => h('header', { class: 'entete entete-seance' },
-    h('div', { class: 'entete-titre' }, lienRetour(), s ? h('p', { class: 'detail' }, sousTitre(s)) : null, h('h1', {}, s ? titre(s) : 'J éclair')),
+    h('div', { class: 'entete-titre' }, lienRetour(), s ? h('p', { class: 'detail' }, sousTitre(s)) : null, h('h1', {}, s ? titre(s) : route.g === 'j' ? nomJ(route.j) : 'J éclair')),
     h('div', { class: 'seance-droite' }, ...droite));
-  const annulation = (s: Seance): HTMLElement | null => (revision.annulable()?.seance === s.id
+  const annulation = (s: { id: string }): HTMLElement | null => (revision.annulable()?.seance === s.id
     ? bouton('Annuler la dernière réponse', () => { const id = revision.annulable()?.carte ?? null; if (!trop()) void agir((ms) => revision.annuler(ms), () => { retournee = montree = id; message = null; }); }, 'petit', { 'data-annuler-reponse': '' }) : null);
 
-  const boutonTerminer = (s: Seance): HTMLElement => bouton('Terminer', () => { if (!trop()) void agir(async (ms) => { vue = s.id; await revision.terminer(s.id, ms); }, () => { message = null; }); }, 'petit', { 'data-terminer': '', disabled: base.lectureSeule !== null });
-  const minutes = (s: Seance): string => (s.g === 'eclair' ? `encore ${Math.max(1, Math.ceil((ECLAIR_MS - s.ms) / 60_000))} min` : '');
+  // Un J : « Terminer » quand toutes ses cartes ont été vues ; avant, je peux seulement partir, et il reste commencé.
+  const boutonTerminer = (s: Seance): HTMLElement => (s.g === 'j' ? terminerJ(s) : terminerLibre(s));
+  const terminerJ = (s: Seance): HTMLElement => (toutVu(s, revision.voir(s.id)?.reste ?? [])
+    ? bouton('Terminer', () => { if (trop()) return; aConfirmer = true; changeeA = performance.now(); avant = ''; maj(); }, 'petit', { 'data-terminer': '', disabled: base.lectureSeule !== null })
+    : h('a', { class: 'bouton petit', href: '#/planning', 'data-plus-tard-j': '' }, 'Continuer plus tard'));
+  const terminerLibre = (s: Seance): HTMLElement => bouton('Terminer', () => { if (!trop()) void agir(async (ms) => { vue = s.id; await revision.terminer(s.id, ms); }, () => { message = null; }); }, 'petit', { 'data-terminer': '', disabled: base.lectureSeule !== null });
+  const minutes = (s: Seance): string => { const c = chronoMs(s); return c === null ? '' : `encore ${Math.max(1, Math.ceil((c - s.ms) / 60_000))} min`; };
   const ligneInfos = (...l: string[]): HTMLElement => h('p', { class: 'detail seance-infos', 'data-seance-infos': '' }, l.filter(Boolean).join(' · '));
 
   function face(c: Carte, dos: boolean): HTMLElement {
@@ -255,6 +272,87 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
       h('div', { class: 'actions' }, lienFin('bouton accent'),
         nouvelle && s.g !== 'eclair' ? bouton(`Nouvelle séance (${pluriel(nouvelle, 'carte')})`, () => agir(() => { vue = null; return lancerSeance(route); }, () => { retournee = montree = null; message = null; }), '', { 'data-nouvelle-seance': '' }) : null)));
   }
+  // ---- faire un J (étape 12) --------------------------------------------------------------------------------------------------------
+  const texteErreur = (): HTMLElement | null => (erreur ? h('p', { class: 'message alerte-texte', role: 'alert', 'data-erreur-seance': '' }, erreur) : null);
+  const texteLecture = (): HTMLElement | null => (base.lectureSeule ? h('p', { class: 'message alerte-texte', 'data-lecture-seule': '' }, base.lectureSeule) : null);
+  const verrou = (): { disabled: boolean } => ({ disabled: base.lectureSeule !== null });
+  function vueConfirmer(s: Seance, n: number): void {
+    const fermer = (): void => { aConfirmer = false; };
+    ecran.append(entete(s), h('div', { class: 'seance-fin', role: 'alertdialog', 'data-confirmer-j': '' }, h('h2', {}, `Compter ${ceJ()} comme fait ?`),
+      n ? h('p', { class: 'detail' }, `${pluriel(n, 'carte')} pas encore réussie${n > 1 ? 's' : ''} : ${n > 1 ? 'elles reviendront' : 'elle reviendra'} dans les jours qui suivent.`) : null, texteErreur(),
+      h('div', { class: 'actions' }, bouton('Oui', () => { if (!trop()) void agir((ms) => revision.terminerJ(s.id, ms), fermer); }, 'accent grand', { 'data-confirmer-oui': '', ...verrou() }),
+        bouton('Non', () => { fermer(); avant = ''; maj(); }, '', { 'data-confirmer-non': '' }))));
+  }
+  // Les pages à relire : celles des cartes ratées pour un renfort, sinon celles du cours.
+  function pagesARelire(l: Ligne): { texte: string; lieu: { fichier: string; page: number } }[] {
+    if (route.g === 'j' && lireIdJ(route.j)?.renfort) {
+      const lieux = tableau.cartesDe(l).filter((c) => (niveauDe(revision.historique(c.id)) ?? 4) <= 2).flatMap((c) => lieuDeLaSource(c.source, trouverChapitre(lesDeuxVersions(), c.matiere, c.chapitre), etatCours().fichiersSuivis, generationDe(c.matiere, c.chapitre) ?? undefined) ?? []);
+      const ordre = tableau.pages(l).pages.map((p) => p.fichier);
+      const uniques = [...new Map(lieux.map((x) => [`${x.fichier} ${x.page}`, x])).values()].sort((a, b) => ordre.indexOf(a.fichier) - ordre.indexOf(b.fichier) || a.page - b.page);
+      if (uniques.length) return uniques.map((lieu) => ({ texte: `p. ${lieu.page}`, lieu }));
+    }
+    return tableau.pages(l).pages.map((p) => ({ texte: textePages([p]), lieu: { fichier: p.fichier, page: p.de } }));
+  }
+  function vueRelecture(s: Seance, l: Ligne): void {
+    const pages = pagesARelire(l);
+    const c = tableau.chapitreDe(l);
+    const ancre = (x: typeof pages[number]): string => ancreCours({ vue: 'lecteur', matiere: l.m, chapitre: c?.numero ?? null, ...x.lieu });
+    const partir = (x: typeof pages[number]): void => { quitteVersCours = true; venuDe = { fichier: x.lieu.fichier, ancre: ancreSeance(route) }; };
+    const lien = (x: typeof pages[number], texte: string): HTMLElement => { const a = h('a', { class: 'bouton', href: ancre(x), 'data-ouvrir-fiche': '' }, texte); a.addEventListener('click', () => partir(x)); return a; };
+    const depuisA = s.rl!.d;
+    const cartes = s.tous?.length ?? 0;
+    ecran.append(entete(s, h('a', { class: 'bouton petit', href: '#/planning', 'data-plus-tard-j': '' }, 'Continuer plus tard')));
+    ecran.append(h('div', { class: 'seance-fin', 'data-relecture': depuisA === null ? 'a-faire' : 'en-cours' }, h('h2', {}, cartes ? 'D\'abord, relis ta fiche' : 'Relis ton cours'),
+      h('p', { 'data-pages-relire': '' }, pages.length ? `${pages.map((x) => x.texte).join(', ')}.` : 'Ce cours n\'a pas encore de fiche dans le site : relis-le sur papier ou dans une autre app.'),
+      h('p', { class: 'detail' }, `${cartes ? `Ensuite : ${pluriel(cartes, 'carte')}.` : 'Pas encore de flashcards pour ce cours : la relecture suffit pour faire ce J.'} ${depuisA === null ? 'Le temps compte de « Relire la fiche » à « Fait », même si tu quittes l\'app.' : `Commencée à ${new Date(depuisA).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.`}`),
+      texteErreur(), texteLecture(),
+      h('div', { class: 'actions' }, ...(depuisA === null
+        ? [bouton('Relire la fiche', () => { if (!trop()) void agir((ms) => revision.relire(s.id, ms), () => { const x = pages[0]; if (x) { partir(x); location.hash = ancre(x); } }); }, 'accent grand', { 'data-relire': '', ...verrou() }),
+          bouton('Déjà relu', () => { if (!trop()) void agir(() => revision.relu(s.id), () => undefined); }, '', { 'data-deja-relu': '', ...verrou() })]
+        : [bouton('Fait', () => { if (!trop()) void agir(() => revision.relu(s.id), () => undefined); }, 'accent grand', { 'data-relu': '', ...verrou() }), ...(pages.length > 1 ? pages.map((x) => lien(x, x.texte)) : pages.map((x) => lien(x, 'Ouvrir la fiche')))]))));
+  }
+  // Plus aucune carte sans que la dernière ait été répondue (refaites, supprimées) : c'est à moi de dire si le J compte.
+  function vueJVide(s: Seance): void {
+    ecran.append(entete(s, annulation(s)));
+    if (message) ecran.append(avis());
+    ecran.append(h('div', { class: 'seance-fin', 'data-j-vide': '' }, h('h2', {}, 'Plus de carte à voir'), h('p', {}, `Les cartes qui restaient ont été refaites ou supprimées. ${pluriel(s.faits, 'carte')} vue${s.faits > 1 ? 's' : ''}.`), texteErreur(), texteLecture(),
+      h('div', { class: 'actions' }, bouton(`Compter ${ceJ()} comme fait`, () => { if (!trop()) void agir((ms) => revision.terminerJ(s.id, ms), () => { message = null; }); }, 'accent', { 'data-compter-j': '', ...verrou() }),
+        bouton('Recommencer avec les cartes actuelles', () => { if (!trop()) void agir(() => revision.commencer(cible()!), () => { message = null; }); }, '', { 'data-recommencer-j': '', ...verrou() }))));
+  }
+  const jourFait = (): JourJ | null => (route.g === 'j' && tableau.joursDe(lireIdJ(route.j)?.ligne ?? '').find((j) => j.id === route.j && j.etat === 'fait')) || null;
+  // Le J est déjà enregistré : ici, seulement mon ressenti et le temps, chacun écrit dès l'appui.
+  function vueJFait(j: JourJ, l: Ligne): void {
+    const renfort = j.id === idRenfort(l.id, j.r);
+    const v = tableau.vue(l);
+    const min = j.ms === undefined ? null : Math.round(j.ms / 60_000);
+    const der = revision.annulable();
+    const annulable = der && revision.seance(der.seance)?.j === j.id ? annulation({ id: der.seance }) : null;
+    const suivante = tableau.liste().aujourdhui[0];
+    const manque = !renfort && (j.s ?? null) === null;
+    const temps = (sens: 1 | -1, texte: string, nom: string): HTMLElement => bouton(texte, () => agir(() => tableau.corrigerTemps(j.id, corrigerMinutes(min!, sens)), () => { changeeA = -Infinity; }), 'petit pas', { 'aria-label': nom, ...verrou() });
+    ecran.append(entete(cible(), annulable), h('div', { class: 'seance-fin', 'data-j-fait': j.id }, h('h2', {}, `${nomJ(j.id)} fait`),
+      j.f ? h('p', { 'data-j-cartes': '' }, `${j.f[0]} ${j.f[0] > 1 ? 'cartes maîtrisées' : 'carte maîtrisée'} sur ${j.f[1]}${j.t ? ` · ${pluriel(j.t, 'tour')}` : ''}`) : null,
+      min !== null ? h('div', { class: 'champ-ligne', 'data-temps-reel': String(min) }, h('span', { class: 'champ-nom' }, 'Temps réel'), h('span', { class: 'champ-valeur' }, temps(-1, '−', 'Moins de temps'), h('strong', {}, min < 1 ? 'moins d\'une minute' : texteDuree(min)), temps(1, '+', 'Plus de temps'), j.prev ? h('span', { class: 'detail' }, `durée de départ : ${texteDuree(j.prev)}`) : null)) : null,
+      j.sr ? h('p', { class: 'detail', 'data-sans-relecture': '' }, 'Relecture non comptée : ce temps ne servira pas à prévoir tes prochains J, sauf si tu le corriges avec « + ».') : null,
+      !renfort && dernierFait(tableau.joursDe(l.id))?.id === j.id ? h('div', { 'data-ressenti-j': String(j.s ?? '') }, h('p', {}, 'Comment tu maîtrises ce cours ?'), h('div', { class: 'niveaux', role: 'group', 'aria-label': 'Ressenti' }, ...RESSENTIS.map((x, i) => {
+        const b = h('button', { class: `niveau niveau-${i + 1}${j.s === x.valeur ? ' choisi' : ''}`, type: 'button', 'aria-pressed': String(j.s === x.valeur), 'data-ressenti-valeur': String(x.valeur), ...verrou() }, h('span', { class: 'niveau-nom' }, x.nom));
+        b.addEventListener('click', () => { if (!trop()) void agir(() => tableau.corrigerRessenti(l.id, j.r, x.valeur), () => undefined); });
+        return b;
+      }))) : null,
+      manque ? null : h('p', { 'data-score-j': String(v.etat.score ?? '') }, v.etat.score === null ? 'Pas encore de score.' : h('strong', {}, `Score : ${v.etat.score} sur 100`), ` · ${texteFraicheur(v.fraicheur)}`),
+      !manque && v.etat.renfort ? h('p', { class: 'detail', 'data-renfort-prevu': '' }, `Renfort de ${texteDuree(v.etat.renfort.duree)} prévu le ${dateLisible(v.etat.renfort.date)}.`) : null,
+      texteErreur(), texteLecture(),
+      h('div', { class: 'actions' }, lienFin(manque ? 'bouton' : 'bouton accent'),
+        !manque && suivante ? bouton(`Ensuite : ${nomEntree(suivante)}, ${titreLigne(suivante.ligne)}`, () => lancerSeance({ g: 'j', j: suivante.renfort ? idRenfort(suivante.ligne.id, suivante.r) : idJ(suivante.ligne.id, suivante.r) }), '', { 'data-j-suivant': '', ...verrou() }) : null)));
+  }
+  function vueJDepart(l: Ligne | undefined): void {
+    const possible = route.g === 'j' && l && tableau.lien.depart(route.j) !== null;
+    ecran.append(entete(cible()), h('p', { class: 'vide', 'data-j-absent': l ? 'pas-a-faire' : 'supprime' }, !l ? 'Ce cours n\'est plus dans le tableau. Pour reprendre ce J, restaure le cours dans Réglages > Sauvegardes et données.'
+      : possible ? `${nomJ(route.j)} à faire aujourd'hui.` : 'Ce J n\'est pas à faire aujourd\'hui : regarde ton Planning. Tes réponses aux cartes, elles, sont gardées.'));
+    ecran.append(h('div', { class: 'actions' }, possible ? bouton('Commencer', () => lancerSeance(route), 'accent grand', { 'data-commencer-j': '', ...verrou() }) : null, lienFin('bouton')));
+    const e = texteErreur();
+    if (e) ecran.append(e);
+  }
   function vueSommeil(): void {
     ecran.append(entete(cible()), h('p', { class: 'vide', 'data-en-sommeil': '' }, 'Cette séance est en sommeil : ta fiche principale est celle d\'une autre année. Rien n\'est effacé, elle reprendra à la même carte si tu reviens à cette fiche (Réglages > Mes cours et le Drive).'),
       h('div', { class: 'actions' }, lienFin('bouton')));
@@ -272,7 +370,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   // ---- dessin ----------------------------------------------------------------------------------------------------------------------
   // Séance ouverte : une carte à montrer, ou la fin d'un tour. Ni l'une ni l'autre : plus aucune carte.
   function courant(s: Seance | null): { x: EnCours; carte: Carte | null } | null {
-    const x = s && s.fin === null ? revision.voir(s.id) : null;
+    const x = s && s.fin === null && !aRelire(s) ? revision.voir(s.id) : null;
     const carte = x?.reste[0] ? etatFlashcards().cartes.find((c) => c.id === x.reste[0]) ?? null : null;
     return x && (carte || (!x.reste.length && x.revoir.length)) ? { x, carte } : null;
   }
@@ -281,7 +379,19 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     if (dormante()) return 'sommeil';
     const s = trouver();
     const c = courant(s);
+    if (route.g === 'j') { const l = tableau.ligne(lireIdJ(route.j)?.ligne ?? ''); const f = jourFait(); return JSON.stringify([s, c?.x.reste, c?.x.revoir, c?.x.jour, c?.carte && [c.carte, revision.historique(c.carte.id)], revision.annulable()?.carte, revision.regles(), retournee, enEdition, message, erreur, aConfirmer, base.lectureSeule, l, f, l && (s ? tableau.pages(l).pages : [tableau.vue(l).etat, tableau.liste().aujourdhui[0], tableau.aujourdhui()])]); }
     return JSON.stringify([s, c?.x.reste, c?.x.revoir, c?.x.jour, c?.carte && [c.carte, revision.historique(c.carte.id), titreChapitre(c.carte.matiere, c.carte.chapitre)], revision.annulable()?.carte, revision.regles(), retournee, enEdition, message, erreur, s ? 0 : cible(), base.lectureSeule]);
+  }
+  function dessinerJ(s: Seance | null, c: ReturnType<typeof courant>): void {
+    const l = tableau.ligne(route.g === 'j' ? lireIdJ(route.j)?.ligne ?? '' : '');
+    const f = jourFait();
+    if (!s) aConfirmer = false;
+    if (s && l && aRelire(s)) vueRelecture(s, l);
+    else if (s && aConfirmer) vueConfirmer(s, c ? c.x.reste.length + c.x.revoir.length : 0);
+    else if (c) { if (c.carte) vueCarte(c.x, c.carte); else vueFinTour(c.x); }
+    else if (s) vueJVide(s);
+    else if (f && l) vueJFait(f, l);
+    else vueJDepart(l);
   }
   function maj(): void {
     if (gele || !vivant) return;
@@ -291,7 +401,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     const carte = c?.carte ?? null;
     // Plus aucune carte dans la séance (la dernière vient d'être supprimée, ou refaite) : elle se termine. Tant que « Remettre la carte » est
     // proposé, elle attend : le bilan s'affiche, et elle se termine en quittant l'écran.
-    if (s && s.fin === null && !c && !message?.restaurer && fermee !== s.id && !base.lectureSeule) { fermee = vue = s.id; void agir((ms) => revision.terminer(s.id, ms).then(() => undefined), () => undefined); return; }
+    if (s && s.g !== 'j' && s.fin === null && !c && !message?.restaurer && fermee !== s.id && !base.lectureSeule) { fermee = vue = s.id; void agir((ms) => revision.terminer(s.id, ms).then(() => undefined), () => undefined); return; }
     if (premier && carte && brouillons()[carte.id]) enEdition = retournee = montree = carte.id; // réouverture sur une carte en cours de modification
     if (etatFlashcards().charge) premier = false;
     if (c && (carte?.id ?? null) !== montree) { // une autre carte que celle à l'écran, ou la fin d'un tour : jamais déjà retournée, et un appui déjà parti ne la note pas
@@ -304,10 +414,12 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     avant = k;
     ecran.replaceChildren();
     ecran.classList.toggle('avec-carte', !!carte);
-    if (c) { vue = s!.id; debloquer ??= bloquerMiseAJour('séance'); } else { debloquer?.(); debloquer = null; }
-    sauvegarde.seance(!!c); // fin de séance : l'envoi part tout de suite
+    const ouverte = !!c || (s?.g === 'j' && s.fin === null);
+    if (ouverte) { vue = s!.id; debloquer ??= bloquerMiseAJour('séance'); } else { debloquer?.(); debloquer = null; }
+    sauvegarde.seance(ouverte); // fin de séance : l'envoi part tout de suite
     if (!etatFlashcards().charge) ecran.append(h('p', { class: 'vide' }, 'Chargement…'));
     else if (sommeil) vueSommeil();
+    else if (route.g === 'j') dessinerJ(s, c);
     else if (c) { if (carte) vueCarte(c.x, carte); else vueFinTour(c.x); }
     else if (s) vueFin(s);
     else vueDepart();
@@ -324,7 +436,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
       document.removeEventListener('visibilitychange', surVisibilite);
       debloquer?.();
       const s = vue ? revision.seance(vue) : undefined;
-      if (s && s.fin === null && !quitteVersCours && !revision.enSommeil(s) && (!s.faits || !courant(s))) void revision.terminer(s.id).catch((e) => consigner('séance de flashcards', e)); // ouverte sans répondre : aucune trace ; plus aucune carte : terminée
+      if (s && s.fin === null && !quitteVersCours && !revision.enSommeil(s) && (s.g === 'j' ? !entamee(s) : !s.faits || !courant(s))) void revision.terminer(s.id).catch((e) => consigner('séance de flashcards', e)); // ouverte sans répondre : aucune trace ; plus aucune carte : terminée
       sauvegarde.seance(false);
     },
   };

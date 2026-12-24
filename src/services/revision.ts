@@ -6,11 +6,22 @@ import type { IdMatiere } from '../domain/matieres';
 import { jourRevision, noter, vacancesLe, type Entree, type Intervalles, type Maitrise, type Plage, type Regles, type Suivi } from '../domain/revision';
 import {
   apresReponse, aRefaire, clePartie, duChapitre, eclairDuJour, jourDeSeance, memeCible, moderne, paquetMatiere, partiesCommencees, place, restantes, terminee, tourSuivant,
-  type Cible, type Derniere, type Etat, type EtatEclair, type PaquetMatiere, type Place, type Seance,
+  aRelire, duJ, entamee, relectureCommencee, relectureFinie, toutVu, type DonneesJ, type Cible, type Derniere, type Etat, type EtatEclair, type PaquetMatiere, type Place, type Seance,
 } from '../domain/seance';
 import { ErreurBase, type Op } from './base';
 
+// Ce que le tableau de suivi (étape 12, services/tableau.ts) dit et écrit d'une séance de J. Le résultat du J part dans le même bloc que la fin de sa séance.
+export interface DepartJ { m: IdMatiere; c: number | null; l: string; renfort: boolean; cartes: Carte[]; donnees: DonneesJ; gardes: Op[] } // gardes : la ligne et ses J n'ont pas changé
+export interface EcritureJ { ops: Op[]; apres: () => void }
+export interface LienTableau {
+  depart: (j: string) => DepartJ | null; // null : ce J n'est pas à faire aujourd'hui
+  etat: (s: Seance, jour: number) => 'a-faire' | 'passe' | 'supprime'; // passé : fait autrement, ou remplacé par le J suivant ; supprimé : le cours l'est
+  finir: (s: Seance, jour: number, reponse?: Suivi) => EcritureJ | null; // `reponse` : celle qui s'écrit dans le même bloc
+  annuler: (s: Seance) => EcritureJ | null; // null : plus possible
+  recharger: () => Promise<void>;
+}
 export interface DepsRevision {
+  j?: () => LienTableau;
   lire: (magasin: 'niveaux-cartes' | 'seances') => Promise<Record<string, unknown>[]>;
   ecrire: (ops: Op[]) => Promise<void>;
   cartes: () => ReadonlyMap<string, Carte>;
@@ -30,7 +41,7 @@ export interface DepsRevision {
 }
 const lisible = (l: Record<string, unknown>): boolean => Array.isArray(l.h) && (l.h as unknown[]).every((e) => Array.isArray(e) && e.length >= 3 && e.every((x) => typeof x === 'number'));
 // `reste` : cartes encore à voir dans ce tour ; `revoir` : celles du tour suivant. `reste` vide et pas `revoir` : fin d'un tour.
-export interface EnCours { seance: Seance; reste: string[]; revoir: string[]; place: Place; jour: number }
+export interface EnCours { seance: Seance; reste: string[]; revoir: string[]; place: Place; jour: number; j?: 'a-faire' | 'passe' | 'supprime' } // j : séance d'un J
 export const CHANGE_AILLEURS = 'Tes données ont changé entre-temps : cette action n\'a pas été enregistrée. Vérifie la carte, puis recommence.';
 
 export class Revision {
@@ -71,6 +82,7 @@ export class Revision {
   seance = (id: string): Seance | undefined => { const s = this.seances.get(id); return s && (typeof s.tour === 'number' ? s : moderne(s, this.etat())); };
   // Séance d'un chapitre : seulement ses cartes. Commencée quand deux fiches étaient réunies, elle ne garde que les siennes si je l'annule.
   private sienne(s: Seance): (c: Carte) => boolean {
+    if (s.g === 'j') return (c) => c.etat === 'active'; // le contenu d'un J commencé ne change plus : ni avec la fiche, ni avec le niveau de détail
     if (s.g !== 'chapitre') return this.d.visible;
     const n = this.montree(s).c;
     return (c) => c.chapitre === n && this.d.visible(c);
@@ -87,19 +99,25 @@ export class Revision {
     }
     return null;
   }
-  // Toutes les séances à reprendre, la plus récente d'abord ; le J éclair a son propre bloc.
+  // Toutes les séances à reprendre, la plus récente d'abord ; le J éclair a son propre bloc, un J se reprend dans l'onglet Planning.
   aReprendre(): EnCours[] {
-    return [...this.seances.values()].filter((s) => s.fin === null && s.g !== 'eclair').map((s) => this.voir(s.id)!).filter((x) => !this.perimee(x)).sort((a, b) => b.seance.dernier - a.seance.dernier);
+    return [...this.seances.values()].filter((s) => s.fin === null && s.g !== 'eclair' && s.g !== 'j').map((s) => this.voir(s.id)!).filter((x) => !this.perimee(x)).sort((a, b) => b.seance.dernier - a.seance.dernier);
   }
   voir(id: string): EnCours | null {
     const seance = this.seance(id);
     if (!seance) return null;
     const reste = this.reste(seance);
     const revoir = aRefaire(seance, { visible: this.sienne(seance) }, this.d.cartes());
-    return { seance, reste, revoir, place: place(seance, reste, revoir), jour: jourDeSeance(seance, this.d.horloge()) };
+    const jour = jourDeSeance(seance, this.d.horloge());
+    return { seance, reste, revoir, place: place(seance, reste, revoir), jour, ...(seance.g === 'j' ? { j: this.d.j?.().etat(seance, jour) ?? 'supprime' as const } : {}) };
   }
+  // Séance ouverte d'un J, encore à faire.
+  seanceJ(j: string): EnCours | null { return this.enCours({ g: 'j', m: 'bca', c: null, p: null, j }); }
+  // Celles qui ne sont pas dans la liste du jour : J commencé avant 4 h, alors que le J suivant vient d'arriver.
+  seancesJ(): EnCours[] { return [...this.seances.values()].filter((s) => s.g === 'j' && s.fin === null).map((s) => this.voir(s.id)!).filter((x) => x.j === 'a-faire'); }
   enSommeil(s: Seance): boolean { return s.g === 'chapitre' && s.c !== null && (this.d.dort?.(s.m, s.c) ?? false); }
-  private perimee(x: EnCours): boolean { return (!x.reste.length && !x.revoir.length) || (x.seance.g !== 'chapitre' && x.jour !== x.seance.jour); }
+  // Un J dont le cours est supprimé attend sa restauration, tant que la corbeille le garde (30 jours).
+  private perimee(x: EnCours): boolean { return x.seance.g === 'j' ? x.j === 'passe' || (x.j === 'supprime' && this.d.horloge() - x.seance.dernier > 31 * 86_400_000) : (!x.reste.length && !x.revoir.length) || (x.seance.g !== 'chapitre' && x.jour !== x.seance.jour); }
   chapitre = (m: IdMatiere, c: number, p: number | null = null): Carte[] => duChapitre(this.etat(), m, c, p);
   matiere = (m: IdMatiere, jour = this.aujourdhui()): PaquetMatiere => paquetMatiere(this.etat(), m, jour);
   eclair(jour = this.aujourdhui()): EtatEclair | { etat: 'desactive' } | { etat: 'encours'; m: IdMatiere; vue: EnCours } {
@@ -109,6 +127,7 @@ export class Revision {
   }
   contenu(cible: Cible, jour = this.aujourdhui()): Carte[] {
     if (cible.g === 'chapitre') { const x = this.montree(cible); return this.chapitre(x.m, x.c!, x.p); }
+    if (cible.g === 'j') return [];
     if (cible.g === 'matiere') { const p = this.matiere(cible.m, jour); return [...p.dues, ...p.nouvelles]; }
     const e = this.eclair(jour);
     return e.etat === 'pret' && e.m === cible.m ? e.cartes : [];
@@ -126,6 +145,7 @@ export class Revision {
       // Données remplacées entre-temps (restauration, mise à jour depuis le Drive) : rien n'a été écrit, l'écran repart de la base.
       if (!(e instanceof ErreurBase && e.code === 'modifie')) throw e;
       await this.recharger();
+      await this.d.j?.().recharger();
       this.d.notifier();
       throw new ErreurBase('modifie', CHANGE_AILLEURS);
     } finally {
@@ -142,7 +162,7 @@ export class Revision {
   private poser = (s: Seance): Op => ({ store: 'seances', put: s as unknown as Record<string, unknown> });
   private cloturer(s: Seance, ops: Op[], ab = false): () => void {
     ops.push(this.inchangee(s));
-    if (!s.faits) { ops.push({ store: 'seances', supprimer: s.id }); return () => void this.seances.delete(s.id); }
+    if (!entamee(s)) { ops.push({ store: 'seances', supprimer: s.id }); return () => void this.seances.delete(s.id); }
     const n: Seance = { ...terminee(s, ab ? [] : this.reste(s), s.dernier), ...(ab ? { ab: true as const } : {}) };
     ops.push(this.poser(n));
     return () => void this.seances.set(n.id, n);
@@ -150,17 +170,18 @@ export class Revision {
 
   commencer(cible: Cible): Promise<Seance | null> {
     return this.seule(async () => {
-      const cartes = this.contenu(cible);
-      if (!cartes.length) return null;
+      const depart = cible.g === 'j' ? this.d.j?.().depart(cible.j!) ?? null : null;
+      const cartes = depart ? duJ(this.etat(), depart.cartes, depart.renfort, depart.donnees.ct) : this.contenu(cible);
+      if (cible.g === 'j' ? !depart : !cartes.length) return null;
       const t = this.d.horloge();
-      const s: Seance = { id: this.d.nouvelId(), g: cible.g, m: cible.m, c: this.montree(cible).c, p: cible.p, jour: jourRevision(t), debut: t, dernier: t, file: cartes.map((c) => c.id), revoir: [], faits: 0, tour: 1, vus: 0, niv: [0, 0, 0, 0], ms: 0, fin: null };
-      const ops: Op[] = [];
+      const s: Seance = { id: this.d.nouvelId(), g: cible.g, m: cible.m, c: this.montree(cible).c, p: cible.p, jour: jourRevision(t), debut: t, dernier: t, file: cartes.map((c) => c.id), revoir: [], faits: 0, tour: 1, vus: 0, niv: [0, 0, 0, 0], ms: 0, fin: null, ...(depart ? { m: depart.m, c: depart.c, l: depart.l, j: cible.j!, ...depart.donnees, tous: cartes.map((c) => c.id) } : {}) };
+      const ops: Op[] = depart ? [...depart.gardes] : [];
       const apres: (() => void)[] = [];
       // La même séance encore ouverte, et celles qu'on ne peut plus reprendre, se ferment. Un J éclair d'un autre soir n'est pas « terminé ».
       for (const x of this.seances.values()) {
         if (x.fin !== null || this.enSommeil(x)) continue; // gardée ouverte : elle se reprendra si je reviens à cette version
         const vue = this.voir(x.id)!;
-        if (this.memeSeance(x, cible) || this.perimee(vue)) apres.push(this.cloturer(vue.seance, ops, x.g === 'eclair'));
+        if (this.memeSeance(x, cible) || this.perimee(vue) || (depart && x.l === depart.l)) apres.push(this.cloturer(vue.seance, ops, x.g === 'eclair'));
       }
       ops.push(this.poser(s), ...(this.derniere ? [{ store: 'seances', supprimer: 'derniere' }] : []));
       await this.ecrire(ops, () => { apres.forEach((f) => f()); this.seances.set(s.id, s); this.derniere = null; });
@@ -172,17 +193,53 @@ export class Revision {
   repondre(id: string, carte: string, niveau: Maitrise, ms: number): Promise<Seance | null> {
     return this.seule(async () => {
       const vue = this.voir(id);
-      if (!vue || vue.seance.fin !== null || vue.reste[0] !== carte) return null;
+      if (!vue || vue.seance.fin !== null || vue.reste[0] !== carte || !this.jouable(vue)) return null;
       const s = vue.seance;
       const suivi = this.suivis.get(carte) ?? null;
       const n = apresReponse(s, vue, niveau, { maintenant: this.d.horloge(), jour: vue.jour, ms: s.ms + ms });
       const h = noter(suivi?.h ?? [], vue.jour, niveau, this.regles());
       const nouveau: Suivi = { id: carte, h };
+      const j = this.finJ(n, vue, nouveau);
       const derniere: Derniere = { id: 'derniere', seance: id, carte, niveau, h: suivi?.h ?? null, avant: s };
       await this.ecrire([
         this.inchangee(s), { store: 'niveaux-cartes', id: carte, attendu: suivi as unknown as Record<string, unknown> | null },
-        { store: 'niveaux-cartes', put: nouveau as unknown as Record<string, unknown> }, this.poser(n), { store: 'seances', put: derniere as unknown as Record<string, unknown> },
-      ], () => { this.suivis.set(carte, nouveau); this.seances.set(id, n); this.derniere = derniere; });
+        { store: 'niveaux-cartes', put: nouveau as unknown as Record<string, unknown> }, this.poser(n), { store: 'seances', put: derniere as unknown as Record<string, unknown> }, ...j.ops,
+      ], () => { j.apres(); this.suivis.set(carte, nouveau); this.seances.set(id, n); this.derniere = derniere; });
+      return n;
+    });
+  }
+  private jouable = (x: EnCours): boolean => x.seance.g !== 'j' || (x.j === 'a-faire' && !aRelire(x.seance));
+  // Séance de J qui vient de finir : le J est fait dans le même bloc. Refusé plutôt que fini sans son J.
+  private finJ(n: Seance, { seance: { tous }, jour }: EnCours, reponse?: Suivi): EcritureJ {
+    if (n.g !== 'j' || n.fin === null) return { ops: [], apres: () => undefined };
+    const j = this.d.j?.().finir({ ...n, ...(tous ? { tous } : {}) }, jour, reponse);
+    if (!j) throw new ErreurBase('modifie', CHANGE_AILLEURS);
+    return j;
+  }
+  // Relecture de la fiche : « Relire la fiche », puis « Fait ». Sans carte, elle finit le J.
+  relire(id: string, ms = 0): Promise<Seance | null> { return this.relecture(id, (s, t) => (s.rl!.d === null ? { ...relectureCommencee(s, t), ms: s.ms + ms } : null)); }
+  relu(id: string): Promise<Seance | null> { return this.relecture(id, relectureFinie); }
+  private relecture(id: string, f: (s: Seance, t: number) => Seance | null): Promise<Seance | null> {
+    return this.seule(async () => {
+      const vue = this.voir(id);
+      if (!vue || vue.j !== 'a-faire' || !aRelire(vue.seance)) return null;
+      const t = this.d.horloge();
+      const s = f({ ...vue.seance, jour: vue.jour }, t);
+      if (!s) return null;
+      const n = s.rl!.f && !s.tous?.length ? terminee(s, [], t) : s;
+      const j = this.finJ(n, vue);
+      await this.ecrire([this.inchangee(vue.seance), this.poser(n), ...j.ops], () => { j.apres(); this.seances.set(id, n); });
+      return n;
+    });
+  }
+  // « Terminer », puis « Oui » à « Compter ce J comme fait ? » : seulement quand toutes ses cartes ont été vues au moins une fois.
+  terminerJ(id: string, ms = 0): Promise<Seance | null> {
+    return this.seule(async () => {
+      const vue = this.voir(id);
+      if (!vue || vue.seance.fin !== null || !this.jouable(vue) || !toutVu(vue.seance, vue.reste)) return null;
+      const n: Seance = { ...terminee(vue.seance, [], this.d.horloge()), ms: vue.seance.ms + ms };
+      const j = this.finJ(n, vue);
+      await this.ecrire([this.inchangee(vue.seance), this.poser(n), ...j.ops], () => { j.apres(); this.seances.set(id, n); });
       return n;
     });
   }
@@ -191,16 +248,19 @@ export class Revision {
   refaire(id: string, tour: number, ms = 0): Promise<Seance | null> {
     return this.seule(async () => {
       const vue = this.voir(id);
-      if (!vue || vue.seance.fin !== null || vue.seance.tour !== tour || vue.reste.length || !vue.revoir.length) return null;
+      if (!vue || vue.seance.fin !== null || vue.seance.tour !== tour || vue.reste.length || !vue.revoir.length || !this.jouable(vue)) return null;
       const n = tourSuivant(vue.seance, vue.revoir, { maintenant: this.d.horloge(), ms: vue.seance.ms + ms });
-      await this.ecrire([this.inchangee(vue.seance), this.poser(n)], () => void this.seances.set(id, n));
+      const j = this.finJ(n, vue);
+      await this.ecrire([this.inchangee(vue.seance), this.poser(n), ...j.ops], () => { j.apres(); this.seances.set(id, n); });
       return n;
     });
   }
   // La dernière réponse peut être annulée tant que sa carte existe, même après la fin de la séance ou une réouverture de l'app.
   annulable(): Derniere | null {
     const c = this.derniere && this.d.cartes().get(this.derniere.carte);
-    return c && c.etat === 'active' && !this.d.dort?.(c.matiere, c.chapitre) && this.seances.has(this.derniere!.seance) ? this.derniere : null;
+    const s = this.derniere && this.seances.get(this.derniere.seance);
+    if (!c || c.etat !== 'active' || !s) return null;
+    return (s.g === 'j' ? this.d.j?.().annuler(s) : !this.d.dort?.(c.matiere, c.chapitre)) ? this.derniere : null;
   }
   // Remet ensemble le niveau, la date (tous deux dans l'historique) et la place dans la séance. Le temps passé, lui, reste compté.
   annuler(ms = 0): Promise<Seance | null> {
@@ -210,10 +270,12 @@ export class Revision {
       const actuelle = this.seances.get(x.seance)!;
       const avant: Seance = { ...x.avant, ms: actuelle.ms + ms };
       const suivi = this.suivis.get(x.carte) ?? null;
+      const j = actuelle.g === 'j' ? this.d.j!().annuler(actuelle)! : null; // le J fait par cette séance redevient à faire, dans le même bloc
       await this.ecrire([
-        this.inchangee(actuelle), { store: 'niveaux-cartes', id: x.carte, attendu: suivi as unknown as Record<string, unknown> | null },
+        ...(j?.ops ?? []), this.inchangee(actuelle), { store: 'niveaux-cartes', id: x.carte, attendu: suivi as unknown as Record<string, unknown> | null },
         x.h ? { store: 'niveaux-cartes', put: { id: x.carte, h: x.h } } : { store: 'niveaux-cartes', supprimer: x.carte }, this.poser(avant), { store: 'seances', supprimer: 'derniere' },
       ], () => {
+        j?.apres();
         if (x.h) this.suivis.set(x.carte, { id: x.carte, h: x.h }); else this.suivis.delete(x.carte);
         this.seances.set(avant.id, avant);
         this.derniere = null;
@@ -225,7 +287,7 @@ export class Revision {
   terminer(id: string, ms = 0): Promise<Seance | null> {
     return this.seule(async () => {
       const s = this.seance(id);
-      if (!s || s.fin !== null) return null;
+      if (!s || s.fin !== null || (s.g === 'j' && entamee(s))) return null; // un J commencé reste commencé
       const ops: Op[] = [this.inchangee(s)];
       const n: Seance | null = s.faits ? { ...terminee(s, this.reste(s), this.d.horloge()), ms: s.ms + ms } : null;
       ops.push(n ? this.poser(n) : { store: 'seances', supprimer: id });

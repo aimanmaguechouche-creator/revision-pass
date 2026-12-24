@@ -78,8 +78,8 @@ Deux points sont marqués **[proposé]** : ils corrigent une règle que la simul
 - **Date** : premier samedi ou dimanche, 2 jours plus tard au minimum, et avant le J suivant de la ligne. Sinon, 2 jours plus tard si c'est encore avant le J suivant. Sinon, pas de renfort : le J suivant est trop proche. Jamais pendant les vacances ni à partir du 19 avril.
 - **Taille** : selon le score obtenu juste après la séance. Aucun score : 20 min.
 - **Contenu sans QCM** :
-  - 10 min : cartes de niveau 1 et 2, puis cartes à étoiles, les plus étoilées d'abord ;
-  - 20 min : cartes de l'essentiel, plus toutes celles de niveau 1 et 2 ;
+  - 10 min : cartes de niveau 1 et 2, puis cartes jamais vues, puis cartes à étoiles, les plus étoilées d'abord ;
+  - 20 min : cartes de niveau 1 et 2, puis cartes jamais vues, puis cartes de l'essentiel ;
   - 30 min : « Relire la fiche » sur les pages des cartes ratées, puis toutes les cartes.
 - Les renforts de 10 et 20 min s'arrêtent au chronomètre, comme le J éclair, et comptent comme faits.
 - **Pas fait** : il reste proposé jusqu'au J suivant de la ligne, puis disparaît dedans. Un renfort n'en crée jamais un autre.
@@ -124,6 +124,7 @@ Dans les groupes 4, 5 et 6 : du score le plus bas au plus haut. Sans score : com
 - Le score est affiché, classe la liste, choisit la taille du renfort et le contenu des J. Il ne déplace aucune date avant l'étape 14 bis.
 - **Les seuils se comparent au score arrondi, celui affiché.** Un score de 59,8 s'affiche 60 : c'est un J normal.
 - Couleur selon le dernier travail sur la ligne (un J, un renfort, ou au moins 10 cartes), hors vacances : 0 à 2 jours vert foncé, 3 à 5 vert, 6 à 10 vert clair, 11 à 20 orange, plus de 20 rouge. Ligne de moins de 10 cartes : toutes ses cartes.
+- Texte à côté de la couleur : « travaillé aujourd'hui », « il y a N jours » ; 0 jour à cause des vacances : « travaillé juste avant ou pendant les vacances ».
 
 ### 3.8 Cas particuliers
 - **Cours déjà passés** : pour chaque J passé, « fait » (avec ressenti) ou « pas fait ». Cartes déjà révisées depuis le CM : le J0 est proposé « fait ».

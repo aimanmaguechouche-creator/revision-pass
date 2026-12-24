@@ -1,20 +1,22 @@
 // Onglet Planning (étape 12) : ce que j'ai à faire aujourd'hui, dans l'ordre, puis le tableau de suivi (une ligne par CM). Tout s'écrit par services/tableau.ts.
 import { ficheDe, rangDe, type Chapitre } from '../domain/chapitres';
 import { matiere, MATIERES, type IdMatiere } from '../domain/matieres';
-import { dernierFait, estRenfort, passes, RESSENTIS, type Case, type Difficulte, type Entree, type Ligne, type Longueur, type Rang, type Reponses, type Ressenti } from '../domain/methodeJ';
+import { idDe, texteFraicheur, type Fraicheur } from '../domain/faireJ';
+import { dernierFait, estRenfort, idJ, idRenfort, passes, RESSENTIS, type Case, type Difficulte, type Entree, type Ligne, type Longueur, type Rang, type Reponses, type Ressenti } from '../domain/methodeJ';
 import { borneMax, nbPages, pagesDe, textePages, type Etendue } from '../domain/pagesLigne';
 import { dateLisible, isoDe, jourDe } from '../domain/revision';
 import { ancreCours } from '../domain/routes';
 import { datesDesJ, nomEntree, texteContenu, texteDuree, texteRetard } from '../domain/tableau';
 import { base } from '../services/donnees';
 import { chapitres, surChangementCours } from '../services/cours';
-import { cartesDe as cartesDuChapitre, etatFlashcards, generationDe, surChangementFlashcards, tableau } from '../services/flashcards';
+import { cartesDe as cartesDuChapitre, etatFlashcards, generationDe, revision, surChangementFlashcards, tableau } from '../services/flashcards';
 import { consigner } from '../services/journal';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement, messageAnnulable, messageDiscret } from './enregistre';
 import { icone } from './icones';
 import { redessinPrudent } from './redessin';
+import { lancerSeance } from './seance';
 import { cocherFiche } from './versionCours';
 
 interface Formulaire {
@@ -22,11 +24,15 @@ interface Formulaire {
   morceau: number | null; fin: number | null; // rangs dans la suite des pages ; null : ce que le site propose
   dif: Difficulte; long: Longueur; reponses: Partial<Record<Rang, Ressenti | 'non'>>; memeCm: boolean;
 }
+const scoreCourt = (score: number | null): HTMLElement | null => (score === null ? null : h('span', { class: 'score', 'data-score': String(score) }, `score ${score}`));
+// La couleur et, toujours, le nombre de jours écrit.
+export const pastille = (f: Fraicheur | null): HTMLElement => h('span', { class: `fraicheur ${f?.couleur ?? 'jamais'}`, 'data-couleur': f?.couleur ?? '', 'data-jours-depuis': f ? String(f.n) : '' }, texteFraicheur(f));
 // Gardés tant que l'app est ouverte : regarder le cours pendant que je remplis le formulaire ne perd rien.
 let form: Formulaire | null = null;
 let ouverte: string | null = null; // ligne dont le détail est ouvert
 let aNoter: string | null = null; // J dont je suis en train de donner le ressenti : `<ligne> <rang>`
 let aSupprimer: string | null = null;
+let saisie: Map<string, Ressenti | 'fait' | 'non'> | null = null; // saisie du soir ouverte : ce que j'ai coché, par identifiant de J, pas encore enregistré
 let filtre: IdMatiere | '' = '';
 const corrections = new Map<string, { morceau: number; fin: number }>(); // pages choisies pour une ligne, pas encore enregistrées
 const neuf = (iso: string, m: IdMatiere | '' = ''): Formulaire => ({ id: crypto.randomUUID(), iso, m, cle: '', titre: '', morceau: null, fin: null, dif: 'moyen', long: 'moyenne', reponses: {}, memeCm: false });
@@ -66,7 +72,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     if (form) ecran.append(vueFormulaire(form));
     if (!tableau.toutes().length) {
       if (!form) ecran.append(h('p', { class: 'vide', 'data-tableau-vide': '' }, 'Aucun cours suivi pour l\'instant. Après un CM, touche « + Ajouter un cours » : le site calcule ses J et prépare ses flashcards.'));
-    } else ecran.append(...vueAVerifier(), vueJour(), vueTableau());
+    } else ecran.append(...vueAVerifier(), ...vueSansRessenti(), vueJour(), vueTableau());
     if (defilement !== undefined && ecran.parentElement) ecran.parentElement.scrollTop = defilement;
   };
   const redessine = (): void => dessiner();
@@ -186,6 +192,50 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     }))];
   }
 
+  // ---- commencer, reprendre -----------------------------------------------------------------------------------------------------------------------------
+  // Le J ou le renfort de cette ligne à faire aujourd'hui.
+  function aFaire(l: Ligne): string | null {
+    const { seance, renfort } = tableau.vue(l).etat;
+    return seance ? idJ(l.id, seance.r) : renfort && renfort.date <= tableau.aujourdhui() ? idRenfort(l.id, renfort.r) : null;
+  }
+  const boutonJ = (j: string, nom: string): HTMLElement => {
+    const s = revision.seanceJ(j);
+    return bouton(s ? 'Reprendre' : 'Commencer', () => lancerSeance({ g: 'j', j }), 'accent petit', { [s ? 'data-reprendre-j' : 'data-commencer-j']: j, 'aria-label': `${s ? 'Reprendre' : 'Commencer'} : ${nom}`, disabled: base.lectureSeule !== null });
+  };
+  // App fermée entre la dernière carte et le ressenti : le J est fait, il ne manque que ma réponse.
+  function vueSansRessenti(): HTMLElement[] {
+    return tableau.sansRessenti().map(({ ligne: l, jour }) => h('div', { class: 'encadre ressenti', role: 'group', 'aria-label': 'Ressenti', 'data-sans-ressenti': jour.id }, h('span', {}, `J${jour.r} de « ${titreDe(l)} » est fait. Comment tu maîtrises ce cours ?`),
+      ...RESSENTIS.map((x) => bouton(x.nom, async () => { await agir(() => tableau.corrigerRessenti(l.id, jour.r, x.valeur)); }, 'petit', { 'data-ressenti-manquant': String(x.valeur), disabled: base.lectureSeule !== null }))));
+  }
+
+  // ---- saisie du soir : les J faits hors du site, tous d'un coup ------------------------------------------------------------------------------------------
+  function vueSaisie(x: ReturnType<typeof tableau.liste>): HTMLElement {
+    const coches = saisie!;
+    const lignes = [...x.aujourdhui, ...x.plusTard, ...x.facultatif];
+    const auj = tableau.aujourdhui();
+    const faits = tableau.toutes().flatMap((l) => { const j = dernierFait(tableau.joursDe(l.id)); return j && j.d === auj ? [{ l, j }] : []; });
+    const rang = (id: string, texte: string, detail: string, choixPossibles: { valeur: Ressenti | 'fait' | 'non'; nom: string }[], defaut: Ressenti | 'non' | null): HTMLElement => h('li', { class: 'entree-j', 'data-saisie': id }, h('div', { class: 'entree-texte' }, h('span', { class: 'paquet-titre' }, texte), h('span', { class: 'detail' }, detail)),
+      h('div', { class: 'ressenti', role: 'group', 'aria-label': texte }, ...choixPossibles.map((y) => { const actif = (coches.get(id) ?? defaut) === y.valeur; return bouton(y.nom, () => { coches.set(id, y.valeur); redessine(); }, `petit${actif ? ' choisi' : ''}`, { 'aria-pressed': String(actif), 'data-valeur': String(y.valeur) }); })));
+    const nombre = [...lignes.map((e) => idDe(e.ligne.id, e.r, e.renfort)), ...faits.map((y) => y.j.id)].filter((id) => coches.has(id) && coches.get(id) !== 'non').length;
+    return h('section', { class: 'encadre', 'data-saisie-soir': '' }, h('h3', { class: 'sous-groupe' }, 'Saisie du soir'), h('p', { class: 'detail' }, 'Pour les J faits hors du site, sur papier par exemple. Tes flashcards ne changent pas, et aucun temps n\'est mesuré.'),
+      h('ul', { class: 'liste-j' }, ...lignes.map((e) => rang(idDe(e.ligne.id, e.r, e.renfort), titreDe(e.ligne), nomEntree(e), e.renfort ? [{ valeur: 'non', nom: 'Pas fait' }, { valeur: 'fait', nom: 'Fait' }] : [{ valeur: 'non', nom: 'Pas fait' }, ...RESSENTIS], 'non')),
+        ...faits.map(({ l, j }) => rang(j.id, titreDe(l), `J${j.r}, déjà fait : tu peux corriger ton ressenti`, RESSENTIS, j.s ?? null))),
+      lignes.length + faits.length ? null : h('p', { class: 'vide' }, 'Aucun J à noter aujourd\'hui.'),
+      h('div', { class: 'actions' }, bouton(nombre ? `Enregistrer (${nombre})` : 'Enregistrer', async () => {
+        let n = 0;
+        const ok = await agir(async () => {
+          const notes = lignes.flatMap((e) => { const v = coches.get(idDe(e.ligne.id, e.r, e.renfort)); return v === undefined || v === 'non' ? [] : [{ id: e.ligne.id, r: e.r, renfort: e.renfort, s: v === 'fait' ? null : v }]; });
+          const r = await tableau.saisir(notes);
+          if (r === null) return null;
+          n = r;
+          for (const { l, j } of faits) { const v = coches.get(j.id); if (typeof v === 'number' && v !== j.s && await tableau.corrigerRessenti(l.id, j.r, v)) n++; }
+          saisie = null;
+          return true;
+        });
+        if (ok && n) messageDiscret(`${n} J enregistré${n > 1 ? 's' : ''}`);
+      }, 'accent', { 'data-enregistrer-saisie': '', disabled: !nombre || base.lectureSeule !== null }), bouton('Fermer', () => { saisie = null; redessine(); })));
+  }
+
   // ---- aujourd'hui -----------------------------------------------------------------------------------------------------------------------------------
   function vueJour(): HTMLElement {
     const auj = tableau.aujourdhui();
@@ -193,10 +243,15 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     const total = x.aujourdhui.reduce((s, e) => s + e.duree, 0);
     const faits = tableau.toutes().flatMap((l) => tableau.joursDe(l.id).filter((j) => j.etat === 'fait' && j.d === auj).map((j) => ({ l, j })));
     const finDes = tableau.dernierTourLe(auj);
-    return h('section', { 'data-aujourdhui': String(x.aujourdhui.length) }, h('h2', { class: 'groupe' }, `Aujourd'hui, ${dateLisible(auj)}`),
+    const listes = new Set([...x.aujourdhui, ...x.plusTard, ...x.facultatif].map((e) => idDe(e.ligne.id, e.r, e.renfort)));
+    const autres = revision.seancesJ().filter(({ seance: s }) => !listes.has(s.j!) && tableau.ligne(s.l!)); // commencé avant 4 h, le J suivant vient d'arriver
+    return h('section', { 'data-aujourdhui': String(x.aujourdhui.length) },
+      h('div', { class: 'entete-tableau' }, h('h2', { class: 'groupe' }, `Aujourd'hui, ${dateLisible(auj)}`), saisie ? null : bouton('Saisie du soir', () => { saisie = new Map(); redessine(); }, 'petit', { 'data-ouvrir-saisie': '' })),
+      saisie ? vueSaisie(x) : null,
+      ...autres.map(({ seance: s }) => { const nom = `${estRenfort({ id: s.j!, ligne: s.l!, r: 0 }) ? 'Renfort du ' : ''}J${s.j!.split(':').at(-1)!.replace('R', '')}`; return h('div', { class: 'paquet-jour', 'data-j-de-la-veille': s.j! }, h('span', { class: 'detail' }, `${nom} de « ${titreDe(tableau.ligne(s.l!)!)} », commencé hier soir`), boutonJ(s.j!, nom)); }),
       finDes ? h('p', { class: 'detail', 'data-dernier-tour': '' }, 'Depuis le 19 avril, plus aucun J : c\'est la période du dernier tour. Seul le J0 d\'un cours d\'avant cette date reste à faire.') : null,
       x.vacances ? h('p', { class: 'detail', 'data-vacances': '' }, 'C\'est les vacances : rien n\'est obligatoire. Ce que tu fais quand même compte.') : null,
-      !x.vacances && x.aujourdhui.length ? h('p', { class: 'detail', 'data-resume-jour': '' }, `${texteDuree(total)} de J (durées de départ)${resume(x)}.`) : null,
+      !x.vacances && x.aujourdhui.length ? h('p', { class: 'detail', 'data-resume-jour': '' }, `${texteDuree(total)} de J${x.aujourdhui.some((e) => e.reel) ? ' (ton temps réel quand il est connu)' : ' (durées de départ)'}${resume(x)}.`) : null,
       x.aujourdhui.length ? h('ol', { class: 'liste-j' }, ...x.aujourdhui.map((e) => vueEntree(e))) : x.vacances ? null : h('p', { class: 'vide', 'data-rien-aujourdhui': '' }, faits.length ? 'Tout est fait pour aujourd\'hui.' : 'Aucun J aujourd\'hui.'),
       x.facultatif.length ? h('div', { 'data-facultatif': String(x.facultatif.length) }, h('h3', { class: 'sous-groupe' }, 'Si tu veux avancer'), h('ol', { class: 'liste-j' }, ...x.facultatif.map((e) => vueEntree(e)))) : null,
       x.plusTard.length ? h('div', { 'data-plus-tard': String(x.plusTard.length) }, h('h3', { class: 'sous-groupe' }, 'Plus tard'), h('p', { class: 'detail' }, 'Rattrapage qui ne rentre pas aujourd\'hui : le site le repropose demain. Tu peux quand même le faire.'), h('ol', { class: 'liste-j' }, ...x.plusTard.map((e) => vueEntree(e)))) : null,
@@ -211,18 +266,19 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     const cle = `${l.id} ${e.renfort ? 'R' : ''}${e.r}`;
     const retard = e.groupe === 3 || e.groupe === 5 || (e.retard > 0 && !e.renfort);
     const lien = lienCours(l);
+    const id = idDe(l.id, e.r, e.renfort);
     const noter = (s: Ressenti | null): Promise<void> => finir(e, s);
     return h('li', { class: 'entree-j', 'data-entree': `${l.id}:${e.renfort ? 'R' : ''}${e.r}`, 'data-groupe': String(e.groupe) },
       h('div', { class: 'entree-texte' },
         h('span', { class: 'paquet-titre' }, titreDe(l)),
         h('span', { class: 'detail' }, [matiere(l.m)!.court, `cours du ${court(l.j0)}`, pagesTexte(l)].filter(Boolean).join(' · ')),
-        h('span', { class: 'entree-quoi' }, h('span', { class: `puce ${retard ? 'rate' : 'a-faire'}` }, nomEntree(e)), h('span', { 'data-duree': String(e.duree) }, texteDuree(e.duree)), h('span', { class: 'detail' }, texteContenu(e)),
+        h('span', { class: 'entree-quoi' }, h('span', { class: `puce ${retard ? 'rate' : 'a-faire'}` }, nomEntree(e)), h('span', { 'data-duree': String(e.duree) }, e.reel ? `environ ${texteDuree(e.duree)} (ton temps réel)` : `${texteDuree(e.duree)} (${e.renfort && e.contenu !== 'complet' ? 'au chronomètre' : 'durée de départ'})`), scoreCourt(e.score), h('span', { class: 'detail' }, texteContenu(e)),
           retard ? h('span', { class: 'mention', 'data-retard': String(e.retard) }, e.groupe === 5 || e.groupe === 3 ? `à rattraper, ${texteRetard(e.retard)}` : texteRetard(e.retard)) : null,
-          e.soir ? h('span', { class: 'mention' }, 'ce soir, chez moi') : null, e.depasse ? h('span', { class: 'mention', 'data-depasse': '' }, 'ne rentre pas avant ton heure de fin') : null)),
+          e.commence ? h('span', { class: 'mention', 'data-commence': '' }, 'commencé') : null, e.soir ? h('span', { class: 'mention' }, 'ce soir, chez moi') : null, e.depasse ? h('span', { class: 'mention', 'data-depasse': '' }, 'ne rentre pas avant ton heure de fin') : null)),
       aNoter === cle
         ? h('div', { class: 'ressenti', role: 'group', 'aria-label': 'Ressenti', 'data-ressenti': '' }, h('span', {}, 'Comment tu maîtrises ce cours ?'), ...RESSENTIS.map((x) => bouton(x.nom, () => noter(x.valeur), 'petit', { 'data-ressenti-valeur': String(x.valeur) })), bouton('Annuler', () => { aNoter = null; redessine(); }, 'petit'))
-        : h('div', { class: 'entree-actions' }, lien ? h('a', { class: 'bouton petit', href: lien }, 'Ouvrir le cours') : null,
-          bouton('Fait', async () => { if (e.renfort) await noter(null); else { aNoter = cle; redessine(); } }, 'accent petit', { 'data-fait': '', 'aria-label': `${nomEntree(e)} fait, ${titreDe(l)}`, disabled: base.lectureSeule !== null })));
+        : h('div', { class: 'entree-actions' }, boutonJ(id, `${nomEntree(e)}, ${titreDe(l)}`), lien ? h('a', { class: 'bouton petit', href: lien }, 'Ouvrir le cours') : null,
+          bouton('Fait', async () => { if (e.renfort) await noter(null); else { aNoter = cle; redessine(); } }, 'petit', { 'data-fait': '', 'aria-label': `${nomEntree(e)} fait, ${titreDe(l)}`, disabled: base.lectureSeule !== null })));
   }
   async function finir(e: Entree, s: Ressenti | null): Promise<void> {
     aNoter = null;
@@ -240,7 +296,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
       const classe = c.etat === 'a-faire' && c.date < auj ? 'rate' : c.etat;
       const quand = c.etat === 'fait' ? `, le ${court(c.jour!.d)}` : c.etat === 'dernier-tour' || c.etat === 'attend-j0' ? '' : `, ${court(c.date)}`;
       return h('span', { class: `puce ${classe}`, 'data-j': `${c.r} ${c.etat}`, title: `J${c.r} : ${NOMS_ETATS[c.etat]}${quand}`, 'aria-label': `J${c.r} ${NOMS_ETATS[c.etat]}${quand}` }, `J${c.r}`);
-    }), renfort ? h('span', { class: 'puce renfort', 'data-j-renfort': String(renfort.r), title: `Renfort de ${renfort.taille} min, ${court(renfort.date)}` }, `renfort ${court(renfort.date)}`) : null);
+    }), renfort ? h('span', { class: 'puce renfort', 'data-j-renfort': String(renfort.r), title: `Renfort de ${renfort.duree} min, ${court(renfort.date)}` }, `renfort ${court(renfort.date)}`) : null);
   }
   function vueTableau(): HTMLElement {
     const auj = tableau.aujourdhui();
@@ -253,10 +309,10 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     return h('section', { 'data-tableau-suivi': String(toutes.length) },
       h('div', { class: 'entete-tableau' }, h('h2', { class: 'groupe' }, 'Tableau de suivi'), matieres.length > 1 ? choix<string>('Matière affichée', filtre, [['', 'Toutes les matières'], ...matieres.map((m) => [m.id, m.court] as const)], (v) => { filtre = v as IdMatiere | ''; redessine(); }) : null),
       h('div', { class: 'suivi' }, ...lignes.map((l) => {
-        const { suivant, seance } = tableau.vue(l).etat;
+        const { etat: { suivant, seance, score }, fraicheur } = tableau.vue(l);
         const b = h('button', { class: 'suivi-ligne', type: 'button', 'aria-expanded': String(ouverte === l.id), 'data-ligne': l.id },
           h('span', { class: 'suivi-cours' }, h('span', { class: 'detail' }, matiere(l.m)!.court), h('span', { class: 'paquet-titre' }, titreDe(l)), h('span', { class: 'detail' }, `${court(l.j0)} · ${pagesTexte(l)}`)),
-          puces(l, auj), h('span', { class: 'detail suivi-prochain' }, seance ? `J${seance.r} ${seance.date === auj ? 'aujourd\'hui' : 'à faire'}` : suivant ? `J${suivant.r} ${court(suivant.date)}` : 'J terminés'));
+          h('span', { class: 'suivi-etat' }, puces(l, auj), h('span', { class: 'suivi-score' }, pastille(fraicheur), scoreCourt(score))), h('span', { class: 'detail suivi-prochain' }, seance ? `J${seance.r} ${seance.date === auj ? 'aujourd\'hui' : 'à faire'}` : suivant ? `J${suivant.r} ${court(suivant.date)}` : 'J terminés'));
         b.addEventListener('click', () => { ouverte = ouverte === l.id ? null : l.id; aSupprimer = null; corrections.delete(l.id); redessine(); });
         return h('div', { class: 'suivi-bloc' }, b, ouverte === l.id ? detail(l) : null);
       })),
@@ -280,6 +336,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     const ressenti = (nom: string): string => { const s = jours.find((x) => x.etat === 'fait' && !estRenfort(x) && `J${x.r}` === nom)?.s; return s === undefined || s === null ? '' : ` (${RESSENTIS.find((y) => y.valeur === s)?.nom.toLowerCase()})`; };
     const faits = jours.filter((j) => j.etat === 'fait').length;
     const siennes = tableau.cartesDe(l).length;
+    const jid = aFaire(l);
     return h('div', { class: 'suivi-detail', 'data-detail': l.id },
       h('ul', { class: 'liste-simple detail', 'data-dates-j': '' }, ...datesDesJ(v.etat, jours, auj, court).map((x) => h('li', {}, h('strong', {}, x.nom), ` : ${x.texte}${ressenti(x.nom)}`))),
       h('p', { class: 'detail' }, siennes ? `${pluriel(siennes, 'flashcard')} pour ce cours, ${v.cartes?.[0] ?? 0} maîtrisée${(v.cartes?.[0] ?? 0) > 1 ? 's' : ''}.` : c ? 'Pas encore de flashcards pour ce cours.' : 'Fiche en attente : pas encore de flashcards.', g ? ' Des flashcards de ce chapitre sont en préparation.' : ''),
@@ -301,6 +358,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
             if (await agir(async () => { const r = await tableau.supprimer(l.id); if (r) ouverte = null; return r; })) messageAnnulable('Cours supprimé', () => agir(() => tableau.restaurer(`lignes:${l.id}`)));
           }, 'effacer-danger', { 'data-supprimer-oui': '' }), bouton('Annuler', () => { aSupprimer = null; redessine(); })))
         : h('div', { class: 'actions' },
+          jid ? boutonJ(jid, `${jid.includes(':R') ? 'renfort du ' : ''}J${jid.split(':').at(-1)!.replace('R', '')}, ${titreDe(l)}`) : null,
           c ? h('a', { class: 'bouton petit', href: lienCours(l)! }, 'Ouvrir le cours') : null,
           !lecture && !g && tableau.aGenerer(l) ? bouton('Générer ses flashcards', () => agir(() => tableau.generer(l.id)).then(() => undefined), 'petit', { 'data-generer-ligne': '' }) : null,
           der ? bouton(`Annuler le ${estRenfort(der) ? 'renfort du ' : ''}J${der.r}`, () => agir(() => tableau.annuler(l.id, der.id)).then(() => undefined), 'petit', { 'data-annuler-dernier': '', disabled: lecture }) : null,

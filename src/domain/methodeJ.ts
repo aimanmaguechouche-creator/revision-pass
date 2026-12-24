@@ -38,8 +38,12 @@ export interface JourJ {
   s?: Ressenti | null;
   f?: Photo | null; // les cartes de la ligne ce jour-là : un score passé ne change plus quand les cartes changent
   n?: number | null; // note de QCM ou d'annales
-  ct?: Contenu;
+  ct?: Contenu; // fixé au départ du J ; d'un renfort : complet (le plus long), normal ou court
   prev?: number; // durée du cahier, en minutes
+  ms?: number; // temps réel, mesuré dans le site puis corrigé par moi ; absent : fait hors du site
+  t?: number; // tours
+  q?: boolean; // avec questions ou non : les temps mesurés ne se mélangent pas
+  sr?: true; // « Déjà relu » : la relecture n'est pas dans `ms`, qui ne sert donc pas à la prévision ; retiré si je corrige le temps
 }
 export const idJ = (ligne: string, r: Rang): string => `${ligne}:${r}`;
 export const idRenfort = (ligne: string, r: Rang): string => `${ligne}:R${r}`;
@@ -84,22 +88,39 @@ export function scoreLigne(jours: JourJ[]): number | null {
   const j = l.filter((x) => !estRenfort(x));
   return scoreDe({ f: l.filter((x) => x.f).at(-1)?.f, s: j.filter((x) => typeof x.s === 'number').at(-1)?.s, n: j.filter((x) => typeof x.n === 'number').at(-1)?.n });
 }
-export const SEUILS = { complet: 60, court: 80 };
-export const contenuPour = (r: Rang, score: number | null): Contenu => (r <= 1 || score === null ? 'normal' : score < SEUILS.complet ? 'complet' : score >= SEUILS.court ? 'court' : 'normal');
-export type Taille = 10 | 20 | 30;
-export const tailleRenfort = (score: number | null): Taille => (score === null ? 20 : score < SEUILS.complet ? 30 : score >= SEUILS.court ? 10 : 20);
-const DUREES: Record<Rang, number> = { 0: 90, 1: 30, 3: 45, 7: 60, 14: 60, 30: 75 };
-const J0_ANATOMIE = 120;
+export type Taille = 10 | 20 | 30; // les trois sortes de renfort, sous leur durée de départ ; leur vraie durée se règle
+// Réglages de la méthode des J. `renfort.long` : score sous lequel il est long ; `renfort.bref` : à partir duquel il est court.
+export interface ReglesJ { durees: Record<Rang, number>; j0Anatomie: number; contenu: { complet: number; court: number }; renfort: { long: number; bref: number; durees: Record<Taille, number> } }
+export const reglesJParDefaut = (): ReglesJ => ({ durees: { 0: 90, 1: 30, 3: 45, 7: 60, 14: 60, 30: 75 }, j0Anatomie: 120, contenu: { complet: 60, court: 80 }, renfort: { long: 60, bref: 80, durees: { 10: 10, 20: 20, 30: 30 } } });
+const DEPART = reglesJParDefaut();
+export const DUREE_MAX = 300;
+// Une valeur illisible, ou deux seuils à l'envers : ceux de départ.
+export function lireReglesJ(brut: unknown): ReglesJ {
+  const d = reglesJParDefaut();
+  const x = (brut && typeof brut === 'object' ? brut : {}) as { durees?: Record<string, unknown>; j0Anatomie?: unknown; contenu?: Record<string, unknown>; renfort?: { long?: unknown; bref?: unknown; durees?: Record<string, unknown> } };
+  const duree = (v: unknown, defaut: number): number => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= DUREE_MAX ? v : defaut);
+  const seuils = (bas: unknown, haut: unknown): bas is number => [bas, haut].every((v) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 101) && (bas as number) < (haut as number); // 0 : jamais sous le premier ; 101 : jamais au-dessus du second
+  for (const r of RANGS) d.durees[r] = duree(x.durees?.[r], d.durees[r]);
+  d.j0Anatomie = duree(x.j0Anatomie, d.j0Anatomie);
+  if (seuils(x.contenu?.complet, x.contenu?.court)) d.contenu = { complet: x.contenu!.complet as number, court: x.contenu!.court as number };
+  if (seuils(x.renfort?.long, x.renfort?.bref)) Object.assign(d.renfort, { long: x.renfort!.long, bref: x.renfort!.bref });
+  for (const t of TAILLES) d.renfort.durees[t] = duree(x.renfort?.durees?.[t], d.renfort.durees[t]);
+  return d;
+}
+export const TAILLES: readonly Taille[] = [10, 20, 30];
+export const contenuPour = (r: Rang, score: number | null, x: ReglesJ = DEPART): Contenu => (r <= 1 || score === null ? 'normal' : score < x.contenu.complet ? 'complet' : score >= x.contenu.court ? 'court' : 'normal');
+export const tailleRenfort = (score: number | null, x: ReglesJ = DEPART): Taille => (score === null ? 20 : score < x.renfort.long ? 30 : score >= x.renfort.bref ? 10 : 20);
+export const CONTENU_RENFORT: Record<Taille, Contenu> = { 10: 'court', 20: 'normal', 30: 'complet' };
 // Durée du CM, sous son nom enregistré : courte = 1 h, moyenne = 2 h, longue = plus de 2 h. En anatomie, un CM de 1 h garde 0,8 (décision du 24/12/2026).
 const LONGUEURS: Record<Longueur, number> = { courte: 0.6, moyenne: 1, longue: 1.25 };
 const COURTE_ANATOMIE = 0.8;
 const CONTENUS: Record<Contenu, number> = { court: 0.75, normal: 1, complet: 1.25 };
 export const SECONDES_PAR_CARTE = 10; // au départ (cahier, 10.5)
 // `cartes4` : cartes de niveau 4 d'un J court. Elles sont toutes revues, leur temps s'ajoute donc.
-export function dureeJ(l: Pick<Ligne, 'm' | 'long'>, r: Rang, contenu: Contenu, cartes4 = 0): number {
+export function dureeJ(l: Pick<Ligne, 'm' | 'long'>, r: Rang, contenu: Contenu, cartes4 = 0, x: ReglesJ = DEPART): number {
   const anatomie = !!matiere(l.m)?.anatomie;
-  if (r === 0 && anatomie) return J0_ANATOMIE;
-  return Math.round(DUREES[r] * (anatomie && l.long === 'courte' ? COURTE_ANATOMIE : LONGUEURS[l.long]) * CONTENUS[contenu]) + (contenu === 'court' ? Math.round((cartes4 * SECONDES_PAR_CARTE) / 60) : 0);
+  if (r === 0 && anatomie) return x.j0Anatomie;
+  return Math.round(x.durees[r] * (anatomie && l.long === 'courte' ? COURTE_ANATOMIE : LONGUEURS[l.long]) * CONTENUS[contenu]) + (contenu === 'court' ? Math.round((cartes4 * SECONDES_PAR_CARTE) / 60) : 0);
 }
 
 // ---- renfort : date ------------------------------------------------------------------------------------------------------------------------
@@ -115,7 +136,7 @@ export function dateRenfort(seance: number, suivant: number | null, v: Plage[]):
 export type EtatCase = 'fait' | 'regroupe' | 'a-faire' | 'rate' | 'a-venir' | 'attend-j0' | 'dernier-tour';
 export interface Case { r: Rang; date: number; etat: EtatCase; jour: JourJ | null }
 export interface SeanceJ { r: Rang; regroupes: Rang[]; date: number; premier: number; retard: number } // `premier` : date du premier J pas fait
-export interface RenfortJ { r: Rang; date: number; taille: Taille; retard: number }
+export interface RenfortJ { r: Rang; date: number; taille: Taille; duree: number; retard: number }
 export interface EtatLigne {
   cases: Case[];
   seance: SeanceJ | null; // ce qui peut se faire ce jour-là : une seule séance par ligne, celle du J le plus avancé
@@ -126,7 +147,7 @@ export interface EtatLigne {
 const parRang = (jours: JourJ[], renfort: boolean): Map<Rang, JourJ> => new Map(jours.filter((j) => estRenfort(j) === renfort).map((j) => [j.r, j]));
 // Le J le plus avancé qui est fait ; null : même pas le J0.
 export const dernierFait = (jours: JourJ[]): JourJ | null => faits(jours).filter((j) => !estRenfort(j)).at(-1) ?? null;
-export function etatLigne(l: Ligne, jours: JourJ[], auj: number, v: Plage[]): EtatLigne {
+export function etatLigne(l: Ligne, jours: JourJ[], auj: number, v: Plage[], x: ReglesJ = DEPART): EtatLigne {
   const j = parRang(jours, false);
   const dates = new Map(RANGS.map((r) => [r, dateJ(l, r, v)]));
   const date = (r: Rang): number => dates.get(r)!;
@@ -149,34 +170,38 @@ export function etatLigne(l: Ligne, jours: JourJ[], auj: number, v: Plage[]): Et
     const etat: EtatCase = jour?.etat === 'fait' ? 'fait' : passe(x) ? 'regroupe' : finie(x) ? 'dernier-tour' : x === r ? 'a-faire' : prets.includes(x) ? 'rate' : !passe(0) && x > 0 ? 'attend-j0' : 'a-venir';
     return { r: x, date: montree(x), etat, jour };
   });
-  return { cases, seance, renfort: renfortDe(l, jours, der, seance, auj, v), suivant: prochaine === null ? null : { r: venir.filter((x) => montree(x) <= prochaine).at(-1)!, date: prochaine }, score: scoreLigne(jours) };
+  return { cases, seance, renfort: renfortDe(l, jours, der, seance, auj, v, x), suivant: prochaine === null ? null : { r: venir.filter((x) => montree(x) <= prochaine).at(-1)!, date: prochaine }, score: scoreLigne(jours) };
 }
 // Un seul renfort par ligne : celui laissé par le dernier J fait. Pas fait, il disparaît dans le J suivant dès que celui-ci arrive.
-function renfortDe(l: Ligne, jours: JourJ[], der: JourJ | null, seance: SeanceJ | null, auj: number, v: Plage[]): RenfortJ | null {
+function renfortDe(l: Ligne, jours: JourJ[], der: JourJ | null, seance: SeanceJ | null, auj: number, v: Plage[], x: ReglesJ): RenfortJ | null {
   if (!der || auj >= DERNIER_TOUR || (seance && seance.r > der.r)) return null;
   if (parRang(jours, true).get(der.r)?.etat !== 'prevu') return null;
   const date = dateRenfort(der.d, suivantDe(l, der.r, v), v);
-  return date === null ? null : { r: der.r, date, taille: tailleRenfort(scoreLigne(jours)), retard: joursSansVacances(date, auj, v) };
+  const taille = tailleRenfort(scoreLigne(jours), x);
+  return date === null ? null : { r: der.r, date, taille, duree: x.renfort.durees[taille], retard: joursSansVacances(date, auj, v) };
 }
 const suivantDe = (l: Ligne, r: Rang, v: Plage[]): number | null => { const n = RANGS.find((x) => x > r); const d = n === undefined ? null : dateJ(l, n, v); return d !== null && d < DERNIER_TOUR ? d : null; };
 
 // ---- ce qui s'écrit ----------------------------------------------------------------------------------------------------------------------------------
-export interface Resultat { s: Ressenti | null; f: Photo | null; cartes4?: number }
+// Fait dans le site : `ct` et `prev` fixés au départ du J, `ms` et `t` mesurés. Fait ailleurs : le contenu du moment, et aucun temps.
+export interface Mesure { ct?: Contenu; prev?: number; ms?: number; t?: number; q?: boolean; sr?: true }
+export interface Resultat extends Mesure { s: Ressenti | null; f: Photo | null; cartes4?: number }
+const mesure = ({ ms, t, q, sr }: Mesure): Mesure => ({ ...(ms === undefined ? {} : { ms }), ...(t === undefined ? {} : { t }), ...(q === undefined ? {} : { q }), ...(sr ? { sr } : {}) });
 // Le J du jour de cette ligne est fait : lui, les J ratés qu'il regroupe, le renfort qu'il absorbe et celui qu'il laisse. Tout s'écrit en un seul bloc.
-export function finirJ(l: Ligne, jours: JourJ[], auj: number, v: Plage[], x: Resultat): JourJ[] | null {
+export function finirJ(l: Ligne, jours: JourJ[], auj: number, v: Plage[], x: Resultat, regles: ReglesJ = DEPART): JourJ[] | null {
   const { seance, score } = etatLigne(l, jours, auj, v);
   if (!seance) return null;
   const { r, regroupes } = seance;
-  const ct = contenuPour(r, score);
-  const fait: JourJ = { id: idJ(l.id, r), ligne: l.id, r, etat: 'fait', d: auj, s: x.s, f: x.f, ct, prev: dureeJ(l, r, ct, x.cartes4) };
+  const ct = x.ct ?? contenuPour(r, score, regles);
+  const fait: JourJ = { id: idJ(l.id, r), ligne: l.id, r, etat: 'fait', d: auj, s: x.s, f: x.f, ct, prev: x.prev ?? dureeJ(l, r, ct, x.cartes4, regles), ...mesure(x) };
   const ecrits: JourJ[] = [fait, ...regroupes.map((y): JourJ => ({ id: idJ(l.id, y), ligne: l.id, r: y, etat: 'regroupe', avec: r, d: auj }))];
   for (const y of jours) if (estRenfort(y) && y.etat === 'prevu') ecrits.push({ ...y, etat: 'absorbe', avec: r });
   if (regroupes.length && dateRenfort(auj, suivantDe(l, r, v), v) !== null) ecrits.push({ id: idRenfort(l.id, r), ligne: l.id, r, etat: 'prevu', d: auj });
   return ecrits;
 }
-export function finirRenfort(l: Ligne, jours: JourJ[], auj: number, v: Plage[], x: { f: Photo | null }): JourJ[] | null {
-  const n = etatLigne(l, jours, auj, v).renfort;
-  return !n || n.date > auj ? null : [{ id: idRenfort(l.id, n.r), ligne: l.id, r: n.r, etat: 'fait', d: auj, f: x.f, prev: n.taille }];
+export function finirRenfort(l: Ligne, jours: JourJ[], auj: number, v: Plage[], x: { f: Photo | null } & Mesure, regles: ReglesJ = DEPART): JourJ[] | null {
+  const n = etatLigne(l, jours, auj, v, regles).renfort;
+  return !n || n.date > auj ? null : [{ id: idRenfort(l.id, n.r), ligne: l.id, r: n.r, etat: 'fait', d: auj, f: x.f, ct: x.ct ?? CONTENU_RENFORT[n.taille], prev: x.prev ?? n.duree, ...mesure(x) }];
 }
 // Annule le dernier travail de la ligne (son renfort, sinon son J le plus avancé) : tout redevient exactement comme avant lui.
 export function annulerDernier(jours: JourJ[]): { supprimer: string[]; poser: JourJ[] } | null {
@@ -190,13 +215,13 @@ export function annulerDernier(jours: JourJ[]): { supprimer: string[]; poser: Jo
 }
 // Cours déjà passés : pour chaque J passé, mon ressenti (fait) ou null (pas fait). Exactement ce que j'aurais écrit en le disant chaque jour à sa date.
 export type Reponses = Partial<Record<Rang, Ressenti | null>>;
-export function reponsesPassees(l: Ligne, x: Reponses, auj: number, v: Plage[], photo: (jour: number) => Photo | null): JourJ[] {
+export function reponsesPassees(l: Ligne, x: Reponses, auj: number, v: Plage[], photo: (jour: number) => Photo | null, regles: ReglesJ = DEPART): JourJ[] {
   const jours = new Map<string, JourJ>();
   for (const r of RANGS) {
     const jour = dateJ(l, r, v);
     const s = x[r];
     if (jour >= auj || s === null || s === undefined || etatLigne(l, [...jours.values()], jour, v).seance?.r !== r) continue; // J0 pas fait : les suivants n'ont pas pu l'être
-    for (const y of finirJ(l, [...jours.values()], jour, v, { s, f: photo(jour) }) ?? []) jours.set(y.id, y);
+    for (const y of finirJ(l, [...jours.values()], jour, v, { s, f: photo(jour) }, regles) ?? []) jours.set(y.id, y);
   }
   return [...jours.values()];
 }
@@ -233,7 +258,10 @@ export interface Entree {
   groupe: Groupe;
   score: number | null;
   contenu: Contenu;
-  duree: number;
+  duree: number; // mon temps réel quand il est connu, sinon la durée de départ
+  depart: number; // durée du cahier
+  reel: boolean;
+  commence: boolean; // séance ouverte : son contenu est fixé, et elle n'est jamais remise à plus tard
   soir: boolean; // J0 d'anatomie du jour : « ce soir, chez moi »
   depasse: boolean; // J du jour qui ne rentre plus avant mon heure de fin : montré quand même, jamais remis à plus tard par le site
 }
@@ -248,6 +276,9 @@ export interface OptionsListe {
   eclair: number;
   soirAnatomie?: number | null; // étape 13 : l'heure où commence le soir d'anatomie, quand le J0 du soir a son propre créneau
   cartes4?: (l: Ligne) => number;
+  regles?: ReglesJ;
+  prevoir?: (l: Ligne, renfort: boolean, r: Rang, depart: number) => number | null; // mon temps réel (domain/faireJ.ts) ; null : pas encore assez de mesures
+  commence?: (id: string) => { ct: Contenu; prev: number } | null; // J ou renfort commencé, par son identifiant
 }
 export interface ListeDuJour {
   aujourdhui: Entree[];
@@ -260,32 +291,42 @@ export interface ListeDuJour {
 export const RETARD_LONG = 10;
 export const CARTES_MAX = 45;
 // Un élément qui ne rentre pas est sauté, le suivant est essayé.
-export function choisir<T extends { duree: number }>(l: T[], reste: number, limite: number): { pris: T[]; sautes: T[]; total: number } {
+export function choisir<T extends { duree: number; commence?: boolean }>(l: T[], reste: number, limite: number): { pris: T[]; sautes: T[]; total: number } {
   const r = { pris: [] as T[], sautes: [] as T[], total: 0 };
-  for (const x of l) if (r.total + x.duree <= Math.min(reste, limite)) { r.pris.push(x); r.total += x.duree; } else r.sautes.push(x);
+  for (const x of l) if (x.commence || r.total + x.duree <= Math.min(reste, limite)) { r.pris.push(x); r.total += x.duree; } else r.sautes.push(x);
   return r;
 }
 const somme = (l: { duree: number }[]): number => l.reduce((s, x) => s + x.duree, 0);
 function entrees(l: Ligne, jours: JourJ[], o: OptionsListe): Entree[] {
-  const { seance: s, renfort: n, score } = etatLigne(l, jours, o.auj, o.vacances);
+  const { seance: s, renfort: n, score } = etatLigne(l, jours, o.auj, o.vacances, o.regles);
   const commun = { ligne: l, score, depasse: false };
+  const temps = (renfort: boolean, r: Rang, depart: number, prevu = true): Pick<Entree, 'duree' | 'depart' | 'reel'> => { const p = prevu ? o.prevoir?.(l, renfort, r, depart) ?? null : null; return { duree: p ?? depart, depart, reel: p !== null }; };
   if (s) {
-    const contenu = contenuPour(s.r, score);
+    const ouvert = o.commence?.(idJ(l.id, s.r)) ?? null;
+    const contenu = ouvert?.ct ?? contenuPour(s.r, score, o.regles);
     const groupe: Groupe = s.r === 0 ? 1 : s.r === 1 ? 2 : s.retard > RETARD_LONG ? 3 : s.date === o.auj ? 4 : 5;
-    return [{ ...commun, renfort: false, r: s.r, regroupes: s.regroupes, date: s.date, retard: s.retard, groupe, contenu, duree: dureeJ(l, s.r, contenu, o.cartes4?.(l)), soir: s.r === 0 && s.date === o.auj && !!matiere(l.m)?.anatomie }];
+    return [{ ...commun, renfort: false, r: s.r, regroupes: s.regroupes, date: s.date, retard: s.retard, groupe, contenu, ...temps(false, s.r, ouvert?.prev ?? dureeJ(l, s.r, contenu, o.cartes4?.(l), o.regles)), commence: !!ouvert, soir: s.r === 0 && s.date === o.auj && !!matiere(l.m)?.anatomie }];
   }
   if (!n || n.date > o.auj) return [];
-  return [{ ...commun, renfort: true, r: n.r, regroupes: [], date: n.date, retard: n.retard, groupe: n.taille < 30 ? 6 : n.date === o.auj ? 4 : 5, contenu: 'normal', duree: n.taille, soir: false }];
+  const ouvert = o.commence?.(idRenfort(l.id, n.r)) ?? null;
+  const contenu = ouvert?.ct ?? CONTENU_RENFORT[n.taille];
+  const long = contenu === 'complet'; // les autres s'arrêtent au chronomètre : leur durée est connue
+  return [{ ...commun, renfort: true, r: n.r, regroupes: [], date: n.date, retard: n.retard, groupe: !long ? 6 : n.date === o.auj ? 4 : 5, contenu, ...temps(true, n.r, ouvert?.prev ?? n.duree, long), commence: !!ouvert, soir: false }];
 }
+// Renfort long (30 min au départ) ; les tout premiers renforts notés, avant qu'on puisse régler les durées, n'ont pas de `ct`.
+export const renfortLong = (x: Pick<JourJ, 'ct' | 'prev'>): boolean => (x.ct ? x.ct === 'complet' : (x.prev ?? 20) >= 30);
+// Une mesure de moins d'une minute, ou de plus de 4 fois la durée du cahier (app laissée ouverte), ne vaut rien.
+export const mesureValable = (x: Pick<JourJ, 'ms' | 'prev' | 'sr'>): boolean => !x.sr && typeof x.ms === 'number' && !!x.prev && x.ms >= 60_000 && x.ms <= 4 * x.prev * 60_000;
+const minutesDe = (x: JourJ): number => (mesureValable(x) ? Math.round(x.ms! / 60_000) : x.prev ?? 0);
 // Le rattrapage déjà fait ce jour-là : un J fait après sa date (J0 et J1 à part), un renfort court, ou un renfort de 30 min fait après la sienne.
 function dejaRattrape(l: Ligne, jours: JourJ[], o: OptionsListe): number {
   return somme(jours.filter((x) => x.etat === 'fait' && x.d === o.auj && x.r + (estRenfort(x) ? 2 : 0) > 1).flatMap((x) => {
     if (estRenfort(x)) {
       const j = jours.find((y) => y.id === idJ(l.id, x.r));
-      return (x.prev ?? 20) < 30 || (j && dateRenfort(j.d, suivantDe(l, x.r, o.vacances), o.vacances) !== o.auj) ? [{ duree: x.prev ?? 20 }] : [];
+      return !renfortLong(x) || (j && dateRenfort(j.d, suivantDe(l, x.r, o.vacances), o.vacances) !== o.auj) ? [{ duree: minutesDe(x) }] : [];
     }
     const premier = Math.min(...[x.r, ...jours.filter((y) => y.etat === 'regroupe' && y.avec === x.r).map((y) => y.r)].map((r) => dateJ(l, r, o.vacances)));
-    return dateJ(l, x.r, o.vacances) < o.auj || joursSansVacances(premier, o.auj, o.vacances) > RETARD_LONG ? [{ duree: x.prev ?? 0 }] : [];
+    return dateJ(l, x.r, o.vacances) < o.auj || joursSansVacances(premier, o.auj, o.vacances) > RETARD_LONG ? [{ duree: minutesDe(x) }] : [];
   }));
 }
 export function listeDuJour(lignes: Ligne[], jours: JourJ[], o: OptionsListe): ListeDuJour {

@@ -2,7 +2,8 @@
 // « Simuler une date » de la version de test, qui ne fait que lire.
 import { MATIERES, matiere } from '../domain/matieres';
 import { BORNES, dateLisible, intervallesParDefaut, isoDe, jourDe, MAITRISES, NOMS_MAITRISE, periodeValable, VACANCES_PAR_DEFAUT, type Intervalles, type Periode } from '../domain/revision';
-import { horaireValable, type PeriodeHoraires } from '../domain/methodeJ';
+import { DUREE_MAX, horaireValable, RANGS, reglesJParDefaut, TAILLES, type PeriodeHoraires, type ReglesJ, type Taille } from '../domain/methodeJ';
+import { texteFraicheur } from '../domain/faireJ';
 import { textePages } from '../domain/pagesLigne';
 import { nomEntree, reglagesTableauParDefaut, texteDuree } from '../domain/tableau';
 import { etatFlashcards, lesReglagesTableau, modifierIntervalles, modifierReglagesTableau, modifierVacances, revision, surChangementFlashcards, tableau } from '../services/flashcards';
@@ -164,6 +165,41 @@ export function blocHoraires(): Bloc {
   return b;
 }
 
+// ---- durées, contenu et renforts des J (étape 12, livraison 2) ---------------------------------------------------------------------------------
+export function blocReglesJ(): Bloc {
+  const b = bloc('regles-j', () => lesReglagesTableau().j, () => {
+    const j = lesReglagesTableau().j;
+    // `refus` : pourquoi cette valeur ne va pas (hors bornes, ou deux seuils à l'envers) ; null : enregistrée dès la frappe.
+    const champ = (nom: string, lire: (x: ReglesJ) => number, poser: (x: ReglesJ, n: number) => void, refus: (n: number) => string | null = (n) => (n >= 1 && n <= DUREE_MAX ? null : ` Entre 1 et ${DUREE_MAX}.`)): HTMLElement => {
+      const x = h('input', { class: 'champ court', type: 'number', inputmode: 'numeric', step: '1', value: String(lire(j)), 'aria-label': nom });
+      const note = h('span', { class: 'message alerte-texte', role: 'status' });
+      const probleme = (): string | null => { const n = Number(x.value); return x.value === '' || !Number.isInteger(n) ? ' Un nombre entier.' : refus(n); };
+      x.addEventListener('input', () => { const p = probleme(); note.textContent = p ?? ''; const n = Number(x.value); if (p === null && n !== lire(lesReglagesTableau().j)) void enregistrement(modifierReglagesTableau((r) => poser(r.j, n))); });
+      x.addEventListener('change', () => { const p = probleme(); if (p !== null) { x.value = String(lire(lesReglagesTableau().j)); note.textContent = `${p} Valeur précédente gardée.`; } });
+      return h('span', {}, x, note);
+    };
+    const ligne = (nom: string, ...x: (Node | string)[]): HTMLElement => h('div', { class: 'reglage' }, h('div', { class: 'reglage-texte' }, h('div', { class: 'reglage-nom' }, nom)), h('div', { class: 'reglage-valeur' }, ...x));
+    // Le premier seuil est toujours sous le second : sinon, aucun J « normal » ni renfort moyen.
+    const bas = (autre: (r: ReglesJ) => number) => (n: number): string | null => { const m = autre(lesReglagesTableau().j); return n >= 0 && n < m ? null : ` Entre 0 et ${m - 1}.`; };
+    const haut = (autre: (r: ReglesJ) => number) => (n: number): string | null => { const m = autre(lesReglagesTableau().j); return n > m && n <= 100 ? null : ` Entre ${m + 1} et 100.`; };
+    const NOMS: Record<Taille, string> = { 30: 'Renfort long', 20: 'Renfort moyen, ou sans score', 10: 'Renfort court' };
+    return [
+      ligneReglage('durees-j', ''),
+      ...RANGS.map((r) => ligne(`J${r}`, champ(`Durée du J${r}`, (x) => x.durees[r], (x, n) => { x.durees[r] = n; }), ' minutes')),
+      ligne('J0 d\'anatomie', champ('Durée du J0 d\'anatomie', (x) => x.j0Anatomie, (x, n) => { x.j0Anatomie = n; }), ' minutes, quelle que soit la durée du CM'),
+      ligneReglage('seuils-contenu', ''),
+      ligne('J complet', 'score sous ', champ('Seuil du J complet', (x) => x.contenu.complet, (x, n) => { x.contenu.complet = n; }, bas((x) => x.contenu.court))),
+      ligne('J court', 'score à partir de ', champ('Seuil du J court', (x) => x.contenu.court, (x, n) => { x.contenu.court = n; }, haut((x) => x.contenu.complet))),
+      ligneReglage('renforts', ''),
+      ligne('Renfort long', 'score sous ', champ('Seuil du renfort long', (x) => x.renfort.long, (x, n) => { x.renfort.long = n; }, bas((x) => x.renfort.bref))),
+      ligne('Renfort court', 'score à partir de ', champ('Seuil du renfort court', (x) => x.renfort.bref, (x, n) => { x.renfort.bref = n; }, haut((x) => x.renfort.long))),
+      ...[...TAILLES].reverse().map((t) => ligne(NOMS[t], champ(`Durée : ${NOMS[t]}`, (x) => x.renfort.durees[t], (x, n) => { x.renfort.durees[t] = n; }), ' minutes')),
+      h('div', { class: 'actions' }, bouton('Revenir aux valeurs de départ des J', async () => { if (await enregistrement(modifierReglagesTableau((r) => { r.j = reglesJParDefaut(); }))) b.refaire(); }, 'petit', { 'data-j-depart': '' })),
+    ];
+  });
+  return b;
+}
+
 // ---- « Simuler une date » (version de test) ------------------------------------------------------------------------------------------
 // Ce que l'onglet Flashcards montrerait ce jour-là, si je ne révise rien d'ici là. Aucune écriture : seulement des calculs sur ce qui est en mémoire.
 export function blocSimuler(): Bloc {
@@ -195,9 +231,15 @@ export function blocSimuler(): Bloc {
 function simulerJ(jour: number): HTMLElement[] {
   if (jour < tableau.aujourdhui()) return [h('p', { class: 'detail' }, 'J : seulement pour aujourd\'hui et les jours qui viennent.')];
   const x = tableau.liste(jour);
-  const liste = (nom: string, l: typeof x.aujourdhui, attr: string): HTMLElement[] => (l.length ? [h('p', {}, h('strong', {}, nom)), h('ol', { class: 'liste-simple', [attr]: String(l.length) }, ...l.map((e) => h('li', {}, `${nomEntree(e)} : ${tableau.chapitreDe(e.ligne)?.titre ?? e.ligne.titre}, ${textePages(tableau.pages(e.ligne).pages) || 'fiche en attente'} (${matiere(e.ligne.m)!.court}), ${texteDuree(e.duree)}${e.retard ? `, prévu le ${dateLisible(e.date, { day: 'numeric', month: 'long' })}` : ''}`)))] : []);
+  const liste = (nom: string, l: typeof x.aujourdhui, attr: string): HTMLElement[] => (l.length ? [h('p', {}, h('strong', {}, nom)), h('ol', { class: 'liste-simple', [attr]: String(l.length) }, ...l.map((e) => h('li', {}, `${nomEntree(e)} : ${tableau.chapitreDe(e.ligne)?.titre ?? e.ligne.titre}, ${textePages(tableau.pages(e.ligne).pages) || 'fiche en attente'} (${matiere(e.ligne.m)!.court}), ${texteDuree(e.duree)}${e.renfort ? '' : `, J ${e.contenu}`}${e.retard ? `, prévu le ${dateLisible(e.date, { day: 'numeric', month: 'long' })}` : ''}`)))] : []);
   const l = [...liste('J de ce jour', x.aujourdhui, 'data-simulation-j'), ...liste('Plus tard', x.plusTard, 'data-simulation-plus-tard'), ...liste('Si tu veux avancer', x.facultatif, 'data-simulation-facultatif')];
-  return l.length ? l : [h('p', { 'data-simulation-j': '0' }, 'Aucun J ce jour-là.')];
+  const cours = tableau.toutes();
+  // Couleur de chaque cours ce jour-là, si je ne travaille pas d'ici là. Aucun bouton : rien ne se commence ici.
+  const couleurs = cours.length ? [h('p', {}, h('strong', {}, 'Couleur des cours')), h('ul', { class: 'liste-simple', 'data-simulation-couleurs': '' }, ...cours.map((c) => {
+    const { fraicheur: f, etat: { score } } = tableau.vue(c, jour);
+    return h('li', {}, h('span', { class: `fraicheur ${f?.couleur ?? 'jamais'}`, 'data-couleur': f?.couleur ?? '' }, texteFraicheur(f)), ` ${tableau.chapitreDe(c)?.titre ?? c.titre}, ${textePages(tableau.pages(c).pages) || 'fiche en attente'}${score === null ? '' : `, score ${score}`}`);
+  }))] : [];
+  return [...(l.length ? l : [h('p', { 'data-simulation-j': '0' }, 'Aucun J ce jour-là.')]), ...couleurs];
 }
 
 // « Valeurs par défaut » : vrai si quelque chose a changé.

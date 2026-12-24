@@ -4,18 +4,18 @@ import type { Op } from '../services/base';
 import type { Chapitre, FichierSuivi } from './chapitres';
 import type { Carte } from './flashcards';
 import { estMatiere, type IdMatiere } from './matieres';
-import { DERNIER_TOUR, estRenfort, horairesParDefaut, lireHoraires, type Entree, type EtatLigne, type JourJ, type Ligne, type PagesLigne, type PeriodeHoraires } from './methodeJ';
+import { DERNIER_TOUR, estRenfort, horairesParDefaut, lireHoraires, lireReglesJ, reglesJParDefaut, type Entree, type EtatLigne, type JourJ, type Ligne, type PagesLigne, type PeriodeHoraires, type ReglesJ } from './methodeJ';
 import { lireVacances, type Periode } from './revision';
 import { cartesDesLignes, suitePages, type VuePages } from './pagesLigne';
 
 // ---- réglages -------------------------------------------------------------------------------------------------------------------------------
-export interface ReglagesTableau { limite: number; pause: Periode[]; horaires: PeriodeHoraires[] } // limite : minutes de rattrapage par jour ; pause : pause pédagogique, sans limite
-export const reglagesTableauParDefaut = (): ReglagesTableau => ({ limite: 180, pause: [], horaires: horairesParDefaut() });
+export interface ReglagesTableau { limite: number; pause: Periode[]; horaires: PeriodeHoraires[]; j: ReglesJ } // limite : minutes de rattrapage par jour ; pause : pause pédagogique, sans limite
+export const reglagesTableauParDefaut = (): ReglagesTableau => ({ limite: 180, pause: [], horaires: horairesParDefaut(), j: reglesJParDefaut() });
 export function lireReglagesTableau(v: unknown): ReglagesTableau {
   const x = (v ?? {}) as Partial<ReglagesTableau>;
   const limite = typeof x.limite === 'number' && Number.isInteger(x.limite) && x.limite >= 0 && x.limite <= 600 ? x.limite : 180;
   const pause = Array.isArray(x.pause) ? lireVacances(x.pause) : [];
-  return { limite, pause, horaires: x.horaires === undefined ? horairesParDefaut() : lireHoraires(x.horaires) };
+  return { limite, pause, horaires: x.horaires === undefined ? horairesParDefaut() : lireHoraires(x.horaires), j: lireReglesJ(x.j) };
 }
 
 const brut = (x: object): Record<string, unknown> => x as Record<string, unknown>;
@@ -25,8 +25,8 @@ export const texteDuree = (min: number): string => (min < 60 ? `${min} min` : `$
 export const texteRegroupes = (r: readonly number[]): string => (r.length ? `, regroupé avec ${r.length > 1 ? 'les' : 'le'} ${r.map((x) => `J${x}`).join(', ').replace(/, ([^,]*)$/, ' et $1')}` : '');
 export const nomEntree = (e: Pick<Entree, 'renfort' | 'r' | 'regroupes'>): string => (e.renfort ? `Renfort du J${e.r}` : `J${e.r}${texteRegroupes(e.regroupes)}`);
 // Quoi faire. Les questions n'existent pas encore dans le site : dites pour celles que je fais ailleurs.
-export function texteContenu(e: Pick<Entree, 'renfort' | 'r' | 'contenu' | 'duree'>): string {
-  if (e.renfort) return e.duree >= 30 ? 'relis les passages ratés, puis toutes les cartes' : e.duree >= 20 ? 'cartes de l\'essentiel et cartes pas encore maîtrisées' : 'cartes pas encore maîtrisées, puis cartes à étoiles';
+export function texteContenu(e: Pick<Entree, 'renfort' | 'r' | 'contenu'>): string {
+  if (e.renfort) return e.contenu === 'complet' ? 'relis les passages ratés, puis toutes les cartes' : e.contenu === 'normal' ? 'cartes de l\'essentiel et cartes pas encore maîtrisées' : 'cartes pas encore maîtrisées, puis cartes à étoiles';
   if (e.r === 0) return 'relis le cours, puis ses cartes';
   return e.contenu === 'complet' ? 'J complet : relis les pages, toutes les cartes, moitié plus de questions' : e.contenu === 'court' ? 'J court : toutes les cartes, moitié moins de questions' : 'J normal : toutes les cartes, questions prévues';
 }

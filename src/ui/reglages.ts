@@ -13,7 +13,7 @@ import { icone } from './icones';
 import { blocCours } from './cours';
 import { blocLectureDiagnostic } from './diagnosticCours';
 import { blocGemini } from './gemini';
-import { blocHoraires, blocIntervalles, blocPause, blocSimuler, blocVacances } from './reglagesRevision';
+import { blocHoraires, blocIntervalles, blocPause, blocReglesJ, blocSimuler, blocVacances } from './reglagesRevision';
 import { blocCorbeille, blocCorbeilleTableau, blocFonctionsFlashcards, blocReglagesFlashcards, remettreParDefaut } from './flashcards';
 
 let requete = ''; // la recherche reste affichée quand on change de rubrique
@@ -135,7 +135,7 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
       corps.push(bloc.element);
     }
   } else if (id === 'planning') {
-    for (const bloc of [blocVacances(), blocHoraires(), blocPause()]) {
+    for (const bloc of [blocVacances(), blocHoraires(), blocPause(), blocReglesJ()]) {
       nettoyagesBlocs.push(bloc.nettoyer);
       corps.push(bloc.element);
     }

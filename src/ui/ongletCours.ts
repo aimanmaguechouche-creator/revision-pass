@@ -210,7 +210,11 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     arretsObservateurs.push(flashcards.nettoyer);
     ecran.append(flashcards.element);
     // Résultats (étape 12) : la ligne discrète existe déjà, avec ce qu'on sait aujourd'hui.
-    ecran.append(h('p', { class: 'detail ligne-resultats', 'data-resultats': '' }, 'Pas encore de résultats pour ce chapitre.'));
+    const resultats = h('p', { class: 'detail ligne-resultats', 'data-resultats': '' });
+    const ecrireResultats = (): void => { const x = tableau.scoreDuChapitre(c); resultats.textContent = x ? `Score du chapitre : ${x.score} sur 100${x.cours > 1 ? `, moyenne de ses ${x.cours} cours` : ''}.` : 'Pas encore de résultats pour ce chapitre.'; };
+    ecrireResultats();
+    arretsObservateurs.push(surChangementFlashcards(ecrireResultats));
+    ecran.append(resultats);
     // Un seul bouton principal : « Réviser les flashcards » dès que les cartes sont prêtes, « Lire la fiche » avant.
     const lire = lien(premierePage(c), [icone('FileText', 18), 'Lire la fiche'], { class: 'bouton accent', 'data-lire': '' });
     const principal = (): void => void lire.classList.toggle('accent', !cartesDe(m, c.numero).some((x) => x.etat === 'active' && !tableau.endormie(x)));
