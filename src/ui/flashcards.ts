@@ -554,7 +554,7 @@ export function blocCorbeilleTableau(): Bloc {
         const faits = x.jours.filter((j) => j.etat === 'fait').length;
         return h('li', { 'data-ligne-supprimee': x.idOrigine }, h('div', {}, x.enregistrement.titre),
           h('div', { class: 'detail' }, `${matiere(x.enregistrement.m)?.court ?? ''}, cours du ${dateLisible(x.enregistrement.j0)}, ${faits} J fait${faits > 1 ? 's' : ''}, supprimé le ${new Date(x.date).toLocaleDateString('fr-FR')}`),
-          h('div', { class: 'actions' }, bouton('Restaurer', () => tableau.restaurer(x.id), 'petit')));
+          h('div', { class: 'actions' }, bouton('Restaurer', () => tableau.restaurer(x.id).catch((e) => { throw new Error(`Pas restauré : ${e instanceof Error ? e.message : 'réessaie.'}`); }), 'petit')));
       }))] : []));
   };
   const lancer = (): void => void dessiner().catch((e) => consigner('corbeille', e));
