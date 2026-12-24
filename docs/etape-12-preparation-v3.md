@@ -124,6 +124,7 @@ Dans les groupes 4, 5 et 6 : du score le plus bas au plus haut. Sans score : com
 - Le score est affiché, classe la liste, choisit la taille du renfort et le contenu des J. Il ne déplace aucune date avant l'étape 14 bis.
 - **Les seuils se comparent au score arrondi, celui affiché.** Un score de 59,8 s'affiche 60 : c'est un J normal.
 - Couleur selon le dernier travail sur la ligne (un J, un renfort, ou au moins 10 cartes), hors vacances : 0 à 2 jours vert foncé, 3 à 5 vert, 6 à 10 vert clair, 11 à 20 orange, plus de 20 rouge. Ligne de moins de 10 cartes : toutes ses cartes.
+- Texte à côté de la couleur : « travaillé aujourd'hui », « il y a N jours » ; 0 jour à cause des vacances : « travaillé juste avant ou pendant les vacances ».
 
 ### 3.8 Cas particuliers
 - **Cours déjà passés** : pour chaque J passé, « fait » (avec ressenti) ou « pas fait ». Cartes déjà révisées depuis le CM : le J0 est proposé « fait ».
