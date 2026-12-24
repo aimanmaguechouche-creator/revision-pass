@@ -18,6 +18,7 @@ import { vider } from './ui/dom';
 import { ecranOnglet } from './ui/ecrans';
 import { ecranFlashcards } from './ui/flashcards';
 import { ecranCours } from './ui/ongletCours';
+import { ecranPlanning } from './ui/planning';
 import { ecranReglages } from './ui/reglages';
 import { ecranSeance } from './ui/seance';
 import { annoncerArrivees } from './ui/versionCours';
@@ -55,6 +56,10 @@ function afficher(): void {
     coque.centre.append(element);
   } else if (route.page === 'flashcards') {
     const { element, nettoyer: arret } = route.seance ? ecranSeance(route.seance) : ecranFlashcards(route.filtre, route.gerer);
+    nettoyer = arret;
+    coque.centre.append(element);
+  } else if (route.page === 'planning') {
+    const { element, nettoyer: arret } = ecranPlanning();
     nettoyer = arret;
     coque.centre.append(element);
   } else {

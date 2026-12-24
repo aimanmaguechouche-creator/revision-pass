@@ -5,12 +5,13 @@ import type { Chapitre, FichierSuivi } from '../domain/chapitres';
 import type { Carte } from '../domain/flashcards';
 import { matiere, MATIERES, type IdMatiere } from '../domain/matieres';
 import {
-  annulerDernier, CARTES_MAX, DERNIER_TOUR, dernierFait, etatLigne, finirJ, finirRenfort, horaireLe, listeDuJour, minuteDuJour, reponsesPassees, SECONDES_PAR_CARTE,
+  annulerDernier, CARTES_MAX, dateJ, DERNIER_TOUR, dernierFait, etatLigne, finirJ, finirRenfort, horaireLe, listeDuJour, minuteDuJour, reponsesPassees, SECONDES_PAR_CARTE,
   type Difficulte, type EtatLigne, type JourJ, type Ligne, type ListeDuJour, type Longueur, type PagesLigne, type PeriodeHoraires, type Photo, type Rang, type Reponses, type Ressenti,
 } from '../domain/methodeJ';
 import { cartesDesLignes, pagesDe, situerLignes, suitePages, type Etendue, type PageSuite, type Situation, type VuePages } from '../domain/pagesLigne';
 import { isoDe, jourRevision, vacancesLe, type Entree, type Plage } from '../domain/revision';
 import { cartesEndormies, lireEndormies, opsRestaurerLigne, opsSupprimerLigne, REGLAGE_ENDORMIES, type LigneSupprimee, type PagesEndormies } from '../domain/tableau';
+import { ressemblance, titreIdentique } from '../domain/versions';
 import { ErreurBase, type Op } from './base';
 
 export interface DepsTableau {
@@ -40,7 +41,7 @@ export interface DepsTableau {
   horloge: () => number;
   notifier: () => void;
 }
-export interface NouvelleLigne { id: string; m: IdMatiere; chapitre: Chapitre | null; titre: string; j0: number; plage: Etendue | null; dif: Difficulte; long: Longueur; reponses?: Reponses }
+export interface NouvelleLigne { id: string; m: IdMatiere; chapitre: Chapitre | null; titre: string; j0: number; plage: Etendue | null; pagesVues?: PagesLigne[]; dif: Difficulte; long: Longueur; reponses?: Reponses } // `pagesVues` : celles que l'écran montrait
 export interface VueLigne { ligne: Ligne; chapitre: Chapitre | undefined; pages: VuePages; etat: EtatLigne; cartes: Photo | null }
 export const CHANGE = 'Tes données ont changé entre-temps : rien n\'a été enregistré. Vérifie, puis recommence.';
 const SANS_PAGES: VuePages = { etat: 'sans', plage: null, pages: [], proposition: null, exacte: false };
@@ -152,6 +153,24 @@ export class Tableau {
     const suite = suitePages(c, this.d.fichiers());
     return { suite, situation: situerLignes(this.lignesDuChapitre(c).filter((l) => l.id !== sauf), suite, this.d.fichiers()) };
   }
+  // Ligne sans chapitre (sa fiche n'était pas là) : celui qui porte ce titre, s'il est arrivé et s'il n'y a pas de doute entre deux.
+  chapitrePropose(l: Ligne): Chapitre | null {
+    if (l.c !== null) return null;
+    const tous = this.d.chapitres().filter((c) => c.matiere === l.m);
+    const memes = tous.filter((c) => titreIdentique(c.titre, l.titre));
+    const proches = memes.length ? memes : tous.filter((c) => ressemblance(c.titre, l.titre) >= 0.5);
+    return proches.length === 1 ? proches[0]! : null;
+  }
+  // Ce que je dois regarder : la fiche a changé et les pages ne sont pas sûres, ou la fiche attendue est arrivée.
+  aVerifier(): { ligne: Ligne; chapitre: Chapitre; proposition: Etendue | null; raison: 'changee' | 'arrivee' }[] {
+    return this.toutes().flatMap((ligne) => {
+      const c = this.chapitreDe(ligne);
+      if (c) { const v = this.pages(ligne); return v.etat === 'a-verifier' || v.etat === 'a-proposer' ? [{ ligne, chapitre: c, proposition: v.proposition, raison: v.etat === 'a-verifier' ? 'changee' as const : 'arrivee' as const }] : []; }
+      const p = this.chapitrePropose(ligne);
+      const m = p && this.proposer(p, ligne.id).situation.libres[0];
+      return p ? [{ ligne, chapitre: p, proposition: m ? [m.de, m.a] as const : null, raison: 'arrivee' as const }] : [];
+    });
+  }
   // Cours déjà passé dont j'ai révisé des cartes depuis le CM : son J0 est proposé « fait ».
   dejaRevise(c: Chapitre, plage: Etendue | null, j0: number): boolean {
     return !!plage && this.cartesFutures(c, plage).some((x) => this.d.historique(x.id).some((e) => e[0] >= j0));
@@ -170,7 +189,7 @@ export class Tableau {
       if (!(e instanceof ErreurBase && e.code === 'modifie')) throw e;
       await this.recharger();
       this.d.notifier();
-      throw new ErreurBase('modifie', CHANGE);
+      throw new ErreurBase('modifie', e.message.startsWith('La fiche') ? e.message : CHANGE);
     } finally {
       this.occupe = false;
     }
@@ -191,9 +210,10 @@ export class Tableau {
     const ed = pages[0]?.ed ?? null;
     return { c: c ? this.d.numeroPour(m, c.numero, ed) : null, pages, ed, attente: !pages.length };
   }
-  private refuserPages(c: Chapitre | null, plage: Etendue | null, sauf?: string): void {
+  private refuserPages(c: Chapitre | null, plage: Etendue | null, sauf?: string, vues?: PagesLigne[]): void {
     if (!c || !plage) return;
     const { suite, situation } = this.proposer(c, sauf);
+    if (vues && JSON.stringify(vues) !== JSON.stringify(pagesDe(suite, ...plage))) throw new ErreurBase('modifie', 'La fiche vient de changer : vérifie les pages, puis recommence.'); // une fiche est arrivée pendant que j'écrivais
     if (plage[0] < 0 || plage[1] >= suite.length || plage[1] < plage[0]) throw new ErreurBase('modifie', CHANGE);
     const siennes = new Set([...situation.vues.values()].flatMap((v) => (v.plage ? Array.from({ length: v.plage[1] - v.plage[0] + 1 }, (_, i) => v.plage![0] + i) : [])));
     for (let i = plage[0]; i <= plage[1]; i++) if (siennes.has(i)) throw new Error('une de ces pages appartient déjà à un autre cours du tableau.');
@@ -205,7 +225,7 @@ export class Tableau {
       const deja = this.lignes.get(x.id);
       if (deja) return deja;
       this.verifierDate(x.j0);
-      this.refuserPages(x.chapitre, x.plage);
+      this.refuserPages(x.chapitre, x.plage, undefined, x.pagesVues);
       const titre = x.titre.trim() || x.chapitre?.titre;
       if (!titre) throw new Error('choisis un chapitre, ou écris son titre.');
       const l: Ligne = { id: x.id, m: x.m, titre, j0: x.j0, ...this.placer(x.m, x.chapitre, x.plage), dif: x.dif, long: x.long, cree: this.d.horloge() };
@@ -225,13 +245,13 @@ export class Tableau {
     return this.cartesDuChapitre(c).filter((x) => de.has(x.id) && this.d.affichee(x));
   }
   // Corrige une ligne : les J faits restent, les dates suivent la date du CM. `chapitre` absent : inchangé.
-  corriger(id: string, x: { j0?: number; dif?: Difficulte; long?: Longueur; titre?: string; m?: IdMatiere; chapitre?: Chapitre | null; plage?: Etendue | null }): Promise<Ligne | null> {
+  corriger(id: string, x: { j0?: number; dif?: Difficulte; long?: Longueur; titre?: string; m?: IdMatiere; chapitre?: Chapitre | null; plage?: Etendue | null; pagesVues?: PagesLigne[] }): Promise<Ligne | null> {
     return this.seule(async () => {
       const avant = this.exiger(id);
       if (x.j0 !== undefined && x.j0 !== avant.j0) this.verifierDate(x.j0);
       const deplace = x.chapitre !== undefined || x.plage !== undefined;
       const c = x.chapitre !== undefined ? x.chapitre : this.chapitreDe(avant) ?? null;
-      if (deplace) this.refuserPages(c, x.plage ?? null, id);
+      if (deplace) this.refuserPages(c, x.plage ?? null, id, x.pagesVues);
       const m = x.m ?? avant.m;
       const l: Ligne = { ...avant, m, titre: x.titre?.trim() || (x.chapitre ? x.chapitre.titre : avant.titre), j0: x.j0 ?? avant.j0, dif: x.dif ?? avant.dif, long: x.long ?? avant.long, ...(deplace ? this.placer(m, c, x.plage ?? null) : {}) };
       if (JSON.stringify(l) === JSON.stringify(avant)) return avant;
@@ -334,5 +354,7 @@ export class Tableau {
     const o = ops.find((x) => 'put' in x && x.store === 'reglages');
     if (o && 'put' in o) this.endormies = lireEndormies(o.put.valeur);
   }
+  lesVacances = (): Plage[] => this.d.vacances();
+  dateDuJ = (j0: number, r: Rang): number => dateJ({ j0 }, r, this.d.vacances());
   dernierTourLe = (jour = this.aujourdhui()): boolean => jour >= DERNIER_TOUR;
 }

@@ -15,7 +15,7 @@ import { COURTS_MAITRISE, dateLisible, retour } from '../domain/revision';
 import type { PaquetMatiere } from '../domain/seance';
 import { chapitreMontre, dort, etatCours, lesDeuxVersions, remettreGeminiParDefaut, remettreMatieresParDefaut, surChangementCours } from '../services/cours';
 import {
-  attendContinuer, cartesDe, cartesSupprimees, cocherPrincipale, etatFlashcards, generateur, generationDe, modifierReglagesFlashcards, pretAGenerer, reglerEclair, reglerRelecture, restaurerCarte, revision, supprimerCarte, surChangementFlashcards,
+  attendContinuer, cartesDe, cartesSupprimees, cocherPrincipale, etatFlashcards, generateur, generationDe, modifierReglagesFlashcards, pretAGenerer, reglerEclair, reglerRelecture, restaurerCarte, revision, supprimerCarte, surChangementFlashcards, tableau,
 } from '../services/flashcards';
 import { brouillons, garderBrouillon, type Brouillon } from '../services/brouillons';
 import { base } from '../services/donnees';
@@ -533,6 +533,26 @@ export async function remettreParDefaut(rubrique: string): Promise<boolean> {
   if (rubrique === 'compte') return remettreGeminiParDefaut();
   if (rubrique === 'cours') return remettreMatieresParDefaut();
   return false;
+}
+// Cours supprimés du tableau de suivi (étape 12), avec leurs J.
+export function blocCorbeilleTableau(): Bloc {
+  const zone = h('div', { 'data-bloc': 'corbeille-tableau' });
+  let vivant = true;
+  const dessiner = async (): Promise<void> => {
+    const l = await tableau.supprimees();
+    if (!vivant) return;
+    zone.replaceChildren(ligneReglage('corbeille-tableau', l.length ? `${l.length} cours` : 'Vide'),
+      ...(l.length ? [h('ul', { class: 'copies' }, ...l.map((x) => {
+        const faits = x.jours.filter((j) => j.etat === 'fait').length;
+        return h('li', { 'data-ligne-supprimee': x.idOrigine }, h('div', {}, x.enregistrement.titre),
+          h('div', { class: 'detail' }, `${matiere(x.enregistrement.m)?.court ?? ''}, cours du ${dateLisible(x.enregistrement.j0)}, ${faits} J fait${faits > 1 ? 's' : ''}, supprimé le ${new Date(x.date).toLocaleDateString('fr-FR')}`),
+          h('div', { class: 'actions' }, bouton('Restaurer', () => tableau.restaurer(x.id), 'petit')));
+      }))] : []));
+  };
+  const lancer = (): void => void dessiner().catch((e) => consigner('corbeille', e));
+  lancer();
+  const arret = surChangementFlashcards(lancer);
+  return { element: zone, nettoyer: () => { vivant = false; arret(); } };
 }
 // Corbeille (section 13.2, « Sauvegardes et données ») : cartes supprimées depuis moins de 30 jours.
 export function blocCorbeille(): Bloc {

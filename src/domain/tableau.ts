@@ -4,7 +4,7 @@ import type { Op } from '../services/base';
 import type { Chapitre, FichierSuivi } from './chapitres';
 import type { Carte } from './flashcards';
 import { estMatiere, type IdMatiere } from './matieres';
-import { horairesParDefaut, lireHoraires, type JourJ, type Ligne, type PagesLigne, type PeriodeHoraires } from './methodeJ';
+import { horairesParDefaut, lireHoraires, type Entree, type JourJ, type Ligne, type PagesLigne, type PeriodeHoraires } from './methodeJ';
 import { lireVacances, type Periode } from './revision';
 import { cartesDesLignes, suitePages, type VuePages } from './pagesLigne';
 
@@ -19,6 +19,18 @@ export function lireReglagesTableau(v: unknown): ReglagesTableau {
 }
 
 const brut = (x: object): Record<string, unknown> => x as Record<string, unknown>;
+
+// ---- textes de l'écran ----------------------------------------------------------------------------------------------------------------------
+export const texteDuree = (min: number): string => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${String(min % 60).padStart(2, '0')}` : ''}`);
+export const texteRegroupes = (r: readonly number[]): string => (r.length ? `, regroupé avec ${r.length > 1 ? 'les' : 'le'} ${r.map((x) => `J${x}`).join(', ').replace(/, ([^,]*)$/, ' et $1')}` : '');
+export const nomEntree = (e: Pick<Entree, 'renfort' | 'r' | 'regroupes'>): string => (e.renfort ? `Renfort du J${e.r}` : `J${e.r}${texteRegroupes(e.regroupes)}`);
+// Quoi faire. Les questions n'existent pas encore dans le site : dites pour celles que je fais ailleurs.
+export function texteContenu(e: Pick<Entree, 'renfort' | 'r' | 'contenu' | 'duree'>): string {
+  if (e.renfort) return e.duree >= 30 ? 'relis les passages ratés, puis toutes les cartes' : e.duree >= 20 ? 'cartes de l\'essentiel et cartes pas encore maîtrisées' : 'cartes pas encore maîtrisées, puis cartes à étoiles';
+  if (e.r === 0) return 'relis le cours, puis ses cartes';
+  return e.contenu === 'complet' ? 'J complet : relis les pages, toutes les cartes, moitié plus de questions' : e.contenu === 'court' ? 'J court : toutes les cartes, moitié moins de questions' : 'J normal : toutes les cartes, questions prévues';
+}
+export const texteRetard = (n: number): string => (n > 0 ? `${n} jour${n > 1 ? 's' : ''} de retard` : '');
 
 // ---- lignes supprimées ------------------------------------------------------------------------------------------------------------------
 // Une ligne supprimée et ses J ne font qu'UN élément de la corbeille : ils reviennent ensemble, et sont effacés ensemble 30 jours après. Rangés à part,

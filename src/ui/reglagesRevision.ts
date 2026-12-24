@@ -2,7 +2,9 @@
 // « Simuler une date » de la version de test, qui ne fait que lire.
 import { MATIERES, matiere } from '../domain/matieres';
 import { BORNES, dateLisible, intervallesParDefaut, isoDe, jourDe, MAITRISES, NOMS_MAITRISE, periodeValable, VACANCES_PAR_DEFAUT, type Intervalles, type Periode } from '../domain/revision';
-import { etatFlashcards, modifierIntervalles, modifierVacances, revision, surChangementFlashcards } from '../services/flashcards';
+import { horaireValable, type PeriodeHoraires } from '../domain/methodeJ';
+import { nomEntree, reglagesTableauParDefaut, texteDuree } from '../domain/tableau';
+import { etatFlashcards, lesReglagesTableau, modifierIntervalles, modifierReglagesTableau, modifierVacances, revision, surChangementFlashcards, tableau } from '../services/flashcards';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement } from './enregistre';
@@ -57,7 +59,16 @@ export function blocIntervalles(): Bloc {
 }
 
 // ---- vacances --------------------------------------------------------------------------------------------------------------------
-export function blocVacances(): Bloc {
+interface Periodes { nom: string; reglage: string; lire: () => Periode[]; modifier: (f: (l: Periode[]) => Periode[]) => Promise<boolean>; vide: string; textes: { debut: string; fin: string; debutNeuf: string; finNeuf: string; autre: string; ajouter: string; supprimer: string } }
+export const blocVacances = (): Bloc => blocPeriodes({
+  nom: 'vacances', reglage: 'vacances', lire: () => etatFlashcards().vacances, modifier: modifierVacances, vide: 'Aucune période de vacances.',
+  textes: { debut: 'Premier jour, période', fin: 'Dernier jour, période', debutNeuf: 'Premier jour de la nouvelle période', finNeuf: 'Dernier jour de la nouvelle période', autre: 'Autre période : du', ajouter: 'Ajouter une période', supprimer: 'Supprimer la période' },
+});
+export const blocPause = (): Bloc => blocPeriodes({
+  nom: 'pause', reglage: 'pause-pedagogique', lire: () => lesReglagesTableau().pause, modifier: (f) => modifierReglagesTableau((r) => { r.pause = f(r.pause); }), vide: 'Aucune pause indiquée : le rattrapage est limité tous les jours.',
+  textes: { debut: 'Début de la pause', fin: 'Fin de la pause', debutNeuf: 'Début d\'une nouvelle pause', finNeuf: 'Fin d\'une nouvelle pause', autre: 'Pause : du', ajouter: 'Ajouter une pause', supprimer: 'Supprimer la pause' },
+});
+function blocPeriodes(o: Periodes): Bloc {
   const nouvelle: Periode = { debut: '', fin: '' };
   const champDate = (nom: string, valeur: string, f: (v: string) => void): HTMLInputElement => {
     const x = h('input', { class: 'champ petit', type: 'date', value: valeur, 'aria-label': nom });
@@ -65,8 +76,8 @@ export function blocVacances(): Bloc {
     return x;
   };
   const triees = (l: Periode[]): Periode[] => [...l].sort((a, b) => a.debut.localeCompare(b.debut));
-  const b = bloc('vacances', () => [etatFlashcards().vacances, revision.aujourdhui()], () => {
-    const l = etatFlashcards().vacances;
+  const b = bloc(o.nom, () => [o.lire(), revision.aujourdhui()], () => {
+    const l = o.lire();
     const ligne = (p: Periode, i: number): HTMLElement => {
       const note = h('span', { class: 'message alerte-texte', role: 'status' });
       let garde = { ...p };
@@ -75,25 +86,78 @@ export function blocVacances(): Bloc {
         if (!periodeValable(saisie)) { note.textContent = ` Le dernier jour doit être le même ou après : ${dateLisible(jourDe(garde.debut)!, { day: 'numeric', month: 'long' })} au ${dateLisible(jourDe(garde.fin)!, { day: 'numeric', month: 'long' })} gardé.`; return; }
         note.textContent = '';
         const [de, vers] = [garde, { ...saisie }];
-        void enregistrement(modifierVacances((x) => triees(x.map((y) => (y.debut === de.debut && y.fin === de.fin ? vers : y))))).then((ok) => { if (ok) garde = vers; });
+        void enregistrement(o.modifier((x) => triees(x.map((y) => (y.debut === de.debut && y.fin === de.fin ? vers : y))))).then((ok) => { if (ok) garde = vers; });
       };
       const jour = revision.aujourdhui();
       const enCours = jourDe(p.debut)! <= jour && jour <= jourDe(p.fin)!;
-      return h('div', { class: 'reglage', 'data-periode': `${p.debut}/${p.fin}` },
+      return h('div', { class: 'reglage', [o.nom === 'vacances' ? 'data-periode' : 'data-pause']: `${p.debut}/${p.fin}` },
         h('div', { class: 'reglage-texte' }, h('div', { class: 'reglage-nom' }, `Du ${dateLisible(jourDe(p.debut)!)} au ${dateLisible(jourDe(p.fin)!)}`, enCours ? h('span', { class: 'mention' }, 'en cours') : null), note),
-        h('div', { class: 'reglage-valeur' }, champDate(`Premier jour, période ${i + 1}`, p.debut, (v) => { saisie.debut = v; poser(); }), ' au ', champDate(`Dernier jour, période ${i + 1}`, p.fin, (v) => { saisie.fin = v; poser(); }),
-          bouton('Supprimer', () => enregistrement(modifierVacances((x) => x.filter((y) => y.debut !== garde.debut || y.fin !== garde.fin))), 'petit', { 'aria-label': `Supprimer la période ${i + 1}` })));
+        h('div', { class: 'reglage-valeur' }, champDate(`${o.textes.debut} ${i + 1}`, p.debut, (v) => { saisie.debut = v; poser(); }), ' au ', champDate(`${o.textes.fin} ${i + 1}`, p.fin, (v) => { saisie.fin = v; poser(); }),
+          bouton('Supprimer', () => enregistrement(o.modifier((x) => x.filter((y) => y.debut !== garde.debut || y.fin !== garde.fin))), 'petit', { 'aria-label': `${o.textes.supprimer} ${i + 1}` })));
     };
     const message = h('span', { class: 'message alerte-texte', role: 'status' });
     return [
-      ligneReglage('vacances', ''),
-      ...(l.length ? l.map(ligne) : [h('p', { class: 'vide' }, 'Aucune période de vacances.')]),
-      h('div', { class: 'actions nouvelle-periode', 'data-nouvelle-periode': '' }, h('span', { class: 'detail' }, 'Autre période : du'), champDate('Premier jour de la nouvelle période', nouvelle.debut, (v) => { nouvelle.debut = v; }), h('span', { class: 'detail' }, 'au'), champDate('Dernier jour de la nouvelle période', nouvelle.fin, (v) => { nouvelle.fin = v; }),
-        bouton('Ajouter une période', async () => {
+      ligneReglage(o.reglage, ''),
+      ...(l.length ? l.map(ligne) : [h('p', { class: 'vide' }, o.vide)]),
+      h('div', { class: 'actions nouvelle-periode', [`data-nouvelle-${o.nom === 'vacances' ? 'periode' : 'pause'}`]: '' }, h('span', { class: 'detail' }, o.textes.autre), champDate(o.textes.debutNeuf, nouvelle.debut, (v) => { nouvelle.debut = v; }), h('span', { class: 'detail' }, 'au'), champDate(o.textes.finNeuf, nouvelle.fin, (v) => { nouvelle.fin = v; }),
+        bouton(o.textes.ajouter, async () => {
           if (!periodeValable(nouvelle)) { message.textContent = 'Choisis le premier et le dernier jour, dans l\'ordre.'; return; }
           const p = { ...nouvelle };
-          if (await enregistrement(modifierVacances((x) => triees([...x.filter((y) => y.debut !== p.debut || y.fin !== p.fin), p])))) { nouvelle.debut = nouvelle.fin = ''; b.refaire(); }
+          if (await enregistrement(o.modifier((x) => triees([...x.filter((y) => y.debut !== p.debut || y.fin !== p.fin), p])))) { nouvelle.debut = nouvelle.fin = ''; b.refaire(); }
         }, 'petit'), message),
+    ];
+  });
+  return b;
+}
+
+// ---- heures de révision et rattrapage (étape 12) -------------------------------------------------------------------------------------------
+const JOURS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+const heure = (min: number): string => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+const minutes = (x: string): number | null => { const m = /^(\d\d):(\d\d)/.exec(x); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+export function blocHoraires(): Bloc {
+  let nouvelle = '';
+  const b = bloc('horaires', () => [lesReglagesTableau().horaires, lesReglagesTableau().limite], () => {
+    const r = lesReglagesTableau();
+    const periode = (p: PeriodeHoraires): HTMLElement => h('div', { class: 'horaires', 'data-horaires': p.des },
+      h('div', { class: 'actions' }, h('strong', {}, `À partir du ${dateLisible(jourDe(p.des)!, { day: 'numeric', month: 'long', year: 'numeric' })}`),
+        r.horaires.length > 1 ? bouton('Supprimer', () => enregistrement(modifierReglagesTableau((x) => { x.horaires = x.horaires.filter((y) => y.des !== p.des); })), 'petit', { 'aria-label': `Supprimer les heures à partir du ${p.des}` }) : null),
+      ...JOURS.map((nom, k) => {
+        const saisie = { ...p.jours[k]! };
+        let garde = { ...saisie };
+        const note = h('span', { class: 'message alerte-texte', role: 'status' });
+        const champ = (quoi: 'debut' | 'fin', texte: string): HTMLInputElement => {
+          const x = h('input', { class: 'champ petit', type: 'time', value: heure(saisie[quoi]), 'aria-label': `${nom}, ${texte}, à partir du ${p.des}` });
+          x.addEventListener('input', () => {
+            const m = minutes(x.value);
+            if (m !== null) saisie[quoi] = m;
+            if (m === null || !horaireValable(saisie)) { note.textContent = ` La fin doit être après le début, entre 4 h et minuit : ${heure(garde.debut)} à ${heure(garde.fin)} gardé.`; return; }
+            note.textContent = '';
+            const voulu = { ...saisie };
+            void enregistrement(modifierReglagesTableau((y) => { const q = y.horaires.find((z) => z.des === p.des); if (q) q.jours[k] = { ...q.jours[k]!, ...voulu }; })).then((ok) => { if (ok) garde = voulu; });
+          });
+          return x;
+        };
+        return h('div', { class: 'horaire-jour' }, h('span', {}, nom), champ('debut', 'début'), 'à', champ('fin', 'fin'), note);
+      }));
+    const date = h('input', { class: 'champ petit', type: 'date', value: nouvelle, 'aria-label': 'Date de début des nouvelles heures' });
+    date.addEventListener('input', () => { nouvelle = date.value; });
+    const message = h('span', { class: 'message alerte-texte', role: 'status' });
+    const limite = h('input', { class: 'champ court', type: 'number', inputmode: 'numeric', min: '0', max: '600', step: '1', value: String(r.limite), 'aria-label': 'Rattrapage par jour, en minutes' });
+    const noteLimite = h('span', { class: 'message alerte-texte', role: 'status' });
+    let gardee = r.limite;
+    const lireLimite = (): number | null => { const n = Number(limite.value); return limite.value !== '' && Number.isInteger(n) && n >= 0 && n <= 600 ? n : null; };
+    limite.addEventListener('input', () => { const n = lireLimite(); noteLimite.textContent = n === null ? ' Entre 0 et 600.' : ''; if (n !== null && n !== gardee) void enregistrement(modifierReglagesTableau((x) => { x.limite = n; })).then((ok) => { if (ok) gardee = n; }); });
+    limite.addEventListener('change', () => { if (lireLimite() === null) { limite.value = String(gardee); noteLimite.textContent = ' Entre 0 et 600 : valeur précédente gardée.'; } });
+    return [
+      ligneReglage('horaires', ''), ...r.horaires.map(periode),
+      h('div', { class: 'actions', 'data-nouveaux-horaires': '' }, h('span', { class: 'detail' }, 'Autres heures à partir du'), date, bouton('Ajouter ces heures', async () => {
+        const des = nouvelle;
+        if (jourDe(des) === null) { message.textContent = 'Choisis la date de début.'; return; }
+        if (lesReglagesTableau().horaires.some((x) => x.des === des)) { message.textContent = 'Des heures commencent déjà ce jour-là : change-les plus haut.'; return; }
+        // Copiées de la période d'avant : il ne reste qu'à changer ce qui est différent.
+        if (await enregistrement(modifierReglagesTableau((x) => { const avant = x.horaires.filter((y) => y.des < des).at(-1) ?? x.horaires[0]!; x.horaires = [...x.horaires, { des, jours: avant.jours.map((y) => ({ ...y })) }].sort((m, n) => m.des.localeCompare(n.des)); }))) { nouvelle = ''; b.refaire(); }
+      }, 'petit'), message),
+      ligneReglage('limite-rattrapage', h('span', {}, limite, ' minutes', noteLimite)),
     ];
   });
   return b;
@@ -117,12 +181,22 @@ export function blocSimuler(): Bloc {
       h('p', {}, `${dateLisible(jour, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}${vacances ? ' : vacances' : ''}, si tu ne révises rien d'ici là.`),
       h('p', { 'data-simulation-eclair': '' }, `J éclair : ${eclair}.`),
       lignes.length ? h('table', { class: 'tableau' }, h('thead', {}, h('tr', {}, ...['Matière', 'À revoir', 'Nouvelles', 'Nouvelles à part'].map((x) => h('th', {}, x)))),
-        h('tbody', {}, ...lignes.map(({ m, p }) => h('tr', { 'data-simulation-matiere': m.id }, h('td', {}, m.court), h('td', {}, String(p.dues.length)), h('td', {}, String(p.nouvelles.length)), h('td', {}, String(p.aPart)))))) : h('p', { class: 'vide' }, 'Aucune carte.'));
+        h('tbody', {}, ...lignes.map(({ m, p }) => h('tr', { 'data-simulation-matiere': m.id }, h('td', {}, m.court), h('td', {}, String(p.dues.length)), h('td', {}, String(p.nouvelles.length)), h('td', {}, String(p.aPart)))))) : h('p', { class: 'vide' }, 'Aucune carte.'),
+      ...simulerJ(jour));
   };
   const x = h('input', { class: 'champ petit', type: 'date', 'aria-label': 'Date à simuler' });
   x.addEventListener('input', () => { iso = x.value; calculer(); });
   const demain = bouton('Demain', () => { iso = x.value = isoDe(revision.aujourdhui() + 1); calculer(); }, 'petit');
   return { element: h('div', { 'data-bloc': 'simuler' }, ligneReglage('simuler-date', x, demain), resultat), nettoyer: surChangementFlashcards(calculer) };
+}
+
+// Les J de ce jour-là : la même liste que l'onglet Planning, calculée sur ce qui est en mémoire.
+function simulerJ(jour: number): HTMLElement[] {
+  if (jour < tableau.aujourdhui()) return [h('p', { class: 'detail' }, 'J : seulement pour aujourd\'hui et les jours qui viennent.')];
+  const x = tableau.liste(jour);
+  const liste = (nom: string, l: typeof x.aujourdhui, attr: string): HTMLElement[] => (l.length ? [h('p', {}, h('strong', {}, nom)), h('ol', { class: 'liste-simple', [attr]: String(l.length) }, ...l.map((e) => h('li', {}, `${nomEntree(e)} : ${tableau.chapitreDe(e.ligne)?.titre ?? e.ligne.titre} (${matiere(e.ligne.m)!.court}), ${texteDuree(e.duree)}${e.retard ? `, prévu le ${dateLisible(e.date, { day: 'numeric', month: 'long' })}` : ''}`)))] : []);
+  const l = [...liste('J de ce jour', x.aujourdhui, 'data-simulation-j'), ...liste('Plus tard', x.plusTard, 'data-simulation-plus-tard'), ...liste('Si tu veux avancer', x.facultatif, 'data-simulation-facultatif')];
+  return l.length ? l : [h('p', { 'data-simulation-j': '0' }, 'Aucun J ce jour-là.')];
 }
 
 // « Valeurs par défaut » : vrai si quelque chose a changé.
@@ -134,7 +208,10 @@ export async function remettreRevisionParDefaut(rubrique: string): Promise<boole
     await modifierIntervalles((r) => { Object.assign(r, d); });
     return true;
   }
-  if (JSON.stringify(e.vacances) === JSON.stringify(VACANCES_PAR_DEFAUT)) return false;
+  const d = reglagesTableauParDefaut();
+  const suivi = JSON.stringify(lesReglagesTableau()) !== JSON.stringify(d);
+  if (suivi) await modifierReglagesTableau((r) => { Object.assign(r, d); });
+  if (JSON.stringify(e.vacances) === JSON.stringify(VACANCES_PAR_DEFAUT)) return suivi;
   await modifierVacances(() => structuredClone(VACANCES_PAR_DEFAUT));
   return true;
 }
