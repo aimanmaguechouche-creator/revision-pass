@@ -6,7 +6,7 @@ import { compterCorbeilleSuivi, FORMAT_ACTUEL, type CompteSuivi, type Tables } f
 import { suiviParDefaut, type SuiviSoirs } from '../domain/soir';
 
 export const VERSION_BASE = 4; // numéro de la base IndexedDB (schéma des magasins : on n'y ajoute que des magasins)
-export type CodeBase = 'lecture-seule' | 'base-trop-recente' | 'format-trop-recent' | 'place' | 'ouverture' | 'modifie';
+export type CodeBase = 'lecture-seule' | 'base-trop-recente' | 'format-trop-recent' | 'place' | 'ouverture' | 'modifie' | 'interrompue';
 export class ErreurBase extends Error {
   constructor(public code: CodeBase, message: string) {
     super(message);
@@ -75,6 +75,11 @@ const perdue = (e: unknown): boolean => {
   const x = e as { name?: string; message?: string } | null;
   return x?.name === 'InvalidStateError' || /connection to indexed database server lost|database connection is closing|connection is closing/i.test(x?.message ?? '');
 };
+// Annulée par le navigateur, sans raison donnée (iPadOS) : ni par le site, ni parce que la place manque.
+class Annulee extends Error {}
+const passagere = (e: DOMException): boolean => e.name === 'AbortError' || e.name === 'UnknownError' || perdue(e);
+const ESSAIS_MS = [0, 100, 500];
+const attendre = (ms: number): Promise<void> => new Promise((ok) => { setTimeout(ok, ms); });
 const pleine = (e: unknown): boolean => (e as { name?: string } | null)?.name === 'QuotaExceededError';
 const touche = (ops: Op[], fichier: string): boolean => ops.some((o) => 'store' in o && !('attendu' in o) && (definition(o.store) as { fichier?: string } | undefined)?.fichier === fichier);
 
@@ -138,37 +143,50 @@ export class BaseLocale {
     this.db = null;
   }
 
-  // Exécute `fn` dans une transaction. Si la connexion a été perdue (bug connu de Safari après un passage en arrière-plan),
-  // la base est rouverte et TOUTE la fonction est refaite : une écriture en un bloc ne se perd ni ne s'applique deux fois.
+  // Exécute `fn` dans une transaction. Si la connexion a été perdue (bug connu de Safari après un passage en arrière-plan), ou si iPadOS a annulé la
+  // transaction de lui-même, TOUTE la fonction est refaite, 3 fois au plus : une écriture en un bloc ne se perd ni ne s'applique deux fois.
+  // Jamais refaite : annulée par le site (données changées entre-temps), ou iPad plein.
   private async tx<T>(stores: string[], mode: IDBTransactionMode, fn: (t: IDBTransaction) => Promise<T>): Promise<T> {
     for (let essai = 0; ; essai++) {
+      let db: IDBDatabase | null = null;
       try {
-        await this.ouvrir();
-        const t = this.db!.transaction(stores, mode);
+        while (!this.db) await this.ouvrir();
+        db = this.db;
+        const t = db.transaction(stores, mode);
         const fin = new Promise<void>((ok, ko) => {
           t.oncomplete = () => ok();
-          t.onabort = () => ko(t.error ?? new Error('Transaction annulée.'));
+          t.onabort = () => ko(t.error && !passagere(t.error) ? t.error : new Annulee());
         });
         fin.catch(() => undefined);
         let r: T;
         try {
           r = await fn(t);
         } catch (e) {
-          try { t.abort(); } catch { /* déjà terminée */ }
+          let finie = false;
+          try { t.abort(); } catch { finie = true; } // pas annulée par le site : déjà finie
+          if (finie && !(e instanceof ErreurBase) && !perdue(e)) await Promise.race([fin, attendre(1000)]); // annulée par le navigateur : c'est `fin` qui dit pourquoi
           throw e;
         }
         await fin;
         return r;
       } catch (e) {
-        if (perdue(e) && essai < 3) {
-          this.db?.close();
+        if (!perdue(e) && !(e instanceof Annulee)) throw e;
+        if (this.db === db) { // sinon, une autre transaction l'a déjà rouverte
+          db?.close();
           this.db = null;
-          this.ouverture = null;
-          continue;
         }
-        throw e;
+        if (essai >= 3) throw new ErreurBase('interrompue', `L'iPad a interrompu l'accès aux données (${mode === 'readonly' ? 'lecture' : 'écriture'}) : réessaie dans un instant.`);
+        await attendre(ESSAIS_MS[essai]!);
       }
     }
+  }
+  // Une écriture à la fois, dans l'ordre des demandes : une écriture refaite ne passe jamais après une plus récente, qu'elle effacerait.
+  private ecritures: Promise<unknown> | null = null;
+  private enFile<T>(f: () => Promise<T>): Promise<T> {
+    const p = this.ecritures ? this.ecritures.then(f) : f();
+    const fin: Promise<unknown> = p.then(() => undefined, () => undefined).then(() => { if (this.ecritures === fin) this.ecritures = null; });
+    this.ecritures = fin;
+    return p;
   }
 
   async lireMeta(): Promise<Meta> {
@@ -180,10 +198,10 @@ export class BaseLocale {
     return m;
   }
   async ecrireMeta(patch: Partial<Meta>): Promise<void> {
-    await this.tx(['meta'], 'readwrite', async (t) => {
+    await this.enFile(() => this.tx(['meta'], 'readwrite', async (t) => {
       const s = t.objectStore('meta');
       for (const [id, valeur] of Object.entries(patch)) s.put({ id, valeur });
-    });
+    }));
   }
   async lireTout(magasin: string): Promise<Record<string, unknown>[]> {
     return this.tx([magasin], 'readonly', (t) => requete(t.objectStore(magasin).getAll()));
@@ -210,6 +228,9 @@ export class BaseLocale {
   // révision. `opId` rend l'opération idempotente : refaite après une perte de connexion, elle ne s'applique pas deux fois.
   async ecrire(ops: Op[], opId: string = crypto.randomUUID()): Promise<{ revision: number }> {
     this.refuserSiLectureSeule();
+    return this.enFile(() => this.ecrireBloc(ops, opId));
+  }
+  private async ecrireBloc(ops: Op[], opId: string): Promise<{ revision: number }> {
     const stores = [...new Set([...ops.flatMap((o) => ('store' in o ? [o.store] : [o.magasin, 'corbeille'])), 'meta'])];
     const lancer = (): Promise<{ revision: number }> => this.tx(stores, 'readwrite', async (t) => {
       const meta = t.objectStore('meta');
@@ -251,7 +272,7 @@ export class BaseLocale {
     } catch (e) {
       if (!pleine(e)) throw e;
       // Place insuffisante : on vide d'abord ce qui est « recréable », jamais les données sauvegardées (section 2.3 bis, point 5).
-      await this.viderRecreable();
+      await this.vider();
       try {
         return await lancer();
       } catch (e2) {
@@ -261,7 +282,8 @@ export class BaseLocale {
     }
   }
 
-  async viderRecreable(): Promise<void> {
+  viderRecreable = (): Promise<void> => this.enFile(() => this.vider());
+  private async vider(): Promise<void> {
     const noms = magasinsRecreables();
     await this.tx(noms, 'readwrite', async (t) => { for (const n of noms) t.objectStore(n).clear(); });
   }
@@ -273,7 +295,7 @@ export class BaseLocale {
   async remplacerSauvegarde(tables: Tables, inconnues: Record<string, unknown>[], metaPatch: Partial<Meta>, revisionAttendue: number | null = null): Promise<void> {
     this.refuserSiLectureSeule();
     const noms = [...magasinsSauvegardes(), 'meta'];
-    await this.tx(noms, 'readwrite', async (t) => {
+    await this.enFile(() => this.tx(noms, 'readwrite', async (t) => {
       if (revisionAttendue !== null) {
         const r = (await requete(t.objectStore('meta').get('revisionLocale'))) as { valeur?: number } | undefined;
         if ((r?.valeur ?? 0) !== revisionAttendue) throw new ErreurBase('modifie', 'Des modifications ont été faites pendant la lecture de la sauvegarde : rien n\'a été remplacé.');
@@ -287,7 +309,7 @@ export class BaseLocale {
       }
       for (const l of inconnues) t.objectStore('inconnus').put(l);
       for (const [id, valeur] of Object.entries(metaPatch)) t.objectStore('meta').put({ id, valeur });
-    });
+    }));
   }
 
   // Vider la corbeille n'est pas une perte : le nombre d'éléments attendus par le garde-fou des 20 % baisse d'autant, dans la même
@@ -297,7 +319,7 @@ export class BaseLocale {
   async purgerCorbeille(maintenant: number, jours = 30): Promise<number> {
     const lignes = (await this.lireTout('corbeille')).filter((c) => typeof c.date === 'number' && maintenant - (c.date as number) > jours * 86_400_000);
     if (!lignes.length) return 0;
-    return this.tx(['corbeille', 'meta', 'flashcards', 'niveaux-cartes'], 'readwrite', async (t) => {
+    return this.enFile(() => this.tx(['corbeille', 'meta', 'flashcards', 'niveaux-cartes'], 'readwrite', async (t) => {
       const lire = async (cle: string): Promise<number | null> => ((await requete(t.objectStore('meta').get(cle))) as { valeur: number | null } | undefined)?.valeur ?? null;
       const comptes = await lire('comptesDernierDrive');
       if (comptes !== null && (await lire('revisionLocale') ?? 0) > (await lire('revisionEnvoyee') ?? 0)) return 0;
@@ -310,7 +332,7 @@ export class BaseLocale {
       const vides = compterCorbeilleSuivi(lignes);
       if (suivi) t.objectStore('meta').put({ id: 'suiviDernierDrive', valeur: { lignes: Math.max(0, suivi.lignes - vides.lignes), jours: Math.max(0, suivi.jours - vides.jours) } });
       return lignes.length;
-    });
+    }));
   }
   // Restaure un élément de la corbeille dans son magasin d'origine (une seule transaction, comptée comme une modification).
   async restaurerDeCorbeille(cle: string): Promise<boolean> {

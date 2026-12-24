@@ -22,7 +22,7 @@ import { ClientDrive, echapper, ErreurEdition, MIME_DOSSIER, type ATemps, type M
 import { ErreurGoogle } from './drive';
 
 export type Phase = 'demarrage' | 'attente-connexion' | 'recherche' | 'recherche-echec' | 'question-premiere' | 'proposition' | 'conflit' | 'attente-serie' | 'pret' | 'lecture-seule';
-export type CodeBlocage = 'integrite' | 'refus' | 'plein' | 'mauvais-compte' | 'garde-fou' | 'format-recent' | 'base-recente' | 'verification' | 'place' | 'dossier-corbeille' | 'incoherence' | 'inattendu' | 'edition';
+export type CodeBlocage = 'integrite' | 'refus' | 'plein' | 'mauvais-compte' | 'garde-fou' | 'format-recent' | 'base-recente' | 'verification' | 'place' | 'dossier-corbeille' | 'incoherence' | 'interrompue' | 'inattendu' | 'edition';
 export interface Blocage { code: CodeBlocage; message: string; action?: 'envoyer-quand-meme' | 'sortir-corbeille' | 'reessayer' }
 export interface ApercuSauvegarde { rev: number; date: string; comptes: Record<string, number>; total: number; corbeille?: boolean; complete: boolean }
 export interface Alerte { id: string; texte: string }
@@ -97,6 +97,8 @@ export class Sauvegarde {
   private encore = false;
   private forcerGarde = false;
   private enOuverture = false;
+  // iPadOS interrompt l'accès à la base : nouvel essai chaque minute et à chaque retour dans l'app. Rouge seulement si ça dure (échecs de suite ET minutes).
+  private interruption = { echecs: 0, depuis: 0 };
   constructor(private d: DepsSauvegarde) {}
 
   // ---- état publié à l'interface -------------------------------------------------------------------------------
@@ -136,6 +138,7 @@ export class Sauvegarde {
     if (this.enEnvoi) return { etat: 'encours', libelle: 'Sauvegarde en cours…' };
     if ((!this.d.enLigne() || this.erreurReseau) && this.enAttente > 0) return { etat: 'hors-ligne', libelle: `Hors ligne : ${this.enAttente} modification${this.enAttente > 1 ? 's' : ''} en attente` };
     if (this.enAttente > 0 && this.d.enLigne() && !this.d.jetonUtilisable()) return { etat: 'attente', libelle: 'Sauvegarde en attente : reconnecte-toi à Google — toucher pour voir' };
+    if (this.interruption.echecs ) return { etat: 'attente', libelle: 'Sauvegarde interrompue par l\'iPad : nouvel essai dans la minute' };
     if (this.enAttente > 0) return { etat: 'encours', libelle: this.enSeance ? 'Enregistré sur l\'iPad, envoi sur le Drive dans la minute' : 'Sauvegarde en cours…' };
     const t = this.meta?.derniereSauvegarde;
     return { etat: 'ok', libelle: t ? `Tout est sauvegardé (${heure(t)})` : 'Tout est sauvegardé' };
@@ -171,6 +174,10 @@ export class Sauvegarde {
       await this.d.base.ouvrir();
       this.meta = await this.d.base.lireMeta();
     } catch (e) {
+      if (e instanceof ErreurBase && e.code === 'interrompue') { // pas une base illisible : le démarrage reprend tout seul
+        this.gererErreur(e, 'démarrage');
+        return lireLocal();
+      }
       if (e instanceof ErreurBase && e.code === 'base-trop-recente') this.fixerBlocage({ code: 'base-recente', message: e.message });
       else { this.d.journal('base du navigateur', e); this.fixerBlocage({ code: 'inattendu', message: e instanceof Error ? e.message : 'La base du navigateur ne s\'ouvre pas.' }); }
       this.phase = 'lecture-seule';
@@ -199,6 +206,7 @@ export class Sauvegarde {
 
   // Appelé au retour au premier plan, au retour du réseau, à la reconnexion : reprend là où le site s'était arrêté.
   async reprendre(): Promise<void> {
+    if (this.phase === 'demarrage' && !this.meta && this.interruption.echecs) return this.demarrer(); // ce que le site lit dans la base se relit de son côté
     if (this.phase === 'lecture-seule' || this.phase === 'demarrage') return;
     if (this.attentePlein()) return this.planifierRelance();
     if (this.phase === 'pret') return void (await this.envoyer({ relireSeulement: true, forcer: this.blocage?.code === 'plein' }));
@@ -247,6 +255,7 @@ export class Sauvegarde {
       this.revDecision = snap.meta.revisionLocale;
       const decision = await this.decision(trouve, snap.tables, snap.meta);
       await this.appliquerDecision(decision, trouve);
+      this.finInterruption();
     } catch (e) {
       this.gererErreur(e, 'ouverture');
       this.phase = 'recherche-echec';
@@ -358,7 +367,10 @@ export class Sauvegarde {
       // Une copie par version, jamais écrasée : ni par la version suivante (hors ligne aussi), ni par une reprise après une migration coupée.
       const id = `copie-${this.d.build}`;
       const snap = await this.d.base.instantane();
-      if (!(await this.d.base.lire('avant-migration', id))) await this.d.base.ecrire([{ store: 'avant-migration', put: { id, libelle, date: this.d.horloge(), tables: snap.tables, meta: { rev: snap.meta.revisionLocale, vc: snap.meta.versionContenu, vt: snap.meta.versionTraits } } }]).catch((x) => this.d.journal('copie avant la version', x));
+      if (!(await this.d.base.lire('avant-migration', id))) await this.d.base.ecrire([{ store: 'avant-migration', put: { id, libelle, date: this.d.horloge(), tables: snap.tables, meta: { rev: snap.meta.revisionLocale, vc: snap.meta.versionContenu, vt: snap.meta.versionTraits } } }]).catch((x) => {
+        if (x instanceof ErreurBase && x.code === 'interrompue') throw x; // la copie n'est pas faite : l'ouverture recommence dans la minute
+        this.d.journal('copie avant la version', x);
+      });
       await this.d.base.ecrireMeta({ copieVersionEnAttente: { libelle } });
     }
   }
@@ -693,6 +705,10 @@ export class Sauvegarde {
     this.plein = { essais: 0, reprise: 0 };
     if (this.blocage?.code === 'plein') this.fixerBlocage(null);
   }
+  private finInterruption(): void {
+    this.interruption = { echecs: 0, depuis: 0 };
+    if (this.blocage?.code === 'interrompue') this.fixerBlocage(null);
+  }
   private planifierRelance(): void {
     if (this.relance) clearTimeout(this.relance);
     this.relance = setTimeout(() => { this.relance = null; void this.reprendre(); }, this.attentePlein() || (this.d.relancerMs ?? 60_000));
@@ -746,10 +762,18 @@ export class Sauvegarde {
       this.fixerBlocage({ code: 'mauvais-compte', message: c ? messageMauvaisCompte(c) : 'Mauvais compte Google.' });
       return false;
     }
-    if (this.blocage && this.blocage.code !== 'garde-fou' && this.blocage.code !== 'mauvais-compte' && this.blocage.code !== 'dossier-corbeille' && this.blocage.code !== 'plein') return false;
+    if (this.blocage && this.blocage.code !== 'garde-fou' && this.blocage.code !== 'mauvais-compte' && this.blocage.code !== 'dossier-corbeille' && this.blocage.code !== 'plein' && this.blocage.code !== 'interrompue') return false;
     if (!forcer && this.attentePlein()) { this.planifierRelance(); return false; } // une modification ou un retour dans l'app n'avance pas l'essai
-    let m = await this.rafraichirMeta();
+    let m: Meta;
+    try {
+      m = await this.rafraichirMeta();
+    } catch (e) { // avant tout échange avec le Drive : même règle que pendant l'envoi
+      this.echec = true;
+      this.gererErreur(e, 'envoi');
+      return false;
+    }
     const enAttente = m.revisionLocale > m.revisionEnvoyee;
+    if (!enAttente && this.interruption.echecs) this.finInterruption(); // la base répond de nouveau et rien n'attend
     if (!enAttente && !forcer && !m.restaurationEnCours && !m.copieVersionEnAttente && !relireSeulement) return false;
     this.echec = true;
     if (!this.d.enLigne() || !this.d.jetonUtilisable()) {
@@ -811,6 +835,7 @@ export class Sauvegarde {
       this.notifier();
       await this.copiesApresEnvoi(meta.revisionLocale);
     }));
+    if (!this.echec) this.finInterruption();
     return reussi;
   }
   async envoyerQuandMeme(): Promise<void> {
@@ -820,6 +845,7 @@ export class Sauvegarde {
     await this.envoyer({ forcer: true });
   }
   async reessayer(): Promise<void> {
+    if (this.blocage?.code === 'interrompue') { this.finInterruption(); return this.reprendre(); }
     if (this.blocage?.code === 'plein') { this.plein.reprise = 0; return this.reprendre(); }
     this.fixerBlocage(null);
     await this.envoyer({ forcer: true });
@@ -1257,6 +1283,14 @@ export class Sauvegarde {
     }
     if (e instanceof ErreurBase) {
       this.message = e.message;
+      if (e.code === 'interrompue') {
+        const maintenant = this.d.horloge();
+        if (!this.interruption.echecs++) this.interruption.depuis = maintenant;
+        if (this.interruption.echecs >= 5 && maintenant - this.interruption.depuis >= 5 * 60_000) this.fixerBlocage({ code: 'interrompue', message: 'L\'iPad interrompt sans arrêt l\'accès aux données du site : la sauvegarde ne part plus. Tes données restent sur cet appareil, et le site réessaie chaque minute. Si ça continue, ferme complètement l\'app puis rouvre-la.', action: 'reessayer' });
+        this.planifierRelance();
+        this.notifier();
+        return true;
+      }
       if (e.code === 'place') this.fixerBlocage({ code: 'place', message: e.message, action: 'reessayer' });
       this.notifier();
       return false;
