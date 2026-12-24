@@ -42,12 +42,13 @@ export const REGLAGE_ENDORMIES = 'lignes-supprimees';
 export const lireEndormies = (v: unknown): PagesEndormies[] => (Array.isArray(v) ? (v as (Partial<PagesEndormies> | null)[]).filter((x): x is PagesEndormies => !!x && typeof x.ligne === 'string' && estMatiere(x.m) && typeof x.c === 'number' && Array.isArray(x.pages)) : []);
 const poserEndormies = (l: PagesEndormies[]): Op => ({ store: 'reglages', put: { id: REGLAGE_ENDORMIES, valeur: l } });
 
-export function opsSupprimerLigne(l: Ligne, jours: JourJ[], endormies: unknown, date: number): Op[] {
+// `dormir` : ses pages dont les cartes vont dormir. Celles qui n'ont pas encore de cartes n'y sont pas : demandées plus tard, elles seront éveillées.
+export function opsSupprimerLigne(l: Ligne, jours: JourJ[], endormies: unknown, date: number, dormir: PagesLigne[] = l.pages): Op[] {
   const corbeille: LigneSupprimee = { id: `lignes:${l.id}`, magasin: 'lignes', idOrigine: l.id, enregistrement: l, jours, date };
   return [
     { store: 'lignes', id: l.id, attendu: brut(l) }, ...jours.map((j): Op => ({ store: 'jours', id: j.id, attendu: brut(j) })),
     { store: 'lignes', supprimer: l.id }, ...jours.map((j): Op => ({ store: 'jours', supprimer: j.id })), { store: 'corbeille', put: brut(corbeille) },
-    ...(l.c !== null && l.pages.length ? [poserEndormies([...lireEndormies(endormies).filter((x) => x.ligne !== l.id), { ligne: l.id, m: l.m, c: l.c, pages: l.pages }])] : []),
+    ...(l.c !== null && dormir.length ? [poserEndormies([...lireEndormies(endormies).filter((x) => x.ligne !== l.id), { ligne: l.id, m: l.m, c: l.c, pages: dormir }])] : []),
   ];
 }
 export function opsRestaurerLigne(x: LigneSupprimee, endormies: unknown): Op[] {

@@ -80,7 +80,7 @@ async function partie(n: number, stats: Record<string, number>): Promise<void> {
   // Une action peut échouer (panne) : alors rien n'a changé, ni dans la base, ni dans le modèle.
   const tenter = async (nom: string, x: () => Promise<unknown>, siOk: () => void): Promise<void> => {
     trace.push(nom);
-    try { if (await x()) { siOk(); compter(nom); } else compter('ignorées'); } catch (e) { if (!/panne|appartient déjà/.test(String(e))) throw e; }
+    try { if (await x()) { siOk(); compter(nom); } else compter('ignorées'); } catch (e) { if (!/panne|appartient déjà|est déjà dans le tableau/.test(String(e))) throw e; }
   };
   const verifier = async (): Promise<void> => {
     const auj = jourRevision(s.e.t), v = s.e.vacances;

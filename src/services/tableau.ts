@@ -34,8 +34,10 @@ export interface DepsTableau {
   pause: () => Plage[]; // pause pédagogique : pas de limite de rattrapage
   horaires: () => PeriodeHoraires[];
   limite: () => number;
-  preparer: (c: Chapitre, ligne: string, pages: PagesLigne[]) => Op | null; // demande de flashcards, à écrire avec la ligne
-  oublier: (c: Chapitre, ligne: string, pages: PagesLigne[]) => Op | null;
+  preparer: (c: Chapitre, ligne: string, pages: PagesLigne[], depart?: Op | null) => Op | null; // demande de flashcards, à écrire avec la ligne
+  oublier: (c: Chapitre, ligne: string, pages: PagesLigne[], gardees?: PagesLigne[]) => Op | null;
+  pasEcrites: (c: Chapitre) => (fichier: string, md5: string | null, page: number) => boolean;
+  seulGeneration: <T>(f: () => Promise<T>) => Promise<T>; // jamais en même temps qu'une écriture du générateur : l'une effacerait l'autre
   lancer: (c: Chapitre) => void;
   peutEcrire: () => boolean;
   horloge: () => number;
@@ -112,7 +114,7 @@ export class Tableau {
   commencees = (): Set<string> => new Set([...this.jours].filter(([, l]) => l.some((j) => j.r === 0 && j.etat === 'fait')).map(([id]) => id));
   pages = (l: Ligne): VuePages => { const c = this.chapitreDe(l); return (c && this.vueChapitre(c).situation.vues.get(l.id)) ?? (l.pages.length ? { ...SANS_PAGES, etat: 'ok', pages: l.pages } : SANS_PAGES); };
   // Pour le générateur : les pages de ces lignes dans la fiche montrée.
-  pagesDesLignes = (ids: string[]): PagesLigne[] => ids.flatMap((id) => { const l = this.lignes.get(id); return l ? this.pages(l).pages : []; });
+  pagesDesLignes = (ids: string[]): PagesLigne[] => ids.flatMap((id) => { const l = this.lignes.get(id); if (!l) return []; const v = this.pages(l); return v.etat === 'a-verifier' ? [] : v.pages; }); // à vérifier : aucune, ma réponse d'abord
   duJour = (ids: string[]): boolean => ids.some((id) => this.lignes.get(id)?.j0 === this.aujourdhui());
   cartesDe(l: Ligne): Carte[] {
     const c = this.chapitreDe(l);
@@ -221,7 +223,7 @@ export class Tableau {
 
   // Ajoute un cours. `id` est choisi à l'ouverture du formulaire : un double appui, ou l'app fermée puis rouverte, ne donne jamais deux lignes.
   ajouter(x: NouvelleLigne): Promise<Ligne | null> {
-    return this.seule(async () => {
+    return this.seule(() => this.d.seulGeneration(async () => {
       const deja = this.lignes.get(x.id);
       if (deja) return deja;
       this.verifierDate(x.j0);
@@ -235,7 +237,7 @@ export class Tableau {
       await this.ecrire([{ store: 'lignes', id: l.id, attendu: null }, { store: 'lignes', put: enregistrement(l) }, ...jours.map((j): Op => ({ store: 'jours', put: enregistrement(j) })), ...(demande ? [demande] : [])], () => { this.lignes.set(l.id, l); this.poserJours(l.id, jours); });
       if (demande) this.d.lancer(x.chapitre!);
       return l;
-    });
+    }));
   }
   // Les cartes déjà là sur ces pages, avant que la ligne existe.
   private cartesFutures(c: Chapitre, plage: Etendue): Carte[] {
@@ -246,7 +248,7 @@ export class Tableau {
   }
   // Corrige une ligne : les J faits restent, les dates suivent la date du CM. `chapitre` absent : inchangé.
   corriger(id: string, x: { j0?: number; dif?: Difficulte; long?: Longueur; titre?: string; m?: IdMatiere; chapitre?: Chapitre | null; plage?: Etendue | null; pagesVues?: PagesLigne[] }): Promise<Ligne | null> {
-    return this.seule(async () => {
+    return this.seule(() => this.d.seulGeneration(async () => {
       const avant = this.exiger(id);
       if (x.j0 !== undefined && x.j0 !== avant.j0) this.verifierDate(x.j0);
       const deplace = x.chapitre !== undefined || x.plage !== undefined;
@@ -255,23 +257,28 @@ export class Tableau {
       const m = x.m ?? avant.m;
       const l: Ligne = { ...avant, m, titre: x.titre?.trim() || (x.chapitre ? x.chapitre.titre : avant.titre), j0: x.j0 ?? avant.j0, dif: x.dif ?? avant.dif, long: x.long ?? avant.long, ...(deplace ? this.placer(m, c, x.plage ?? null) : {}) };
       if (JSON.stringify(l) === JSON.stringify(avant)) return avant;
-      const demande = deplace && c && l.pages.length && !this.d.aChoisir(c) ? this.d.preparer(c, l.id, l.pages) : null;
-      await this.ecrire([...this.inchanges(avant).slice(0, 1), { store: 'lignes', put: enregistrement(l) }, ...(demande ? [demande] : [])], () => void this.lignes.set(id, l));
+      // Ses anciennes pages ne sont plus demandées ; dans le même chapitre, les deux changements ne font qu'une écriture.
+      const ancien = this.chapitreDe(avant);
+      const meme = !!c && ancien?.cle === c.cle;
+      const arret = deplace && ancien ? this.d.oublier(ancien, id, this.pages(avant).pages, meme ? l.pages : []) : null;
+      const demande = deplace && c && l.pages.length && !this.d.aChoisir(c) ? this.d.preparer(c, l.id, l.pages, meme ? arret : null) : null;
+      const suite = meme ? [demande ?? arret] : [arret, demande];
+      await this.ecrire([...this.inchanges(avant).slice(0, 1), { store: 'lignes', put: enregistrement(l) }, ...suite.filter((o): o is Op => !!o)], () => void this.lignes.set(id, l));
       if (demande) this.d.lancer(c!);
       return l;
-    });
+    }));
   }
   // Flashcards d'une ligne dont les pages n'en ont pas encore. Faux : rien à générer.
   generer(id: string): Promise<boolean | null> {
-    return this.seule(async () => {
+    return this.seule(() => this.d.seulGeneration(async () => {
       const l = this.exiger(id);
       const c = this.chapitreDe(l);
-      const demande = c && !this.d.aChoisir(c) ? this.d.preparer(c, l.id, this.pages(l).pages) : null;
+      const demande = c && !this.d.aChoisir(c) && this.pages(l).etat !== 'a-verifier' ? this.d.preparer(c, l.id, this.pages(l).pages) : null;
       if (!demande) return false;
       await this.ecrire([demande], () => undefined);
       this.d.lancer(c!);
       return true;
-    });
+    }));
   }
   aGenerer = (l: Ligne): boolean => { const c = this.chapitreDe(l); const p = this.pages(l); return !!c && p.etat === 'ok' && p.pages.length > 0 && !this.d.aChoisir(c) && !!this.d.preparer(c, l.id, p.pages); };
 
@@ -327,16 +334,38 @@ export class Tableau {
 
   // ---- corbeille -----------------------------------------------------------------------------------------------------------------------------------
   supprimer(id: string): Promise<boolean | null> {
-    return this.seule(() => this.d.enFile(async () => {
+    return this.seule(() => this.d.enFile(() => this.d.seulGeneration(async () => {
       const l = this.exiger(id);
       const jours = this.joursDe(id);
       const c = this.chapitreDe(l);
       const arret = c && this.d.oublier(c, id, this.pages(l).pages);
       const avant = await this.d.lireReglage(REGLAGE_ENDORMIES);
-      const ops = opsSupprimerLigne(l, jours, avant, this.d.horloge());
+      const ops = opsSupprimerLigne(l, jours, avant, this.d.horloge(), c ? this.aEndormir(l, c) : l.pages);
       await this.ecrire([...ops, ...(arret ? [arret] : [])], () => { this.lignes.delete(id); this.jours.delete(id); this.relireEndormies(ops); });
       return true;
-    }));
+    })));
+  }
+  // Ses pages, sauf celles qui n'ont pas encore de cartes (le générateur ne les a pas commencées).
+  private aEndormir(l: Ligne, c: Chapitre): PagesLigne[] {
+    const sans = this.d.pasEcrites(c);
+    const avec = new Set(this.cartesDuChapitre(c).map((x) => `${x.source.fichier}:${x.source.md5}:${x.source.page}`));
+    return l.pages.flatMap((p) => {
+      const r: PagesLigne[] = [];
+      for (let n = p.de; n <= p.a; n++) {
+        if (!avec.has(`${p.fichier}:${p.md5}:${n}`) && sans(p.fichier, p.md5, n)) continue;
+        const der = r.at(-1);
+        if (der && der.a === n - 1) der.a = n; else r.push({ ...p, de: n, a: n });
+      }
+      return r;
+    });
+  }
+  // Le même cours a été rajouté entre-temps, ou ses pages données à un autre : le restaurer ferait deux suites de J.
+  private refuserDoublon(l: Ligne): void {
+    const c = this.chapitreDe(l);
+    const plage = c ? situerLignes([l], suitePages(c, this.d.fichiers()), this.d.fichiers()).vues.get(l.id)?.plage : null;
+    const autre = c && plage ? this.lignesDuChapitre(c).find((y) => { const v = this.pages(y).plage; return !!v && v[0] <= plage[1] && v[1] >= plage[0]; })
+      : this.toutes().find((y) => y.m === l.m && (l.pages.length ? JSON.stringify(y.pages) === JSON.stringify(l.pages) : !y.pages.length && y.j0 === l.j0 && y.titre.trim().toLowerCase() === l.titre.trim().toLowerCase()));
+    if (autre) throw new Error(`ce cours (ou une partie de ses pages) est déjà dans le tableau : « ${autre.titre} », cours du ${isoDe(autre.j0).split('-').reverse().join('/')}. Pour retrouver celui-ci avec ses J, supprime d'abord l'autre.`);
   }
   async supprimees(): Promise<LigneSupprimee[]> {
     return ((await this.d.lire('corbeille')) as unknown as LigneSupprimee[]).filter((x) => x.magasin === 'lignes' && Array.isArray(x.jours)).sort((a, b) => b.date - a.date);
@@ -345,6 +374,7 @@ export class Tableau {
     return this.seule(() => this.d.enFile(async () => {
       const x = (await this.supprimees()).find((y) => y.id === cle);
       if (!x) return null;
+      this.refuserDoublon(x.enregistrement);
       const ops = opsRestaurerLigne(x, await this.d.lireReglage(REGLAGE_ENDORMIES));
       await this.ecrire(ops, () => { this.lignes.set(x.idOrigine, x.enregistrement); this.jours.set(x.idOrigine, x.jours); this.relireEndormies(ops); });
       return x.enregistrement;

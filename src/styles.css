@@ -165,7 +165,7 @@ button.nav-lien { border: 0; background: transparent; font: inherit; cursor: poi
 .copies { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 10px; }
 .copies li { border: 1px solid var(--bordure); border-radius: 10px; padding: 10px 12px; }
 .copie-titre { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-a.bouton { display: inline-block; text-decoration: none; }
+a.bouton { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 
 /* Étape 4 : rangement des fiches, Gemini, diagnostic */
 .tableau { border-collapse: collapse; width: 100%; font-size: 14px; margin: 8px 0; }

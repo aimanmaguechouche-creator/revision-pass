@@ -110,6 +110,14 @@ export class Generateur {
   async continuer(id: string): Promise<void> {
     this.relancer(id);
   }
+  // Une seule modification à la fois des lignes « generations » : chacune part de l'état laissé par la précédente. Sinon une demande faite pendant que le
+  // générateur écrit (ou l'inverse) serait écrasée. Jamais `seul` à l'intérieur de `seul`.
+  private file: Promise<unknown> = Promise.resolve();
+  seul<T>(f: () => Promise<T>): Promise<T> {
+    const p = this.file.then(f);
+    this.file = p.catch(() => undefined);
+    return p;
+  }
   lots(c: Chapitre, partie: number | null = null): Lot[] {
     return lotsAFaire(c, this.d.fichiers(), this.lire(c.cle) ?? null, partie);
   }
@@ -119,15 +127,17 @@ export class Generateur {
     const c = this.d.chapitre(m, n);
     if (!c) return;
     this.versionChoisie(c);
-    const op = this.ajouter(c, this.lots(c, partie), null);
-    if (!op) return;
-    await this.d.ecrire([op]);
-    this.relancer(c.cle);
+    const fait = await this.seul(async () => {
+      const op = this.ajouter(c, this.lots(c, partie), null);
+      if (op) await this.d.ecrire([op]);
+      return !!op;
+    });
+    if (fait) this.relancer(c.cle);
   }
   // Ajoute des morceaux au travail du chapitre, sans jamais demander deux fois une page. `pour` : la ligne du tableau qui les demande, null pour le bouton
   // du chapitre (le travail n'est alors plus limité aux pages des lignes).
-  private ajouter(c: Chapitre, voulus: Lot[], pour: string | null): Op | null {
-    const g = this.lire(c.cle) ?? generationVide(c.matiere, c.numero);
+  private ajouter(c: Chapitre, voulus: Lot[], pour: string | null, depart: Generation | null = null): Op | null {
+    const g = depart ?? this.lire(c.cle) ?? generationVide(c.matiere, c.numero);
     const deja = g.travail?.lots ?? [];
     const pris = new Set(deja.flatMap((l) => l.pages.map((p) => `${l.fichier}:${p}`)));
     const lots = voulus.map((l) => ({ ...l, pages: l.pages.filter((p) => !pris.has(`${l.fichier}:${p}`)) })).filter((l) => l.pages.length);
@@ -139,25 +149,36 @@ export class Generateur {
     return { store: 'generations', put: ligne({ ...(g.travail ? g : sansRates(g)), travail: t }) };
   }
   // Ligne ajoutée au tableau de suivi : ses pages seulement. Rien n'est écrit ici : la demande part dans le même bloc que la ligne, puis `lancer`.
-  // null : ses pages ont déjà leurs cartes.
-  preparerLigne(m: IdMatiere, n: number, id: string, pages: PagesLigne[]): Op | null {
+  // null : ses pages ont déjà leurs cartes. `depart` : ce que `sansLigne` vient de préparer pour le même chapitre (pages corrigées), à écrire en une fois.
+  preparerLigne(m: IdMatiere, n: number, id: string, pages: PagesLigne[], depart: Op | null = null): Op | null {
     const c = this.d.chapitre(m, n);
     if (!c) return null;
     this.versionChoisie(c);
-    return this.ajouter(c, seulement(this.lots(c), pages), id);
+    return this.ajouter(c, seulement(this.lots(c), pages), id, depart && 'put' in depart ? (depart.put as unknown as Generation) : null);
   }
-  // Ligne supprimée : ce qui n'est pas commencé n'est plus demandé. Le morceau en cours va à son terme (il est déjà payé). null : rien à changer.
-  sansLigne(m: IdMatiere, n: number, id: string, pages: PagesLigne[]): Op | null {
+  // Ligne supprimée ou corrigée (`gardees` : ses nouvelles pages) : ce qui n'est pas commencé n'est plus demandé. Le morceau en cours va à son terme (il est
+  // déjà payé). null : rien à changer.
+  sansLigne(m: IdMatiere, n: number, id: string, pages: PagesLigne[], gardees: PagesLigne[] = []): Op | null {
     const g = this.lire(generationVide(m, n).id);
     const t = g?.travail;
     if (!t?.lignes?.includes(id)) return null;
-    const lignes = t.lignes.filter((x) => x !== id);
-    const autres = this.d.pagesLignes?.(lignes) ?? [];
-    const retirees = (l: Lot): Lot => ({ ...l, pages: l.pages.filter((p) => !dans(pages, l.fichier, p) || dans(autres, l.fichier, p)) });
+    const autresLignes = t.lignes.filter((x) => x !== id);
+    const lignes = gardees.length ? t.lignes : autresLignes;
+    const autres = [...(this.d.pagesLignes?.(autresLignes) ?? []), ...gardees];
+    const retirees = (l: Lot): Lot => { const p = l.pages.filter((x) => !dans(pages, l.fichier, x) || dans(autres, l.fichier, x)); return p.length === l.pages.length ? l : { ...l, pages: p }; }; // inchangé : le même objet, son étape reste
     const garde = this.enCours === g!.id ? 1 : 0;
     const lots = t.lots.flatMap((l, i) => { const x = i < garde ? l : retirees(l); return x.pages.length ? [x] : []; });
     const rien = !lots.length && !t.ecrits?.length && !t.cartes;
     return { store: 'generations', put: ligne({ ...g!, travail: rien ? null : { ...t, lignes, lots, total: t.total - t.lots.length + lots.length, etape: !lots.length ? 'relecture' : lots[0] === t.lots[0] ? t.etape : 'cartes' } }) };
+  }
+  // Les pages de ce chapitre qui n'ont pas encore de cartes, et dont l'écriture n'est pas commencée. « Refaire » en cours : aucune (les anciennes sont là).
+  pasEcrites(m: IdMatiere, n: number): (fichier: string, md5: string | null, page: number) => boolean {
+    const c = this.d.chapitre(m, n);
+    const g = c && this.lire(c.cle);
+    if (!c || g?.travail?.anciennes) return () => false;
+    const enCours = g && this.enCours === g.id ? g.travail?.lots[0] : undefined;
+    const lots = this.lots(c);
+    return (fichier, md5, page) => lots.some((l) => l.fichier === fichier && l.md5 === md5 && l.pages.includes(page)) && !(enCours?.fichier === fichier && enCours.pages.includes(page));
   }
   lancer(id: string): void { this.relancer(id); }
   // Plusieurs versions du cours : jamais d'appel avant que j'aie choisi, ni pour celle qui est en sommeil.
@@ -219,8 +240,13 @@ export class Generateur {
   }
   async refaire(m: IdMatiere, n: number): Promise<void> {
     const c = this.d.chapitre(m, n);
-    const g = c && (this.lire(c.cle) ?? generationVide(m, n));
-    if (!g || g.travail) return;
+    if (!c) return;
+    const id = await this.seul(() => this.preparerRefaire(c));
+    if (id) this.relancer(id);
+  }
+  private async preparerRefaire(c: Chapitre): Promise<string | undefined> {
+    const g = this.lire(c.cle) ?? generationVide(c.matiere, c.numero);
+    if (g.travail) return;
     this.versionChoisie(c);
     const lots = this.lotsRefaire(c);
     if (!lots.length) return;
@@ -230,12 +256,15 @@ export class Generateur {
       ...sansRates(g), faites: g.faites.map((x) => (parties.has(x.partie) ? { ...x, ancienne: true } : x)), manquantes: g.manquantes.filter((x) => !parties.has(x.lot.partie)),
       travail: { lots, total: lots.length, etape: 'cartes', essais: 0, appels: { 1: 0, 2: 0, 3: 0 }, cartes: 0, pages: 0, parties: [], debut: this.d.horloge(), anciennes, manquantesAvant: g.manquantes, pagesAvant: g.faites.map(clePage), erreur: null },
     }) }]);
-    this.relancer(g.id);
+    return g.id;
   }
   // Notions étoilées restées sans carte : une nouvelle génération ciblée, à ma demande.
   async demanderManquantes(id: string): Promise<void> {
+    if (await this.seul(() => this.preparerManquantes(id))) this.relancer(id);
+  }
+  private async preparerManquantes(id: string): Promise<boolean> {
     const g = this.lire(id);
-    if (!g || !g.manquantes.length || g.travail) return;
+    if (!g || !g.manquantes.length || g.travail) return false;
     // Fiche remplacée depuis : la page de chaque notion est retrouvée dans la nouvelle version par son contenu.
     // Fiche que je ne montre plus (2025-2026 ou 2026-2027) : pareil, dans celle qui est montrée.
     const c = this.d.chapitre(g.matiere, g.chapitre);
@@ -258,7 +287,7 @@ export class Generateur {
     if (manquantes.length < g.manquantes.length) throw new Error('La fiche a changé et cette page n\'y est plus : génère d\'abord les nouvelles pages du chapitre.');
     const lots = new Map(manquantes.map((x) => [`${x.lot.fichier}:${x.lot.pages.join()}`, x.lot]));
     await this.d.ecrire([{ store: 'generations', put: ligne({ ...sansRates(g), manquantes, travail: { lots: [...lots.values()], total: lots.size, etape: 'ciblee', essais: 0, appels: { 1: 0, 2: 0, 3: 0 }, cartes: 0, pages: 0, parties: [], debut: this.d.horloge(), erreur: null } }) }]);
-    this.relancer(id);
+    return true;
   }
 
   // Traite tout ce qui attend, un chapitre à la fois. `forcer` : reprendre aussi un travail arrêté par une erreur (bouton « Réessayer »).
@@ -362,8 +391,10 @@ export class Generateur {
     }
     if (!passagere && code !== 'attente' && code !== 'sans-modele') this.d.journal('génération des flashcards', e);
     const message = (e instanceof ErreurGemini ? MESSAGES[code] : undefined) ?? (code !== 'interne' && e instanceof Error ? e.message : 'La génération s\'est arrêtée sur une erreur. Ce qui est déjà fait est gardé : touche « Réessayer ».');
-    const travail: Travail = { ...g.travail, echecs, coupures, ...(reseau ? { reseau } : {}), erreur: { code, message: message + suite, reprise } };
-    await this.d.ecrire([{ store: 'generations', put: ligne({ ...g, travail }) }]).catch((x) => this.d.journal('génération des flashcards', x));
+    await this.seul(async () => {
+      const n = this.lire(g.id); // relu ici : une demande a pu s'ajouter depuis
+      if (n?.travail) await this.d.ecrire([{ store: 'generations', put: ligne({ ...n, travail: { ...n.travail, echecs, coupures, ...(reseau ? { reseau } : {}), erreur: { code, message: message + suite, reprise } } }) }]);
+    }).catch((x) => this.d.journal('génération des flashcards', x));
   }
   private async fermer(): Promise<void> {
     const o = this.ouvert;
@@ -445,8 +476,10 @@ export class Generateur {
   }
   // Modifie le travail en cours, à partir de son état le plus récent (jamais une copie ancienne).
   private async maj(id: string, f: (t: Travail) => Travail | null, plus: Op[] = [], g2: (g: Generation) => Generation = (g) => g): Promise<void> {
-    const g = this.lire(id)!;
-    await this.d.ecrire([...plus, { store: 'generations', put: ligne(g2({ ...g, travail: f(g.travail!) })) }]);
+    await this.seul(async () => {
+      const g = this.lire(id)!;
+      await this.d.ecrire([...plus, { store: 'generations', put: ligne(g2({ ...g, travail: f(g.travail!) })) }]);
+    });
   }
   private async appeler<T>(id: string, dem: Omit<Demande<T>, 'priorite' | 'surAppel' | 'surEchec' | 'surEtat' | 'contexte' | 'sansLeger' | 'principaux' | 'echecsPermis' | 'apresCoupure' | 'essaiEspace'>, quoi = ''): Promise<Reponse<T>> {
     this.envoyes = 0;

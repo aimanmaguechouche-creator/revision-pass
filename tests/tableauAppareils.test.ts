@@ -22,7 +22,7 @@ async function agir(s: Site, h: () => number, nom: string): Promise<void> {
   } else if (x < 0.7) { const j = s.tableau.vue(l).etat; if (j.seance) await s.tableau.fait(l.id, j.seance.r, [0, 33, 67, 100][Math.floor(h() * 4)] as Ressenti); else if (j.renfort) await s.tableau.renfortFait(l.id, j.renfort.r); }
   else if (x < 0.78) { const d = s.tableau.dernierTravail(l.id); if (d) await s.tableau.annuler(l.id, d.id); }
   else if (x < 0.9) await s.tableau.supprimer(l.id);
-  else { const p = (await s.tableau.supprimees())[0]; if (p) await s.tableau.restaurer(p.id); }
+  else { const p = (await s.tableau.supprimees())[0]; if (p) await s.tableau.restaurer(p.id).catch((e) => { if (!String(e).includes('est déjà dans le tableau')) throw e; }); }
 }
 
 describe('deux appareils', () => {

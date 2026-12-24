@@ -103,7 +103,7 @@ export async function site(o: { tableau?: boolean; ecriture?: () => Promise<void
     numeroPour: (m, n, ed) => numeroPour(coursVus().liens, m, n, ed), aChoisir: (c) => aChoisir(coursVus().chapitres, c.matiere, c.numero),
     cartes: () => vues().cartes, versionCartes: () => e.n, affichee: (c) => c.etat === 'active' && !dort(c.matiere, c.chapitre), historique: (id) => revision.historique(id),
     dues: (m, jour) => revision.matiere(m, jour).dues, eclair: () => false, vacances: () => e.vacances, pause: () => e.pause, horaires: horairesParDefaut, limite: () => e.limite,
-    preparer: (c, id, p) => generateur.preparerLigne(c.matiere, c.numero, id, p), oublier: (c, id, p) => generateur.sansLigne(c.matiere, c.numero, id, p), lancer: (c) => generateur.lancer(c.cle),
+    preparer: (c, id, p, d) => generateur.preparerLigne(c.matiere, c.numero, id, p, d), oublier: (c, id, p, g) => generateur.sansLigne(c.matiere, c.numero, id, p, g), pasEcrites: (c) => generateur.pasEcrites(c.matiere, c.numero), seulGeneration: (f) => generateur.seul(f), lancer: (c) => generateur.lancer(c.cle),
     peutEcrire: () => true, horloge: () => e.t, notifier: () => undefined,
   });
   await s.relire();
