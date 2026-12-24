@@ -184,7 +184,7 @@ Les magasins `lignes` et `jours` existent déjà, vides. Pas besoin d'une nouvel
 - `ligne` : ce nom exact, sinon le contrôle d'intégrité ne la vérifie pas (essai).
 - `r` (rang), `etat` (`fait`, `regroupe`, `prevu` pour un renfort, `absorbe`), `avec` (rang qui l'a regroupé), `d` (jour), `s` (ressenti), `f` (`[maîtrisées, affichées]`, la photo), `n` (note), `ms` (temps réel), `t` (nombre de tours), `ct` (contenu : court, normal ou complet), `prev` (durée du cahier pour ce J, en minutes), `q` (avec questions ou non).
 - Les prévisions de temps sont recalculées à partir de ces lignes, jamais enregistrées.
-- Étape 13 : `place` (jour, heure, figé) et `idEvenementGoogle`, au premier niveau de la ligne. Étape 14 bis : `adapte`.
+- Étape 13 (corrigé le 24/12/2026) : **aucune place ni identifiant Google dans `jours`** (essai fait : un J7 placé y passe pour « regroupé » et le site propose le J3). Le plan est recréable, dans son propre magasin `placements` ; l'identifiant de l'événement Google est calculé. Étape 14 bis : `adapte`.
 
 **`seances`** : la cible reçoit `l` (ligne) et `j` (identifiant du J ou du renfort), comparés par `memeCible`, et le contenu fixé au départ. Nouveau genre pour les 15 min d'anatomie.
 
