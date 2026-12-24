@@ -1,6 +1,6 @@
 // Étape 13 : le plan d'une journée, piège par piège. Horaires, cours et durées inventés.
 import { describe, expect, it } from 'vitest';
-import { DERNIER_TOUR, finirJ, idJ, type Entree, type Groupe, type JourJ, type Ligne, type Rang } from '../src/domain/methodeJ';
+import { DERNIER_TOUR, finirJ, type Entree, type Groupe, type JourJ, type Ligne } from '../src/domain/methodeJ';
 import { attendusDe, cleDuPlan, creneauDuSoir, enAttente, encoreJuste, planDuJour, planIndicatif, reserveJ0, resteDuPlan, retardDesDimanches, seancesPrevues, supposerFait, type OptionsPlan, type PlanGarde } from '../src/domain/placement';
 import { occupation, retirer } from '../src/domain/plages';
 import { jourDe } from '../src/domain/revision';

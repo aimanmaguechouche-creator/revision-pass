@@ -5,13 +5,15 @@ import type { Chapitre, FichierSuivi } from '../domain/chapitres';
 import type { Carte } from '../domain/flashcards';
 import { matiere, MATIERES, type IdMatiere } from '../domain/matieres';
 import {
-  annulerDernier, estRenfort, CARTES_MAX, dateJ, DERNIER_TOUR, dernierFait, etatLigne, finirJ, finirRenfort, horaireLe, listeDuJour, minuteDuJour, reponsesPassees, SECONDES_PAR_CARTE,
+  annulerDernier, estRenfort, CARTES_MAX, dateJ, DERNIER_TOUR, dernierFait, etatLigne, finirJ, finirRenfort, jourSemaine, listeDuJour, minuteDuJour, reponsesPassees, SECONDES_PAR_CARTE,
   contenuPour, CONTENU_RENFORT, dureeJ, idJ, idRenfort, type ReglesJ, type Mesure, type Contenu,
-  scoreLigne, type Difficulte, type EtatLigne, type JourJ, type Ligne, type ListeDuJour, type Longueur, type PagesLigne, type PeriodeHoraires, type Photo, type Rang, type Reponses, type Ressenti,
+  scoreLigne, type Difficulte, type Entree, type EtatLigne, type JourJ, type Ligne, type Longueur, type Ouvert, type PagesLigne, type Photo, type Rang, type Reponses, type Ressenti,
 } from '../domain/methodeJ';
 import { fraicheur, lireIdJ, prevision, relecturePrevue, scoreChapitre, TEMPS_MAX, type Fraicheur, type JourMesure } from '../domain/faireJ';
 import { cartesDesLignes, pagesDe, situerLignes, suitePages, type Etendue, type PageSuite, type Situation, type VuePages } from '../domain/pagesLigne';
-import { isoDe, jourRevision, vacancesLe, type Entree, type Plage, type Suivi } from '../domain/revision';
+import { attendusDe, cleDuPlan, creneauDuSoir, enAttente, encoreJuste, idPlan, planDuJour, planIndicatif, reserveJ0, resteDuPlan, retardDesDimanches, seancesPrevues, supposerFait, type Attente, type OptionsPlan, type Place, type Plan, type PlanGarde, type Prevue } from '../domain/placement';
+import { estFerie, jourPlagesLe, occupation, plagesDuJour, tempsUtile, type Journee, type ReglagesPlages } from '../domain/plages';
+import { isoDe, jourRevision, vacancesLe, type Entree as Note, type Plage, type Suivi } from '../domain/revision';
 import { cartesEndormies, lireEndormies, opsRestaurerLigne, opsSupprimerLigne, REGLAGE_ENDORMIES, type LigneSupprimee, type PagesEndormies } from '../domain/tableau';
 import { ressemblance, titreIdentique } from '../domain/versions';
 import { tempsJ, nbTours, type Seance } from '../domain/seance';
@@ -20,7 +22,7 @@ import type { Anatomie, DepartJ, EcritureJ, LienTableau } from './revision';
 
 const corrige = ({ sr: _, ...j }: JourJ, minutes: number): JourJ => ({ ...j, ms: minutes * 60_000 });
 export interface DepsTableau {
-  lire: (magasin: 'lignes' | 'jours' | 'corbeille') => Promise<Record<string, unknown>[]>;
+  lire: (magasin: 'lignes' | 'jours' | 'corbeille' | 'placements') => Promise<Record<string, unknown>[]>;
   lireReglage: (id: string) => Promise<unknown>;
   ecrire: (ops: Op[]) => Promise<void>;
   enFile: <T>(f: () => Promise<T>) => Promise<T>; // la file des réglages : `lignes-supprimees` est relu puis écrit sans rien écraser
@@ -32,16 +34,19 @@ export interface DepsTableau {
   cartes: () => ReadonlyMap<string, Carte>;
   versionCartes: () => number; // change à chaque carte écrite ou relue : la liste garde parfois le même objet
   affichee: (c: Carte) => boolean; // active, au niveau de détail affiché, version du cours choisie
-  historique: (carte: string) => Entree[];
+  historique: (carte: string) => Note[];
   dues: (m: IdMatiere, jour: number) => Carte[];
   anatomie?: { minutes: () => number; dues: (jour: number) => Carte[]; seance: () => Anatomie | null }; // les 15 min d'anatomie : durée réglée (0 : désactivée), cartes à revoir des 3 anatomies, séance d'aujourd'hui
   eclair: (jour: number) => boolean; // un J éclair prend encore 20 minutes ce jour-là
   vacances: () => Plage[];
   pause: () => Plage[]; // pause pédagogique : pas de limite de rattrapage
-  horaires: () => PeriodeHoraires[];
+  plages: () => ReglagesPlages; // mes horaires
+  journee: (jour: number) => Journee; // « Occupé », « C'est fini », fin des cours du matin, « Placer ce soir »
+  garder?: (p: PlanGarde) => void; // le plan du jour, pour le retrouver à la prochaine ouverture (recréable, jamais sauvegardé)
+  pret?: () => boolean; // cours et cartes lus : avant, un plan serait faux et remplacerait le bon
   limite: () => number;
   regles?: () => ReglesJ; // durées et seuils réglés
-  commence?: (id: string) => { ct: Contenu; prev: number } | null; // séance de J ouverte
+  commence?: (id: string) => { ct: Contenu; prev: number; ouvert?: Ouvert } | null; // séance de J ouverte
   preparer: (c: Chapitre, ligne: string, pages: PagesLigne[], depart?: Op | null) => Op | null; // demande de flashcards, à écrire avec la ligne
   oublier: (c: Chapitre, ligne: string, pages: PagesLigne[], gardees?: PagesLigne[]) => Op | null;
   pasEcrites: (c: Chapitre) => (fichier: string, md5: string | null, page: number) => boolean;
@@ -51,11 +56,26 @@ export interface DepsTableau {
   horloge: () => number;
   notifier: () => void;
 }
-export interface NouvelleLigne { id: string; m: IdMatiere; chapitre: Chapitre | null; titre: string; j0: number; plage: Etendue | null; pagesVues?: PagesLigne[]; dif: Difficulte; long: Longueur; reponses?: Reponses } // `pagesVues` : celles que l'écran montrait
+export interface NouvelleLigne { id: string; m: IdMatiere; chapitre: Chapitre | null; titre: string; j0: number; plage: Etendue | null; pagesVues?: PagesLigne[]; dif: Difficulte; long: Longueur; fin?: number | null; reponses?: Reponses } // `fin` : heure de fin du CM ; `pagesVues` : celles que l'écran montrait
 export interface VueLigne { ligne: Ligne; chapitre: Chapitre | undefined; pages: VuePages; etat: EtatLigne; cartes: Photo | null; fraicheur: Fraicheur | null }
 export const CHANGE = 'Tes données ont changé entre-temps : rien n\'a été enregistré. Vérifie, puis recommence.';
 const SANS_PAGES: VuePages = { etat: 'sans', plage: null, pages: [], proposition: null, exacte: false };
 const enregistrement = (x: object): Record<string, unknown> => x as Record<string, unknown>;
+export type EntreePlacee = Entree & { place: Place };
+export interface ListeJour {
+  aujourdhui: EntreePlacee[]; // dans l'ordre des heures
+  sansPlace: Entree[]; // « Pas de place aujourd'hui », dans l'ordre de priorité
+  facultatif: Entree[]; // vacances : rien n'est obligatoire
+  vacances: boolean;
+  places: Place[]; // tout le plan : J, cartes, anatomie, J éclair, réserve
+  utile: number; // minutes de travail possibles d'ici la fin de mes plages
+  rattrapage: number; // déjà fait compris
+  retires: { cartes: number; anatomie: number; eclair: number };
+  limite: number | null;
+  anatomie: Anatomie | null;
+  ceSoir: Record<string, number>; // J0 sans place : l'heure possible ce soir
+}
+interface Preparation { o: OptionsPlan; vacances: boolean; facultatif: Entree[]; rattrape: number; limite: number | null; anatomie: Anatomie | null }
 interface VueChapitre { suite: PageSuite[]; situation: Situation; ligneDe: Map<string, string>; endormies: Set<string> }
 
 export class Tableau {
@@ -65,6 +85,7 @@ export class Tableau {
   charge = false;
   version = 0;
   private occupe = false;
+  private plan: PlanGarde | null = null; // celui d'aujourd'hui
   private cache: { cles: unknown[]; chapitres: Map<string, VueChapitre>; duChapitre: Map<string, Carte[]> } | null = null;
   constructor(private d: DepsTableau) {}
 
@@ -74,6 +95,7 @@ export class Tableau {
     this.jours = new Map();
     for (const j of jours as unknown as JourJ[]) this.jours.set(j.ligne, [...(this.jours.get(j.ligne) ?? []), j]);
     this.endormies = lireEndormies(endormies);
+    this.plan = ((await this.d.lire('placements')) as unknown as PlanGarde[]).find((p) => p.id === idPlan(this.aujourdhui()) && Array.isArray(p.places) && Array.isArray(p.attendus) && Array.isArray(p.sansPlace)) ?? null;
     this.charge = true;
     this.change();
   }
@@ -163,26 +185,91 @@ export class Tableau {
     const cartes = this.d.anatomie!.dues(jour).filter((c) => { const l = this.ligneDe(c); return !l || !ailleurs.has(l); }).map((c) => c.id);
     return cartes.length ? { etat: 'a-faire', min, cartes } : null;
   }
-  // La liste du jour, ou celle d'une autre date sans rien écrire (« Simuler une date ») : la journée est alors prise depuis son début.
-  liste(jour = this.aujourdhui()): ListeDuJour & { retires: { cartes: number; anatomie: number; eclair: number }; limite: number | null; anatomie: Anatomie | null } {
-    const auj = jour === this.aujourdhui();
-    const lignes = this.toutes();
+  // ---- le plan (étape 13) ------------------------------------------------------------------------------------------------------------------
+  // Tout ce dont le plan d'un jour a besoin. `sansCartes` : cartes à ne pas compter (demain : celles d'aujourd'hui, supposées faites).
+  private preparerPlan(jour: number, minute: number, sansCartes: ReadonlySet<string> = new Set()): Preparation {
+    const lignes = this.toutes(), v = this.d.vacances(), pause = this.d.pause(), regles = this.d.regles?.();
     const mesures: JourMesure[] = lignes.flatMap((l) => this.joursDe(l.id).filter((j) => j.ms !== undefined).map((j) => ({ ...j, m: l.m })));
-    const vacances = this.d.vacances();
-    const seances = this.avecJ(jour);
+    const { ordre, vacances, rattrape } = listeDuJour(lignes, [...this.jours.values()].flat(), {
+      auj: jour, vacances: v, cartes4: this.cartes4, prevoir: (l, renfort, r, depart) => prevision(mesures, { m: l.m, r, renfort, depart, q: false }), // questions : quand elles seront dans le site
+      ...(regles ? { regles } : {}), ...(jour === this.aujourdhui() && this.d.commence ? { commence: this.d.commence } : {}),
+    });
     const anatomie = this.anatomie(jour);
     const enAnatomie = new Set(anatomie?.cartes);
-    const dues = MATIERES.flatMap((m) => this.d.dues(m.id, jour)).filter((c) => { const l = this.ligneDe(c); return (!l || !seances.has(l)) && !enAnatomie.has(c.id); }); // celles d'un J du jour ou des 15 min d'anatomie sont dans leur durée
-    const retires = { cartes: Math.min(CARTES_MAX, Math.round((dues.length * SECONDES_PAR_CARTE) / 60)), anatomie: anatomie && anatomie.etat !== 'fait' ? anatomie.min : 0, eclair: this.d.eclair(jour) ? 20 : 0 };
-    const limite = vacancesLe(jour, this.d.pause()) ? null : this.d.limite();
+    const attend = this.avecJ(jour);
+    const dues = MATIERES.flatMap((m) => this.d.dues(m.id, jour)).filter((c) => !enAnatomie.has(c.id) && !sansCartes.has(c.id)).map((c) => this.ligneDe(c));
+    const j = this.d.journee(jour), { periodes, cours } = this.d.plages();
+    const j0DuJour = lignes.filter((l) => l.j0 === jour);
+    const { plages, soir } = plagesDuJour(jourPlagesLe(periodes, jour), j.matin, j0DuJour.some((l) => matiere(l.m)?.anatomie));
+    const limite = vacancesLe(jour, pause) ? null : this.d.limite();
+    // Le J0 d'anatomie du soir ne prend rien sur l'après-midi : il ne fait pas baisser la réserve.
+    const leSoir = soir ? j0DuJour.find((l) => matiere(l.m)?.anatomie) : undefined;
+    const reserve = reserveJ0({
+      minute, sansCours: !cours[jourSemaine(jour)] || vacances || limite === null || estFerie(jour) || j.matin === 'aucun' || jour >= DERNIER_TOUR,
+      ajoutes: j0DuJour.filter((l) => l !== leSoir).reduce((t, l) => t + dureeJ(l, 0, 'normal', 0, regles), 0),
+      dernierAjout: lignes.length ? Math.max(...lignes.map((l) => jourRevision(l.cree))) : null, auj: this.aujourdhui(), creux: [...v, ...pause],
+    });
     return {
-      ...listeDuJour(lignes, [...this.jours.values()].flat(), {
-        auj: jour, vacances, horaire: horaireLe(this.d.horaires(), jour), minute: auj ? minuteDuJour(this.d.horloge()) : 0, limite, ...retires,
-        cartes4: this.cartes4, prevoir: (l, renfort, r, depart) => prevision(mesures, { m: l.m, r, renfort, depart, q: false }), // questions : quand elles seront dans le site
-        ...(this.d.regles ? { regles: this.d.regles() } : {}), ...(auj && this.d.commence ? { commence: this.d.commence } : {}),
-      }), retires, limite, anatomie,
+      vacances, rattrape, limite, anatomie, facultatif: vacances ? ordre : [],
+      o: {
+        minute, plages, soir, pris: j.occupes.map((b) => occupation(b, j.finis)), ordre: vacances ? [] : ordre, limite: limite === null ? null : Math.max(0, limite - rattrape), eclair: !vacances && this.d.eclair(jour) ? 20 : 0,
+        anatomie: anatomie && anatomie.etat !== 'fait' ? anatomie.min : 0, reserve, ceSoir: j.soir,
+        // Celles d'un J qui a une place, ou des 15 min d'anatomie, sont dans leur durée.
+        cartes: (sansPlace) => Math.min(CARTES_MAX, Math.round((dues.filter((l) => !l || !attend.has(l) || sansPlace.has(l)).length * SECONDES_PAR_CARTE) / 60)),
+      },
     };
   }
+  private enListe(x: Preparation, plan: Plan): ListeJour {
+    const { o } = x;
+    const de = new Map(o.ordre.map((e) => [e.id, e]));
+    const aujourdhui = plan.places.flatMap((place) => { const e = de.get(place.id); return e ? [{ ...e, place }] : []; });
+    const sansPlace = plan.sansPlace.map((id) => de.get(id)!);
+    const soirs = sansPlace.filter((e) => e.r === 0 && !e.renfort).map((e) => [e.id, creneauDuSoir(e, o, plan.places)] as const).filter((y): y is readonly [string, number] => y[1] !== null);
+    return {
+      aujourdhui, sansPlace, facultatif: x.facultatif, vacances: x.vacances, places: plan.places, utile: Math.floor(tempsUtile(o.plages, o.pris, o.minute) + 1e-6),
+      rattrapage: x.rattrape + aujourdhui.filter((e) => [3, 5, 6].includes(e.groupe)).reduce((t, e) => t + e.duree, 0),
+      retires: { cartes: plan.cartes, anatomie: o.anatomie, eclair: o.eclair }, limite: x.limite, anatomie: x.anatomie, ceSoir: Object.fromEntries(soirs),
+    };
+  }
+  // Le plan d'aujourd'hui, gardé tant qu'il reste juste. Une autre date (« Simuler une date ») : la journée prise depuis son début, rien n'est gardé.
+  liste(jour = this.aujourdhui()): ListeJour {
+    if (jour !== this.aujourdhui()) { const x = this.preparerPlan(jour, 0); return this.enListe(x, planDuJour(x.o)); }
+    const x = this.preparerPlan(jour, minuteDuJour(this.d.horloge()));
+    const cle = cleDuPlan(x.o, x.limite);
+    if (this.plan?.jour === jour && encoreJuste(this.plan, x.o, cle)) return this.enListe(x, resteDuPlan(this.plan, x.o));
+    const plan = planDuJour(x.o);
+    if (this.d.pret?.() ?? true) {
+      this.plan = { ...plan, id: idPlan(jour), jour, cle, attendus: attendusDe(x.o) };
+      this.d.garder?.(this.plan);
+    }
+    return this.enListe(x, plan);
+  }
+  // Demain, en supposant le plan d'aujourd'hui fait : ce qui n'y a pas eu de place attend donc demain, jamais plus loin.
+  demain(): ListeJour {
+    const auj = this.aujourdhui(), x = this.liste();
+    const faits = new Set(x.aujourdhui.map((e) => e.id));
+    const cartes = x.places.some((p) => p.genre === 'cartes') && this.plan?.cartesSansPlace === 0 ? MATIERES.flatMap((m) => this.d.dues(m.id, auj)).map((c) => c.id) : [];
+    const avant = this.jours;
+    const suppose = supposerFait(this.toutes(), [...avant.values()].flat(), faits, auj, this.d.vacances(), this.d.regles?.());
+    this.jours = new Map();
+    try {
+      for (const j of suppose) this.jours.set(j.ligne, [...(this.jours.get(j.ligne) ?? []), j]);
+      const y = this.preparerPlan(auj + 1, 0, new Set(cartes));
+      return this.enListe(y, planDuJour(y.o));
+    } finally {
+      this.jours = avant; // une supposition : jamais gardée, jamais écrite
+    }
+  }
+  // Un jour d'après : heures indicatives, « vers 14 h ». `journee` : ce qui ne rentre pas, à sa date.
+  aVenir(jour: number): { places: { prevue: Prevue; debut: number }[]; journee: Prevue[] } {
+    const l = seancesPrevues(this.toutes(), this.joursDe, this.aujourdhui(), jour, this.d.vacances(), this.d.regles?.());
+    const j = this.d.journee(jour);
+    const p = planIndicatif(jourPlagesLe(this.d.plages().periodes, jour).plages, j.occupes.map((b) => occupation(b, j.finis)), l);
+    const de = new Map(l.map((x) => [x.id, x]));
+    return { places: p.places.map((x) => ({ prevue: de.get(x.id)!, debut: x.debut })), journee: p.journee.map((id) => de.get(id)!) };
+  }
+  enAttente = (): Attente => enAttente(this.toutes(), this.joursDe, this.aujourdhui(), this.d.vacances(), this.d.regles?.());
+  retard = (): ReturnType<typeof retardDesDimanches> => retardDesDimanches(this.toutes(), this.joursDe, this.aujourdhui(), this.d.vacances(), this.d.regles?.());
   // Ce que le formulaire propose pour un chapitre : le prochain morceau de la fiche, et les autres.
   proposer(c: Chapitre, sauf?: string): { suite: PageSuite[]; situation: Situation } {
     const suite = suitePages(c, this.d.fichiers());
@@ -263,7 +350,7 @@ export class Tableau {
       this.refuserPages(x.chapitre, x.plage, undefined, x.pagesVues);
       const titre = x.titre.trim() || x.chapitre?.titre;
       if (!titre) throw new Error('choisis un chapitre, ou écris son titre.');
-      const l: Ligne = { id: x.id, m: x.m, titre, j0: x.j0, ...this.placer(x.m, x.chapitre, x.plage), dif: x.dif, long: x.long, cree: this.d.horloge() };
+      const l: Ligne = { id: x.id, m: x.m, titre, j0: x.j0, ...this.placer(x.m, x.chapitre, x.plage), dif: x.dif, long: x.long, cree: this.d.horloge(), ...(typeof x.fin === 'number' ? { fin: x.fin } : {}) };
       const cartes = x.reponses && x.chapitre && x.plage ? this.cartesFutures(x.chapitre, x.plage) : [];
       const jours = x.reponses ? reponsesPassees(l, x.reponses, this.aujourdhui(), this.d.vacances(), (jour) => this.photo(cartes, jour), this.d.regles?.()) : [];
       const demande = x.chapitre && l.pages.length && !this.d.aChoisir(x.chapitre) ? this.d.preparer(x.chapitre, l.id, l.pages) : null;
@@ -280,7 +367,7 @@ export class Tableau {
     return this.cartesDuChapitre(c).filter((x) => de.has(x.id) && this.d.affichee(x));
   }
   // Corrige une ligne : les J faits restent, les dates suivent la date du CM. `chapitre` absent : inchangé.
-  corriger(id: string, x: { j0?: number; dif?: Difficulte; long?: Longueur; titre?: string; m?: IdMatiere; chapitre?: Chapitre | null; plage?: Etendue | null; pagesVues?: PagesLigne[] }): Promise<Ligne | null> {
+  corriger(id: string, x: { fin?: number | null; j0?: number; dif?: Difficulte; long?: Longueur; titre?: string; m?: IdMatiere; chapitre?: Chapitre | null; plage?: Etendue | null; pagesVues?: PagesLigne[] }): Promise<Ligne | null> {
     return this.seule(() => this.d.seulGeneration(async () => {
       const avant = this.exiger(id);
       if (x.j0 !== undefined && x.j0 !== avant.j0) this.verifierDate(x.j0);
@@ -289,6 +376,7 @@ export class Tableau {
       if (deplace) this.refuserPages(c, x.plage ?? null, id, x.pagesVues);
       const m = x.m ?? avant.m;
       const l: Ligne = { ...avant, m, titre: x.titre?.trim() || (x.chapitre ? x.chapitre.titre : avant.titre), j0: x.j0 ?? avant.j0, dif: x.dif ?? avant.dif, long: x.long ?? avant.long, ...(deplace ? this.placer(m, c, x.plage ?? null) : {}) };
+      if (x.fin === null) delete l.fin; else if (x.fin !== undefined) l.fin = x.fin;
       if (JSON.stringify(l) === JSON.stringify(avant)) return avant;
       // Ses anciennes pages ne sont plus demandées ; dans le même chapitre, les deux changements ne font qu'une écriture.
       const ancien = this.chapitreDe(avant);

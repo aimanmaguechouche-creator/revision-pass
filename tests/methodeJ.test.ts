@@ -1,9 +1,11 @@
 // Méthode des J (docs/etape-12-preparation-v3.md) : l'exemple complet du point 7, date par date, puis les cas du point 6. Cours fictifs.
 import { describe, expect, it } from 'vitest';
 import {
-  ajouterJoursJ, choisir, contenuPour, dateJ, dateRenfort, dureeJ, etatLigne, finirJ, finirRenfort, annulerDernier, horaireLe, horairesParDefaut, idJ, idRenfort, joursSansVacances, lireHoraires, listeDuJour, minuteDuJour,
-  RANGS, reponsesPassees, scoreDe, scoreLigne, tailleRenfort, tempsUtile, type JourJ, type Ligne, type OptionsListe, type Rang,
+  ajouterJoursJ, contenuPour, dateJ, dateRenfort, dureeJ, etatLigne, finirJ, finirRenfort, annulerDernier, horairesParDefaut, idJ, idRenfort, joursSansVacances, lireHoraires, listeDuJour, minuteDuJour,
+  RANGS, reponsesPassees, scoreDe, scoreLigne, tailleRenfort, type JourJ, type Ligne, type Rang,
 } from '../src/domain/methodeJ';
+import { planDuJour } from '../src/domain/placement';
+import { jourPlagesLe, lireReglagesPlages, tempsUtile } from '../src/domain/plages';
 import { datesDesJ } from '../src/domain/tableau';
 import { isoDe, jourDe, jourRevision, plages, VACANCES_PAR_DEFAUT } from '../src/domain/revision';
 
@@ -41,9 +43,15 @@ class Bord {
       if (e && e.date === j && !sauf.includes(`${l.id}${e.r}`)) this.poser(finirJ(l, this.de(l.id), j, V, { s: score[l.id] ? null : 67, f: score[l.id] ?? null }));
     }
   }
-  liste = (jour: string, o: Partial<OptionsListe> & { h: [number, number]; a?: number }) => listeDuJour(this.lignes, [...this.jours.values()], {
-    auj: J(jour), vacances: V, horaire: { debut: o.h[0] * 60, fin: o.h[1] * 60 }, minute: (o.a ?? o.h[0]) * 60, limite: 180, cartes: 0, anatomie: 0, eclair: 20, ...o,
-  });
+  // La liste du jour, telle que le plan la fait (étape 13) : `aujourdhui` a une place, `sansPlace` n'en a pas. Dans l'ordre de priorité, pas celui des heures.
+  liste = (jour: string, o: { h: [number, number]; a?: number; limite?: number | null; eclair?: number; soir?: [number, number] }) => {
+    const { ordre, vacances, rattrape } = listeDuJour(this.lignes, [...this.jours.values()], { auj: J(jour), vacances: V });
+    const plages = [{ debut: o.h[0] * 60, fin: Math.floor(o.h[1] * 60) }], minute = (o.a ?? o.h[0]) * 60, limite = o.limite === undefined ? 180 : o.limite;
+    const p = planDuJour({ minute, plages, soir: o.soir ? { debut: o.soir[0] * 60, fin: o.soir[1] * 60 } : null, pris: [], ordre: vacances ? [] : ordre, limite: limite === null ? null : limite - rattrape, eclair: o.eclair ?? 20, anatomie: 0, cartes: () => 0, reserve: 0, ceSoir: [] });
+    const placees = ordre.filter((e) => p.places.some((x) => x.id === e.id));
+    expect(p.sansPlace).toEqual(vacances ? [] : ordre.filter((e) => !placees.includes(e)).map((e) => e.id));
+    return { vacances, aujourdhui: placees, sansPlace: vacances ? [] : ordre.filter((e) => !placees.includes(e)), facultatif: vacances ? ordre : [], places: p.places, utile: Math.floor(tempsUtile(plages, [], minute) + 1e-6), rattrapage: rattrape + somme(placees.filter((e) => [3, 5, 6].includes(e.groupe))) };
+  };
 }
 const noms = (l: { ligne: Ligne; r: Rang; renfort: boolean }[]): string[] => l.map((x) => `${x.ligne.id}${x.renfort ? 'R' : ''}${x.r}`);
 const somme = (l: { duree: number }[]): number => l.reduce((s, x) => s + x.duree, 0);
@@ -280,29 +288,29 @@ describe('la liste du jour', () => {
   const b = new Bord(COURS);
   b.jusqua('14/1', ['A3', 'C3', 'Y7'], scores);
   it('jeudi 14, une journée trop pleine', () => {
-    const l = b.liste('14/1', { h: [13, 21], soirAnatomie: 18.5 * 60 });
-    expect(l.utile).toBe(267);
-    expect(noms(l.aujourdhui)).toEqual(['P0', 'M1', 'N1', 'O1', 'G7', 'I3', 'J3', 'H7', 'Q0']); // le J0 d'anatomie du jour, à la fin
-    expect(l.aujourdhui.at(-1)).toMatchObject({ soir: true, duree: 120 });
-    expect(l.aujourdhui.map((x) => x.duree)).toEqual([90, 30, 30, 30, 75, 56, 45, 45, 120]);
-    expect(l.aujourdhui.filter((x) => x.depasse).map((x) => x.ligne.id)).toEqual(['I', 'J', 'H']);
-    expect(noms(l.plusTard)).toEqual(['Y7']); // en retard depuis le 8 : regroupé avec le J14 demain
+    const l = b.liste('14/1', { h: [13, 18], soir: [19.5, 21.5] });
+    expect(l.utile).toBe(261); // 5 h × 0,87
+    expect(l.places.map((x) => x.id)).toEqual(['P:0', 'M:1', 'N:1', 'O:1', 'G:7', 'eclair', 'Q:0']); // le J0 d'anatomie du jour, le soir
+    expect(noms(l.sansPlace)).toEqual(['I3', 'J3', 'H7', 'Y7']); // Y7, en retard depuis le 8 : regroupé avec le J14 demain
+    expect(l.places.at(-1)).toMatchObject({ debut: 19.5 * 60, fin: 21.5 * 60 });
+    expect(l.aujourdhui.find((x) => x.ligne.id === 'Q')).toMatchObject({ soir: true, duree: 120 });
+    expect(somme(l.aujourdhui)).toBe(90 + 30 + 30 + 30 + 75 + 120);
   });
   it('vendredi 15, dès 14 h', () => {
     for (const x of ['P', 'Q', 'M', 'N', 'O', 'G']) b.fait(x, '14/1', null, scores[x] ?? null);
     const l = b.liste('15/1', { h: [13, 21], a: 14 });
-    expect(l.utile).toBe(345);
-    expect(noms(l.aujourdhui)).toEqual(['P1', 'Q1', 'K3', 'L3', 'Y14', 'I3', 'J3']);
-    expect(noms(l.plusTard)).toEqual(['H7']);
-    expect(somme(l.aujourdhui)).toBe(311);
+    expect(l.utile).toBe(365);
+    expect(noms(l.aujourdhui)).toEqual(['P1', 'Q1', 'K3', 'L3', 'Y14', 'I3', 'J3', 'H7']); // H7 rentre dans un vrai créneau, la pause réduite à 5 min
+    expect(l.sansPlace).toEqual([]);
+    expect(somme(l.aujourdhui)).toBe(356);
   });
   it('samedi 16 et dimanche 17', () => {
     for (const x of ['P', 'Q', 'K', 'L', 'Y', 'I', 'J']) b.fait(x, '15/1', null, x === 'Y' ? [91, 100] : scores[x] ?? null);
     const s = b.liste('16/1', { h: [9, 9 + 437 / 60] });
-    expect(s.utile).toBe(360);
+    expect(s.utile).toBe(379);
     expect(noms(s.aujourdhui)).toEqual(['CR7', 'M3', 'N3', 'O3', 'H7', 'AR7']);
     expect(somme(s.aujourdhui)).toBe(230);
-    expect(s.plusTard).toEqual([]);
+    expect(s.sansPlace).toEqual([]);
     for (const x of ['M', 'N', 'O', 'H']) b.fait(x, '16/1', null, scores[x] ?? null);
     expect(b.jours.has(idRenfort('H', 7))).toBe(false); // 2 jours de retard, avant son J14 : pas raté
     b.renfort('C', '16/1', [49, 100]); b.renfort('A', '16/1', [72, 100]);
@@ -315,16 +323,14 @@ describe('la liste du jour', () => {
     for (const x of ['a', 'b']) { c.fait(x, '4/1'); c.fait(x, '5/1'); c.fait(x, '7/1', null, [62, 100]); }
     c.fait('c', '8/1'); c.fait('c', '9/1', null, [70, 100]);
     const l = c.liste('12/1', { h: [13, 13 + 260 / 0.87 / 60], eclair: 20 }); // 4 h libres
-    expect(l.utile).toBe(240);
+    expect(l.utile).toBe(259);
     expect(noms(l.aujourdhui)).toEqual(['a7', 'b7', 'c3']);
     expect(somme(l.aujourdhui)).toBe(165);
-    const durees = [60, 60, 45, 30].map((duree) => ({ duree }));
-    expect([choisir(durees, 240, 180).pris.length, choisir(durees, 240, Infinity).pris.length]).toEqual([3, 4]);
     const quatre = new Bord(['a', 'b', 'e'].map((id) => ligne(id, '4/1')).concat([ligne('c', '8/1')]));
     for (const x of ['a', 'b', 'e']) { quatre.fait(x, '4/1'); quatre.fait(x, '5/1'); quatre.fait(x, '7/1', null, [x === 'e' ? 71 : 62, 100]); }
     quatre.fait('c', '8/1'); quatre.fait('c', '9/1', null, [70, 100]);
-    expect(noms(quatre.liste('12/1', { h: [13, 20], eclair: 20 }).plusTard)).toEqual(['e7']); // 60 + 60 + 45 = 165, puis 60 de plus : 225
-    expect(quatre.liste('12/1', { h: [13, 20], eclair: 20, limite: null }).plusTard).toEqual([]);
+    expect(noms(quatre.liste('12/1', { h: [13, 20], eclair: 20 }).sansPlace)).toEqual(['e7']); // 60 + 60 + 45 = 165, puis 60 de plus : 225
+    expect(quatre.liste('12/1', { h: [13, 20], eclair: 20, limite: null }).sansPlace).toEqual([]);
   });
   it('le rattrapage déjà fait aujourd\'hui compte dans les 3 h', () => {
     const c = new Bord(['a', 'b', 'c', 'd'].map((id) => ligne(id, '4/1')));
@@ -332,7 +338,7 @@ describe('la liste du jour', () => {
     expect(noms(c.liste('12/1', { h: [9, 23] }).aujourdhui)).toEqual(['a7', 'b7', 'c7']);
     c.fait('a', '12/1'); c.fait('b', '12/1');
     const l = c.liste('12/1', { h: [9, 23] });
-    expect([noms(l.aujourdhui), noms(l.plusTard), l.rattrapage]).toEqual([['c7'], ['d7'], 180]);
+    expect([noms(l.aujourdhui), noms(l.sansPlace), l.rattrapage]).toEqual([['c7'], ['d7'], 180]);
   });
   it('retard de 11 jours : avant un J du jour moins maîtrisé ; de 10 jours : après', () => {
     const c = new Bord([ligne('r', '21/1'), ligne('j', '1/2')]);
@@ -344,23 +350,23 @@ describe('la liste du jour', () => {
     d.jours = new Map([...d.jours, ...[...c.jours].filter(([k]) => k.startsWith('j'))]);
     expect(noms(d.liste('15/2', { h: [9, 23] }).aujourdhui)).toEqual(['j14', 'r14']);
   });
-  it('un J qui ne rentre pas est sauté, et le suivant est essayé ; J0 et J1 toujours proposés, même après l\'heure de fin', () => {
+  it('un J qui ne rentre pas est sauté, et le suivant est essayé ; après l\'heure de fin, plus rien n\'a de place', () => {
     const c = new Bord([ligne('a', '4/1'), ligne('b', '8/1'), ligne('z', '3/1'), ligne('n', '12/1'), ligne('u', '11/1')]);
     c.fait('a', '4/1'); c.fait('a', '5/1'); c.fait('a', '7/1', null, [62, 100]);
     c.fait('b', '8/1'); c.fait('b', '9/1', null, [70, 100]);
     c.fait('u', '11/1');
     const l = c.liste('12/1', { h: [13, 13 + 460 / 60] }); // 460 × 0,87 − 20 = 380 ; moins z0, n0 et u1 (210) = 170 : a7 (60) et b3 (45) passent
     expect(noms(l.aujourdhui)).toEqual(['z0', 'n0', 'u1', 'a7', 'b3']);
-    const m = c.liste('12/1', { h: [13, 13 + 325 / 60] }); // 282 − 20 − 210 = 52 : seul b3 rentre
-    expect([noms(m.aujourdhui), noms(m.plusTard)]).toEqual([['z0', 'n0', 'u1', 'b3'], ['a7']]);
+    const m = c.liste('12/1', { h: [13, 17 + 75 / 60 - 1 / 60] }); // de 17 h à 18 h 14, J éclair compris : 54 min, donc a7 (60) est sauté et b3 (45) rentre
+    expect([noms(m.aujourdhui), noms(m.sansPlace)]).toEqual([['z0', 'n0', 'u1', 'b3'], ['a7']]);
     const tard = c.liste('12/1', { h: [13, 21], a: 22 });
-    expect([noms(tard.aujourdhui), noms(tard.plusTard)]).toEqual([['z0', 'n0', 'u1'], ['a7', 'b3']]);
+    expect([noms(tard.aujourdhui), noms(tard.sansPlace)]).toEqual([[], ['z0', 'n0', 'u1', 'a7', 'b3']]);
   });
   it('vacances : rien d\'obligatoire, ce qui est déjà dû se fait si je veux', () => {
     const c = new Bord(COURS);
     c.fait('Y', '14/12');
     const l = c.liste('22/12', { h: [9, 21] });
-    expect([l.vacances, noms(l.aujourdhui), noms(l.plusTard), noms(l.facultatif)]).toEqual([true, [], [], ['Z0', 'Y1']]);
+    expect([l.vacances, noms(l.aujourdhui), noms(l.sansPlace), noms(l.facultatif)]).toEqual([true, [], [], ['Z0', 'Y1']]);
   });
 });
 
@@ -380,14 +386,14 @@ describe('cours déjà passés', () => {
 
 describe('horaires de révision', () => {
   it('chaque période vaut jusqu\'à la suivante', () => {
-    const h = horairesParDefaut();
-    expect(horaireLe(h, J('11/1'))).toEqual({ debut: 13 * 60, fin: 21 * 60 });
-    expect(horaireLe(h, J('1/2'))).toEqual({ debut: 13 * 60, fin: 20 * 60 + 45 });
-    expect(horaireLe(h, J('16/1'))).toEqual({ debut: 9 * 60, fin: 16 * 60 + 30 });
-    expect(horaireLe(h, J('17/1'))).toEqual({ debut: 9 * 60, fin: 13 * 60 + 15 });
-    expect(horaireLe(h, J('1/11') - 364)).toEqual({ debut: 13 * 60, fin: 21 * 60 }); // avant la première : la première
-    expect(tempsUtile({ debut: 780, fin: 1245 }, 0)).toBeCloseTo(404.55);
-    expect(tempsUtile({ debut: 780, fin: 1245 }, 1300)).toBe(0);
+    const h = lireReglagesPlages(undefined, horairesParDefaut()).periodes; // converties : une plage par jour
+    expect(jourPlagesLe(h, J('11/1')).plages).toEqual([{ debut: 13 * 60, fin: 21 * 60 }]);
+    expect(jourPlagesLe(h, J('1/2')).plages).toEqual([{ debut: 13 * 60, fin: 20 * 60 + 45 }]);
+    expect(jourPlagesLe(h, J('16/1')).plages).toEqual([{ debut: 9 * 60, fin: 16 * 60 + 30 }]);
+    expect(jourPlagesLe(h, J('17/1')).plages).toEqual([{ debut: 9 * 60, fin: 13 * 60 + 15 }]);
+    expect(jourPlagesLe(h, J('1/11') - 364).plages).toEqual([{ debut: 13 * 60, fin: 21 * 60 }]); // avant la première : la première
+    expect(tempsUtile([{ debut: 780, fin: 1245 }], [], 0)).toBeCloseTo(404.55);
+    expect(tempsUtile([{ debut: 780, fin: 1245 }], [], 1300)).toBe(0);
   });
   it('un réglage abîmé redonne les valeurs de départ, une période valable est gardée', () => {
     expect(lireHoraires(undefined)).toEqual(horairesParDefaut());

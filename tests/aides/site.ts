@@ -14,7 +14,10 @@ import type { Demande } from '../../src/services/gemini';
 import { Generateur } from '../../src/services/generation';
 import { Revision } from '../../src/services/revision';
 import { Tableau } from '../../src/services/tableau';
-import { horairesParDefaut, reglesJParDefaut } from '../../src/domain/methodeJ';
+import { reglesJParDefaut } from '../../src/domain/methodeJ';
+import type { PlanGarde } from '../../src/domain/placement';
+import { journeeVide, plagesParDefaut, type Journee } from '../../src/domain/plages';
+import { ouverture } from '../../src/domain/seance';
 import { numeroPour } from '../../src/domain/memeCours';
 import type { Plage } from '../../src/domain/revision';
 import { phrase } from './fiches';
@@ -22,7 +25,7 @@ import { phrase } from './fiches';
 export async function site(o: { tableau?: boolean; ecriture?: () => Promise<void> | void; fichiers: FichierSuivi[]; graines?: Record<string, string[]>; idb?: IDBFactory; base?: BaseLocale }) {
   const idb = o.idb ?? new IDBFactory();
   const base = o.base ?? new BaseLocale('b', idb); // `base` : celle d'un appareil du monde de test, avec sa vraie sauvegarde
-  const e = { t: Date.parse('2027-01-12T18:00:00Z'), choix: [] as ChoixVersion[], liens: [] as Lien[], vacances: [] as Plage[], pause: [] as Plage[], limite: 180, anatomie: 15, regles: reglesJParDefaut(), panneJ: null as null | (() => void), n: 0, travaille: true };
+  const e = { t: Date.parse('2027-01-12T18:00:00Z'), choix: [] as ChoixVersion[], liens: [] as Lien[], vacances: [] as Plage[], pause: [] as Plage[], limite: 180, plages: plagesParDefaut(), journees: new Map<number, Journee>(), garde: [] as PlanGarde[], anatomie: 15, regles: reglesJParDefaut(), panneJ: null as null | (() => void), n: 0, travaille: true };
   let cartes = new Map<string, Carte>();
   let generations = new Map<string, Generation>();
   let fichiers = o.fichiers;
@@ -98,11 +101,11 @@ export async function site(o: { tableau?: boolean; ecriture?: () => Promise<void
   const memo = { cle: '', c: cours() };
   const coursVus = () => { const cle = `${e.n} ${fichiers.map((f) => `${f.id}${f.md5}${f.statut}`).join()} ${JSON.stringify([e.choix, e.liens])}`; if (memo.cle !== cle) { memo.cle = cle; memo.c = cours(); } return memo.c; };
   const tableau = new Tableau({
-    lire: (m) => base.lireTout(m), lireReglage: async (id) => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur, ecrire, enFile: (f) => f(),
+    lire: async (m) => (m === 'placements' ? structuredClone(e.garde) as unknown as Record<string, unknown>[] : base.lireTout(m)), lireReglage: async (id) => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur, ecrire, enFile: (f) => f(),
     fichiers: () => fichiers, chapitres: () => coursVus().chapitres, trouver: (m, n) => trouverChapitre(coursVus().chapitres, m, numeroMontre(coursVus().liens, m, n)),
     numeroPour: (m, n, ed) => numeroPour(coursVus().liens, m, n, ed), aChoisir: (c) => aChoisir(coursVus().chapitres, c.matiere, c.numero),
     cartes: () => vues().cartes, versionCartes: () => e.n, affichee: (c) => c.etat === 'active' && !dort(c.matiere, c.chapitre), historique: (id) => revision.historique(id),
-    dues: (m, jour) => revision.matiere(m, jour).dues, anatomie: { minutes: () => e.anatomie, dues: (jour) => revision.duesAnatomie(jour), seance: () => revision.seanceAnatomie() }, eclair: () => false, vacances: () => e.vacances, pause: () => e.pause, horaires: horairesParDefaut, limite: () => e.limite, regles: () => e.regles, commence: (id) => { const x = revision.seanceJ(id)?.seance; return x ? { ct: x.ct!, prev: x.prev! } : null; },
+    dues: (m, jour) => revision.matiere(m, jour).dues, anatomie: { minutes: () => e.anatomie, dues: (jour) => revision.duesAnatomie(jour), seance: () => revision.seanceAnatomie() }, eclair: () => false, vacances: () => e.vacances, pause: () => e.pause, plages: () => e.plages, journee: (jour) => e.journees.get(jour) ?? journeeVide(), garder: (p) => { e.garde = [structuredClone(p)]; }, limite: () => e.limite, regles: () => e.regles, commence: (id) => { const x = revision.seanceJ(id)?.seance; return x ? { ct: x.ct!, prev: x.prev!, ouvert: ouverture(x, revision.aujourdhui()) } : null; },
     preparer: (c, id, p, d) => generateur.preparerLigne(c.matiere, c.numero, id, p, d), oublier: (c, id, p, g) => generateur.sansLigne(c.matiere, c.numero, id, p, g), pasEcrites: (c) => generateur.pasEcrites(c.matiere, c.numero), seulGeneration: (f) => generateur.seul(f), lancer: (c) => generateur.lancer(c.cle),
     peutEcrire: () => true, horloge: () => e.t, notifier: () => undefined,
   });

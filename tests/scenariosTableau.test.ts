@@ -2,7 +2,8 @@
 // chaque pas quels J existent, à quelle date, et ce qui doit être proposé. SCENARIOS=n : n parties au lieu des quelques-unes gardées ici.
 import { expect, it } from 'vitest';
 import type { FichierSuivi } from '../src/domain/chapitres';
-import { DERNIER_TOUR, horairesParDefaut, type JourJ, type Ligne, type Rang, type Ressenti } from '../src/domain/methodeJ';
+import { jourPlagesLe } from '../src/domain/plages';
+import { DERNIER_TOUR, minuteDuJour, type JourJ, type Ligne, type Rang, type Ressenti } from '../src/domain/methodeJ';
 import { jourRevision } from '../src/domain/revision';
 import { controleIntegrite, type Tables } from '../src/domain/sauvegarde';
 import { site } from './aides/site';
@@ -101,13 +102,13 @@ async function partie(n: number, stats: Record<string, number>): Promise<void> {
     // Aujourd'hui et quelques jours plus tard : chaque J dû une seule fois, le bon, à la bonne date.
     for (const jour of [auj, auj + 1 + Math.floor(h() * 20)]) {
       const x = s.tableau.liste(jour);
-      const toutes = [...x.aujourdhui, ...x.plusTard, ...x.facultatif];
+      const toutes = [...x.aujourdhui, ...x.sansPlace, ...x.facultatif];
       expect(new Set(toutes.map((e) => e.ligne.id)).size).toBe(toutes.length); // une seule séance par ligne, renfort compris
       const dus = [...modele].flatMap(([id, m]) => { const r = attendu(m, jour, v); return r === null ? [] : [`${id} J${r} ${dateDe(m.j0, r, v)}`]; }).sort();
       expect(toutes.filter((e) => !e.renfort).map((e) => `${e.ligne.id} J${e.r} ${e.date}`).sort()).toEqual(dus);
       expect(toutes.filter((e) => e.renfort).map((e) => `${e.ligne.id} R${e.r} ${e.date}`).sort()).toEqual([...modele].flatMap(([id, m]) => renfortAttendu(m, jour, v).map((y) => `${id} ${y}`)).sort());
       compter(`liste ${toutes.some((e) => e.renfort) ? 'avec' : 'sans'} renfort`);
-      if (enVacances(jour, v)) expect([x.aujourdhui.length, x.plusTard.length]).toEqual([0, 0]); else expect(x.facultatif).toEqual([]);
+      if (enVacances(jour, v)) expect([x.aujourdhui.length, x.sansPlace.length]).toEqual([0, 0]); else expect(x.facultatif).toEqual([]);
       for (const e of toutes) {
         if (e.r <= 1 && !e.renfort) expect(e.contenu).toBe('normal');
         if (e.renfort) compter('renforts vus');
@@ -116,11 +117,17 @@ async function partie(n: number, stats: Record<string, number>): Promise<void> {
       const rattrapage = x.aujourdhui.filter((e) => [3, 5, 6].includes(e.groupe)).reduce((t, e) => t + e.duree, 0);
       const pause = enVacances(jour, s.e.pause as V);
       if (rattrapage && !pause) expect(rattrapage).toBeLessThanOrEqual(180);
-      const total = x.aujourdhui.filter((e) => e.groupe !== 4 || !e.depasse).reduce((t, e) => t + e.duree, 0);
-      if (rattrapage) expect(total).toBeLessThanOrEqual(x.utile);
+      // Le plan : la liste et les heures sont la même chose ; rien à la même heure, rien hors de mes plages.
+      const de = jourPlagesLe(s.e.plages.periodes, jour), places = [...x.places].sort((a, b) => a.debut - b.debut);
+      expect(places.filter((p) => p.genre === 'j').map((p) => p.id)).toEqual(x.aujourdhui.map((e) => e.id));
+      expect(x.aujourdhui.every((e) => e.place.id === e.id && e.place.fin - e.place.debut === e.duree)).toBe(true);
+      for (const [i, p] of places.entries()) {
+        if (i) expect(p.debut).toBeGreaterThanOrEqual(places[i - 1]!.fin);
+        expect(de.plages.some((q) => p.debut >= q.debut && p.fin <= q.fin), JSON.stringify(p)).toBe(true);
+        if (jour === auj) expect(p.fin).toBeGreaterThan(minuteDuJour(s.e.t));
+      }
       if (rattrapage > 120) compter('gros rattrapages');
-      const { fin } = horairesParDefaut().filter((p) => (Date.parse(p.des) / 86_400_000) <= jour).at(-1)!.jours[(((jour + 3) % 7) + 7) % 7]!;
-      expect(x.utile).toBeLessThanOrEqual(fin);
+      expect(x.utile).toBeLessThanOrEqual(de.plages.reduce((t, p) => t + p.fin - p.debut, 0));
     }
     // Pages : jamais données à deux cours ; cartes : aucune perdue, celles d'un cours suivi ne dorment pas.
     for (const c of s.cours().chapitres) {

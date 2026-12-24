@@ -3,7 +3,7 @@
 import { cleChapitre, paquetsDe, trierCartes, type Carte, type Paquet } from './flashcards';
 import { MATIERES, type IdMatiere } from './matieres';
 import { rangNumero } from './versions';
-import type { Contenu } from './methodeJ';
+import { minuteDuJour, type Contenu, type Ouvert } from './methodeJ';
 import { cartesDuJ } from './faireJ';
 import { joursEcoules, jourRevision, niveauDe, retour, vacancesLe, type Entree, type Maitrise, type Plage } from './revision';
 
@@ -96,6 +96,8 @@ export const aRelire = (s: Seance): boolean => s.fin === null && !!s.rl && !s.rl
 export const relectureCommencee = (s: Seance, maintenant: number): Seance => ({ ...s, dernier: maintenant, rl: { d: maintenant, ms: 0, f: false } });
 export const relectureFinie = (s: Seance, maintenant: number): Seance => ({ ...s, dernier: maintenant, rl: { d: null, ms: s.rl!.d === null ? 0 : Math.max(0, maintenant - s.rl!.d), f: true } });
 export const tempsJ = (s: Seance): number => s.ms + (s.rl?.ms ?? 0);
+// Pour le placement (étape 13) : la minute du jour où la séance a commencé (null : un autre jour), et les minutes déjà faites.
+export const ouverture = (s: Seance, auj: number): Ouvert => ({ debut: jourRevision(s.debut) === auj ? minuteDuJour(s.debut) : null, actif: Math.round(tempsJ(s) / 60_000) });
 export const entamee = (s: Seance): boolean => s.faits > 0 || !!s.rl && (s.rl.f || s.rl.d !== null);
 // « Terminer » : toutes les cartes vues au moins une fois.
 export const toutVu = (s: Seance, reste: string[]): boolean => !aRelire(s) && (s.tour > 1 || !reste.length);

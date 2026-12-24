@@ -1,4 +1,5 @@
 // Étape 12, livraison 2 : les règles pour faire un J (docs/etape-12-preparation-v3.md, points 3.4, 3.7, 3.9, 3.10 et 7). Cartes fictives.
+import { planDuJour } from '../src/domain/placement';
 import { describe, expect, it } from 'vitest';
 import { cartesDuJ, corrigerMinutes, couleurDe, fraicheur, lireIdJ, prevision, relecturePrevue, scoreChapitre, texteFraicheur, type JourMesure } from '../src/domain/faireJ';
 import { contenuPour, dureeJ, etatLigne, finirJ, finirRenfort, idJ, idRenfort, lireReglesJ, listeDuJour, reglesJParDefaut, scoreDe, scoreLigne, tailleRenfort, type JourJ, type Ligne, type Rang, type Ressenti } from '../src/domain/methodeJ';
@@ -139,17 +140,21 @@ describe('réglages des J, liste du jour', () => {
     const l = ligne('a', '4/1');
     let jours: JourJ[] = [];
     for (const [d, s] of [['4/1', 100], ['11/1', 100]] as const) { const n = finirJ(l, jours, J(d), V, { s, f: null }, x)!; jours = [...jours, ...n]; }
-    const o = { auj: J('16/1'), vacances: V, horaire: { debut: 540, fin: 1200 }, minute: 0, limite: 180, cartes: 0, anatomie: 0, eclair: 0, regles: x };
-    expect(listeDuJour([l], jours, o).aujourdhui[0]).toMatchObject({ renfort: true, groupe: 6, duree: 30, contenu: 'court' });
+    const o = { auj: J('16/1'), vacances: V, regles: x };
+    expect(listeDuJour([l], jours, o).ordre[0]).toMatchObject({ renfort: true, groupe: 6, duree: 30, contenu: 'court' });
   });
-  it('durée prévue par mon temps réel ; un J commencé garde son contenu et n\'est jamais remis à plus tard', () => {
+  it('durée prévue par mon temps réel ; un J commencé garde son contenu et n\'est passe avant tout', () => {
     const l = ligne('a', '4/1');
     const jours = finirJ(l, [], J('4/1'), V, { s: 33, f: null })!;
-    const o = { auj: J('8/1'), vacances: V, horaire: { debut: 780, fin: 1260 }, minute: 1250, limite: 180, cartes: 0, anatomie: 0, eclair: 0 };
+    const o = { auj: J('8/1'), vacances: V, commence: () => null };
     jours.push(...finirJ(l, jours, J('5/1'), V, { s: 0, f: null })!);
-    expect(listeDuJour([l], jours, o).plusTard[0]).toMatchObject({ r: 3, contenu: 'complet', duree: 56, depart: 56, reel: false, commence: false });
-    const x = listeDuJour([l], jours, { ...o, commence: (id) => (id === 'a:3' ? { ct: 'normal', prev: 45 } : null), prevoir: (_l, _x, _r, depart) => depart / 3 });
-    expect(x.plusTard).toEqual([]);
-    expect(x.aujourdhui[0]).toMatchObject({ r: 3, contenu: 'normal', duree: 15, depart: 45, reel: true, commence: true });
+    expect(listeDuJour([l], jours, o).ordre[0]).toMatchObject({ r: 3, contenu: 'complet', duree: 56, depart: 56, reel: false, commence: false });
+    const x = listeDuJour([l], jours, { ...o, commence: (id) => (id === 'a:3' ? { ct: 'normal', prev: 45, ouvert: { debut: 1200, actif: 10 } } : null), prevoir: (_l, _x, _r, depart) => depart / 3 });
+    expect(x.ordre).toHaveLength(1);
+    expect(x.ordre[0]).toMatchObject({ r: 3, contenu: 'normal', duree: 15, depart: 45, reel: true, commence: true, ouvert: { debut: 1200, actif: 10 } });
+    // Presque à l'heure de fin, un J pas commencé n'a plus de place ; commencé, il garde la sienne et ne bouge pas.
+    const o2 = (ordre: typeof x.ordre) => ({ minute: 1212, plages: [{ debut: 780, fin: 1230 }], soir: null, pris: [], ordre, limite: 180, eclair: 0, anatomie: 0, cartes: () => 0, reserve: 0, ceSoir: [] });
+    expect(planDuJour(o2(listeDuJour([l], jours, o).ordre))).toMatchObject({ places: [], sansPlace: ['a:3'] });
+    expect(planDuJour(o2(x.ordre))).toMatchObject({ places: [{ id: 'a:3', debut: 1200 }], sansPlace: [] });
   });
 });
