@@ -356,7 +356,7 @@ button.niveau { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .champ-valeur { flex: 1 1 280px; min-width: 0; }
 .champ-valeur select { max-width: 100%; }
 select.champ, .bouton.pas, .entree-actions .bouton, .ressenti .bouton, .suivi-detail .bouton, .formulaire .bouton { min-height: 40px; }
-.bouton.pas { min-width: 44px; font-size: 18px; line-height: 1; }
+.bouton.pas { min-width: 44px; justify-content: center; text-align: center; font-size: 18px; line-height: 1; }
 .liste-j { list-style: none; margin: 6px 0 14px; padding: 0; }
 .entree-j { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 6px; border-bottom: 1px solid var(--bordure); }
 .entree-texte { flex: 1 1 360px; min-width: 0; display: grid; gap: 3px; }

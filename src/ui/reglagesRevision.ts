@@ -153,7 +153,7 @@ export function blocHoraires(): Bloc {
         h('div', { class: 'horaire-plages' }, ...lignes(saisie.plages, '', (j) => j.plages, MINUIT),
           a ? h('div', { class: 'horaire-anatomie' }, h('span', { class: 'detail' }, 'Jour de CM d\'anatomie :'), ...lignes(a.plages, 'jour d\'anatomie, ', (j) => j.anatomie!.plages, a.soir.debut),
             h('div', { class: 'horaire-plage' }, h('span', {}, 'puis J0 d\'anatomie de'), ...deux(a.soir, 'soir du J0 d\'anatomie'), bouton('Retirer ces heures', () => refaire((j) => { delete j.anatomie; }), 'petit', { 'aria-label': `Retirer les heures d'anatomie : ${nom}, à partir du ${p.des}` })))
-            : bouton('Autres heures les jours de CM d\'anatomie', () => refaire((j) => { j.anatomie = { plages: retirer(j.plages, [{ debut: SOIR.debut - 30, fin: 2 * MINUIT }]), soir: { ...SOIR } }; }), 'petit', { 'aria-label': `Autres heures les jours de CM d'anatomie : ${nom}, à partir du ${p.des}` }),
+            : ks[0]! > 4 ? null : bouton('Autres heures les jours de CM d\'anatomie', () => refaire((j) => { j.anatomie = { plages: retirer(j.plages, [{ debut: SOIR.debut - 30, fin: 2 * MINUIT }]), soir: { ...SOIR } }; }), 'petit', { 'aria-label': `Autres heures les jours de CM d'anatomie : ${nom}, à partir du ${p.des}` }),
           note));
     };
     const periode = (p: PeriodePlages): HTMLElement => {

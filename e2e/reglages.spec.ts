@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { FauxDrive } from '../tests/aides/fauxDrive';
 
 // Les réglages ne se perdent jamais : gardés après une fermeture complète de l'app, et jamais écrasés pendant le démarrage,
@@ -159,12 +159,24 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await page.getByLabel('Dernier jour de la nouvelle période').fill('2027-02-28');
   await changer(() => page.getByRole('button', { name: 'Ajouter une période' }).click());
   await expect(page.locator('[data-periode]')).toHaveCount(2);
-  // Tableau de suivi (étape 12) : heures de révision, rattrapage, pause.
+  // Mes horaires (étape 13) : lundi à jeudi en une fois, une 2e plage, un jour à part, les jours d'anatomie, les jours de cours. Heures inventées.
   await page.locator('[data-nuage]').click(); // referme le panneau de la sauvegarde, qui cache le bas de la page
-  await changer(() => page.getByLabel('Lundi, fin, à partir du 2026-12-14').fill('20:15'));
-  await page.getByLabel('Lundi, fin, à partir du 2026-12-14').fill('12:00');
-  await expect(page.locator('[data-horaires="2026-12-14"] .alerte-texte').first()).toContainText('13:00 à 20:15 gardé');
-  await page.getByLabel('Lundi, fin, à partir du 2026-12-14').blur();
+  const plage = (p: Page, nom: string): Locator => p.getByLabel(`${nom}, à partir du 2026-12-14`, { exact: true });
+  await changer(() => plage(page, 'Lundi à jeudi, plage 1, fin').fill('17:45'));
+  await plage(page, 'Lundi à jeudi, plage 1, fin').fill('12:00');
+  await expect(page.locator('[data-horaires="2026-12-14"] .alerte-texte').first()).toContainText('Gardé : 13 h à 17 h 45');
+  await plage(page, 'Lundi à jeudi, plage 1, fin').blur();
+  await changer(() => page.getByRole('button', { name: 'Ajouter une plage : Lundi à jeudi, à partir du 2026-12-14', exact: true }).click());
+  await changer(() => plage(page, 'Lundi à jeudi, plage 2, fin').fill('21:15'));
+  await changer(() => plage(page, 'Lundi à jeudi, plage 2, début').fill('19:15'));
+  await plage(page, 'Lundi à jeudi, plage 2, début').blur();
+  await changer(() => page.getByRole('button', { name: 'Autres heures les jours de CM d\'anatomie : Lundi à jeudi, à partir du 2026-12-14' }).click());
+  await expect(plage(page, 'Lundi à jeudi, soir du J0 d\'anatomie, début')).toHaveValue('19:30');
+  await changer(() => page.getByRole('button', { name: 'Supprimer : Lundi à jeudi, jour d\'anatomie, plage 1, à partir du 2026-12-14' }).click());
+  await page.locator('[data-a-part="2026-12-14"]').click();
+  await changer(() => plage(page, 'Mardi, plage 1, début').fill('14:15'));
+  await plage(page, 'Mardi, plage 1, début').blur();
+  await changer(() => page.getByLabel('J\'ai cours le vendredi').check());
   await page.getByLabel('Date de début des nouvelles heures').fill('2027-03-01');
   await changer(() => page.getByRole('button', { name: 'Ajouter ces heures' }).click());
   await changer(() => page.getByLabel('Rattrapage par jour, en minutes').fill('150'));
@@ -207,7 +219,11 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await expect(p.locator('[data-periode]')).toHaveCount(2);
   await expect(p.locator('[data-periode="2026-12-17/2027-01-04"]')).toBeVisible();
   await expect(p.locator('[data-periode="2027-02-20/2027-02-28"]')).toBeVisible();
-  await expect(p.getByLabel('Lundi, fin, à partir du 2026-12-14')).toHaveValue('20:15');
+  for (const j of ['Lundi', 'Mercredi', 'Jeudi']) for (const [nom, v] of [['plage 1, début', '13:00'], ['plage 1, fin', '17:45'], ['plage 2, début', '19:15'], ['plage 2, fin', '21:15'], ['soir du J0 d\'anatomie, début', '19:30']] as const) await expect(plage(p, `${j}, ${nom}`)).toHaveValue(v);
+  await expect(plage(p, 'Mardi, plage 1, début')).toHaveValue('14:15');
+  await expect(plage(p, 'Lundi, jour d\'anatomie, plage 1, début')).toHaveCount(0);
+  await expect(plage(p, 'Vendredi, plage 1, fin')).toHaveValue('21:00');
+  await expect(p.getByLabel('J\'ai cours le vendredi')).toBeChecked();
   await expect(p.locator('[data-horaires="2027-03-01"]')).toBeVisible();
   await expect(p.getByLabel('Rattrapage par jour, en minutes')).toHaveValue('150');
   await expect(p.getByLabel('Anatomie chaque jour, en minutes')).toHaveValue('20');
@@ -221,7 +237,8 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await expect(p.locator('[data-periode]')).toHaveCount(1);
   await expect(p.locator('[data-periode="2026-12-17/2027-01-03"]')).toBeVisible();
   await expect(p.locator('[data-pause]')).toHaveCount(0);
-  await expect(p.getByLabel('Lundi, fin, à partir du 2026-12-14')).toHaveValue('21:00');
+  await expect(plage(p, 'Lundi à jeudi, plage 1, fin')).toHaveValue('21:00');
+  await expect(p.getByLabel('J\'ai cours le vendredi')).not.toBeChecked();
   // « Valeurs par défaut » remet vraiment la rubrique « Compte et Gemini », sans vider la liste des modèles ni toucher la clé.
   await aller(p, '#/reglages/compte');
   await p.getByRole('button', { name: 'Valeurs par défaut' }).click();

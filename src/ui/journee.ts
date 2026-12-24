@@ -119,7 +119,7 @@ export function vueSuite(titre: (x: { ligne: Prevue['ligne'] }) => string, redes
     ];
   };
   return h('section', { 'data-jours-suivants': isoDe(jour) },
-    h('div', { class: 'entete-tableau' }, h('h2', { class: 'groupe' }, jour === demain ? `Demain, ${dateLisible(jour)}` : dateLisible(jour, { weekday: 'long', day: 'numeric', month: 'long' })),
+    h('div', { class: 'entete-tableau' }, h('h2', { class: 'groupe' }, jour === demain ? `Demain, ${dateLisible(jour)}` : dateLisible(jour, { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, (c) => c.toUpperCase())),
       h('div', { class: 'actions' }, bouton('‹', () => aller(jour - 1), 'petit pas', { 'aria-label': 'Jour d\'avant', disabled: jour === demain }), date, bouton('›', () => aller(jour + 1), 'petit pas', { 'aria-label': 'Jour d\'après' }), jour === demain ? null : bouton('Demain', () => aller(null), 'petit'))),
     ...contenu());
 }

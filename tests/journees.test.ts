@@ -1,0 +1,235 @@
+// Étape 13 : plusieurs journées de suite avec le vrai tableau (services/tableau.ts) et la vraie base. Horaires et cours inventés.
+import { describe, expect, it } from 'vitest';
+import type { Ressenti } from '../src/domain/methodeJ';
+import { copieJour, idJournee, journeeVide, lireJournee, lireReglagesPlages, type Bloc, type Journee, type ReglagesPlages, type TypeBloc } from '../src/domain/plages';
+import { jourDe, jourRevision } from '../src/domain/revision';
+import type { ListeJour } from '../src/services/tableau';
+import { hasard } from './aides/hasard';
+import { Monde } from './aides/monde';
+import { h } from './aides/plan';
+import { site } from './aides/site';
+
+const J = (iso: string): number => jourDe(iso)!;
+const LUNDI = J('2027-01-11');
+const plages = (semaine = [h(14, 20)], we = [h(10, 13)]): ReglagesPlages => ({ periodes: [{ des: '2026-12-14', jours: Array.from({ length: 7 }, (_, k) => copieJour({ plages: k < 5 ? semaine : we })) }], cours: [true, true, true, true, false, false, false] });
+type Site = Awaited<ReturnType<typeof site>>;
+const ouvrir = async (p = plages()): Promise<Site> => { const s = await site({ fichiers: [], tableau: true }); s.e.plages = p; s.e.vacances = []; s.e.anatomie = 0; a(s, LUNDI, 13); return s; };
+const a = (s: Site, jour: number, heure: number): void => { s.e.t = (jour * 1440 + Math.round(heure * 60) - 60) * 60_000; };
+const ajouter = (s: Site, id: string, j0: number, x: { m?: 'bca' | 'anat-tronc'; long?: 'courte' | 'moyenne'; fin?: number; reponses?: Record<number, Ressenti> } = {}) => s.tableau.ajouter({ id, m: x.m ?? 'bca', chapitre: null, titre: `Cours ${id}`, j0, plage: null, dif: 'moyen', long: x.long ?? 'moyenne', ...(x.fin ? { fin: x.fin } : {}), ...(x.reponses ? { reponses: x.reponses } : {}) });
+const jour = (s: Site, n: number): Journee => { const j = s.e.journees.get(n) ?? journeeVide(); s.e.journees.set(n, j); return j; };
+const occuper = (s: Site, n: number, debut: number, fin: number, type: TypeBloc = 'cours'): Bloc => { const b = { id: `${n}-${debut}`, debut: debut * 60, fin: fin * 60, type }; jour(s, n).occupes.push(b); return b; };
+const heures = (x: ListeJour): string[] => x.aujourdhui.map((e) => `${e.id} ${e.place.debut / 60}-${e.place.fin / 60}`);
+// Tout ce qui ne doit jamais arriver, quel que soit le jour.
+function verifier(s: Site, n: number, x: ListeJour): void {
+  const l = x.places.filter((p) => p.genre !== 'reserve');
+  for (const [i, p] of l.entries()) {
+    for (const q of l.slice(i + 1)) expect(p.fin <= q.debut || q.fin <= p.debut, JSON.stringify([p, q])).toBe(true);
+    for (const b of s.e.journees.get(n)?.occupes ?? []) { const fin = Math.min(b.fin, s.e.journees.get(n)!.finis[b.id] ?? Infinity) + (b.type === 'colle' ? 15 : 0); expect(p.fin <= b.debut || p.debut >= fin, JSON.stringify([p, b])).toBe(true); }
+  }
+  expect(x.places.filter((p) => p.genre === 'j').sort((p, q) => p.debut - q.debut).map((p) => p.id)).toEqual(x.aujourdhui.map((e) => e.id));
+}
+
+describe('jours de suite', () => {
+  it('5 jours sans rien faire : le samedi reste dans les plages, J0 d\'abord, limite de rattrapage tenue', async () => {
+    const s = await ouvrir();
+    for (let k = 0; k < 5; k++) { a(s, LUNDI + k, 13); for (const c of ['x', 'y']) await ajouter(s, `${c}${k}`, LUNDI + k, { long: c === 'x' ? 'moyenne' : 'courte' }); verifier(s, LUNDI + k, s.tableau.liste()); }
+    a(s, LUNDI + 5, 9);
+    const x = s.tableau.liste();
+    verifier(s, LUNDI + 5, x);
+    expect(x.aujourdhui.length + x.sansPlace.length).toBe(10);
+    expect(x.aujourdhui.every((e) => e.r === 0 && e.place.debut >= 10 * 60 && e.place.fin <= 13 * 60)).toBe(true);
+    expect(x.aujourdhui.map((e) => e.ligne.j0 - LUNDI)).toEqual([0, 0]); // les plus anciens : 1 h 30 et 54 min, sur 3 h
+    // Rien ne se perd : les autres sont encore là, et passent en premier le lundi suivant.
+    for (const e of x.aujourdhui) await s.tableau.fait(e.ligne.id, 0, 67);
+    a(s, LUNDI + 7, 13);
+    const y = s.tableau.liste();
+    verifier(s, LUNDI + 7, y);
+    expect([...y.aujourdhui, ...y.sansPlace]).toHaveLength(10); // 8 J0 et 2 J1
+    expect(y.aujourdhui.filter((e) => e.r === 0).length).toBeGreaterThanOrEqual(3);
+  });
+  it('TD ou colle ajouté au dernier moment sur un J déjà placé : le J se déplace, il ne se perd pas', async () => {
+    const s = await ouvrir();
+    await ajouter(s, 'c', LUNDI, {});
+    a(s, LUNDI, 13.9);
+    expect(heures(s.tableau.liste())).toEqual(['c:0 14-15.5']);
+    occuper(s, LUNDI, 14, 15);
+    expect(heures(s.tableau.liste())).toEqual(['c:0 15-16.5']);
+    occuper(s, LUNDI, 15, 16, 'colle');
+    expect(heures(s.tableau.liste())).toEqual(['c:0 16.25-17.75']);
+    occuper(s, LUNDI, 16, 20);
+    const x = s.tableau.liste();
+    expect([x.aujourdhui, x.sansPlace.map((e) => e.id)]).toEqual([[], ['c:0']]);
+  });
+  it('semaine avec TD et 3 colles : 15 min de pause après chacune, aussi après « C\'est fini »', async () => {
+    const s = await ouvrir();
+    for (const [k, type] of [[0, 'colle'], [1, 'cours'], [2, 'colle'], [4, 'colle']] as const) occuper(s, LUNDI + k, 15, 17, type);
+    for (let k = 0; k < 7; k++) {
+      const n = LUNDI + k;
+      a(s, n, k < 5 ? 13 : 9);
+      if (k < 4) { await ajouter(s, `m${k}`, n); await ajouter(s, `n${k}`, n, { long: 'courte' }); }
+      verifier(s, n, s.tableau.liste());
+      const b = s.e.journees.get(n)?.occupes[0];
+      if (b) { // fini une demi-heure plus tôt : les J remontent, après la pause
+        a(s, n, 16.5);
+        const avant = s.tableau.liste();
+        jour(s, n).finis[b.id] = 16.5 * 60;
+        const apres = s.tableau.liste();
+        verifier(s, n, apres);
+        const premier = (x: ListeJour): number => Math.min(...x.aujourdhui.map((e) => e.place.debut));
+        expect(premier(avant)).toBe(b.type === 'colle' ? 17.25 * 60 : 17 * 60);
+        expect(premier(apres)).toBe(b.type === 'colle' ? 16.75 * 60 : 16.5 * 60);
+      }
+      for (const e of s.tableau.liste().aujourdhui) await (e.renfort ? s.tableau.renfortFait(e.ligne.id, e.r) : s.tableau.fait(e.ligne.id, e.r, 67));
+    }
+  });
+});
+
+describe('le plan ne touche à rien', () => {
+  it('placer tous les J, demain et les jours d\'après, ne change l\'état d\'aucun cours et n\'écrit rien', async () => {
+    const s = await ouvrir();
+    await ajouter(s, 'a', LUNDI - 7, { reponses: { 0: 67, 1: 67 } });
+    await ajouter(s, 'b', LUNDI - 1, { reponses: { 0: 67 } });
+    await ajouter(s, 'c', LUNDI);
+    const photo = async () => JSON.stringify([await s.lignes(), await s.base.lireTout('lignes'), await s.base.lireTout('jours'), s.tableau.toutes().map((l) => s.tableau.vue(l).etat), (await s.base.lireMeta()).revisionLocale]);
+    const avant = await photo();
+    const x = s.tableau.liste();
+    expect(x.aujourdhui.map((e) => e.id).sort()).toEqual(['a:7', 'b:1', 'c:0']); // J3 raté compris dans le J7, comme avant
+    expect(s.tableau.demain().aujourdhui.map((e) => e.id)).toEqual(['c:1']);
+    for (let n = LUNDI + 2; n < LUNDI + 40; n++) s.tableau.aVenir(n);
+    s.tableau.retard();
+    expect(await photo()).toBe(avant);
+    expect(s.tableau.liste()).toEqual(x);
+  });
+  it('demain : ce qui n\'a pas de place aujourd\'hui y passe en premier, avec les cartes et la réserve de demain', async () => {
+    const s = await ouvrir(plages([h(14, 15.75)]));
+    await ajouter(s, 'a', LUNDI);
+    await ajouter(s, 'b', LUNDI);
+    expect(s.tableau.liste().sansPlace.map((e) => e.id)).toEqual(['b:0']);
+    expect(heures(s.tableau.demain())).toEqual(['b:0 14-15.5']);
+    expect(s.tableau.demain().sansPlace.map((e) => e.id)).toEqual(['a:1']); // le J1 de a suppose son J0 fait aujourd'hui
+    expect(s.tableau.liste().sansPlace.map((e) => e.id)).toEqual(['b:0']);
+  });
+  it('plan gardé : quelques minutes de plus ne déplacent rien ; retrouvé à la réouverture ; J fait ou annulé : refait', async () => {
+    const s = await ouvrir();
+    await ajouter(s, 'a', LUNDI); await ajouter(s, 'b', LUNDI - 1, { reponses: { 0: 67 } });
+    a(s, LUNDI, 14);
+    const x = heures(s.tableau.liste());
+    a(s, LUNDI, 14.1);
+    expect(heures(s.tableau.liste())).toEqual(x);
+    expect(s.e.garde).toHaveLength(1);
+    await s.tableau.recharger(); // comme une réouverture : le plan est relu
+    expect(heures(s.tableau.liste())).toEqual(x);
+    a(s, LUNDI, 15);
+    expect(heures(s.tableau.liste())[0]).toBe('a:0 15-16.5'); // une heure de retard : refait à partir de maintenant
+    await s.tableau.fait('a', 0, 67);
+    expect(heures(s.tableau.liste())).toEqual(['b:1 15-15.5']);
+    await s.tableau.annuler('a', 'a:0');
+    expect(s.tableau.liste().aujourdhui.map((e) => e.id)).toEqual(['a:0', 'b:1']);
+  });
+  it('plan d\'un autre jour, ou abîmé, dans la base : ignoré', async () => {
+    const s = await ouvrir();
+    await ajouter(s, 'a', LUNDI);
+    const x = heures(s.tableau.liste());
+    s.e.garde = [{ id: `plan:${LUNDI}`, jour: LUNDI } as never];
+    await s.tableau.recharger();
+    expect(heures(s.tableau.liste())).toEqual(x);
+  });
+});
+
+describe('jours particuliers', () => {
+  const reserve = (s: Site, n: number): boolean => s.tableau.liste(n).places.some((p) => p.genre === 'reserve');
+  it('réserve pour les J0 : un jour de cours, jamais pendant la pause, les vacances, un jour férié ou avec « Pas de cours »', async () => {
+    const s = await ouvrir();
+    await ajouter(s, 'a', LUNDI);
+    expect([LUNDI + 1, LUNDI + 4].map((n) => reserve(s, n))).toEqual([true, false]); // mardi ; vendredi : pas coché
+    jour(s, LUNDI + 1).matin = 'aucun';
+    expect(reserve(s, LUNDI + 1)).toBe(false);
+    s.e.pause = [[LUNDI + 2, LUNDI + 2]];
+    expect(reserve(s, LUNDI + 2)).toBe(false);
+    s.e.vacances = [[LUNDI + 3, LUNDI + 3]];
+    expect(reserve(s, LUNDI + 3)).toBe(false);
+    a(s, J('2027-03-25'), 13);
+    await ajouter(s, 'z', J('2027-03-25'));
+    expect(reserve(s, J('2027-03-29'))).toBe(false); // lundi de Pâques
+    expect(reserve(s, J('2027-03-30'))).toBe(true);
+  });
+  it('jour de CM d\'anatomie : son J0 le soir ; un J0 de l\'après-midi jamais avant la fin de son cours, même corrigée après coup', async () => {
+    const p = plages([h(14, 18)]);
+    p.periodes[0]!.jours[0] = { plages: [h(14, 18)], anatomie: { plages: [h(14, 17)], soir: h(18.5, 20.5) } };
+    const s = await ouvrir(p);
+    await ajouter(s, 'x', LUNDI, { m: 'anat-tronc', fin: 15 * 60 });
+    await ajouter(s, 'c', LUNDI, { fin: 15 * 60 });
+    expect(heures(s.tableau.liste())).toEqual(['c:0 15-16.5', 'x:0 18.5-20.5']);
+    await s.tableau.corriger('c', { fin: 15 * 60 + 30 });
+    expect(heures(s.tableau.liste())[0]).toBe('c:0 15.5-17');
+    await s.tableau.corriger('c', { fin: null });
+    expect(heures(s.tableau.liste())[0]).toBe('c:0 14-15.5');
+    expect(s.tableau.ligne('c')).not.toHaveProperty('fin');
+  });
+  it('« Placer ce soir » : enregistré pour ce jour-là seulement', async () => {
+    const s = await ouvrir(plages([h(14, 15)]));
+    await ajouter(s, 'a', LUNDI);
+    expect(s.tableau.liste().ceSoir).toEqual({ 'a:0': 15 * 60 });
+    jour(s, LUNDI).soir = ['a:0'];
+    expect(s.tableau.liste().aujourdhui).toMatchObject([{ id: 'a:0', place: { debut: 15 * 60, tard: true } }]);
+    a(s, LUNDI + 1, 13);
+    expect(s.tableau.liste().sansPlace.map((e) => e.id)).toEqual(['a:0']);
+  });
+});
+
+it('ce que j\'ai saisi revient sur un iPad neuf ; le plan n\'est jamais dans la sauvegarde', async () => {
+  const m = new Monde();
+  const c = m.contexte('A');
+  const dit = { occupes: [{ id: 'b1', debut: 840, fin: 900, type: 'colle' }], finis: { b1: 870 }, matin: 600, soir: ['x:0'] };
+  const p = plages([h(14, 17), h(18, 20)]);
+  p.periodes[0]!.jours[1]!.anatomie = { plages: [h(14, 17)], soir: h(18, 20) };
+  await c.base.ecrire([
+    { store: 'reglages', put: { id: 'plages', valeur: p } }, { store: 'reglages', put: { id: idJournee(LUNDI), valeur: dit } }, { store: 'reglages', put: { id: idJournee(LUNDI + 1), valeur: { ...journeeVide(), matin: 'aucun' } } },
+    { store: 'lignes', put: { id: 'x', m: 'bca', c: null, titre: 'Cours x', j0: LUNDI, pages: [], ed: null, dif: 'moyen', long: 'moyenne', attente: true, cree: 1, fin: 930 } },
+  ]);
+  const { revisionLocale } = await c.base.lireMeta();
+  await c.base.ecrire([{ store: 'placements', put: { id: 'plan:1', secret: 'planjamaissauve' } }]);
+  expect((await c.base.lireMeta()).revisionLocale).toBe(revisionLocale); // un plan n'est pas une modification à sauvegarder
+  await c.sauv.demarrer();
+  await c.sauv.rafraichirMeta();
+  await c.sauv.envoyerMaintenant();
+  const b = m.contexte('B');
+  await b.sauv.demarrer();
+  if (b.sauv.phase === 'proposition') await b.sauv.restaurerProposition();
+  const valeur = async (id: string) => ((await b.base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur;
+  expect(lireReglagesPlages(await valeur('plages'), undefined)).toEqual(p);
+  expect(lireJournee(await valeur(idJournee(LUNDI)))).toEqual(dit);
+  expect(lireJournee(await valeur(idJournee(LUNDI + 1))).matin).toBe('aucun');
+  expect(await b.base.lireTout('lignes')).toMatchObject([{ id: 'x', fin: 930 }]);
+  expect(await b.base.lireTout('placements')).toEqual([]);
+});
+
+const NB = Number(process.env.JOURNEES ?? 40), DEPART = Number(process.env.DEPART ?? 0);
+it(`${NB} semaines au hasard : la liste est toujours le plan, aucun J perdu, rien sur un événement`, async () => {
+  for (let n = DEPART; n < DEPART + NB; n++) {
+    const t = hasard(n), s = await ouvrir(plages(t() < 0.5 ? [h(14, 20)] : [h(13.5, 17), h(18, 21)]));
+    let k = 0;
+    for (let d = LUNDI; d < LUNDI + 7; d++) {
+      a(s, d, 13);
+      for (let i = Math.floor(t() * 4); i > 0; i--) await ajouter(s, `c${k++}`, d - (t() < 0.2 ? 1 : 0), { long: t() < 0.5 ? 'courte' : 'moyenne', ...(t() < 0.3 ? { fin: 15 * 60 } : {}) });
+      if (t() < 0.3) jour(s, d).matin = t() < 0.5 ? 'aucun' : 600;
+      for (let heure = 13; heure < 21; heure += 1 + t() * 2) {
+        a(s, d, heure);
+        if (t() < 0.25) { const de = 13 + Math.floor(t() * 7); occuper(s, d, de, de + 1 + Math.floor(t() * 2), t() < 0.5 ? 'colle' : 'cours'); }
+        const x = s.tableau.liste();
+        try {
+          verifier(s, d, x);
+          const dus = s.tableau.toutes().flatMap((l) => { const e = s.tableau.vue(l).etat; return e.seance ? [`${l.id}:${e.seance.r}`] : e.renfort && e.renfort.date <= d ? [`${l.id}:R${e.renfort.r}`] : []; }).sort();
+          expect([...x.aujourdhui, ...x.sansPlace].map((e) => e.id).sort()).toEqual(dus);
+          expect(x.aujourdhui.every((e) => !(e.r === 0 && !e.renfort && e.ligne.j0 === d) || e.place.debut >= (e.ligne.fin ?? 0))).toBe(true);
+          expect(s.tableau.liste()).toEqual(x);
+          s.tableau.demain();
+          expect(s.tableau.liste()).toEqual(x);
+        } catch (e) { throw new Error(`semaine ${n}, jour ${d - LUNDI}, ${heure.toFixed(2)} h : ${e instanceof Error ? e.message : String(e)}`); }
+        const e = x.aujourdhui[0];
+        if (e && t() < 0.7) await (e.renfort ? s.tableau.renfortFait(e.ligne.id, e.r) : s.tableau.fait(e.ligne.id, e.r, [33, 67, 100][Math.floor(t() * 3)] as Ressenti));
+        expect(jourRevision(s.e.t)).toBe(d);
+      }
+    }
+  }
+}, 60_000);
