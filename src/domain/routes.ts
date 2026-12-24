@@ -25,7 +25,7 @@ export interface FiltreChapitre { matiere: IdMatiere; chapitre: number }
 
 // Séance de flashcards (étape 10) : #/flashcards/<matière>/<n>/seance[/<partie>][/onglet], #/flashcards/<matière>/seance (paquet du jour),
 // #/flashcards/eclair. « onglet » : séance d'un chapitre lancée depuis l'onglet Flashcards, c'est là qu'on revient (sinon, page du chapitre).
-export type RouteSeance = { g: 'chapitre'; m: IdMatiere; c: number; p: number | null; onglet?: boolean } | { g: 'matiere'; m: IdMatiere } | { g: 'eclair' } | { g: 'j'; j: string }; // j : #/planning/j/<ligne>/7, ou /R7 pour le renfort laissé par le J7
+export type RouteSeance = { g: 'chapitre'; m: IdMatiere; c: number; p: number | null; onglet?: boolean } | { g: 'matiere'; m: IdMatiere } | { g: 'eclair' } | { g: 'anatomie' } | { g: 'j'; j: string }; // j : #/planning/j/<ligne>/7, ou /R7 pour le renfort laissé par le J7
 
 export type Route =
   | { page: IdOnglet; cours?: RouteCours; filtre?: FiltreChapitre; seance?: RouteSeance; gerer?: true } // gerer : choix du chapitre dont je veux la liste des cartes
@@ -54,6 +54,7 @@ export function analyserAncre(ancre: string, rubriquesValides: readonly string[]
     const cours = analyserCours(morceaux.slice(1));
     return cours ? { page, cours } : { page };
   }
+  if (page === 'planning' && a === 'anatomie') return { page, seance: { g: 'anatomie' } }; // les 15 min d'anatomie
   if (page === 'planning' && a === 'j') { const j = `${b}:${morceaux[3]}`; return b && lireIdJ(j) ? { page, seance: { g: 'j', j } } : { page }; }
   const n = Number(b);
   const chapitre = !!a && estMatiere(a) && numeroValide(n);
@@ -95,7 +96,7 @@ export function ancreCours(r: RouteCours): string {
   if (r.vue === 'chapitre' && r.chapitre !== null) return `${base}${chapitre}`;
   return base;
 }
-export const ancreSeance = (r: RouteSeance): string => (r.g === 'j' ? `#/planning/j/${r.j.split(':').map(enc).join('/')}` : r.g === 'eclair' ? '#/flashcards/eclair' : r.g === 'matiere' ? `#/flashcards/${r.m}/seance` : `#/flashcards/${r.m}/${r.c}/seance${r.p !== null ? `/${r.p}` : ''}${r.onglet ? '/onglet' : ''}`);
+export const ancreSeance = (r: RouteSeance): string => (r.g === 'j' ? `#/planning/j/${r.j.split(':').map(enc).join('/')}` : r.g === 'anatomie' ? '#/planning/anatomie' : r.g === 'eclair' ? '#/flashcards/eclair' : r.g === 'matiere' ? `#/flashcards/${r.m}/seance` : `#/flashcards/${r.m}/${r.c}/seance${r.p !== null ? `/${r.p}` : ''}${r.onglet ? '/onglet' : ''}`);
 export const ANCRE_GERER = '#/flashcards/gerer';
 export const ancreFiltre = (onglet: IdOnglet, f: FiltreChapitre): string => `#/${onglet}/${f.matiere}/${f.chapitre}`;
 

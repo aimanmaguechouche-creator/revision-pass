@@ -5,7 +5,7 @@ import type { Chapitre, FichierSuivi } from '../domain/chapitres';
 import type { Carte } from '../domain/flashcards';
 import { matiere, MATIERES, type IdMatiere } from '../domain/matieres';
 import {
-  annulerDernier, CARTES_MAX, dateJ, DERNIER_TOUR, dernierFait, etatLigne, finirJ, finirRenfort, horaireLe, listeDuJour, minuteDuJour, reponsesPassees, SECONDES_PAR_CARTE,
+  annulerDernier, estRenfort, CARTES_MAX, dateJ, DERNIER_TOUR, dernierFait, etatLigne, finirJ, finirRenfort, horaireLe, listeDuJour, minuteDuJour, reponsesPassees, SECONDES_PAR_CARTE,
   contenuPour, CONTENU_RENFORT, dureeJ, idJ, idRenfort, type ReglesJ, type Mesure, type Contenu,
   scoreLigne, type Difficulte, type EtatLigne, type JourJ, type Ligne, type ListeDuJour, type Longueur, type PagesLigne, type PeriodeHoraires, type Photo, type Rang, type Reponses, type Ressenti,
 } from '../domain/methodeJ';
@@ -16,7 +16,7 @@ import { cartesEndormies, lireEndormies, opsRestaurerLigne, opsSupprimerLigne, R
 import { ressemblance, titreIdentique } from '../domain/versions';
 import { tempsJ, nbTours, type Seance } from '../domain/seance';
 import { ErreurBase, type Op } from './base';
-import type { DepartJ, EcritureJ, LienTableau } from './revision';
+import type { Anatomie, DepartJ, EcritureJ, LienTableau } from './revision';
 
 const corrige = ({ sr: _, ...j }: JourJ, minutes: number): JourJ => ({ ...j, ms: minutes * 60_000 });
 export interface DepsTableau {
@@ -34,6 +34,7 @@ export interface DepsTableau {
   affichee: (c: Carte) => boolean; // active, au niveau de détail affiché, version du cours choisie
   historique: (carte: string) => Entree[];
   dues: (m: IdMatiere, jour: number) => Carte[];
+  anatomie?: { minutes: () => number; dues: (jour: number) => Carte[]; seance: () => Anatomie | null }; // les 15 min d'anatomie : durée réglée (0 : désactivée), cartes à revoir des 3 anatomies, séance d'aujourd'hui
   eclair: (jour: number) => boolean; // un J éclair prend encore 20 minutes ce jour-là
   vacances: () => Plage[];
   pause: () => Plage[]; // pause pédagogique : pas de limite de rattrapage
@@ -146,23 +147,39 @@ export class Tableau {
   scoreDuChapitre = (c: Chapitre): { score: number; cours: number } | null => { const l = this.lignesDuChapitre(c).map((x) => scoreLigne(this.joursDe(x.id))).filter((x) => x !== null); const score = scoreChapitre(l); return score === null ? null : { score, cours: l.length }; };
   // Dernier J de chaque ligne fait dans le site sans ressenti (app fermée juste après la dernière carte) : à donner.
   sansRessenti = (): { ligne: Ligne; jour: JourJ }[] => this.toutes().flatMap((ligne) => { const jour = dernierFait(this.joursDe(ligne.id)); return jour && (jour.s ?? null) === null && jour.ms !== undefined ? [{ ligne, jour }] : []; });
+  // Lignes dont le J de ce jour contient déjà les cartes (J0 à part : ses cartes n'ont jamais été vues).
+  private avecJ = (jour: number): Set<string> => new Set(this.toutes().filter((l) => (this.etat(l, jour).seance?.r ?? 0) > 0).map((l) => l.id));
+  // Les 15 min d'anatomie. Pas de ligne : durée à 0, rien à revoir, ou J0 d'anatomie à faire ou fait ce jour-là. Les cartes d'un J du jour sont dans ce J, même une fois fait.
+  anatomie(jour = this.aujourdhui()): Anatomie | null {
+    const min = this.d.anatomie?.minutes();
+    if (!min) return null;
+    const faitLe = (l: Ligne, j0: boolean): boolean => this.joursDe(l.id).some((j) => j.etat === 'fait' && !estRenfort(j) && j.d === jour && (j.r === 0) === j0);
+    const lignes = this.toutes().filter((l) => matiere(l.m)?.anatomie);
+    if (lignes.some((l) => this.etat(l, jour).seance?.r === 0 || faitLe(l, true))) return null;
+    const s = jour === this.aujourdhui() ? this.d.anatomie!.seance() : null;
+    if (s) return s;
+    const ailleurs = new Set([...this.avecJ(jour), ...lignes.filter((l) => faitLe(l, false)).map((l) => l.id)]);
+    const cartes = this.d.anatomie!.dues(jour).filter((c) => { const l = this.ligneDe(c); return !l || !ailleurs.has(l); }).map((c) => c.id);
+    return cartes.length ? { etat: 'a-faire', min, cartes } : null;
+  }
   // La liste du jour, ou celle d'une autre date sans rien écrire (« Simuler une date ») : la journée est alors prise depuis son début.
-  liste(jour = this.aujourdhui()): ListeDuJour & { retires: { cartes: number; anatomie: number; eclair: number }; limite: number | null } {
+  liste(jour = this.aujourdhui()): ListeDuJour & { retires: { cartes: number; anatomie: number; eclair: number }; limite: number | null; anatomie: Anatomie | null } {
     const auj = jour === this.aujourdhui();
     const lignes = this.toutes();
     const mesures: JourMesure[] = lignes.flatMap((l) => this.joursDe(l.id).filter((j) => j.ms !== undefined).map((j) => ({ ...j, m: l.m })));
     const vacances = this.d.vacances();
-    const seances = new Set(lignes.filter((l) => { const s = etatLigne(l, this.joursDe(l.id), jour, vacances).seance; return s && s.r > 0; }).map((l) => l.id));
-    const dues = MATIERES.flatMap((m) => this.d.dues(m.id, jour)).filter((c) => { const l = this.ligneDe(c); return !l || !seances.has(l); }); // celles d'un J du jour sont dans sa durée
-    const j0Anatomie = lignes.some((l) => l.j0 === jour && matiere(l.m)?.anatomie);
-    const retires = { cartes: Math.min(CARTES_MAX, Math.round((dues.length * SECONDES_PAR_CARTE) / 60)), anatomie: !j0Anatomie && dues.some((c) => matiere(c.matiere)?.anatomie) ? 15 : 0, eclair: this.d.eclair(jour) ? 20 : 0 };
+    const seances = this.avecJ(jour);
+    const anatomie = this.anatomie(jour);
+    const enAnatomie = new Set(anatomie?.cartes);
+    const dues = MATIERES.flatMap((m) => this.d.dues(m.id, jour)).filter((c) => { const l = this.ligneDe(c); return (!l || !seances.has(l)) && !enAnatomie.has(c.id); }); // celles d'un J du jour ou des 15 min d'anatomie sont dans leur durée
+    const retires = { cartes: Math.min(CARTES_MAX, Math.round((dues.length * SECONDES_PAR_CARTE) / 60)), anatomie: anatomie && anatomie.etat !== 'fait' ? anatomie.min : 0, eclair: this.d.eclair(jour) ? 20 : 0 };
     const limite = vacancesLe(jour, this.d.pause()) ? null : this.d.limite();
     return {
       ...listeDuJour(lignes, [...this.jours.values()].flat(), {
         auj: jour, vacances, horaire: horaireLe(this.d.horaires(), jour), minute: auj ? minuteDuJour(this.d.horloge()) : 0, limite, ...retires,
         cartes4: this.cartes4, prevoir: (l, renfort, r, depart) => prevision(mesures, { m: l.m, r, renfort, depart, q: false }), // questions : quand elles seront dans le site
         ...(this.d.regles ? { regles: this.d.regles() } : {}), ...(auj && this.d.commence ? { commence: this.d.commence } : {}),
-      }), retires, limite,
+      }), retires, limite, anatomie,
     };
   }
   // Ce que le formulaire propose pour un chapitre : le prochain morceau de la fiche, et les autres.
@@ -341,6 +358,7 @@ export class Tableau {
     return jid.renfort ? e.renfort?.r === jid.r && e.renfort.date <= jour : e.seance?.r === jid.r;
   }
   readonly lien: LienTableau = {
+    anatomie: (jour) => this.anatomie(jour),
     depart: (j): DepartJ | null => {
       const x = lireIdJ(j), l = x && this.lignes.get(x.ligne), auj = this.aujourdhui();
       if (!x || !l || !this.exactement(l, x, auj)) return null;

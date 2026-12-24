@@ -134,6 +134,7 @@ export const tableau = new Tableau({
   affichee: (c) => !dort(c.matiere, c.chapitre) && estVisible(c, detailAffiche(reglages, c.matiere, c.chapitre)),
   historique: (id) => revision.historique(id),
   dues: (m, jour) => revision.matiere(m, jour).dues,
+  anatomie: { minutes: () => reglagesTableau.anatomie, dues: (jour) => revision.duesAnatomie(jour), seance: () => revision.seanceAnatomie() },
   eclair: (jour) => ['pret', 'encours'].includes(revision.eclair(jour).etat),
   vacances: () => sansJ,
   pause: () => plages(reglagesTableau.pause),

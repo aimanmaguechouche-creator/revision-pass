@@ -272,7 +272,7 @@ export interface OptionsListe {
   minute: number; // maintenant, dans le jour de révision
   limite: number | null; // rattrapage par jour, en minutes ; null : pause pédagogique, sans limite
   cartes: number; // minutes de cartes à revoir hors des J
-  anatomie: number; // les 15 min d'anatomie
+  anatomie: number; // les minutes d'anatomie encore à faire
   eclair: number;
   soirAnatomie?: number | null; // étape 13 : l'heure où commence le soir d'anatomie, quand le J0 du soir a son propre créneau
   cartes4?: (l: Ligne) => number;
