@@ -310,6 +310,7 @@ test('J complet : relecture chronométrée même app quittée, retour depuis la 
   await page.waitForTimeout(400);
   await page.locator('[data-ressenti-valeur="100"]').click();
   await expect(page.locator('[data-score-j="100"]')).toBeVisible();
+  await expect(page.locator('[data-sans-relecture]')).toBeVisible();
   expect(await jours(page)).toEqual(['0 fait', '0 fait', '1 fait', '1 fait', '3 fait']);
 });
 

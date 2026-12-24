@@ -278,6 +278,24 @@ describe('le cours change pendant un J commencé', () => {
 });
 
 describe('temps réel, saisie du soir, simulation', () => {
+  it('« Déjà relu » : la relecture n\'est pas dans le temps, donc ce J ne sert pas à la prévision, sauf si je corrige son temps', async () => {
+    const s = await ouvrir([]);
+    for (const [i, id] of ['a', 'b', 'c'].entries()) {
+      const p = 2 + i;
+      const c = carteDe(`c${p}`, { chapitre: 3 });
+      await s.ecrire([{ store: 'flashcards', put: { ...c, source: { ...c.source, fichier: 'v1', md5: 'md5-v1', page: p } } as never }]);
+      await ajouter(s, id, 0, [i, i]);
+      const x = await commencer(s, `${id}:0`);
+      await s.revision.relu(x.id); // sans « Relire la fiche » : lue sur papier
+      await repondre(s, `${id}:0`, 3, 8 * MIN);
+    }
+    await ajouter(s, 'd', 0, null);
+    expect(await jour(s, 'a:0')).toMatchObject({ ms: 8 * MIN, sr: true });
+    expect(s.tableau.liste().aujourdhui[0]).toMatchObject({ duree: 90, reel: false });
+    for (const id of ['a', 'b', 'c']) await s.tableau.corrigerTemps(`${id}:0`, 60);
+    expect(await jour(s, 'a:0')).not.toHaveProperty('sr');
+    expect(s.tableau.liste().aujourdhui[0]).toMatchObject({ duree: 60, reel: true });
+  });
   it('la prévision apparaît à la 3ᵉ mesure', async () => {
     const s = await ouvrir([]);
     const duree = (): unknown => { const e = s.tableau.liste().aujourdhui.find((x) => x.ligne.id === 'l9')!; return [e.duree, e.depart, e.reel]; };

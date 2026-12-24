@@ -18,6 +18,7 @@ import { tempsJ, nbTours, type Seance } from '../domain/seance';
 import { ErreurBase, type Op } from './base';
 import type { DepartJ, EcritureJ, LienTableau } from './revision';
 
+const corrige = ({ sr: _, ...j }: JourJ, minutes: number): JourJ => ({ ...j, ms: minutes * 60_000 });
 export interface DepsTableau {
   lire: (magasin: 'lignes' | 'jours' | 'corbeille') => Promise<Record<string, unknown>[]>;
   lireReglage: (id: string) => Promise<unknown>;
@@ -352,7 +353,7 @@ export class Tableau {
     finir: (s, jour, reponse): EcritureJ | null => {
       const x = lireIdJ(s.j ?? ''), l = x && this.lignes.get(x.ligne);
       if (!l || !this.exactement(l, x, jour)) return null;
-      const ecrits = this.resultat(l, x.r, x.renfort, jour, { s: null, f: this.photo(this.cartesDuJ(l, s), jour, reponse), ct: s.ct!, prev: s.prev!, ms: tempsJ(s), t: nbTours(s), q: false });
+      const ecrits = this.resultat(l, x.r, x.renfort, jour, { s: null, f: this.photo(this.cartesDuJ(l, s), jour, reponse), ct: s.ct!, prev: s.prev!, ms: tempsJ(s), t: nbTours(s), q: false, ...(s.rl && !s.rl.ms ? { sr: true as const } : {}) });
       return ecrits && this.notation(l, ecrits);
     },
     annuler: (s): EcritureJ | null => {
@@ -412,7 +413,7 @@ export class Tableau {
   corrigerTemps(id: string, minutes: number): Promise<JourJ[] | null> {
     return this.seule(async () => {
       const x = lireIdJ(id), l = x && this.lignes.get(x.ligne), j = l && this.joursDe(l.id).find((y) => y.id === id);
-      return !j || j.etat !== 'fait' || j.ms === undefined || !Number.isInteger(minutes) || minutes < 1 || minutes > TEMPS_MAX ? null : this.noter(l, [{ ...j, ms: minutes * 60_000 }]);
+      return !j || j.etat !== 'fait' || j.ms === undefined || !Number.isInteger(minutes) || minutes < 1 || minutes > TEMPS_MAX ? null : this.noter(l, [corrige(j, minutes)]);
     });
   }
 

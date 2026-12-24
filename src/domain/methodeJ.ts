@@ -43,6 +43,7 @@ export interface JourJ {
   ms?: number; // temps réel, mesuré dans le site puis corrigé par moi ; absent : fait hors du site
   t?: number; // tours
   q?: boolean; // avec questions ou non : les temps mesurés ne se mélangent pas
+  sr?: true; // « Déjà relu » : la relecture n'est pas dans `ms`, qui ne sert donc pas à la prévision ; retiré si je corrige le temps
 }
 export const idJ = (ligne: string, r: Rang): string => `${ligne}:${r}`;
 export const idRenfort = (ligne: string, r: Rang): string => `${ligne}:R${r}`;
@@ -183,9 +184,9 @@ const suivantDe = (l: Ligne, r: Rang, v: Plage[]): number | null => { const n = 
 
 // ---- ce qui s'écrit ----------------------------------------------------------------------------------------------------------------------------------
 // Fait dans le site : `ct` et `prev` fixés au départ du J, `ms` et `t` mesurés. Fait ailleurs : le contenu du moment, et aucun temps.
-export interface Mesure { ct?: Contenu; prev?: number; ms?: number; t?: number; q?: boolean }
+export interface Mesure { ct?: Contenu; prev?: number; ms?: number; t?: number; q?: boolean; sr?: true }
 export interface Resultat extends Mesure { s: Ressenti | null; f: Photo | null; cartes4?: number }
-const mesure = ({ ms, t, q }: Mesure): Mesure => ({ ...(ms === undefined ? {} : { ms }), ...(t === undefined ? {} : { t }), ...(q === undefined ? {} : { q }) });
+const mesure = ({ ms, t, q, sr }: Mesure): Mesure => ({ ...(ms === undefined ? {} : { ms }), ...(t === undefined ? {} : { t }), ...(q === undefined ? {} : { q }), ...(sr ? { sr } : {}) });
 // Le J du jour de cette ligne est fait : lui, les J ratés qu'il regroupe, le renfort qu'il absorbe et celui qu'il laisse. Tout s'écrit en un seul bloc.
 export function finirJ(l: Ligne, jours: JourJ[], auj: number, v: Plage[], x: Resultat, regles: ReglesJ = DEPART): JourJ[] | null {
   const { seance, score } = etatLigne(l, jours, auj, v);
@@ -315,7 +316,7 @@ function entrees(l: Ligne, jours: JourJ[], o: OptionsListe): Entree[] {
 // Renfort long (30 min au départ) ; les tout premiers renforts notés, avant qu'on puisse régler les durées, n'ont pas de `ct`.
 export const renfortLong = (x: Pick<JourJ, 'ct' | 'prev'>): boolean => (x.ct ? x.ct === 'complet' : (x.prev ?? 20) >= 30);
 // Une mesure de moins d'une minute, ou de plus de 4 fois la durée du cahier (app laissée ouverte), ne vaut rien.
-export const mesureValable = (x: Pick<JourJ, 'ms' | 'prev'>): boolean => typeof x.ms === 'number' && !!x.prev && x.ms >= 60_000 && x.ms <= 4 * x.prev * 60_000;
+export const mesureValable = (x: Pick<JourJ, 'ms' | 'prev' | 'sr'>): boolean => !x.sr && typeof x.ms === 'number' && !!x.prev && x.ms >= 60_000 && x.ms <= 4 * x.prev * 60_000;
 const minutesDe = (x: JourJ): number => (mesureValable(x) ? Math.round(x.ms! / 60_000) : x.prev ?? 0);
 // Le rattrapage déjà fait ce jour-là : un J fait après sa date (J0 et J1 à part), un renfort court, ou un renfort de 30 min fait après la sienne.
 function dejaRattrape(l: Ligne, jours: JourJ[], o: OptionsListe): number {
