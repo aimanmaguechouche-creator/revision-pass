@@ -377,7 +377,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
     const s = d && revision.seance(d.seance);
     if (!d || !s || s.fin === null) return [];
     const c = etatFlashcards().cartes.find((x) => x.id === d.carte)!;
-    const route: RouteSeance = s.g === 'chapitre' ? { g: 'chapitre', m: s.m, c: s.c!, p: s.p, onglet: true } : s.g === 'matiere' ? { g: 'matiere', m: s.m } : { g: 'eclair' };
+    const route: RouteSeance = s.g === 'chapitre' ? { g: 'chapitre', m: s.m, c: s.c!, p: s.p, onglet: true } : s.g === 'matiere' ? { g: 'matiere', m: s.m } : s.g === 'j' ? { g: 'j', j: s.j! } : { g: 'eclair' };
     return [h('div', { class: 'paquet-jour', 'data-derniere-reponse': '' }, h('span', { class: 'detail coupe' }, `Dernière réponse : ${COURTS_MAITRISE[d.niveau]} · ${c.recto}`),
       bouton('Annuler la dernière réponse', async () => { if (await revision.annuler()) location.hash = ancreSeance(route); }, 'petit', { 'data-annuler-reponse': '' }))];
   }

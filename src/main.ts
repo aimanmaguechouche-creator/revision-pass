@@ -59,7 +59,7 @@ function afficher(): void {
     nettoyer = arret;
     coque.centre.append(element);
   } else if (route.page === 'planning') {
-    const { element, nettoyer: arret } = ecranPlanning();
+    const { element, nettoyer: arret } = route.seance ? ecranSeance(route.seance) : ecranPlanning();
     nettoyer = arret;
     coque.centre.append(element);
   } else {

@@ -102,6 +102,27 @@ export const REGLAGES: Reglage[] = [
     mots: ['rattrapage', 'semaine', 'mars', 'période', 'dates'],
   },
   {
+    id: 'durees-j',
+    rubrique: 'planning',
+    nom: 'Durées des J',
+    explication: 'La durée de départ de chaque J, en minutes, pour un CM de 2 h. Dès que tu as fait 3 J du même rang dans le site, c\'est ton temps réel qui est affiché. Un J déjà commencé ne change pas.',
+    mots: ['temps', 'minutes', 'planning', 'méthode des j', 'durée'],
+  },
+  {
+    id: 'seuils-contenu',
+    rubrique: 'planning',
+    nom: 'J court, normal ou complet',
+    explication: 'Le contenu d\'un J dépend du dernier score du cours. J0 et J1 sont toujours normaux.',
+    mots: ['score', 'seuil', 'contenu', 'complet', 'court'],
+  },
+  {
+    id: 'renforts',
+    rubrique: 'planning',
+    nom: 'Renforts',
+    explication: 'Après un J qui en regroupe un raté : le score choisit un renfort long (comme un J complet), moyen ou court (ces deux-là s\'arrêtent au chronomètre).',
+    mots: ['score', 'seuil', 'chronomètre', 'raté', 'rattrapage'],
+  },
+  {
     id: 'corbeille-tableau',
     rubrique: 'sauvegardes',
     nom: 'Cours supprimés du tableau',

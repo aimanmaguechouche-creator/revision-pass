@@ -216,3 +216,127 @@ test('l\'iPad coupe toutes les lectures à l\'ouverture : le tableau et les cart
   await expect(page.locator('[data-ligne]')).toHaveCount(1, { timeout: 25_000 });
   expect(await lignes(page)).toHaveLength(1);
 });
+
+// ---- livraison 2 : faire un J ----------------------------------------------------------------------------------------------------------------
+const J11 = Math.floor(Date.parse('2027-01-11T12:00:00Z') / 86_400_000);
+const ligneDe = (id: string, avant: number, plus: Record<string, unknown> = {}) => ({ id, m: 'bca', c: 3, titre: 'Lois fictives', j0: J11 - avant, pages: [{ fichier: 'p1', md5: 'mp1', ed: '2025-2026', de: 2, a: 4 }], ed: '2025-2026', dif: 'moyen', long: 'moyenne', attente: false, cree: 1, ...plus });
+const jourDuJ = (ligne: string, r: number, avant: number, plus: Record<string, unknown> = {}) => ({ id: `${ligne}:${r}`, ligne, r, etat: 'fait', d: J11 - avant, s: 67, f: [2, 3], ct: 'normal', prev: 30, ...plus });
+const TROIS = [2, 3, 4].map((p) => carte(`k${p}`, 'p1', p));
+async function noterCarte(page: Page, niveau: number): Promise<void> {
+  await page.waitForTimeout(400); // le garde contre le double appui
+  await page.locator('[data-voir-reponse]').click();
+  await page.waitForTimeout(400);
+  await page.locator(`[data-niveau="${niveau}"]`).click();
+}
+
+test('faire un J : cartes par tours, app rouverte au milieu, « Terminer » demande confirmation, ressenti, temps corrigé, score', async ({ page }, info) => {
+  await preparer(page, LUNDI, { 'fichiers-drive': FICHES, flashcards: TROIS as never, lignes: [ligneDe('l1', 1)], jours: [jourDuJ('l1', 0, 1)] });
+  await expect(page.locator('[data-ligne="l1"] [data-couleur="vert-fonce"]')).toHaveText('il y a 1 jour');
+  await expect(page.locator('[data-ligne="l1"] [data-score]')).toHaveText('score 67');
+  await page.locator('[data-entree] [data-commencer-j="l1:1"]').click();
+  await expect(page.locator('[data-ecran="seance"] h1')).toHaveText('Lois fictives');
+  await expect(page.locator('[data-place]')).toHaveText('Tour 1 · 1 sur 3');
+  await expect(page.locator('[data-terminer]')).toHaveCount(0);
+  await noterCarte(page, 3);
+  await expect(page.locator('[data-place]')).toHaveText('Tour 1 · 2 sur 3');
+  await page.reload();
+  await expect(page.locator('[data-place]')).toHaveText('Tour 1 · 2 sur 3');
+  await page.locator('[data-plus-tard-j]').click();
+  await expect(page.locator('[data-entree] [data-commence]')).toBeVisible();
+  await page.locator('[data-ligne="l1"]').click();
+  await page.locator('[data-detail] [data-reprendre-j="l1:1"]').click();
+  await noterCarte(page, 1);
+  await noterCarte(page, 1);
+  await expect(page.locator('[data-fin-tour="1"]')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('fin-tour.png') });
+  await page.waitForTimeout(400);
+  await page.locator('[data-terminer]').click();
+  await expect(page.locator('[data-confirmer-j]')).toContainText('Compter ce J comme fait ?');
+  await page.waitForTimeout(400);
+  await page.locator('[data-confirmer-non]').click();
+  await page.waitForTimeout(400);
+  await page.locator('[data-tour-suivant]').click();
+  await noterCarte(page, 3);
+  expect(await jours(page)).toEqual(['0 fait']);
+  await noterCarte(page, 3);
+  await expect(page.locator('[data-j-fait="l1:1"]')).toContainText('J1 fait');
+  expect(await jours(page)).toEqual(['0 fait', '1 fait']);
+  // App fermée avant le ressenti : redemandé dans le Planning, puis sur l'écran du J.
+  await aller(page, '#/planning');
+  await expect(page.locator('[data-sans-ressenti="l1:1"]')).toBeVisible();
+  await aller(page, '#/planning/j/l1/1');
+  await page.waitForTimeout(400);
+  await page.locator('[data-ressenti-valeur="67"]').click();
+  await expect(page.locator('[data-score-j]')).toContainText('Score : 47 sur 100 · travaillé aujourd\'hui'); // 0,6 × 33,3 + 0,4 × 67
+  await page.getByLabel('Plus de temps').click();
+  await expect(page.locator('[data-temps-reel="1"]')).toBeVisible();
+  await page.getByLabel('Plus de temps').click();
+  await expect(page.locator('[data-temps-reel="2"]')).toBeVisible();
+  expect((await lireBase(page, 'jours')).find((j) => j.id === 'l1:1')).toMatchObject({ s: 67, ms: 120_000, t: 2, f: [1, 3], q: false });
+  await page.screenshot({ path: info.outputPath('j-fait.png') });
+  // Annuler la dernière réponse : le J redevient à faire, à la même carte.
+  await page.waitForTimeout(400);
+  await page.locator('[data-annuler-reponse]').click();
+  await expect(page.locator('[data-place]')).toHaveText('Tour 2 · 2 sur 2');
+  expect(await jours(page)).toEqual(['0 fait']);
+});
+
+test('J complet : relecture chronométrée même app quittée, retour depuis la fiche ; cours sans fiche : relecture puis ressenti', async ({ page }, info) => {
+  await preparer(page, LUNDI, { 'fichiers-drive': FICHES, flashcards: [TROIS[0]] as never, lignes: [ligneDe('l1', 3), ligneDe('l2', 1, { c: null, titre: 'Cours sans fiche', pages: [], ed: null, attente: true })],
+    jours: [jourDuJ('l1', 0, 3), jourDuJ('l1', 1, 2, { s: 0, f: [0, 3] }), jourDuJ('l2', 0, 1, { f: null })] });
+  await expect(page.locator('[data-entree="l1:3"]')).toContainText('J complet');
+  await expect(page.locator('[data-entree="l1:3"] [data-duree="56"]')).toHaveText('56 min (durée de départ)');
+  await page.locator('[data-commencer-j="l1:3"]').click();
+  await expect(page.locator('[data-relecture="a-faire"]')).toContainText('p. 2 à 4');
+  await page.screenshot({ path: info.outputPath('relecture.png') });
+  await page.waitForTimeout(400);
+  await page.locator('[data-relire]').click();
+  await expect(page).toHaveURL(/#\/cours\/bca\/3\/lire\/p1\/2$/);
+  await expect(page.locator('[data-retour-seance]')).toBeVisible();
+  await page.clock.setFixedTime(new Date(Date.parse(LUNDI) + 25 * 60_000));
+  await page.reload(); // app fermée pendant la lecture
+  await aller(page, '#/planning');
+  await page.locator('[data-reprendre-j="l1:3"]').first().click();
+  await expect(page.locator('[data-relecture="en-cours"]')).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.locator('[data-relu]').click();
+  await noterCarte(page, 4);
+  await expect(page.locator('[data-temps-reel="25"]')).toBeVisible();
+  await aller(page, '#/planning');
+  await page.locator('[data-commencer-j="l2:1"]').click();
+  await expect(page.locator('[data-relecture]')).toContainText('Pas encore de flashcards');
+  await page.waitForTimeout(400);
+  await page.locator('[data-deja-relu]').click();
+  await page.waitForTimeout(400);
+  await page.locator('[data-ressenti-valeur="100"]').click();
+  await expect(page.locator('[data-score-j="100"]')).toBeVisible();
+  expect(await jours(page)).toEqual(['0 fait', '0 fait', '1 fait', '1 fait', '3 fait']);
+});
+
+test('saisie du soir en un bloc ; temps réel après 3 J ; couleurs simulées ; J d\'un autre jour ou cours supprimé : rien ne se commence', async ({ page }, info) => {
+  const mesures = [1, 2, 3].flatMap((n) => [ligneDe(`m${n}`, 2, { c: null, titre: `Cours ${n}`, pages: [] })]);
+  await preparer(page, LUNDI, { lignes: [...mesures, ligneDe('a', 1, { c: null, titre: 'Cours a', pages: [] }), ligneDe('b', 1, { c: null, titre: 'Cours b', pages: [] })],
+    jours: [...[14, 18, 12].flatMap((min, i) => [jourDuJ(`m${i + 1}`, 0, 2, { f: null }), jourDuJ(`m${i + 1}`, 1, 1, { f: null, ms: min * 60_000, t: 1, q: false })]), jourDuJ('a', 0, 1, { f: null }), jourDuJ('b', 0, 1, { f: null })] });
+  await expect(page.locator('[data-entree="a:1"] [data-duree="14"]')).toHaveText('environ 14 min (ton temps réel)');
+  await page.locator('[data-ouvrir-saisie]').click();
+  await page.locator('[data-saisie="a:1"] [data-valeur="67"]').click();
+  await page.locator('[data-saisie="b:1"] [data-valeur="0"]').click();
+  await page.screenshot({ path: info.outputPath('saisie.png'), fullPage: true });
+  await page.locator('[data-enregistrer-saisie]').click();
+  await expect(page.locator('[data-saisie-soir]')).toHaveCount(0);
+  await expect(page.locator('[data-entree]')).toHaveCount(0);
+  expect((await jours(page)).filter((x) => x === '1 fait')).toHaveLength(5);
+  await page.screenshot({ path: info.outputPath('tableau.png'), fullPage: true });
+  await aller(page, '#/reglages/diagnostic');
+  for (const [date, couleur] of [['2027-01-13', 'vert-fonce'], ['2027-01-14', 'vert'], ['2027-01-17', 'vert-clair'], ['2027-01-22', 'orange'], ['2027-02-01', 'rouge']] as const) {
+    await page.getByLabel('Date à simuler').fill(date);
+    await expect(page.locator('[data-simulation-couleurs] li', { hasText: 'Cours a' }).locator('[data-couleur]')).toHaveAttribute('data-couleur', couleur);
+  }
+  await expect(page.locator('[data-simulation] button')).toHaveCount(0);
+  await aller(page, '#/planning/j/a/3');
+  await expect(page.locator('[data-j-absent="pas-a-faire"]')).toBeVisible();
+  await expect(page.locator('[data-commencer-j]')).toHaveCount(0);
+  await aller(page, '#/planning/j/zz/3');
+  await expect(page.locator('[data-j-absent="supprime"]')).toBeVisible();
+  expect(await lireBase(page, 'seances')).toEqual([]);
+});
