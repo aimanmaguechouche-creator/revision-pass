@@ -14,7 +14,7 @@ import { annulerChoix, avecChoix, choixPour, ErreurChoix, lireChoix, occupationD
 import { apresTache, delaiAvantSoir, tachesAFaire } from '../domain/soir';
 import type { Proprietes } from '../domain/sauvegarde';
 import type { Op } from './base';
-import { base, enregistrer, reglagesBase, sauvegarde, surRestauration } from './donnees';
+import { base, enregistrer, reglagesBase, relireBientot, sauvegarde, surRestauration } from './donnees';
 import { dormirVraiment, ErreurGoogle } from './drive';
 import { ClientDrive } from './driveSauvegarde';
 import { EDITION } from './espace';
@@ -456,7 +456,7 @@ function programmerSoir(): void {
 
 export async function demarrerCours(): Promise<void> {
   const relire = async (): Promise<void> => {
-    await recharger().catch((e) => consigner('lecture des cours et des réglages', e));
+    await recharger().catch((e) => { consigner('lecture des cours et des réglages', e); relireBientot(e, () => { if (!charge) void relire(); }); });
     if (attendPret && sauvegarde.phase === 'pret') { attendPret = false; void tachesDuSoir(); }
     void retrouverModeles();
   };

@@ -13,8 +13,8 @@ import { icone } from './icones';
 import { blocCours } from './cours';
 import { blocLectureDiagnostic } from './diagnosticCours';
 import { blocGemini } from './gemini';
-import { blocIntervalles, blocSimuler, blocVacances } from './reglagesRevision';
-import { blocCorbeille, blocFonctionsFlashcards, blocReglagesFlashcards, remettreParDefaut } from './flashcards';
+import { blocHoraires, blocIntervalles, blocPause, blocSimuler, blocVacances } from './reglagesRevision';
+import { blocCorbeille, blocCorbeilleTableau, blocFonctionsFlashcards, blocReglagesFlashcards, remettreParDefaut } from './flashcards';
 
 let requete = ''; // la recherche reste affichée quand on change de rubrique
 let textePret = '';
@@ -120,7 +120,7 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
     corps.push(...blocDiagnostic(), lecture.element);
     if (EST_TEST) { const simuler = blocSimuler(); nettoyagesBlocs.push(simuler.nettoyer); corps.push(simuler.element); }
   } else if (id === 'sauvegardes') {
-    for (const bloc of [blocSauvegardes(), blocCorbeille()]) {
+    for (const bloc of [blocSauvegardes(), blocCorbeilleTableau(), blocCorbeille()]) {
       nettoyagesBlocs.push(bloc.nettoyer);
       corps.push(bloc.element);
     }
@@ -135,9 +135,10 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
       corps.push(bloc.element);
     }
   } else if (id === 'planning') {
-    const bloc = blocVacances();
-    nettoyagesBlocs.push(bloc.nettoyer);
-    corps.push(bloc.element);
+    for (const bloc of [blocVacances(), blocHoraires(), blocPause()]) {
+      nettoyagesBlocs.push(bloc.nettoyer);
+      corps.push(bloc.element);
+    }
   } else {
     if (id === 'fonctions' && onglet) {
       const titre = ONGLETS.find((o) => o.id === onglet)!.titre;

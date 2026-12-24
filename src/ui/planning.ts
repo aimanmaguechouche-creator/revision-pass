@@ -1,0 +1,315 @@
+// Onglet Planning (étape 12) : ce que j'ai à faire aujourd'hui, dans l'ordre, puis le tableau de suivi (une ligne par CM). Tout s'écrit par services/tableau.ts.
+import { ficheDe, rangDe, type Chapitre } from '../domain/chapitres';
+import { matiere, MATIERES, type IdMatiere } from '../domain/matieres';
+import { dernierFait, estRenfort, passes, RESSENTIS, type Case, type Difficulte, type Entree, type Ligne, type Longueur, type Rang, type Reponses, type Ressenti } from '../domain/methodeJ';
+import { borneMax, nbPages, pagesDe, textePages, type Etendue } from '../domain/pagesLigne';
+import { dateLisible, isoDe, jourDe } from '../domain/revision';
+import { ancreCours } from '../domain/routes';
+import { datesDesJ, nomEntree, texteContenu, texteDuree, texteRetard } from '../domain/tableau';
+import { base } from '../services/donnees';
+import { chapitres, surChangementCours } from '../services/cours';
+import { cartesDe as cartesDuChapitre, etatFlashcards, generationDe, surChangementFlashcards, tableau } from '../services/flashcards';
+import { consigner } from '../services/journal';
+import { bouton } from './bouton';
+import { h } from './dom';
+import { enregistrement, messageAnnulable, messageDiscret } from './enregistre';
+import { icone } from './icones';
+import { redessinPrudent } from './redessin';
+import { cocherFiche } from './versionCours';
+
+interface Formulaire {
+  id: string; iso: string; m: IdMatiere | ''; cle: string; titre: string; // cle : `matière:numéro`, ou « autre » (texte libre)
+  morceau: number | null; fin: number | null; // rangs dans la suite des pages ; null : ce que le site propose
+  dif: Difficulte; long: Longueur; reponses: Partial<Record<Rang, Ressenti | 'non'>>; memeCm: boolean;
+}
+// Gardés tant que l'app est ouverte : regarder le cours pendant que je remplis le formulaire ne perd rien.
+let form: Formulaire | null = null;
+let ouverte: string | null = null; // ligne dont le détail est ouvert
+let aNoter: string | null = null; // J dont je suis en train de donner le ressenti : `<ligne> <rang>`
+let aSupprimer: string | null = null;
+let filtre: IdMatiere | '' = '';
+const corrections = new Map<string, { morceau: number; fin: number }>(); // pages choisies pour une ligne, pas encore enregistrées
+const neuf = (iso: string, m: IdMatiere | '' = ''): Formulaire => ({ id: crypto.randomUUID(), iso, m, cle: '', titre: '', morceau: null, fin: null, dif: 'moyen', long: 'moyenne', reponses: {}, memeCm: false });
+
+const court = (jour: number): string => dateLisible(jour, { weekday: 'short', day: 'numeric', month: 'short' });
+const pluriel = (n: number, un: string, plusieurs = `${un}s`): string => `${n} ${n > 1 ? plusieurs : un}`;
+const DIFFICULTES: [Difficulte, string][] = [['facile', 'Facile'], ['moyen', 'Moyen'], ['difficile', 'Difficile']];
+const LONGUEURS: [Longueur, string][] = [['courte', '1 h'], ['moyenne', '2 h'], ['longue', 'Plus de 2 h']]; // noms enregistrés gardés
+const nomChap = (c: Chapitre): string => `${ficheDe(c)}. ${c.titre}${c.jumeau ? ` (${c.document.edition})` : ''}`;
+const titreDe = (l: Ligne): string => tableau.chapitreDe(l)?.titre ?? l.titre;
+const trouver = (cle: string): Chapitre | undefined => chapitres().find((c) => c.cle === cle);
+const lienCours = (l: Ligne): string | null => {
+  const c = tableau.chapitreDe(l);
+  if (!c) return null;
+  const v = tableau.pages(l);
+  const p = v.etat === 'ok' ? v.pages[0] : undefined;
+  return ancreCours({ vue: p ? 'lecteur' : 'chapitre', matiere: c.matiere, chapitre: c.numero, fichier: p?.fichier ?? null, page: p?.de ?? 1 });
+};
+
+function choix<T extends string>(nom: string, valeur: T, options: readonly (readonly [T, string])[], f: (v: T) => void, attrs: Record<string, string> = {}): HTMLSelectElement {
+  const s = h('select', { class: 'champ petit', 'aria-label': nom, ...attrs }, ...options.map(([v, t]) => h('option', { value: v, selected: v === valeur }, t)));
+  s.addEventListener('change', () => { s.blur(); f(s.value as T); }); // lâché avant de redessiner, sinon le dessin attend (ui/redessin.ts)
+  return s;
+}
+const champ = (nom: string, x: Node, ...suite: (Node | string | null)[]): HTMLElement => h('div', { class: 'champ-ligne' }, h('span', { class: 'champ-nom' }, nom), h('span', { class: 'champ-valeur' }, x, ...suite));
+
+export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } {
+  const ecran = h('section', { class: 'ecran', 'data-ecran': 'planning' });
+  const dessiner = (): void => {
+    const defilement = ecran.parentElement?.scrollTop;
+    const pret = etatFlashcards().charge && tableau.charge;
+    const lecture = base.lectureSeule !== null;
+    ecran.replaceChildren(h('header', { class: 'entete' }, h('h1', {}, 'Planning'), h('div', { class: 'entete-droite' },
+      bouton('+ Ajouter un cours', () => { form ??= neuf(isoDe(tableau.aujourdhui())); redessine(); ecran.querySelector('[data-formulaire]')?.scrollIntoView({ block: 'nearest' }); }, 'accent', { 'data-ajouter-cours': '', disabled: !pret || lecture }),
+      h('a', { class: 'bouton-icone', href: '#/reglages/planning', 'aria-label': 'Réglages de l\'onglet Planning', title: 'Réglages de l\'onglet Planning' }, icone('Settings', 18)))));
+    if (!pret) { ecran.append(h('p', { class: 'vide' }, 'Chargement…')); return; }
+    if (form) ecran.append(vueFormulaire(form));
+    if (!tableau.toutes().length) {
+      if (!form) ecran.append(h('p', { class: 'vide', 'data-tableau-vide': '' }, 'Aucun cours suivi pour l\'instant. Après un CM, touche « + Ajouter un cours » : le site calcule ses J et prépare ses flashcards.'));
+    } else ecran.append(...vueAVerifier(), vueJour(), vueTableau());
+    if (defilement !== undefined && ecran.parentElement) ecran.parentElement.scrollTop = defilement;
+  };
+  const redessine = (): void => dessiner();
+  // Une action : rien si elle est refusée ou ignorée (double appui) ; ce qui échoue est dit en haut de l'écran.
+  async function agir(f: () => Promise<unknown>): Promise<boolean> {
+    try {
+      const r = await f();
+      redessine();
+      return r !== null && r !== false;
+    } catch (e) {
+      consigner('planning', e);
+      redessine();
+      const texte = e instanceof Error ? e.message : 'Enregistrement impossible.';
+      ecran.querySelector('.entete')?.after(h('p', { class: 'message alerte-texte', role: 'alert', 'data-erreur-planning': '' }, `Pas enregistré : ${texte}`));
+      ecran.querySelector('[data-erreur-planning]')?.scrollIntoView({ block: 'nearest' });
+      return false;
+    }
+  }
+
+  // ---- pages : « − » et « + » sur la dernière page --------------------------------------------------------------------------------------------
+  // `sauf` : la ligne corrigée. Renvoie aussi l'étendue choisie, bornée par les pages des autres cours.
+  function pages(c: Chapitre, x: { morceau: number | null; fin: number | null }, defaut: Etendue | null, poser: (v: { morceau: number; fin: number }) => void, sauf?: string): { element: HTMLElement; plage: Etendue | null; vues: ReturnType<typeof pagesDe> } {
+    const { suite, situation: { libres, pris: tous, vues } } = tableau.proposer(c, sauf);
+    // Les pages proposées à une ligne « à vérifier » restent à elle ici ; pour cette ligne-ci, seules celles des autres comptent (`sauf`).
+    const pris = tous;
+    const morceaux = [...(defaut && !libres.some((m) => m.de === defaut[0]) && !Array.from({ length: defaut[1] - defaut[0] + 1 }, (_, i) => defaut[0] + i).some((k) => pris.has(k)) ? [{ de: defaut[0], a: defaut[1] }] : []), ...libres];
+    const m = morceaux.find((y) => y.de === (x.morceau ?? defaut?.[0])) ?? morceaux[0];
+    if (!m) return { element: h('span', { class: 'detail', 'data-sans-page': '' }, vues.size ? 'Toutes les pages de cette fiche ont déjà un cours.' : 'Cette fiche n\'a pas de page à suivre.'), plage: null, vues: [] };
+    const max = borneMax(suite, pris, m.de);
+    const fin = Math.min(max, Math.max(m.de, x.morceau === m.de && x.fin !== null ? x.fin : defaut && defaut[0] === m.de ? defaut[1] : m.a));
+    const plage: Etendue = [m.de, fin];
+    const p = pagesDe(suite, ...plage);
+    const pas = (n: number): void => { poser({ morceau: m.de, fin: fin + n }); redessine(); };
+    return {
+      plage, vues: p,
+      element: h('span', { class: 'pages-choix' },
+        morceaux.length > 1 ? choix('Où commence ce cours', String(m.de), morceaux.map((y) => [String(y.de), `Depuis : ${textePages(pagesDe(suite, y.de, y.de))}${new Set(suite.map((s) => s.fichier)).size > 1 ? ` (partie ${c.parties[suite[y.de]!.morceau]?.n ?? 1})` : ''}`] as const), (v) => { const y = morceaux.find((z) => String(z.de) === v)!; poser({ morceau: y.de, fin: y.a }); redessine(); }, { 'data-morceau': '' }) : null,
+        bouton('−', () => pas(-1), 'petit pas', { 'aria-label': 'Une page de moins', disabled: fin <= m.de }),
+        h('strong', { 'data-pages': '' }, textePages(p)), h('span', { class: 'detail' }, pluriel(nbPages(p), 'page')),
+        bouton('+', () => pas(1), 'petit pas', { 'aria-label': 'Une page de plus', disabled: fin >= max })),
+    };
+  }
+
+  // ---- ajouter un cours -------------------------------------------------------------------------------------------------------------------------
+  function vueFormulaire(f: Formulaire): HTMLElement {
+    const auj = tableau.aujourdhui();
+    const j0 = jourDe(f.iso);
+    const c = f.cle && f.cle !== 'autre' ? trouver(f.cle) : undefined;
+    const date = h('input', { class: 'champ petit', type: 'date', value: f.iso, max: isoDe(auj), 'aria-label': 'Date du cours' });
+    date.addEventListener('change', () => { f.iso = date.value; f.memeCm = false; date.blur(); redessine(); });
+    const liste = f.m ? chapitres().filter((x) => x.matiere === f.m).sort((a, b) => rangDe(a) - rangDe(b)) : [];
+    const p = c && !aCocher(c) ? pages(c, f, null, (v) => Object.assign(f, v)) : null;
+    const j0Fait = !!c && !!p && j0 !== null && tableau.dejaRevise(c, p.plage, j0);
+    const passesJ = j0 === null ? [] : passes({ j0 }, auj, vacancesJ());
+    const reponse = (r: Rang): Ressenti | 'non' => f.reponses[r] ?? (r === 0 && j0Fait ? 67 : 'non');
+    const titre = h('input', { class: 'champ petit', type: 'text', value: f.titre, placeholder: 'Titre du cours', 'aria-label': 'Titre du cours', maxlength: '120', autocomplete: 'off' });
+    titre.addEventListener('input', () => { f.titre = titre.value; });
+    const deja = f.m && j0 !== null && f.cle ? tableau.memeJour(f.m, c ?? null, f.titre, j0) : [];
+    const valider = async (suivant: boolean): Promise<void> => {
+      if (!f.m) throw new Error('choisis la matière.');
+      if (!f.cle) throw new Error('choisis le chapitre.');
+      if (j0 === null) throw new Error('choisis la date du cours.');
+      if (c && aCocher(c)) throw new Error('coche d\'abord la fiche à suivre.');
+      if (tableau.memeJour(f.m, c ?? null, f.titre, j0).length && !f.memeCm) { redessine(); ecran.querySelector('[data-meme-cm]')?.scrollIntoView({ block: 'nearest' }); return; }
+      const reponses = Object.fromEntries(passesJ.map((r) => [r, reponse(r) === 'non' ? null : reponse(r)])) as Reponses;
+      const ok = await agir(async () => {
+        const l = await tableau.ajouter({ id: f.id, m: f.m as IdMatiere, chapitre: c ?? null, titre: f.cle === 'autre' ? f.titre : '', j0, plage: p?.plage ?? null, ...(p ? { pagesVues: p.vues } : {}), dif: f.dif, long: f.long, reponses });
+        if (l && form === f) form = suivant ? neuf(f.iso, f.m) : null;
+        return l;
+      });
+      if (ok) messageDiscret(suivant ? 'Cours ajouté. Choisis maintenant le 2ᵉ chapitre.' : 'Cours ajouté');
+    };
+    return h('section', { class: 'encadre formulaire', 'data-formulaire': '', 'aria-label': 'Ajouter un cours' }, h('h2', { class: 'groupe' }, 'Ajouter un cours'),
+      champ('Date du cours', date, j0 !== null ? h('span', { class: 'detail' }, dateLisible(j0)) : null),
+      champ('Matière', choix<string>('Matière', f.m, [['', 'Choisir…'], ...MATIERES.map((m) => [m.id, m.court] as const)], (v) => { Object.assign(f, { m: v, cle: '', morceau: null, fin: null, memeCm: false }); redessine(); })),
+      f.m ? champ('Chapitre', choix<string>('Chapitre', f.cle, [['', 'Choisir…'], ...liste.map((x) => [x.cle, nomChap(x)] as const), ['autre', 'La fiche n\'est pas encore là : écrire le titre']], (v) => { Object.assign(f, { cle: v, morceau: null, fin: null, memeCm: false }); redessine(); }), f.cle === 'autre' ? titre : null) : null,
+      f.cle === 'autre' ? h('p', { class: 'detail' }, 'Les J comptent normalement. Le site proposera les pages quand la fiche arrivera.') : null,
+      c && aCocher(c) ? questionFiche(c) : null,
+      p ? champ('Pages vues', p.element) : null,
+      c ? h('p', { class: 'detail', 'data-cartes-prevues': '' }, texteCartes(c, p?.vues ?? [])) : null,
+      champ('Difficulté', choix('Difficulté', f.dif, DIFFICULTES, (v) => { f.dif = v; }), h('span', { class: 'champ-nom' }, 'Durée du CM'), choix('Durée du CM', f.long, LONGUEURS, (v) => { f.long = v; })),
+      passesJ.length && f.cle ? h('div', { 'data-j-passes': '' }, h('p', {}, 'Ce cours est passé : dis ce que tu as déjà fait.'), j0Fait ? h('p', { class: 'detail' }, 'Tu as déjà révisé des cartes de ces pages : le J0 est proposé « fait ».') : null,
+        ...passesJ.map((r) => champ(`J${r}, ${court(revisionDate(j0!, r))}`, choix<string>(`J${r}`, String(reponse(r)), [['non', 'Pas fait'], ...RESSENTIS.map((x) => [String(x.valeur), `Fait : ${x.nom.toLowerCase()}`] as const)], (v) => { f.reponses[r] = v === 'non' ? 'non' : Number(v) as Ressenti; redessine(); }))),
+        reponse(0) === 'non' && passesJ.some((r) => r > 0 && reponse(r) !== 'non') ? h('p', { class: 'message alerte-texte' }, 'Le J0 n\'est pas fait : les autres J ne comptent pas encore.') : null) : null,
+      deja.length && !f.memeCm ? h('div', { class: 'confirmation', role: 'alertdialog', 'data-meme-cm': '' }, h('p', {}, `« ${c?.titre ?? f.titre} » a déjà un cours ce jour-là${tableau.pages(deja[0]!).pages.length ? ` (${textePages(tableau.pages(deja[0]!).pages)})` : ''}. C'est le même CM, ou un autre ?`),
+        h('div', { class: 'actions' }, bouton('Même CM', () => memeCm(f, deja.at(-1)!, c, p?.plage ?? null)), bouton('Nouveau CM', () => { f.memeCm = true; redessine(); }))) : null,
+      h('div', { class: 'actions' }, bouton('Ajouter', () => valider(false), 'accent', { 'data-valider-cours': '' }), bouton('Ajouter, puis un 2ᵉ chapitre', () => valider(true), '', { 'data-deuxieme-chapitre': '' }), bouton('Annuler', () => { form = null; redessine(); })));
+  }
+  // Deux heures d'affilée du même cours ne font qu'une ligne : elle prend les pages en plus, rien d'autre ne change.
+  async function memeCm(f: Formulaire, l: Ligne, c: Chapitre | undefined, plage: Etendue | null): Promise<void> {
+    const avant = tableau.pages(l).plage;
+    const suite = c && tableau.proposer(c, l.id).suite;
+    const colle = avant && plage && avant[1] + 1 === plage[0];
+    const ok = await agir(async () => { const r = colle ? await tableau.corriger(l.id, { plage: [avant[0], plage[1]], pagesVues: pagesDe(suite!, avant[0], plage[1]) }) : l; if (r && form === f) form = null; return r; });
+    if (ok) messageDiscret(colle ? `Même CM : ses pages vont maintenant jusqu'à la ${plage[1] - avant[0] + 1}ᵉ` : 'Même CM : rien n\'a été ajouté');
+  }
+  const aCocher = (c: Chapitre): boolean => !!c.choix && !c.choix.principale;
+  const questionFiche = (c: Chapitre): HTMLElement => h('div', { 'data-quelle-fiche': '' }, h('p', {}, 'Quelle fiche suit ton prof ? Ta réponse coche la fiche principale, avant toute génération.'),
+    h('div', { class: 'actions' }, ...c.choix!.versions.map((v) => bouton(v.version, async () => { if (await cocherFiche(c, v.version)) { if (form) { const n = chapitres().find((x) => x.matiere === c.matiere && x.numero === v.numero) ?? c; Object.assign(form, { cle: n.cle, morceau: null, fin: null }); } redessine(); } }, '', { 'data-choisir-fiche': v.version }))));
+  function texteCartes(c: Chapitre, vues: ReturnType<typeof pagesDe>): string {
+    if (!vues.length) return '';
+    const n = cartesDuChapitre(c.matiere, c.numero).filter((x) => x.etat === 'active' && vues.some((p) => p.fichier === x.source.fichier && p.md5 === x.source.md5 && x.source.page >= p.de && x.source.page <= p.a)).length;
+    return n ? `${pluriel(n, 'flashcard')} déjà là pour ces pages.` : 'Ses flashcards seront préparées pour ces pages seulement.';
+  }
+  const vacancesJ = (): ReturnType<typeof tableau.lesVacances> => tableau.lesVacances();
+  const revisionDate = (j0: number, r: Rang): number => tableau.dateDuJ(j0, r);
+
+  // ---- à vérifier -----------------------------------------------------------------------------------------------------------------------------------
+  function vueAVerifier(): HTMLElement[] {
+    const l = tableau.aVerifier();
+    if (!l.length) return [];
+    return [h('section', { class: 'encadre', 'data-a-verifier': String(l.length) }, h('h2', { class: 'groupe' }, 'Pages à vérifier'), ...l.map(({ ligne, chapitre: c, proposition, raison }) => {
+      const p = aCocher(c) ? null : pages(c, corrections.get(ligne.id) ?? { morceau: null, fin: null }, proposition, (v) => corrections.set(ligne.id, v), ligne.id);
+      return h('div', { class: 'ligne-verifier', 'data-verifier': ligne.id },
+        h('p', {}, h('strong', {}, titreDe(ligne)), ` (cours du ${court(ligne.j0)}) : `, raison === 'changee' ? `la fiche a changé et le site n'est pas sûr des pages. Avant : ${textePages(ligne.pages)}.` : 'sa fiche est là. Quelles pages as-tu vues ?'),
+        p ? h('div', { class: 'actions' }, p.element, p.plage ? bouton('Confirmer ces pages', async () => { if (await agir(() => tableau.corriger(ligne.id, { chapitre: c, plage: p.plage, pagesVues: p.vues }))) { corrections.delete(ligne.id); redessine(); messageDiscret('Pages enregistrées'); } }, 'accent petit', { 'data-confirmer-pages': '' }) : null) : questionFiche(c));
+    }))];
+  }
+
+  // ---- aujourd'hui -----------------------------------------------------------------------------------------------------------------------------------
+  function vueJour(): HTMLElement {
+    const auj = tableau.aujourdhui();
+    const x = tableau.liste();
+    const total = x.aujourdhui.reduce((s, e) => s + e.duree, 0);
+    const faits = tableau.toutes().flatMap((l) => tableau.joursDe(l.id).filter((j) => j.etat === 'fait' && j.d === auj).map((j) => ({ l, j })));
+    const finDes = tableau.dernierTourLe(auj);
+    return h('section', { 'data-aujourdhui': String(x.aujourdhui.length) }, h('h2', { class: 'groupe' }, `Aujourd'hui, ${dateLisible(auj)}`),
+      finDes ? h('p', { class: 'detail', 'data-dernier-tour': '' }, 'Depuis le 19 avril, plus aucun J : c\'est la période du dernier tour. Seul le J0 d\'un cours d\'avant cette date reste à faire.') : null,
+      x.vacances ? h('p', { class: 'detail', 'data-vacances': '' }, 'C\'est les vacances : rien n\'est obligatoire. Ce que tu fais quand même compte.') : null,
+      !x.vacances && x.aujourdhui.length ? h('p', { class: 'detail', 'data-resume-jour': '' }, `${texteDuree(total)} de J (durées de départ)${resume(x)}.`) : null,
+      x.aujourdhui.length ? h('ol', { class: 'liste-j' }, ...x.aujourdhui.map((e) => vueEntree(e))) : x.vacances ? null : h('p', { class: 'vide', 'data-rien-aujourdhui': '' }, faits.length ? 'Tout est fait pour aujourd\'hui.' : 'Aucun J aujourd\'hui.'),
+      x.facultatif.length ? h('div', { 'data-facultatif': String(x.facultatif.length) }, h('h3', { class: 'sous-groupe' }, 'Si tu veux avancer'), h('ol', { class: 'liste-j' }, ...x.facultatif.map((e) => vueEntree(e)))) : null,
+      x.plusTard.length ? h('div', { 'data-plus-tard': String(x.plusTard.length) }, h('h3', { class: 'sous-groupe' }, 'Plus tard'), h('p', { class: 'detail' }, 'Rattrapage qui ne rentre pas aujourd\'hui : le site le repropose demain. Tu peux quand même le faire.'), h('ol', { class: 'liste-j' }, ...x.plusTard.map((e) => vueEntree(e)))) : null,
+      faits.length ? h('p', { class: 'detail', 'data-faits-aujourdhui': String(faits.length) }, `Fait aujourd'hui : ${faits.map(({ l, j }) => `${estRenfort(j) ? 'renfort du ' : ''}J${j.r} de « ${titreDe(l)} »`).join(', ')}.`) : null);
+  }
+  function resume(x: ReturnType<typeof tableau.liste>): string {
+    const r = [x.retires.cartes ? `${texteDuree(x.retires.cartes)} de cartes à revoir` : '', x.retires.anatomie ? '15 min d\'anatomie' : '', x.retires.eclair ? '20 min de J éclair' : ''].filter(Boolean);
+    return `. ${x.utile ? `Il te reste ${texteDuree(x.utile)} avant ton heure de fin, pauses comprises` : 'Ton heure de fin est passée, ou presque'}${r.length ? `, une fois retirés ${r.join(', ')}` : ''}`;
+  }
+  function vueEntree(e: Entree): HTMLElement {
+    const l = e.ligne;
+    const cle = `${l.id} ${e.renfort ? 'R' : ''}${e.r}`;
+    const retard = e.groupe === 3 || e.groupe === 5 || (e.retard > 0 && !e.renfort);
+    const lien = lienCours(l);
+    const noter = (s: Ressenti | null): Promise<void> => finir(e, s);
+    return h('li', { class: 'entree-j', 'data-entree': `${l.id}:${e.renfort ? 'R' : ''}${e.r}`, 'data-groupe': String(e.groupe) },
+      h('div', { class: 'entree-texte' },
+        h('span', { class: 'paquet-titre' }, titreDe(l)),
+        h('span', { class: 'detail' }, [matiere(l.m)!.court, `cours du ${court(l.j0)}`, pagesTexte(l)].filter(Boolean).join(' · ')),
+        h('span', { class: 'entree-quoi' }, h('span', { class: `puce ${retard ? 'rate' : 'a-faire'}` }, nomEntree(e)), h('span', { 'data-duree': String(e.duree) }, texteDuree(e.duree)), h('span', { class: 'detail' }, texteContenu(e)),
+          retard ? h('span', { class: 'mention', 'data-retard': String(e.retard) }, e.groupe === 5 || e.groupe === 3 ? `à rattraper, ${texteRetard(e.retard)}` : texteRetard(e.retard)) : null,
+          e.soir ? h('span', { class: 'mention' }, 'ce soir, chez moi') : null, e.depasse ? h('span', { class: 'mention', 'data-depasse': '' }, 'ne rentre pas avant ton heure de fin') : null)),
+      aNoter === cle
+        ? h('div', { class: 'ressenti', role: 'group', 'aria-label': 'Ressenti', 'data-ressenti': '' }, h('span', {}, 'Comment tu maîtrises ce cours ?'), ...RESSENTIS.map((x) => bouton(x.nom, () => noter(x.valeur), 'petit', { 'data-ressenti-valeur': String(x.valeur) })), bouton('Annuler', () => { aNoter = null; redessine(); }, 'petit'))
+        : h('div', { class: 'entree-actions' }, lien ? h('a', { class: 'bouton petit', href: lien }, 'Ouvrir le cours') : null,
+          bouton('Fait', async () => { if (e.renfort) await noter(null); else { aNoter = cle; redessine(); } }, 'accent petit', { 'data-fait': '', 'aria-label': `${nomEntree(e)} fait, ${titreDe(l)}`, disabled: base.lectureSeule !== null })));
+  }
+  async function finir(e: Entree, s: Ressenti | null): Promise<void> {
+    aNoter = null;
+    const ok = await agir(() => (e.renfort ? tableau.renfortFait(e.ligne.id, e.r) : tableau.fait(e.ligne.id, e.r, s)));
+    const der = tableau.dernierTravail(e.ligne.id);
+    if (ok && der) messageAnnulable(`${e.renfort ? `Renfort du J${e.r}` : `J${e.r}`} fait`, () => agir(() => tableau.annuler(e.ligne.id, der.id)));
+  }
+
+  // ---- tableau ---------------------------------------------------------------------------------------------------------------------------------------
+  const pagesTexte = (l: Ligne): string => { const p = tableau.pages(l); return p.pages.length ? `${textePages(p.pages)}${p.etat === 'a-verifier' ? ' (à vérifier)' : ''}` : 'fiche en attente'; };
+  const NOMS_ETATS: Record<Case['etat'], string> = { fait: 'fait', regroupe: 'regroupé', 'a-faire': 'à faire', rate: 'raté', 'a-venir': 'à venir', 'attend-j0': 'attend le J0', 'dernier-tour': 'dernier tour' };
+  function puces(l: Ligne, auj: number): HTMLElement {
+    const { cases, renfort } = tableau.vue(l).etat;
+    return h('span', { class: 'puces' }, ...cases.map((c) => {
+      const classe = c.etat === 'a-faire' && c.date < auj ? 'rate' : c.etat;
+      const quand = c.etat === 'fait' ? `, le ${court(c.jour!.d)}` : c.etat === 'dernier-tour' || c.etat === 'attend-j0' ? '' : `, ${court(c.date)}`;
+      return h('span', { class: `puce ${classe}`, 'data-j': `${c.r} ${c.etat}`, title: `J${c.r} : ${NOMS_ETATS[c.etat]}${quand}`, 'aria-label': `J${c.r} ${NOMS_ETATS[c.etat]}${quand}` }, `J${c.r}`);
+    }), renfort ? h('span', { class: 'puce renfort', 'data-j-renfort': String(renfort.r), title: `Renfort de ${renfort.taille} min, ${court(renfort.date)}` }, `renfort ${court(renfort.date)}`) : null);
+  }
+  function vueTableau(): HTMLElement {
+    const auj = tableau.aujourdhui();
+    const toutes = [...tableau.toutes()].reverse();
+    const matieres = MATIERES.filter((m) => toutes.some((l) => l.m === m.id));
+    if (filtre && !matieres.some((m) => m.id === filtre)) filtre = '';
+    const lignes = toutes.filter((l) => !filtre || l.m === filtre);
+    const etats = toutes.map((l) => tableau.vue(l).etat);
+    const duJour = etats.filter((e) => e.seance && e.seance.date === auj).length, enRetard = etats.filter((e) => e.seance && e.seance.date < auj).length;
+    return h('section', { 'data-tableau-suivi': String(toutes.length) },
+      h('div', { class: 'entete-tableau' }, h('h2', { class: 'groupe' }, 'Tableau de suivi'), matieres.length > 1 ? choix<string>('Matière affichée', filtre, [['', 'Toutes les matières'], ...matieres.map((m) => [m.id, m.court] as const)], (v) => { filtre = v as IdMatiere | ''; redessine(); }) : null),
+      h('div', { class: 'suivi' }, ...lignes.map((l) => {
+        const { suivant, seance } = tableau.vue(l).etat;
+        const b = h('button', { class: 'suivi-ligne', type: 'button', 'aria-expanded': String(ouverte === l.id), 'data-ligne': l.id },
+          h('span', { class: 'suivi-cours' }, h('span', { class: 'detail' }, matiere(l.m)!.court), h('span', { class: 'paquet-titre' }, titreDe(l)), h('span', { class: 'detail' }, `${court(l.j0)} · ${pagesTexte(l)}`)),
+          puces(l, auj), h('span', { class: 'detail suivi-prochain' }, seance ? `J${seance.r} ${seance.date === auj ? 'aujourd\'hui' : 'à faire'}` : suivant ? `J${suivant.r} ${court(suivant.date)}` : 'J terminés'));
+        b.addEventListener('click', () => { ouverte = ouverte === l.id ? null : l.id; aSupprimer = null; corrections.delete(l.id); redessine(); });
+        return h('div', { class: 'suivi-bloc' }, b, ouverte === l.id ? detail(l) : null);
+      })),
+      h('p', { class: 'detail', 'data-compte-suivi': '' }, `${pluriel(toutes.length, 'cours suivi', 'cours suivis')} · ${duJour} J aujourd'hui · ${enRetard} en retard`));
+  }
+  function detail(l: Ligne): HTMLElement {
+    const c = tableau.chapitreDe(l);
+    const v = tableau.vue(l);
+    const auj = tableau.aujourdhui();
+    const jours = tableau.joursDe(l.id);
+    const der = tableau.dernierTravail(l.id);
+    const derJ = dernierFait(jours);
+    const lecture = base.lectureSeule !== null;
+    const corriger = (x: Parameters<typeof tableau.corriger>[1]): void => { void enregistrement(tableau.corriger(l.id, x), 'planning').then(redessine); };
+    const date = h('input', { class: 'champ petit', type: 'date', value: isoDe(l.j0), max: isoDe(auj), 'aria-label': 'Date du cours' });
+    date.addEventListener('change', () => { const j0 = jourDe(date.value); date.blur(); if (j0 !== null && j0 !== l.j0) void agir(() => tableau.corriger(l.id, { j0 })); });
+    const liste = chapitres().filter((x) => x.matiere === l.m).sort((a, b) => rangDe(a) - rangDe(b));
+    const p = c && !aCocher(c) && v.pages.etat === 'ok' ? pages(c, corrections.get(l.id) ?? { morceau: null, fin: null }, v.pages.plage, (x) => corrections.set(l.id, x), l.id) : null;
+    const change = p?.plage && JSON.stringify(p.plage) !== JSON.stringify(v.pages.plage);
+    const g = c && generationDe(c.matiere, c.numero)?.travail;
+    const ressenti = (nom: string): string => { const s = jours.find((x) => x.etat === 'fait' && !estRenfort(x) && `J${x.r}` === nom)?.s; return s === undefined || s === null ? '' : ` (${RESSENTIS.find((y) => y.valeur === s)?.nom.toLowerCase()})`; };
+    const faits = jours.filter((j) => j.etat === 'fait').length;
+    const siennes = tableau.cartesDe(l).length;
+    return h('div', { class: 'suivi-detail', 'data-detail': l.id },
+      h('ul', { class: 'liste-simple detail', 'data-dates-j': '' }, ...datesDesJ(v.etat, jours, auj, court).map((x) => h('li', {}, h('strong', {}, x.nom), ` : ${x.texte}${ressenti(x.nom)}`))),
+      h('p', { class: 'detail' }, siennes ? `${pluriel(siennes, 'flashcard')} pour ce cours, ${v.cartes?.[0] ?? 0} maîtrisée${(v.cartes?.[0] ?? 0) > 1 ? 's' : ''}.` : c ? 'Pas encore de flashcards pour ce cours.' : 'Fiche en attente : pas encore de flashcards.', g ? ' Des flashcards de ce chapitre sont en préparation.' : ''),
+      champ('Date du cours', date),
+      c || !liste.length ? null : champ('Chapitre', choix<string>('Chapitre', '', [['', 'Fiche en attente'], ...liste.map((x) => [x.cle, nomChap(x)] as const)], (k) => {
+        const x = trouver(k);
+        if (!x) return;
+        const m = aCocher(x) ? undefined : tableau.proposer(x, l.id);
+        const libre = m?.situation.libres[0];
+        void agir(() => tableau.corriger(l.id, { chapitre: x, plage: libre ? [libre.de, libre.a] : null, ...(libre ? { pagesVues: pagesDe(m!.suite, libre.de, libre.a) } : {}) }));
+      })),
+      p ? champ('Pages vues', p.element, change ? bouton('Enregistrer ces pages', async () => { if (await agir(() => tableau.corriger(l.id, { plage: p.plage, pagesVues: p.vues }))) { corrections.delete(l.id); redessine(); messageDiscret('Pages enregistrées'); } }, 'accent petit', { 'data-enregistrer-pages': '' }) : null) : null,
+      champ('Difficulté', choix('Difficulté', l.dif, DIFFICULTES, (dif) => corriger({ dif })), h('span', { class: 'champ-nom' }, 'Durée du CM'), choix('Durée du CM', l.long, LONGUEURS, (long) => corriger({ long }))),
+      derJ ? champ(`Ressenti du J${derJ.r}`, choix<string>(`Ressenti du J${derJ.r}`, String(derJ.s ?? ''), [...(derJ.s === undefined || derJ.s === null ? [['', 'Pas donné'] as const] : []), ...RESSENTIS.map((x) => [String(x.valeur), x.nom] as const)], (s) => { if (s !== '') void agir(() => tableau.corrigerRessenti(l.id, derJ.r, Number(s) as Ressenti)); })) : null,
+      aSupprimer === l.id
+        ? h('div', { class: 'confirmation', role: 'alertdialog', 'data-confirmer-suppression': '' }, h('p', {}, `Supprimer ce cours du tableau ? ${faits ? `${pluriel(faits, 'J fait part', 'J faits partent')} avec lui` : 'Ses J partent avec lui'}${siennes ? `, et ${siennes > 1 ? `ses ${siennes} flashcards sont mises` : 'sa flashcard est mise'} en sommeil, jamais effacée${siennes > 1 ? 's' : ''}` : ''}. Tu peux le restaurer pendant 30 jours.`),
+          h('div', { class: 'actions' }, bouton('Supprimer', async () => {
+            aSupprimer = null;
+            if (await agir(async () => { const r = await tableau.supprimer(l.id); if (r) ouverte = null; return r; })) messageAnnulable('Cours supprimé', () => agir(() => tableau.restaurer(`lignes:${l.id}`)));
+          }, 'effacer-danger', { 'data-supprimer-oui': '' }), bouton('Annuler', () => { aSupprimer = null; redessine(); })))
+        : h('div', { class: 'actions' },
+          c ? h('a', { class: 'bouton petit', href: lienCours(l)! }, 'Ouvrir le cours') : null,
+          !lecture && !g && tableau.aGenerer(l) ? bouton('Générer ses flashcards', () => agir(() => tableau.generer(l.id)).then(() => undefined), 'petit', { 'data-generer-ligne': '' }) : null,
+          der ? bouton(`Annuler le ${estRenfort(der) ? 'renfort du ' : ''}J${der.r}`, () => agir(() => tableau.annuler(l.id, der.id)).then(() => undefined), 'petit', { 'data-annuler-dernier': '', disabled: lecture }) : null,
+          bouton('Supprimer ce cours', () => { aSupprimer = l.id; redessine(); }, 'petit', { 'data-supprimer-ligne': '', disabled: lecture })));
+  }
+
+  dessiner();
+  const prudent = redessinPrudent(ecran, dessiner);
+  const minute = setInterval(() => prudent.redessiner(), 60_000); // le temps qui reste avance, et le jour change à 4 h
+  const arrets = [surChangementFlashcards(prudent.redessiner), surChangementCours(prudent.redessiner), prudent.nettoyer, () => clearInterval(minute)];
+  return { element: ecran, nettoyer: () => { aNoter = aSupprimer = null; arrets.forEach((f) => f()); } };
+}

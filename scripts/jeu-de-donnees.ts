@@ -29,8 +29,14 @@ export function creerJeu(v: VolumeJeu = VOLUME_AVRIL, n = 1): Record<string, Rec
     id: `bca:${1 + i}`, matiere: 'bca', chapitre: 1 + i, lectures: {}, manquantes: [], travail: null, bilans: [{ date: 1_790_000_000_000, pages: 20, cartes: 50, appels: { 1: 3, 2: 0, 3: 0 }, parties: [1] }],
     faites: Array.from({ length: 20 }, (_, p) => ({ partie: 1, fichier: `d${i}`, md5: (i * 7919).toString(16), page: p + 2, sig: Array.from({ length: 24 }, () => Math.floor(alea() * 2 ** 32).toString(36)).join(' ') })),
   });
-  for (let i = 0; i < v.lignes; i++) tables.lignes!.push({ id: `l${i}`, c: i % 120, p: [1, 1 + (i % 7)], d: 1 + (i % 3), j0: Math.floor(alea() * 200) });
-  for (let i = 0; i < v.jours; i++) tables.jours!.push({ id: `j${i}`, ligne: `l${i % v.lignes}`, r: i % 31, d: Math.floor(alea() * 300), s: i % 4 });
+  for (let i = 0; i < v.lignes; i++) {
+    const pages = Array.from({ length: 1 + (i % 2) }, (_, k) => ({ fichier: `d${i + k}`, md5: (i * 7919).toString(16), ed: '2026-2027', de: 2, a: 11 }));
+    tables.lignes!.push({ id: uuid(), m: 'bca', c: 1 + (i % 120), titre: `Chapitre fictif ${i % 120}`, j0: 20_822 + Math.floor(alea() * 100), pages, ed: '2026-2027', dif: 'moyen', long: 'moyenne', attente: false, cree: 1_798_000_000_000 + i });
+  }
+  for (let i = 0; i < v.jours; i++) {
+    const ligne = tables.lignes![i % v.lignes]!.id as string, r = [0, 1, 3, 7, 14, 30][Math.floor(i / v.lignes) % 6]!;
+    tables.jours!.push({ id: `${ligne}:${r}`, ligne, r, etat: 'fait', d: 20_822 + Math.floor(alea() * 100), s: [0, 33, 67, 100][i % 4], f: [i % 40, 40], ct: 'normal', prev: 60 });
+  }
   for (let i = 0; i < v.reponses; i++) tables.reponses!.push({ id: `r${i}`, question: `q${i % v.questions}`, d: Math.floor(alea() * 300), x: (i * 7) % 32, n: Math.round(alea() * 4) / 4 });
   // Révision des flashcards (étape 10) : tout l'historique de chaque carte sur sa ligne, puis les séances (deux en cours, et de quoi annuler).
   for (let i = 0; i < v.cartes; i++) {

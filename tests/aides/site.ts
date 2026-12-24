@@ -1,23 +1,28 @@
 // Le site sans écran, pour les tests d'arrivée d'une fiche : vraie base (fake-indexeddb), vrais chapitres, vrai générateur (Gemini simulé), vraie révision,
 // branchés comme dans services/cours.ts et services/flashcards.ts. Textes fictifs.
 import { IDBFactory } from 'fake-indexeddb';
-import { attendMonAccord, construireCours, endormi, aChoisir, type Chapitre, type FichierSuivi } from '../../src/domain/chapitres';
+import { attendMonAccord, construireCours, endormi, trouverChapitre, aChoisir, type Chapitre, type FichierSuivi } from '../../src/domain/chapitres';
 import { paquetsDe, type Carte, type Generation } from '../../src/domain/flashcards';
 import type { IdMatiere } from '../../src/domain/matieres';
 import { cartesVues, generationsVues, numeroMontre, pourLaBase, type Lien } from '../../src/domain/memeCours';
 import { intervallesParDefaut } from '../../src/domain/revision';
+import type { PagesLigne } from '../../src/domain/methodeJ';
 import type { PageElements } from '../../src/domain/texteFiche';
 import { avecChoix, choixPour, lireChoix, occupationDe, type ChoixVersion } from '../../src/domain/versions';
 import { BaseLocale, type Op } from '../../src/services/base';
 import type { Demande } from '../../src/services/gemini';
 import { Generateur } from '../../src/services/generation';
 import { Revision } from '../../src/services/revision';
+import { Tableau } from '../../src/services/tableau';
+import { horairesParDefaut } from '../../src/domain/methodeJ';
+import { numeroPour } from '../../src/domain/memeCours';
+import type { Plage } from '../../src/domain/revision';
 import { phrase } from './fiches';
 
-export async function site(o: { fichiers: FichierSuivi[]; graines?: Record<string, string[]>; idb?: IDBFactory; base?: BaseLocale }) {
+export async function site(o: { tableau?: boolean; ecriture?: () => Promise<void> | void; fichiers: FichierSuivi[]; graines?: Record<string, string[]>; idb?: IDBFactory; base?: BaseLocale }) {
   const idb = o.idb ?? new IDBFactory();
   const base = o.base ?? new BaseLocale('b', idb); // `base` : celle d'un appareil du monde de test, avec sa vraie sauvegarde
-  const e = { t: Date.parse('2027-01-12T18:00:00Z'), choix: [] as ChoixVersion[], liens: [] as Lien[] };
+  const e = { t: Date.parse('2027-01-12T18:00:00Z'), choix: [] as ChoixVersion[], liens: [] as Lien[], vacances: [] as Plage[], pause: [] as Plage[], limite: 180, n: 0, travaille: true };
   let cartes = new Map<string, Carte>();
   let generations = new Map<string, Generation>();
   let fichiers = o.fichiers;
@@ -28,7 +33,10 @@ export async function site(o: { fichiers: FichierSuivi[]; graines?: Record<strin
   const dort = (m: IdMatiere, n: number): boolean => endormi(cours().chapitres, e.choix, m, montre(m, n));
   const attend = (g: Generation): boolean => attendMonAccord(chapitre(g.matiere, g.chapitre), g);
   const appels: { genre: 'cartes' | 'relecture'; texte: string }[] = [];
+  const pagesLignes = new Map<string, PagesLigne[]>(); // étape 12 : pages de chaque ligne du tableau, telles que le tableau les donne au générateur
+  const urgentes = new Set<string>(); // lignes du jour
   const s = {
+    pagesLignes, urgentes, ecrire: (ops: Op[]): Promise<void> => ecrire(ops),
     e, idb, base, appels, vues, chapitre, dort, attend, cours,
     pendant: null as null | ((genre: string) => void | Promise<void>), // pendant l'appel à Gemini
     arrivee: async (...l: FichierSuivi[]) => { await base.ecrire(l.map((f) => ({ store: 'fichiers-drive', put: f as unknown as Record<string, unknown> }))); fichiers = [...fichiers.filter((f) => !l.some((x) => x.id === f.id)), ...l]; },
@@ -40,6 +48,7 @@ export async function site(o: { fichiers: FichierSuivi[]; graines?: Record<strin
       const l = (await base.lireTout('fichiers-drive')) as unknown as FichierSuivi[];
       if (l.length) fichiers = l; else await s.arrivee(...fichiers);
       await revision.recharger();
+      if (tableau.charge || o.tableau) await tableau.recharger();
     },
     lignes: async () => ({ cartes: (await base.lireTout('flashcards')) as unknown as Carte[], generations: (await base.lireTout('generations')) as unknown as Generation[], niveaux: await base.lireTout('niveaux-cartes'), seances: await base.lireTout('seances'), reglages: await base.lireTout('reglages') }),
     attendre: async () => { for (let i = 0; i < 400; i++) await new Promise((ok) => setImmediate(ok)); if (generateur.enCours) throw new Error('génération sans fin'); },
@@ -47,7 +56,9 @@ export async function site(o: { fichiers: FichierSuivi[]; graines?: Record<strin
   };
   const ecrire = async (vuesOps: Op[]): Promise<void> => {
     const ops = pourLaBase(vuesOps, { liens: cours().liens, cartes, generations, fichiers });
+    await o.ecriture?.(); // panne d'écriture simulée
     await base.ecrire(ops);
+    e.n++;
     for (const x of structuredClone(ops)) if ('vers' in x) cartes.delete(x.id as string); else if ('put' in x) { if (x.store === 'flashcards') cartes.set(x.put.id as string, x.put as never); if (x.store === 'generations') generations.set(x.put.id as string, x.put as never); }
   };
   // Chaque page a deux notions à étoiles, propres à sa graine.
@@ -75,13 +86,26 @@ export async function site(o: { fichiers: FichierSuivi[]; graines?: Record<strin
       return { resultat: v, modele: 'modele-1', niveau: 1 as const };
     },
     cartes: () => [...vues().cartes.values()], generations: () => [...vues().generations.values()], ecrire,
-    profil: () => 'cours', relecture: () => true, peutTravailler: () => true, modelesChoisis: () => true, horloge: () => e.t, nouvelId: () => crypto.randomUUID(),
+    profil: () => 'cours', relecture: () => true, peutTravailler: () => e.travaille, modelesChoisis: () => true, horloge: () => e.t, nouvelId: () => crypto.randomUUID(),
+    pagesLignes: (ids) => (o.tableau ? tableau.pagesDesLignes(ids) : ids.flatMap((id) => pagesLignes.get(id) ?? [])), duJour: (ids) => (o.tableau ? tableau.duJour(ids) : ids.some((id) => urgentes.has(id))),
     revisee: (id) => revision.revisee(id), commencee: (m, n, p) => revision.commencee(m, n, p), journal: (_c, x) => { throw x; }, notifier: () => undefined,
   });
   const revision = new Revision({
-    lire: (x) => base.lireTout(x), ecrire: async (ops) => { await base.ecrire(ops); }, cartes: () => vues().cartes, numero: montre, visible: (c) => c.etat === 'active' && !dort(c.matiere, c.chapitre), dort,
-    paquets: () => paquetsDe('cours'), intervalles: () => intervallesParDefaut(), vacances: () => [], eclair: () => true, peutEcrire: () => true, horloge: () => e.t, nouvelId: () => crypto.randomUUID(), notifier: () => undefined,
+    lire: (x) => base.lireTout(x), ecrire: async (ops) => { await base.ecrire(ops); }, cartes: () => vues().cartes, numero: montre, visible: (c) => c.etat === 'active' && !dort(c.matiere, c.chapitre) && !tableau.endormie(c), dort,
+    ...(o.tableau ? { ligneDe: (c: Carte) => tableau.ligneDe(c), lignesCommencees: () => tableau.commencees() } : {}),
+    paquets: () => paquetsDe('cours'), intervalles: () => intervallesParDefaut(), vacances: () => e.vacances, eclair: () => true, peutEcrire: () => true, horloge: () => e.t, nouvelId: () => crypto.randomUUID(), notifier: () => undefined,
+  });
+  const memo = { cle: '', c: cours() };
+  const coursVus = () => { const cle = `${e.n} ${fichiers.map((f) => `${f.id}${f.md5}${f.statut}`).join()} ${JSON.stringify([e.choix, e.liens])}`; if (memo.cle !== cle) { memo.cle = cle; memo.c = cours(); } return memo.c; };
+  const tableau = new Tableau({
+    lire: (m) => base.lireTout(m), lireReglage: async (id) => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur, ecrire, enFile: (f) => f(),
+    fichiers: () => fichiers, chapitres: () => coursVus().chapitres, trouver: (m, n) => trouverChapitre(coursVus().chapitres, m, numeroMontre(coursVus().liens, m, n)),
+    numeroPour: (m, n, ed) => numeroPour(coursVus().liens, m, n, ed), aChoisir: (c) => aChoisir(coursVus().chapitres, c.matiere, c.numero),
+    cartes: () => vues().cartes, versionCartes: () => e.n, affichee: (c) => c.etat === 'active' && !dort(c.matiere, c.chapitre), historique: (id) => revision.historique(id),
+    dues: (m, jour) => revision.matiere(m, jour).dues, eclair: () => false, vacances: () => e.vacances, pause: () => e.pause, horaires: horairesParDefaut, limite: () => e.limite,
+    preparer: (c, id, p, d) => generateur.preparerLigne(c.matiere, c.numero, id, p, d), oublier: (c, id, p, g) => generateur.sansLigne(c.matiere, c.numero, id, p, g), pasEcrites: (c) => generateur.pasEcrites(c.matiere, c.numero), seulGeneration: (f) => generateur.seul(f), lancer: (c) => generateur.lancer(c.cle),
+    peutEcrire: () => true, horloge: () => e.t, notifier: () => undefined,
   });
   await s.relire();
-  return Object.assign(s, { generateur, revision });
+  return Object.assign(s, { generateur, revision, tableau });
 }

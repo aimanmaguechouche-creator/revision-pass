@@ -18,6 +18,8 @@ export interface DepsRevision {
   dort?: (m: IdMatiere, chapitre: number) => boolean; // version du cours que je n'ai pas choisie (domain/versions.ts)
   numero?: (m: IdMatiere, chapitre: number) => number; // chapitre réuni à un autre par « C'est le même cours » : celui qui est montré
   paquets: (m: IdMatiere, c: number) => Paquet[];
+  ligneDe?: (c: Carte) => string | null; // tableau de suivi (étape 12)
+  lignesCommencees?: () => ReadonlySet<string>;
   intervalles: () => Intervalles;
   vacances: () => Plage[];
   eclair: () => boolean; // fonction facultative (section 13.1)
@@ -59,7 +61,7 @@ export class Revision {
 
   // ---- lecture ------------------------------------------------------------------------------------------------------------------
   etat(): Etat {
-    return { cartes: [...this.d.cartes().values()], suivis: new Map([...this.suivis].map(([id, s]) => [id, s.h])), seances: [...this.seances.values()].map((s) => this.montree(s)), visible: this.d.visible, paquets: this.d.paquets, vacances: this.d.vacances() };
+    return { cartes: [...this.d.cartes().values()], suivis: new Map([...this.suivis].map(([id, s]) => [id, s.h])), seances: [...this.seances.values()].map((s) => this.montree(s)), visible: this.d.visible, paquets: this.d.paquets, vacances: this.d.vacances(), ...(this.d.ligneDe ? { ligneDe: this.d.ligneDe } : {}), ...(this.d.lignesCommencees ? { lignesCommencees: this.d.lignesCommencees() } : {}) };
   }
   historique = (carte: string): Entree[] => this.suivis.get(carte)?.h ?? [];
   revisee = (carte: string): boolean => this.historique(carte).length > 0;

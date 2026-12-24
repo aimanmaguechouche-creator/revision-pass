@@ -16,7 +16,7 @@ import { ErreurLecture } from '../services/lecturePdf';
 import { h, vider } from './dom';
 import { blocFlashcards } from './flashcards';
 import { retourSeance } from './seance';
-import { cartesDe, surChangementFlashcards } from '../services/flashcards';
+import { cartesDe, surChangementFlashcards, tableau } from '../services/flashcards';
 import { redessinPrudent } from './redessin';
 import { icone } from './icones';
 import { partager, preparerPdf } from './partage';
@@ -213,7 +213,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     ecran.append(h('p', { class: 'detail ligne-resultats', 'data-resultats': '' }, 'Pas encore de résultats pour ce chapitre.'));
     // Un seul bouton principal : « Réviser les flashcards » dès que les cartes sont prêtes, « Lire la fiche » avant.
     const lire = lien(premierePage(c), [icone('FileText', 18), 'Lire la fiche'], { class: 'bouton accent', 'data-lire': '' });
-    const principal = (): void => void lire.classList.toggle('accent', !cartesDe(m, c.numero).some((x) => x.etat === 'active'));
+    const principal = (): void => void lire.classList.toggle('accent', !cartesDe(m, c.numero).some((x) => x.etat === 'active' && !tableau.endormie(x)));
     principal();
     arretsObservateurs.push(surChangementFlashcards(principal));
     ecran.append(h('div', { class: 'actions' }, lire));

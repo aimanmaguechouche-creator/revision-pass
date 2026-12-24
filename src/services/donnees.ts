@@ -1,7 +1,7 @@
 // Branchement des données du navigateur et de la sauvegarde sur le reste du site : base locale, verrou « un seul onglet »,
 // moteur de sauvegarde, copie des réglages Google dans la base, déclencheurs (ouverture, premier plan, arrière-plan, réseau).
 import { BUILD, EST_TEST } from './version';
-import { BaseLocale, type Op } from './base';
+import { BaseLocale, ErreurBase, type Op } from './base';
 import { ClientDrive } from './driveSauvegarde';
 import { cleLocale, EDITION, ESPACE } from './espace';
 import { depsDrive, lireEtatGoogle, mettreEnFile, jetonActuel, rechargerReglagesGoogle, signalerSessionExpiree, surChangementGoogle, getReglagesGoogle } from './google';
@@ -15,6 +15,8 @@ export const base = new BaseLocale(ESPACE.nomBase);
 // Après une restauration ou des données relues depuis le Drive : chaque partie du site relit la base.
 const ecouteursRestauration = new Set<() => void>();
 export const surRestauration = (f: () => void): (() => void) => { ecouteursRestauration.add(f); return () => ecouteursRestauration.delete(f); };
+// Lecture coupée par l'iPad au démarrage : refaite un peu plus tard, sinon l'écran resterait vide jusqu'au prochain retour dans l'app.
+export const relireBientot = (e: unknown, f: () => void): void => { if (e instanceof ErreurBase && e.code === 'interrompue') setTimeout(f, 15_000); };
 export const sauvegarde = new Sauvegarde({
   base,
   drive: new ClientDrive(depsDrive(), EDITION),
@@ -129,7 +131,8 @@ export async function demarrerDonnees(lireLocal: () => Promise<void>): Promise<v
   window.addEventListener('pagehide', envoyer);
   await sauvegarde.demarrer(local);
   if (!base.lectureSeule) {
-    await reglagesAuDemarrage();
+    const regler = (): Promise<void> => reglagesAuDemarrage().catch((e) => { consigner('réglages', e); relireBientot(e, () => void regler()); });
+    await regler();
     if (navigator.storage?.persist) void navigator.storage.persist().catch(() => undefined); // réduit le risque d'effacement par Safari
   }
 }

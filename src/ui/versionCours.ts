@@ -8,7 +8,7 @@ import { ANNEE_COURANTE, matiere } from '../domain/matieres';
 import { ancreCours } from '../domain/routes';
 import { aDesVersions } from '../domain/versions';
 import { chapitreMontre, chapitreRegarde, chapitres, dort, etatCours, surArriveeFiche } from '../services/cours';
-import { cartesDe, cartesSous, cocherPrincipale, generationDe, surChangementFlashcards } from '../services/flashcards';
+import { cartesDe, cartesSous, cocherPrincipale, generationDe, surChangementFlashcards, tableau } from '../services/flashcards';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement, messageAnnulable, messageDiscret } from './enregistre';
@@ -47,6 +47,11 @@ function memesCartes(c: Chapitre, de: { version: string; numero: number }, vers:
   return [h('p', { class: 'detail', 'data-memes-cartes': '' }, aPart
     ? `${n === 1 ? 'Ta dernière carte sert' : `Tes ${n} autres cartes servent`} aux deux années : rien ne change pour ${n === 1 ? 'elle' : 'elles'}.`
     : `${de.version} et ${vers.version} partagent les mêmes cartes et la même progression : rien ne change pour elles.`)];
+}
+// Des cours de ce chapitre sont dans le tableau de suivi (étape 12) : dit avant de changer de fiche.
+function suivis(c: Chapitre): HTMLElement[] {
+  const n = tableau.lignesDuChapitre(c).length;
+  return n ? [h('p', { class: 'detail', 'data-cours-suivis': String(n) }, `${n > 1 ? `Tes ${n} cours suivis de ce chapitre gardent leurs J, leurs dates et leurs ressentis. Leurs` : 'Ton cours suivi de ce chapitre garde ses J, ses dates et ses ressentis. Ses'} pages sont retrouvées dans l'autre fiche ; en cas de doute, l'onglet Planning te demande.`)] : [];
 }
 // Une génération commencée sur une autre fiche que `numero` attend : dit, avec ce qui la fait repartir.
 const generationsEnPause = (c: Chapitre, numero: number, reprise: string): HTMLElement[] => c.choix!.versions.filter((v) => v.numero !== numero && generationDe(c.matiere, v.numero)?.travail)
@@ -101,6 +106,7 @@ export function listeFichesPrincipales(ouvert: string | null, ouvrir: (cle: stri
       ouvert === c.cle
         ? h('div', { class: 'encadre', role: 'group', 'aria-label': `Changer la fiche principale de « ${c.titre} »` },
           ...autres.flatMap((v) => [...sommeils(c, v), ...memesCartes(c, actuelle, v)]),
+          ...suivis(c),
           neuve ? h('p', { class: 'detail', 'data-retour-ancienne': '' }, `À faire seulement en cas d'erreur de rangement. Le site garde ensuite ton choix jusqu'à l'arrivée d'un nouveau fichier ${ANNEE_COURANTE}.`) : null,
           enCours ? h('p', { class: 'detail' }, `La génération de ses flashcards est en cours : elle se met en pause et reprendra si tu reviens à ${version}.`) : null,
           h('div', { class: 'actions' }, ...autres.map((v) => bouton(`Passer à ${v.version}`, passer(v.version), neuve ? '' : 'accent', { 'data-passer-fiche': v.version })),

@@ -122,6 +122,25 @@ export function gardeFou(actuel: number, dernierDrive: number | null): ResultatG
   return { bloque: false, raison: '' };
 }
 
+// Le tableau de suivi a son propre garde-fou (étape 12) : quelques centaines de lignes et de J, noyés dans des milliers de cartes, pourraient tous
+// disparaître sans que les 20 % ci-dessus le voient. Une ligne supprimée à la main est encore dans la corbeille, avec ses J : elle compte. Annuler une
+// séance retire au plus 7 lignes de « jours » : ce n'est pas une perte.
+export interface CompteSuivi { lignes: number; jours: number }
+const supprimees = (l: Record<string, unknown>[] | undefined): Record<string, unknown>[] => (l ?? []).filter((c) => c.magasin === 'lignes');
+const joursDe = (c: Record<string, unknown>): number => (Array.isArray(c.jours) ? c.jours.length : 0);
+export const compterCorbeilleSuivi = (corbeille: Record<string, unknown>[] | undefined): CompteSuivi => ({ lignes: supprimees(corbeille).length, jours: supprimees(corbeille).reduce((n, c) => n + joursDe(c), 0) });
+export function compterSuivi(t: Tables): CompteSuivi {
+  const c = compterCorbeilleSuivi(t.corbeille);
+  return { lignes: (t.lignes?.length ?? 0) + c.lignes, jours: (t.jours?.length ?? 0) + c.jours };
+}
+export function gardeFouSuivi(actuel: CompteSuivi, avant: CompteSuivi | null): ResultatGarde {
+  if (!avant) return { bloque: false, raison: '' };
+  const perdu = (a: number, b: number, permis: number): boolean => b - a > permis && b - a > SEUIL_PERTE * b;
+  const lignes = (actuel.lignes === 0 && avant.lignes > 0) || perdu(actuel.lignes, avant.lignes, 2);
+  if (!lignes && !perdu(actuel.jours, avant.jours, 7)) return { bloque: false, raison: '' };
+  return { bloque: true, raison: `Il manque une partie de ton tableau de suivi : ${lignes ? `${actuel.lignes} cours au lieu de ${avant.lignes}` : `${actuel.jours} J au lieu de ${avant.jours}`} dans la dernière sauvegarde.` };
+}
+
 const idsDe = (l: Record<string, unknown>[] | undefined): Set<unknown> => new Set((l ?? []).map((x) => x.id));
 export function referencesOrphelines(t: Tables): { magasin: string; id: unknown; vers: string }[] {
   const corbeille = new Set((t.corbeille ?? []).map((c) => c.idOrigine));

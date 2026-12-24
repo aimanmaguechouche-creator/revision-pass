@@ -38,6 +38,10 @@ export interface Etat {
   visible: (c: Carte) => boolean; // active, et au niveau de détail affiché
   paquets?: (m: IdMatiere, c: number) => Paquet[]; // ordre des paquets du chapitre
   vacances: Plage[];
+  // Étape 12 : la ligne du tableau (un CM) d'où vient la carte. « Commencé » se compte alors par ligne : le J0 d'un premier CM ne fait pas entrer dans le
+  // paquet du jour les cartes du CM suivant de la même partie. Sans ligne : par partie, comme avant.
+  ligneDe?: (c: Carte) => string | null;
+  lignesCommencees?: ReadonlySet<string>; // J0 noté fait dans le tableau, même hors du site
 }
 
 // ---- les tours, et la place dans la séance ----------------------------------------------------------------------------------------
@@ -105,13 +109,14 @@ export const duChapitre = (e: Etat, m: IdMatiere, c: number, p: number | null = 
 // Partie commencée (décision du 23/12/2026) : une de ses cartes a déjà été révisée, ou l'a été avant d'être refaite (sa séance, ou la ligne vide
 // laissée par « Refaire »). Une séance sur tout le chapitre ne dit pas jusqu'où elle est allée : elle ne compte que s'il n'a qu'une partie.
 export const clePartie = (m: IdMatiere, c: number, p: number): string => `${cleChapitre(m, c)}:${p}`;
+const cleLigne = (l: string): string => `ligne ${l}`;
 export function partiesCommencees(e: Etat): Set<string> {
-  const r = new Set<string>();
+  const r = new Set<string>([...(e.lignesCommencees ?? [])].map(cleLigne));
   const parties = new Map<string, Set<number>>();
   for (const c of e.cartes) {
     const chapitre = cleChapitre(c.matiere, c.chapitre);
     parties.set(chapitre, (parties.get(chapitre) ?? new Set()).add(c.partie));
-    if (e.suivis.has(c.id)) r.add(clePartie(c.matiere, c.chapitre, c.partie));
+    if (e.suivis.has(c.id)) { r.add(clePartie(c.matiere, c.chapitre, c.partie)); const l = e.ligneDe?.(c); if (l) r.add(cleLigne(l)); }
   }
   for (const s of e.seances) if (s.g === 'chapitre' && s.faits) {
     const seules = [...parties.get(cleChapitre(s.m, s.c!)) ?? []];
@@ -130,7 +135,7 @@ export function paquetMatiere(e: Etat, m: IdMatiere, jour: number): PaquetMatier
   const neuves = dansLOrdre(e, l.filter((c) => jamaisVue(e, c)));
   // Pendant les vacances, une carte jamais vue attend la rentrée (section 10.5 bis) : elle reste comptée à part.
   const commencees = vacancesLe(jour, e.vacances) ? new Set<string>() : partiesCommencees(e);
-  const nouvelles = neuves.filter((c) => commencees.has(clePartie(c.matiere, c.chapitre, c.partie)));
+  const nouvelles = neuves.filter((c) => { const l = e.ligneDe?.(c); return commencees.has(l ? cleLigne(l) : clePartie(c.matiere, c.chapitre, c.partie)); });
   return { dues, nouvelles, aPart: neuves.length - nouvelles.length };
 }
 
