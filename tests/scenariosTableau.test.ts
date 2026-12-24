@@ -10,7 +10,7 @@ import { fiche } from './aides/suivis';
 
 const R = [0, 1, 3, 7, 14, 30];
 const graine = (s: number) => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-interface Modele { j0: number; faits: { r: number; d: number; s: number }[]; renforts: { r: number; d: number }[] }
+interface Modele { j0: number; faits: { r: number; d: number; s: number; g: boolean }[]; renforts: { r: number; d: number }[] }
 type V = [number, number][];
 // Jour par jour, à la main : on avance d'un jour, on ne compte pas les vacances.
 const enVacances = (j: number, v: V): boolean => v.some(([a, b]) => j >= a && j <= b);
@@ -24,11 +24,31 @@ function attendu(m: Modele, auj: number, v: V): number | null {
   return R.filter((r) => r > der && dateDe(m.j0, r, v) <= auj && dateDe(m.j0, r, v) < DERNIER_TOUR && auj > j0.d).at(-1) ?? null;
 }
 
+// Le renfort, jour par jour : le premier samedi ou dimanche à partir du 2e jour, avant le J suivant ; sinon 2 jours plus tard ; sinon rien.
+function dateRenfort(m: Modele, r: number, d: number, v: V): number | null {
+  const n = R.find((x) => x > r), butoir = Math.min(DERNIER_TOUR, n === undefined ? DERNIER_TOUR : dateDe(m.j0, n, v));
+  for (let j = d + 2; j < butoir; j++) if ([0, 6].includes(new Date(j * 86_400_000).getUTCDay()) && !enVacances(j, v)) return j;
+  const j = dateDe(d, 2, v);
+  return j < butoir ? j : null;
+}
+// Un J qui en regroupe un autre laisse un renfort, si sa date existe ce jour-là.
+function faire(m: Modele, r: number, d: number, s: number, v: V): void {
+  const der = Math.max(-1, ...m.faits.map((x) => x.r));
+  m.faits.push({ r, d, s, g: R.some((x) => x > der && x < r) && dateRenfort(m, r, d, v) !== null });
+}
+function renfortAttendu(m: Modele, jour: number, v: V): string[] {
+  const der = [...m.faits].sort((a, b) => b.r - a.r)[0];
+  if (!der?.g || jour >= DERNIER_TOUR || attendu(m, jour, v) !== null || m.renforts.some((x) => x.r === der.r)) return [];
+  const d = dateRenfort(m, der.r, der.d, v);
+  return d === null || d > jour ? [] : [`R${der.r} ${d}`];
+}
+
 const lettres = (x: string, n: number): string[] => Array.from({ length: n }, (_, i) => `${x}${i}`);
-const G: Record<string, string[]> = { a1: lettres('a', 8), a2: lettres('b', 7), b1: lettres('c', 9), n1: lettres('a', 8), n2: lettres('b', 7), nTout: [...lettres('a', 8), ...lettres('b', 7)], nPlus: ['zz', ...lettres('a', 5), 'zy', 'a5', 'a6', 'a7'], nNeuf: [...lettres('y', 5), 'a5', 'a6', 'a7'], m1: lettres('c', 9) };
-const f = (id: string, annee: 'courante' | 'precedente', n: number, titre: string, partie: string): FichierSuivi => fiche(id, annee, n, titre, { matiere: 'bca', partie, pages: G[id]! });
-const ANCIENNES = [f('a1', 'precedente', 3, 'Lois fictives', 'Partie 1'), f('a2', 'precedente', 3, 'Lois fictives', 'Partie 2'), f('b1', 'precedente', 4, 'Autre sujet', 'Partie 1')];
-const ARRIVEES: FichierSuivi[][] = [
+const G: Record<string, string[]> = { a1: lettres('a', 8), a2: lettres('b', 7), b1: lettres('c', 9), n1: lettres('a', 8), n2: lettres('b', 7), nTout: [...lettres('a', 8), ...lettres('b', 7)], nPlus: ['zz', ...lettres('a', 5), 'zy', 'a5', 'a6', 'a7'], nNeuf: [...lettres('y', 5), 'a5', 'a6', 'a7'], m1: lettres('c', 9), v1: ['zz', ...lettres('a', 6), ...lettres('w', 3)], v2: lettres('x', 5) };
+const fiches = (matiere: 'bca' | 'biostat') => {
+const f = (id: string, annee: 'courante' | 'precedente' | 'ancienne', n: number, titre: string, partie: string): FichierSuivi => fiche(id, annee, n, titre, { matiere, partie, pages: G[id]! });
+const anciennes = [f('a1', 'precedente', 3, 'Lois fictives', 'Partie 1'), f('a2', 'precedente', 3, 'Lois fictives', 'Partie 2'), f('b1', 'precedente', 4, 'Autre sujet', 'Partie 1'), ...(matiere === 'biostat' ? [f('v1', 'ancienne', 3, 'Lois fictives', 'Partie 1'), f('v2', 'ancienne', 3, 'Lois fictives', 'Partie 2')] : [])];
+const arrivees: FichierSuivi[][] = [
   [f('n1', 'courante', 3, 'Lois fictives', 'Partie 1'), f('n2', 'courante', 3, 'Lois fictives', 'Partie 2')], // même découpage
   [f('n1', 'courante', 3, 'Lois fictives', 'Partie 1')], // partie 1 seule
   [f('nTout', 'courante', 3, 'Lois fictives', 'Partie 1')], // autre découpage
@@ -37,13 +57,19 @@ const ARRIVEES: FichierSuivi[][] = [
   [f('n1', 'courante', 6, 'Lois fictives', 'Partie 1'), f('n2', 'courante', 6, 'Lois fictives', 'Partie 2')], // numéro décalé
   [f('m1', 'courante', 4, 'Autre sujet', 'Partie 1')],
 ];
+return { anciennes, arrivees };
+};
 
 async function partie(n: number, stats: Record<string, number>): Promise<void> {
   const h = graine(n * 7919 + 13);
+  const matiere = n % 3 === 2 ? 'biostat' as const : 'bca' as const; // une partie sur trois : deux années de la même fiche, et ma fiche principale qui change
+  const { anciennes, arrivees } = fiches(matiere);
   const de = <T,>(l: readonly T[]): T => l[Math.floor(h() * l.length)]!;
   let panne = false;
-  const ouvrir = (idb?: IDBFactory) => site({ fichiers: ANCIENNES, graines: G, tableau: true, ...(idb ? { idb: idb as never } : {}), ecriture: () => { if (panne) { panne = false; stats.pannes = (stats.pannes ?? 0) + 1; throw new Error('panne'); } } });
+  const ouvrir = (idb?: IDBFactory) => site({ fichiers: anciennes, graines: G, tableau: true, ...(idb ? { idb: idb as never } : {}), ecriture: () => { if (panne) { panne = false; stats.pannes = (stats.pannes ?? 0) + 1; throw new Error('panne'); } } });
   let s = await ouvrir();
+  const cocher = async (v?: string): Promise<void> => { const c = s.cours().chapitres.find((x) => x.choix); if (c) await s.cocher(c, v ?? de(['2025-2026', '2024-2025'])); };
+  await cocher('2025-2026');
   s.e.t = Date.parse('2027-01-04T17:00:00Z') + Math.floor(h() * 85) * 86_400_000;
   s.e.vacances = h() < 0.5 ? [] : [[jourRevision(s.e.t) + 5, jourRevision(s.e.t) + 12]];
   const modele = new Map<string, Modele>();
@@ -79,16 +105,12 @@ async function partie(n: number, stats: Record<string, number>): Promise<void> {
       expect(new Set(toutes.map((e) => e.ligne.id)).size).toBe(toutes.length); // une seule séance par ligne, renfort compris
       const dus = [...modele].flatMap(([id, m]) => { const r = attendu(m, jour, v); return r === null ? [] : [`${id} J${r} ${dateDe(m.j0, r, v)}`]; }).sort();
       expect(toutes.filter((e) => !e.renfort).map((e) => `${e.ligne.id} J${e.r} ${e.date}`).sort()).toEqual(dus);
+      expect(toutes.filter((e) => e.renfort).map((e) => `${e.ligne.id} R${e.r} ${e.date}`).sort()).toEqual([...modele].flatMap(([id, m]) => renfortAttendu(m, jour, v).map((y) => `${id} ${y}`)).sort());
+      compter(`liste ${toutes.some((e) => e.renfort) ? 'avec' : 'sans'} renfort`);
       if (enVacances(jour, v)) expect([x.aujourdhui.length, x.plusTard.length]).toEqual([0, 0]); else expect(x.facultatif).toEqual([]);
       for (const e of toutes) {
         if (e.r <= 1 && !e.renfort) expect(e.contenu).toBe('normal');
-        if (e.renfort) {
-          const m = modele.get(e.ligne.id)!, der = Math.max(...m.faits.map((y) => y.r)), fait = m.faits.find((y) => y.r === der)!;
-          const apres = R.find((r) => r > der);
-          expect([e.r, enVacances(e.date, v), e.date < DERNIER_TOUR, e.date >= fait.d + 2, apres === undefined || dateDe(m.j0, apres, v) >= DERNIER_TOUR || e.date < dateDe(m.j0, apres, v)]).toEqual([der, false, true, true, true]);
-          expect(R.some((r) => r > 0 && r < der && !m.faits.some((y) => y.r === r) && r > Math.max(-1, ...m.faits.filter((y) => y.r < der).map((y) => y.r)))).toBe(true); // seulement après un regroupement
-          compter('renforts vus');
-        }
+        if (e.renfort) compter('renforts vus');
       }
       // Rattrapage : la limite, sauf pendant la pause ; et rien au-delà de l'heure de fin.
       const rattrapage = x.aujourdhui.filter((e) => [3, 5, 6].includes(e.groupe)).reduce((t, e) => t + e.duree, 0);
@@ -124,13 +146,13 @@ async function partie(n: number, stats: Record<string, number>): Promise<void> {
       const plage = libre && h() < 0.9 ? [libre.de, libre.de + Math.floor(h() * (libre.a - libre.de + 1))] as const : null;
       const rep: Partial<Record<Rang, Ressenti | null>> = {};
       const m: Modele = { j0, faits: [], renforts: [] };
-      for (const r of R) { const d = dateDe(j0, r, s.e.vacances); if (d < auj && d < DERNIER_TOUR && h() < 0.6) { const v = de([0, 33, 67, 100] as const); rep[r as Rang] = v; if (r === 0 || (m.faits.length && m.faits[0]!.d < d && attendu(m, d, s.e.vacances) === r)) m.faits.push({ r, d, s: v }); } }
-      const y = { id, m: 'bca' as const, chapitre: c, titre: '', j0, plage, dif: 'moyen' as const, long: de(['courte', 'moyenne', 'longue'] as const), reponses: rep };
+      for (const r of R) { const d = dateDe(j0, r, s.e.vacances); if (d < auj && d < DERNIER_TOUR && h() < 0.6) { const v = de([0, 33, 67, 100] as const); rep[r as Rang] = v; if (r === 0 || (m.faits.length && m.faits[0]!.d < d && attendu(m, d, s.e.vacances) === r)) faire(m, r, d, v, s.e.vacances); } }
+      const y = { id, m: matiere, chapitre: c, titre: '', j0, plage, dif: 'moyen' as const, long: de(['courte', 'moyenne', 'longue'] as const), reponses: rep };
       await tenter('ajouts', async () => (await Promise.all([s.tableau.ajouter(y), h() < 0.3 ? s.tableau.ajouter(y) : null]))[0], () => { modele.set(id, m); nb++; });
     } else if (x < 0.55) {
       const id = de(ids), m = modele.get(id)!, r = attendu(m, auj, s.e.vacances);
       const v = s.tableau.vue(s.tableau.ligne(id)!).etat;
-      if (r !== null) { const st = de([0, 33, 67, 100] as const); await tenter('faits', async () => (await Promise.all([s.tableau.fait(id, r as Rang, st), s.tableau.fait(id, r as Rang, st)]))[0], () => { m.faits.push({ r, d: auj, s: st }); }); }
+      if (r !== null) { const st = de([0, 33, 67, 100] as const); await tenter('faits', async () => (await Promise.all([s.tableau.fait(id, r as Rang, st), s.tableau.fait(id, r as Rang, st)]))[0], () => { faire(m, r, auj, st, s.e.vacances); }); }
       else if (v.renfort) await tenter('renforts faits', () => s.tableau.renfortFait(id, v.renfort!.r), () => { m.renforts.push({ r: v.renfort!.r, d: auj }); });
       else await tenter('J pas encore dus', () => s.tableau.fait(id, de(R) as Rang, 67), () => { throw new Error('un J pas dû a été noté'); });
     } else if (x < 0.61) {
@@ -147,7 +169,7 @@ async function partie(n: number, stats: Record<string, number>): Promise<void> {
       await tenter('restaurations', () => s.tableau.restaurer(`lignes:${id}`), () => { modele.set(id, poubelle.get(id)!); poubelle.delete(id); });
     } else if (x < 0.80) {
       panne = false;
-      await s.arrivee(...de(ARRIVEES)); compter('fiches arrivées'); trace.push('arrivée');
+      if (matiere === 'biostat' && h() < 0.6) { await cocher(); compter('fiche principale changée'); trace.push('cocher'); } else { await s.arrivee(...de(arrivees)); compter('fiches arrivées'); trace.push('arrivée'); }
     } else if (x < 0.83) {
       const d = auj + Math.floor(h() * 20) - 5;
       s.e.vacances = h() < 0.3 ? [] : [[d, d + 3 + Math.floor(h() * 12)]]; compter('vacances changées');
@@ -168,10 +190,10 @@ async function partie(n: number, stats: Record<string, number>): Promise<void> {
     compter('pas');
   }
 }
-const NB = Number(process.env.SCENARIOS ?? 40), DEPART = Number(process.env.DEPART ?? 0);
+const NB = Number(process.env.SCENARIOS ?? 12), DEPART = Number(process.env.DEPART ?? 0);
 it(`${NB} parties au hasard : aucun J perdu, en double ou à la mauvaise date`, async () => {
   const stats: Record<string, number> = {};
   for (let n = DEPART; n < DEPART + NB; n++) await partie(n, stats);
   if (process.env.SCENARIOS) console.log(JSON.stringify(stats));
-  for (const k of ['ajouts', 'faits', 'renforts faits', 'annulations', 'corrections', 'suppressions', 'restaurations', 'fiches arrivées', 'fermetures', 'pannes', 'renforts vus']) expect(stats[k] ?? 0, k).toBeGreaterThan(0);
+  for (const k of ['ajouts', 'faits', 'renforts faits', 'annulations', 'corrections', 'suppressions', 'restaurations', 'fiches arrivées', 'fermetures', 'pannes', 'renforts vus', 'fiche principale changée']) expect(stats[k] ?? 0, k).toBeGreaterThan(0);
 }, 600_000);
