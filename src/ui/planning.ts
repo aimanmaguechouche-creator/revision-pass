@@ -72,6 +72,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     if (form) ecran.append(vueFormulaire(form));
     if (!tableau.toutes().length) {
       if (!form) ecran.append(h('p', { class: 'vide', 'data-tableau-vide': '' }, 'Aucun cours suivi pour l\'instant. Après un CM, touche « + Ajouter un cours » : le site calcule ses J et prépare ses flashcards.'));
+      ecran.append(...vueAnatomie());
     } else ecran.append(...vueAVerifier(), ...vueSansRessenti(), vueJour(), vueTableau());
     if (defilement !== undefined && ecran.parentElement) ecran.parentElement.scrollTop = defilement;
   };
@@ -236,6 +237,17 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
       }, 'accent', { 'data-enregistrer-saisie': '', disabled: !nombre || base.lectureSeule !== null }), bouton('Fermer', () => { saisie = null; redessine(); })));
   }
 
+  // ---- les 15 min d'anatomie : ce n'est pas un J, elles ne cochent rien ----------------------------------------------------------------------------------
+  function vueAnatomie(x = tableau.anatomie()): HTMLElement[] {
+    if (!x) return [];
+    const nom = `${texteDuree(x.min)} d'anatomie`, reprendre = x.etat === 'encours';
+    return [h('div', { class: 'entree-j', 'data-anatomie': x.etat },
+      h('div', { class: 'entree-texte' }, h('span', { class: 'paquet-titre' }, nom),
+        x.etat === 'fait' ? h('span', { class: 'entree-quoi' }, h('span', { class: 'puce fait' }, 'fait'))
+          : h('span', { class: 'detail', 'data-anatomie-cartes': String(x.cartes.length) }, `${pluriel(x.cartes.length, 'carte')} ${reprendre ? (x.cartes.length > 1 ? 'restantes' : 'restante') : 'à revoir'}, au chronomètre`)),
+      x.etat === 'fait' ? null : h('div', { class: 'entree-actions' }, bouton(reprendre ? 'Reprendre' : 'Commencer', () => lancerSeance({ g: 'anatomie' }), 'accent petit', { [reprendre ? 'data-reprendre-anatomie' : 'data-commencer-anatomie']: '', 'aria-label': `${reprendre ? 'Reprendre' : 'Commencer'} : ${nom}`, disabled: base.lectureSeule !== null })))];
+  }
+
   // ---- aujourd'hui -----------------------------------------------------------------------------------------------------------------------------------
   function vueJour(): HTMLElement {
     const auj = tableau.aujourdhui();
@@ -252,13 +264,14 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
       finDes ? h('p', { class: 'detail', 'data-dernier-tour': '' }, 'Depuis le 19 avril, plus aucun J : c\'est la période du dernier tour. Seul le J0 d\'un cours d\'avant cette date reste à faire.') : null,
       x.vacances ? h('p', { class: 'detail', 'data-vacances': '' }, 'C\'est les vacances : rien n\'est obligatoire. Ce que tu fais quand même compte.') : null,
       !x.vacances && x.aujourdhui.length ? h('p', { class: 'detail', 'data-resume-jour': '' }, `${texteDuree(total)} de J${x.aujourdhui.some((e) => e.reel) ? ' (ton temps réel quand il est connu)' : ' (durées de départ)'}${resume(x)}.`) : null,
-      x.aujourdhui.length ? h('ol', { class: 'liste-j' }, ...x.aujourdhui.map((e) => vueEntree(e))) : x.vacances ? null : h('p', { class: 'vide', 'data-rien-aujourdhui': '' }, faits.length ? 'Tout est fait pour aujourd\'hui.' : 'Aucun J aujourd\'hui.'),
-      x.facultatif.length ? h('div', { 'data-facultatif': String(x.facultatif.length) }, h('h3', { class: 'sous-groupe' }, 'Si tu veux avancer'), h('ol', { class: 'liste-j' }, ...x.facultatif.map((e) => vueEntree(e)))) : null,
+      x.aujourdhui.length ? h('ol', { class: 'liste-j' }, ...x.aujourdhui.map((e) => vueEntree(e))) : x.vacances ? null : h('p', { class: 'vide', 'data-rien-aujourdhui': '' }, faits.length ? (x.retires.anatomie ? 'Tous les J d\'aujourd\'hui sont faits.' : 'Tout est fait pour aujourd\'hui.') : 'Aucun J aujourd\'hui.'),
+      ...(x.vacances ? [] : vueAnatomie(x.anatomie)),
+      x.facultatif.length || (x.vacances && x.anatomie) ? h('div', { 'data-facultatif': String(x.facultatif.length) }, h('h3', { class: 'sous-groupe' }, 'Si tu veux avancer'), x.facultatif.length ? h('ol', { class: 'liste-j' }, ...x.facultatif.map((e) => vueEntree(e))) : null, ...vueAnatomie(x.anatomie)) : null,
       x.plusTard.length ? h('div', { 'data-plus-tard': String(x.plusTard.length) }, h('h3', { class: 'sous-groupe' }, 'Plus tard'), h('p', { class: 'detail' }, 'Rattrapage qui ne rentre pas aujourd\'hui : le site le repropose demain. Tu peux quand même le faire.'), h('ol', { class: 'liste-j' }, ...x.plusTard.map((e) => vueEntree(e)))) : null,
       faits.length ? h('p', { class: 'detail', 'data-faits-aujourdhui': String(faits.length) }, `Fait aujourd'hui : ${faits.map(({ l, j }) => `${estRenfort(j) ? 'renfort du ' : ''}J${j.r} de « ${titreDe(l)} »`).join(', ')}.`) : null);
   }
   function resume(x: ReturnType<typeof tableau.liste>): string {
-    const r = [x.retires.cartes ? `${texteDuree(x.retires.cartes)} de cartes à revoir` : '', x.retires.anatomie ? '15 min d\'anatomie' : '', x.retires.eclair ? '20 min de J éclair' : ''].filter(Boolean);
+    const r = [x.retires.cartes ? `${texteDuree(x.retires.cartes)} de cartes à revoir` : '', x.retires.anatomie ? `${texteDuree(x.retires.anatomie)} d'anatomie` : '', x.retires.eclair ? '20 min de J éclair' : ''].filter(Boolean);
     return `. ${x.utile ? `Il te reste ${texteDuree(x.utile)} avant ton heure de fin, pauses comprises` : 'Ton heure de fin est passée, ou presque'}${r.length ? `, une fois retirés ${r.join(', ')}` : ''}`;
   }
   function vueEntree(e: Entree): HTMLElement {

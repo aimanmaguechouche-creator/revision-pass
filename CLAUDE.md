@@ -40,7 +40,13 @@ Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; 
 
 ## État d'avancement
 - Validées et fusionnées dans `main` : étapes 1, 2, 3, 4, 5, 9, 10, version du cours en biostatistique, étape 12 livraison 1, étape 12 livraison 2 (validée le 24/12/2026 sur `9595a96`, puis trois petites retouches).
-- **Prochaine : la livraison 3 de l'étape 12** (`docs/etape-12-preparation-v3.md`), sur demande de l'utilisateur.
+- **En attente de mon « validé » : étape 12, livraison 3** (`claude/magical-babbage-4hvfdx`), réduite aux 15 min d'anatomie (décision de l'utilisateur, 24/12/2026). **Reporté en priorité 3** : « Importer ma fiche » et les cartes provisoires (rien n'est codé ; d'ici là, la ligne « fiche en attente » suffit). Ensuite : étape 13. Règles :
+  - Ce n'est pas un J : rien n'est écrit dans `lignes` ni `jours`. Séance de genre `anatomie` (`CIBLE_ANATOMIE`, `src/domain/seance.ts`, `m` toujours la première anatomie, `max` = durée fixée au départ), adresse `#/planning/anatomie`.
+  - `Tableau.anatomie(jour)` décide de tout (ligne ou non, cartes, « fait ») ; `Revision.seanceAnatomie` lit la séance du jour ; `commencer`, l'écran, le temps qui reste et « Simuler une date » passent par elle. Rien de calculé n'est enregistré.
+  - J fait sur papier aujourd'hui : ses cartes n'entrent pas non plus dans la ligne. Cartes d'un renfort du jour : elles peuvent y être (comme dans « cartes à revoir »).
+  - Pas de « Terminer » avant la fin (« Continuer plus tard »). Séance de la veille : jamais reprise (`perimee`, `jouable`) ; seule exception, finie d'une traite après 4 h, elle compte pour la veille.
+  - Durée : réglage `tableau`, champ facultatif `anatomie` (absent ou invalide : 15 ; 0 : désactivé ; 120 au plus).
+  - Tests : `tests/anatomie.test.ts`, `e2e/planning.spec.ts`, `e2e/reglages.spec.ts`.
 - **À vérifier en janvier 2027** : l'arrivée d'une vraie fiche 2026-2027 depuis le Drive (message, remplacement partie par partie, cartes et dates gardées), prouvée seulement par les tests.
 - **Étape 12, livraison 2 (faire un J) : terminée** (24/12/2026). Règles :
   - Fichiers : `src/domain/faireJ.ts` (cartes d'un renfort, relecture prévue, `prevision`, `corrigerMinutes`, couleurs), `DonneesJ` et `Relecture` (`src/domain/seance.ts`), `lien` et `saisir` (`src/services/tableau.ts`), écran `dessinerJ` (`src/ui/seance.ts`, adresse `#/planning/j/<ligne>/7` ou `/R7`), `blocReglesJ` (`src/ui/reglagesRevision.ts`).
@@ -51,7 +57,7 @@ Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; 
   - `reglesJ` : dans le réglage `tableau`, champ `j` ; absent ou invalide : valeurs de départ.
   - Renfort de 10 ou 20 min : cartes de niveau 1 et 2, puis cartes jamais vues, puis le reste (`cartesDuJ`, décision de l'utilisateur, 24/12).
   - Tests : `tests/{faireJ,seanceJ}.test.ts`, `tests/scenariosJ.test.ts` (parties au hasard, modèle à part ; `SCENARIOS=200 DEPART=1000`), `e2e/planning.spec.ts`, `e2e/reglages.spec.ts`.
-- **Étape 12, livraison 1 (le tableau) : terminée** (24/12/2026, `claude/exciting-maxwell-ud9f8h`), tests iPad de `049228e` et `05ad9b3` réussis. Livraison 2 : ci-dessus. Livraison 3 : pas commencée. Référence des trois livraisons : `docs/etape-12-preparation-v3.md`, qui fait foi et l'emporte sur le cahier. Règles :
+- **Étape 12, livraison 1 (le tableau) : terminée** (24/12/2026, `claude/exciting-maxwell-ud9f8h`), tests iPad de `049228e` et `05ad9b3` réussis. Livraisons 2 et 3 : ci-dessus. Référence des trois livraisons : `docs/etape-12-preparation-v3.md`, qui fait foi et l'emporte sur le cahier. Règles :
   - Fichiers : `src/domain/methodeJ.ts` (dates, regroupement, renfort, score, durées, liste du jour), `src/domain/pagesLigne.ts` (pages d'un cours retrouvées dans la fiche du moment), `src/domain/tableau.ts` (suppression, sommeil, textes, réglages) : calculs purs. `src/services/tableau.ts` : le seul qui écrit `lignes` et `jours`. Écran : `src/ui/planning.ts`.
   - Seul ce qui est arrivé est écrit. Un J : `<ligne>:<rang>`, le renfort qu'il laisse : `<ligne>:R<rang>` (un doublon est donc impossible). Dates, retard, taille, ordre et pages retrouvées sont toujours recalculés. Les jours de vacances ne comptent jamais pour les J (`ajouterJoursJ`), ce n'est pas la règle des cartes (`ajouterJours`).
   - Le J0 n'est jamais regroupé et passe avant tout ; « Annuler » ne vaut que pour le dernier travail d'un cours ; rien à partir du 19 avril, sauf le J0 d'un CM d'avant.

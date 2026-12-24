@@ -5,7 +5,7 @@ import { BORNES, dateLisible, intervallesParDefaut, isoDe, jourDe, MAITRISES, NO
 import { DUREE_MAX, horaireValable, RANGS, reglesJParDefaut, TAILLES, type PeriodeHoraires, type ReglesJ, type Taille } from '../domain/methodeJ';
 import { texteFraicheur } from '../domain/faireJ';
 import { textePages } from '../domain/pagesLigne';
-import { nomEntree, reglagesTableauParDefaut, texteDuree } from '../domain/tableau';
+import { ANATOMIE_MAX, nomEntree, reglagesTableauParDefaut, texteDuree } from '../domain/tableau';
 import { etatFlashcards, lesReglagesTableau, modifierIntervalles, modifierReglagesTableau, modifierVacances, revision, surChangementFlashcards, tableau } from '../services/flashcards';
 import { bouton } from './bouton';
 import { h } from './dom';
@@ -118,7 +118,7 @@ const heure = (min: number): string => `${String(Math.floor(min / 60)).padStart(
 const minutes = (x: string): number | null => { const m = /^(\d\d):(\d\d)/.exec(x); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 export function blocHoraires(): Bloc {
   let nouvelle = '';
-  const b = bloc('horaires', () => [lesReglagesTableau().horaires, lesReglagesTableau().limite], () => {
+  const b = bloc('horaires', () => [lesReglagesTableau().horaires, lesReglagesTableau().limite, lesReglagesTableau().anatomie], () => {
     const r = lesReglagesTableau();
     const periode = (p: PeriodeHoraires): HTMLElement => h('div', { class: 'horaires', 'data-horaires': p.des },
       h('div', { class: 'actions' }, h('strong', {}, `À partir du ${dateLisible(jourDe(p.des)!, { day: 'numeric', month: 'long', year: 'numeric' })}`),
@@ -144,12 +144,16 @@ export function blocHoraires(): Bloc {
     const date = h('input', { class: 'champ petit', type: 'date', value: nouvelle, 'aria-label': 'Date de début des nouvelles heures' });
     date.addEventListener('input', () => { nouvelle = date.value; });
     const message = h('span', { class: 'message alerte-texte', role: 'status' });
-    const limite = h('input', { class: 'champ court', type: 'number', inputmode: 'numeric', min: '0', max: '600', step: '1', value: String(r.limite), 'aria-label': 'Rattrapage par jour, en minutes' });
-    const noteLimite = h('span', { class: 'message alerte-texte', role: 'status' });
-    let gardee = r.limite;
-    const lireLimite = (): number | null => { const n = Number(limite.value); return limite.value !== '' && Number.isInteger(n) && n >= 0 && n <= 600 ? n : null; };
-    limite.addEventListener('input', () => { const n = lireLimite(); noteLimite.textContent = n === null ? ' Entre 0 et 600.' : ''; if (n !== null && n !== gardee) void enregistrement(modifierReglagesTableau((x) => { x.limite = n; })).then((ok) => { if (ok) gardee = n; }); });
-    limite.addEventListener('change', () => { if (lireLimite() === null) { limite.value = String(gardee); noteLimite.textContent = ' Entre 0 et 600 : valeur précédente gardée.'; } });
+    // Un nombre de minutes, enregistré dès la frappe.
+    const champMinutes = (nom: string, max: number, cle: 'limite' | 'anatomie'): HTMLElement => {
+      const x = h('input', { class: 'champ court', type: 'number', inputmode: 'numeric', min: '0', max: String(max), step: '1', value: String(r[cle]), 'aria-label': nom });
+      const note = h('span', { class: 'message alerte-texte', role: 'status' });
+      let garde = r[cle];
+      const lire = (): number | null => { const n = Number(x.value); return x.value !== '' && Number.isInteger(n) && n >= 0 && n <= max ? n : null; };
+      x.addEventListener('input', () => { const n = lire(); note.textContent = n === null ? ` Entre 0 et ${max}.` : ''; if (n !== null && n !== garde) void enregistrement(modifierReglagesTableau((y) => { y[cle] = n; })).then((ok) => { if (ok) garde = n; }); });
+      x.addEventListener('change', () => { if (lire() === null) { x.value = String(garde); note.textContent = ` Entre 0 et ${max} : valeur précédente gardée.`; } });
+      return h('span', {}, x, ' minutes', note);
+    };
     return [
       ligneReglage('horaires', ''), ...r.horaires.map(periode),
       h('div', { class: 'actions', 'data-nouveaux-horaires': '' }, h('span', { class: 'detail' }, 'Autres heures à partir du'), date, bouton('Ajouter ces heures', async () => {
@@ -159,7 +163,8 @@ export function blocHoraires(): Bloc {
         // Copiées de la période d'avant : il ne reste qu'à changer ce qui est différent.
         if (await enregistrement(modifierReglagesTableau((x) => { const avant = x.horaires.filter((y) => y.des < des).at(-1) ?? x.horaires[0]!; x.horaires = [...x.horaires, { des, jours: avant.jours.map((y) => ({ ...y })) }].sort((m, n) => m.des.localeCompare(n.des)); }))) { nouvelle = ''; b.refaire(); }
       }, 'petit'), message),
-      ligneReglage('limite-rattrapage', h('span', {}, limite, ' minutes', noteLimite)),
+      ligneReglage('limite-rattrapage', champMinutes('Rattrapage par jour, en minutes', 600, 'limite')),
+      ligneReglage('anatomie-jour', champMinutes('Anatomie chaque jour, en minutes', ANATOMIE_MAX, 'anatomie')),
     ];
   });
   return b;
@@ -234,12 +239,14 @@ function simulerJ(jour: number): HTMLElement[] {
   const liste = (nom: string, l: typeof x.aujourdhui, attr: string): HTMLElement[] => (l.length ? [h('p', {}, h('strong', {}, nom)), h('ol', { class: 'liste-simple', [attr]: String(l.length) }, ...l.map((e) => h('li', {}, `${nomEntree(e)} : ${tableau.chapitreDe(e.ligne)?.titre ?? e.ligne.titre}, ${textePages(tableau.pages(e.ligne).pages) || 'fiche en attente'} (${matiere(e.ligne.m)!.court}), ${texteDuree(e.duree)}${e.renfort ? '' : `, J ${e.contenu}`}${e.retard ? `, prévu le ${dateLisible(e.date, { day: 'numeric', month: 'long' })}` : ''}`)))] : []);
   const l = [...liste('J de ce jour', x.aujourdhui, 'data-simulation-j'), ...liste('Plus tard', x.plusTard, 'data-simulation-plus-tard'), ...liste('Si tu veux avancer', x.facultatif, 'data-simulation-facultatif')];
   const cours = tableau.toutes();
+  const a = x.anatomie;
+  const anatomie = a ? [h('p', { 'data-simulation-anatomie': String(a.cartes.length) }, `${texteDuree(a.min)} d'anatomie${x.vacances ? ', si tu veux avancer' : ''} : ${a.etat === 'fait' ? 'fait' : `${pluriel(a.cartes.length, 'carte')} ${a.etat === 'encours' ? 'à finir' : 'à revoir'}`}.`)] : [];
   // Couleur de chaque cours ce jour-là, si je ne travaille pas d'ici là. Aucun bouton : rien ne se commence ici.
   const couleurs = cours.length ? [h('p', {}, h('strong', {}, 'Couleur des cours')), h('ul', { class: 'liste-simple', 'data-simulation-couleurs': '' }, ...cours.map((c) => {
     const { fraicheur: f, etat: { score } } = tableau.vue(c, jour);
     return h('li', {}, h('span', { class: `fraicheur ${f?.couleur ?? 'jamais'}`, 'data-couleur': f?.couleur ?? '' }, texteFraicheur(f)), ` ${tableau.chapitreDe(c)?.titre ?? c.titre}, ${textePages(tableau.pages(c).pages) || 'fiche en attente'}${score === null ? '' : `, score ${score}`}`);
   }))] : [];
-  return [...(l.length ? l : [h('p', { 'data-simulation-j': '0' }, 'Aucun J ce jour-là.')]), ...couleurs];
+  return [...(l.length ? l : [h('p', { 'data-simulation-j': '0' }, 'Aucun J ce jour-là.')]), ...anatomie, ...couleurs];
 }
 
 // « Valeurs par défaut » : vrai si quelque chose a changé.

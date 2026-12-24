@@ -424,10 +424,10 @@ Même organisation que l'étape 10 : calculs purs dans `src/domain/`, un seul se
 
 ### Livraison 3 : anatomie
 **Contenu**
-- « Importer ma fiche », cartes provisoires hors score, remplacement à l'arrivée de la vraie fiche ;
-- 15 min d'anatomie : cartes à revoir des 3 anatomies, au chronomètre. La ligne n'apparaît pas s'il n'y a rien à revoir.
+- **Réduite aux 15 min d'anatomie** (décision du 24/12/2026). « Importer ma fiche » et les cartes provisoires passent en priorité 3 : rien n'en est codé, la ligne « fiche en attente » suffit d'ici là ;
+- 15 min d'anatomie : cartes à revoir des 3 anatomies, mélangées, au chronomètre, une fois par jour. Pas de ligne s'il n'y a rien à revoir, ni un jour où un J0 d'anatomie est à faire ou a été fait. Les cartes d'un J du jour n'y sont pas. Durée réglable, 0 pour désactiver.
 
-**Tests** : envoi coupé puis repris, un seul appel à Gemini, cartes provisoires archivées et jamais effacées, 15 min absentes les jours de J0 d'anatomie.
+**Tests** : 15 min absentes les jours de J0 d'anatomie, fin au chronomètre, reprise, séance de la veille, une fois par jour, temps qui reste sans double compte. Avec la priorité 3 : envoi coupé puis repris, un seul appel à Gemini, cartes provisoires archivées et jamais effacées.
 
 La livraison 1 marche sans les deux autres : lignes « fiche en attente » et J0 de 2 h y sont déjà.
 
@@ -455,8 +455,7 @@ Les noms des boutons peuvent encore changer.
 6. Après 3 J du même rang dans la même matière : la durée affichée devient « ton temps réel ».
 
 **Livraison 3**
-1. Importer ma fiche : cartes « Provisoire », score inchangé.
-2. Un jour sans CM d'anatomie : la ligne de 15 min apparaît.
+1. Un jour sans CM d'anatomie : la ligne de 15 min apparaît.
 
 ## 12. Ce qui reste ouvert
 

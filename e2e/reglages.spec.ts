@@ -168,6 +168,7 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await page.getByLabel('Date de début des nouvelles heures').fill('2027-03-01');
   await changer(() => page.getByRole('button', { name: 'Ajouter ces heures' }).click());
   await changer(() => page.getByLabel('Rattrapage par jour, en minutes').fill('150'));
+  await changer(() => page.getByLabel('Anatomie chaque jour, en minutes').fill('20'));
   await page.getByLabel('Début d\'une nouvelle pause').fill('2027-03-01');
   await page.getByLabel('Fin d\'une nouvelle pause').fill('2027-03-07');
   await changer(() => page.getByRole('button', { name: 'Ajouter une pause' }).click());
@@ -209,6 +210,7 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await expect(p.getByLabel('Lundi, fin, à partir du 2026-12-14')).toHaveValue('20:15');
   await expect(p.locator('[data-horaires="2027-03-01"]')).toBeVisible();
   await expect(p.getByLabel('Rattrapage par jour, en minutes')).toHaveValue('150');
+  await expect(p.getByLabel('Anatomie chaque jour, en minutes')).toHaveValue('20');
   await expect(p.locator('[data-pause="2027-03-01/2027-03-07"]')).toBeVisible();
   for (const [nom, v] of reglesJ) await expect(p.getByLabel(nom, { exact: true })).toHaveValue(v);
   await p.locator('[data-j-depart]').click();
