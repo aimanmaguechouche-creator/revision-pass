@@ -16,6 +16,7 @@ export interface DepsRevision {
   cartes: () => ReadonlyMap<string, Carte>;
   visible: (c: Carte) => boolean;
   dort?: (m: IdMatiere, chapitre: number) => boolean; // version du cours que je n'ai pas choisie (domain/versions.ts)
+  numero?: (m: IdMatiere, chapitre: number) => number; // chapitre réuni à un autre par « C'est le même cours » : celui qui est montré
   paquets: (m: IdMatiere, c: number) => Paquet[];
   intervalles: () => Intervalles;
   vacances: () => Plage[];
@@ -48,9 +49,17 @@ export class Revision {
     this.version++;
   }
 
+  // Une séance commencée avant que je réunisse deux fiches garde son numéro dans la base ; elle est celle du chapitre réuni.
+  private montree<T extends Cible>(s: T): T {
+    if (s.g !== 'chapitre' || s.c === null) return s;
+    const c = this.d.numero?.(s.m, s.c) ?? s.c;
+    return c === s.c ? s : { ...s, c };
+  }
+  memeSeance = (a: Cible, b: Cible): boolean => memeCible(this.montree(a), this.montree(b));
+
   // ---- lecture ------------------------------------------------------------------------------------------------------------------
   etat(): Etat {
-    return { cartes: [...this.d.cartes().values()], suivis: new Map([...this.suivis].map(([id, s]) => [id, s.h])), seances: [...this.seances.values()], visible: this.d.visible, paquets: this.d.paquets, vacances: this.d.vacances() };
+    return { cartes: [...this.d.cartes().values()], suivis: new Map([...this.suivis].map(([id, s]) => [id, s.h])), seances: [...this.seances.values()].map((s) => this.montree(s)), visible: this.d.visible, paquets: this.d.paquets, vacances: this.d.vacances() };
   }
   historique = (carte: string): Entree[] => this.suivis.get(carte)?.h ?? [];
   revisee = (carte: string): boolean => this.historique(carte).length > 0;
@@ -58,13 +67,19 @@ export class Revision {
   regles = (): Regles => ({ intervalles: this.d.intervalles(), vacances: this.d.vacances() });
   aujourdhui = (): number => jourRevision(this.d.horloge());
   seance = (id: string): Seance | undefined => { const s = this.seances.get(id); return s && (typeof s.tour === 'number' ? s : moderne(s, this.etat())); };
+  // Séance d'un chapitre : seulement ses cartes. Commencée quand deux fiches étaient réunies, elle ne garde que les siennes si je l'annule.
+  private sienne(s: Seance): (c: Carte) => boolean {
+    if (s.g !== 'chapitre') return this.d.visible;
+    const n = this.montree(s).c;
+    return (c) => c.chapitre === n && this.d.visible(c);
+  }
   private reste(s: Seance): string[] {
-    return restantes(s, { suivis: { get: (id: string) => this.suivis.get(id)?.h } as Etat['suivis'], visible: this.d.visible }, this.d.cartes());
+    return restantes(s, { suivis: { get: (id: string) => this.suivis.get(id)?.h } as Etat['suivis'], visible: this.sienne(s) }, this.d.cartes());
   }
   // Séance commencée, à reprendre à la même carte ou à la fin du même tour. Un paquet par matière ou un J éclair ne se reprend que le même jour : il change chaque jour.
   enCours(cible: Cible): EnCours | null {
     for (const s of this.seances.values()) {
-      if (s.fin !== null || !memeCible(s, cible)) continue;
+      if (s.fin !== null || !this.memeSeance(s, cible)) continue;
       const vue = this.voir(s.id);
       if (vue && !this.perimee(vue)) return vue;
     }
@@ -78,7 +93,7 @@ export class Revision {
     const seance = this.seance(id);
     if (!seance) return null;
     const reste = this.reste(seance);
-    const revoir = aRefaire(seance, { visible: this.d.visible }, this.d.cartes());
+    const revoir = aRefaire(seance, { visible: this.sienne(seance) }, this.d.cartes());
     return { seance, reste, revoir, place: place(seance, reste, revoir), jour: jourDeSeance(seance, this.d.horloge()) };
   }
   enSommeil(s: Seance): boolean { return s.g === 'chapitre' && s.c !== null && (this.d.dort?.(s.m, s.c) ?? false); }
@@ -91,7 +106,7 @@ export class Revision {
     return eclairDuJour(this.etat(), jour);
   }
   contenu(cible: Cible, jour = this.aujourdhui()): Carte[] {
-    if (cible.g === 'chapitre') return this.chapitre(cible.m, cible.c!, cible.p);
+    if (cible.g === 'chapitre') { const x = this.montree(cible); return this.chapitre(x.m, x.c!, x.p); }
     if (cible.g === 'matiere') { const p = this.matiere(cible.m, jour); return [...p.dues, ...p.nouvelles]; }
     const e = this.eclair(jour);
     return e.etat === 'pret' && e.m === cible.m ? e.cartes : [];
@@ -136,14 +151,14 @@ export class Revision {
       const cartes = this.contenu(cible);
       if (!cartes.length) return null;
       const t = this.d.horloge();
-      const s: Seance = { id: this.d.nouvelId(), g: cible.g, m: cible.m, c: cible.c, p: cible.p, jour: jourRevision(t), debut: t, dernier: t, file: cartes.map((c) => c.id), revoir: [], faits: 0, tour: 1, vus: 0, niv: [0, 0, 0, 0], ms: 0, fin: null };
+      const s: Seance = { id: this.d.nouvelId(), g: cible.g, m: cible.m, c: this.montree(cible).c, p: cible.p, jour: jourRevision(t), debut: t, dernier: t, file: cartes.map((c) => c.id), revoir: [], faits: 0, tour: 1, vus: 0, niv: [0, 0, 0, 0], ms: 0, fin: null };
       const ops: Op[] = [];
       const apres: (() => void)[] = [];
       // La même séance encore ouverte, et celles qu'on ne peut plus reprendre, se ferment. Un J éclair d'un autre soir n'est pas « terminé ».
       for (const x of this.seances.values()) {
         if (x.fin !== null || this.enSommeil(x)) continue; // gardée ouverte : elle se reprendra si je reviens à cette version
         const vue = this.voir(x.id)!;
-        if (memeCible(x, cible) || this.perimee(vue)) apres.push(this.cloturer(vue.seance, ops, x.g === 'eclair'));
+        if (this.memeSeance(x, cible) || this.perimee(vue)) apres.push(this.cloturer(vue.seance, ops, x.g === 'eclair'));
       }
       ops.push(this.poser(s), ...(this.derniere ? [{ store: 'seances', supprimer: 'derniere' }] : []));
       await this.ecrire(ops, () => { apres.forEach((f) => f()); this.seances.set(s.id, s); this.derniere = null; });

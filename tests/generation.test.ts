@@ -2,7 +2,8 @@
 // réponses coupées ou inutilisables, quota atteint, fiche remplacée. Textes fictifs, aucun contenu de cours.
 import { describe, expect, it } from 'vitest';
 import type { Chapitre, FichierSuivi } from '../src/domain/chapitres';
-import { sansAncienneAttente, type Carte, type Generation, type Profil } from '../src/domain/flashcards';
+import { lotsAFaire, sansAncienneAttente, type Carte, type Generation, type Profil } from '../src/domain/flashcards';
+import { cartesVues, generationsVues, pourLaBase, type Lien } from '../src/domain/memeCours';
 import type { InfoPage } from '../src/domain/pages';
 import type { ElementTexte, PageElements } from '../src/domain/texteFiche';
 import type { Op } from '../src/services/base';
@@ -48,7 +49,7 @@ function monde(o: Options = {}) {
     oublierPauses: null as null | (() => Promise<void>),
     cartes: () => [...store.cartes.values()],
     g: () => store.generations.get(c.cle)!,
-    neuf: (x: { dort?: DepsGeneration['dort']; revisee?: (id: string) => boolean; commencee?: DepsGeneration['commencee']; espion?: (ops: Op[]) => void } = {}) => new Generateur({ ...deps, ...(x.dort ? { dort: x.dort } : {}), ...(x.revisee ? { revisee: x.revisee } : {}), ...(x.commencee ? { commencee: x.commencee } : {}), ecrire: async (ops) => { x.espion?.(ops); await deps.ecrire(ops); } }),
+    neuf: (x: { autour?: (d: DepsGeneration) => DepsGeneration; dort?: DepsGeneration['dort']; revisee?: (id: string) => boolean; commencee?: DepsGeneration['commencee']; espion?: (ops: Op[]) => void } = {}) => new Generateur({ ...(x.autour?.(deps) ?? deps), ...(x.dort ? { dort: x.dort } : {}), ...(x.revisee ? { revisee: x.revisee } : {}), ...(x.commencee ? { commencee: x.commencee } : {}), ecrire: async (ops) => { x.espion?.(ops); await (x.autour?.(deps) ?? deps).ecrire(ops); } }),
   };
   // Réponse par défaut : une carte par notion étoilée du texte (ou demandée), et tout est « bonne » à la relecture.
   const defaut = (genre: string, texte: string): unknown => {
@@ -1629,5 +1630,73 @@ describe('biostatistique : choisir la version du cours', () => {
     expect(m.appels.map((a) => a.texte + a.dem.consigne).join()).not.toMatch(/202401/); // le journal : test précédent
     expect(m.appels[0]!.texte).toMatch(/hapitre 1 /);
     expect(m.cartes().every((c) => c.chapitre === 202401)).toBe(true);
+  });
+});
+
+// « C'est le même cours » (toutes les matières sauf la biostatistique) : le générateur lit le chapitre réuni, la base garde chaque ligne à sa fiche.
+describe('deux fiches réunies par « C\'est le même cours »', () => {
+  const lien: Lien = { m: 'bca', n: 1, neufs: 202601, avant: 1 };
+  // f1 : partie 1, 2025-2026 ; f2 : partie 2, 2026-2027 et la même partie 1 déjà en cartes sous son propre numéro.
+  function reunis() {
+    const m = monde({ parties: [3, 3] });
+    const edition = (f: FichierSuivi, e: string): void => { f.identification = { numero: 1, titre: 'x', edition: e, partie: { n: null, total: null, fin: false }, plages: [] }; };
+    edition(m.f, '2025-2026');
+    edition(m.autres[0]!, '2026-2027');
+    m.c.parties[0]!.edition = '2025-2026';
+    const etat = { liens: [lien] };
+    const vues = () => ({ cartes: cartesVues(etat.liens, m.store.cartes), generations: generationsVues(etat.liens, m.store.generations) });
+    const g = m.neuf({ autour: (d) => ({ ...d, cartes: () => [...vues().cartes.values()], generations: () => [...vues().generations.values()],
+      ecrire: (ops) => d.ecrire(pourLaBase(ops, { liens: etat.liens, cartes: m.store.cartes, generations: m.store.generations, fichiers: [m.f, ...m.autres] })) }) });
+    return { m, g, etat, vues };
+  }
+  const chapitres = (m: ReturnType<typeof monde>): string[] => m.cartes().filter((c) => c.etat === 'active').map((c) => `${c.source.fichier} ${c.chapitre}`);
+  it('chaque carte et chaque page traitée va à la ligne de sa fiche ; rien n\'est redemandé ensuite, ni réunis, ni après « Annuler »', async () => {
+    const { m, g, etat, vues } = reunis();
+    await finir(g, m);
+    expect(genres(m)).toEqual(['cartes', 'cartes', 'relecture']);
+    expect(new Set(chapitres(m))).toEqual(new Set(['f1 1', 'f2 202601']));
+    expect([...m.store.generations.values()].map((x) => [x.id, [...new Set(x.faites.map((p) => p.fichier))], x.travail])).toEqual([['bca:1', ['f1'], null], ['bca:202601', ['f2'], null]]);
+    expect(lotsAFaire(m.c, [m.f, ...m.autres], vues().generations.get('bca:1')!)).toEqual([]);
+    etat.liens = [];
+    for (const [id, n] of [['f1', 1], ['f2', 202601]] as const) {
+      const seul = { ...m.c, numero: n, parties: m.c.parties.filter((p) => p.fichier === id) };
+      expect(lotsAFaire(seul, [m.f, ...m.autres], m.store.generations.get(`bca:${n}`)!), id).toEqual([]);
+    }
+  });
+  it('« Refaire » réunis : les anciennes cartes des deux fiches sont remplacées, chacune sous son numéro ; app fermée au milieu : rien de perdu', async () => {
+    const { m, g } = reunis();
+    await finir(g, m);
+    const avant = m.cartes().map((c) => c.id);
+    m.e.coupe = m.e.ecritures + 3;
+    await g.refaire('bca', 1).catch(() => undefined);
+    await attendre(g).catch(() => undefined);
+    expect(avant.every((id) => m.store.cartes.has(id))).toBe(true); // les anciennes restent jusqu'à la fin
+    m.e.coupe = null;
+    await g.reprendre();
+    await attendre(g);
+    expect(new Set(chapitres(m))).toEqual(new Set(['f1 1', 'f2 202601']));
+    expect(couvertes(m.cartes())).toBe(12);
+    expect(sansDoublon(m.cartes().filter((c) => c.etat === 'active'))).toBe(true);
+    expect([...m.store.generations.values()].map((x) => x.travail)).toEqual([null, null]);
+  });
+  it('« Refaire » réunis, puis « Annuler » : les cartes remplacées sont dans la corbeille sous leur numéro, et la fiche qui n\'en a plus se génère à nouveau', async () => {
+    const { m, g, etat } = reunis();
+    // Les deux fiches portent la même partie : réunies, seule celle de 2026-2027 est montrée.
+    const [vieille, neuve] = m.c.parties as [Chapitre['parties'][number], Chapitre['parties'][number]];
+    m.c.parties = [vieille];
+    etat.liens = [];
+    await finir(g, m);
+    const cartes2025 = m.cartes().map((c) => c.id);
+    etat.liens = [lien];
+    m.c.parties = [{ ...neuve, n: 1 }];
+    await g.refaire('bca', 1);
+    await attendre(g);
+    expect(new Set(chapitres(m))).toEqual(new Set(['f2 202601']));
+    expect(cartes2025.map((id) => m.corbeille.get(id)?.chapitre)).toEqual(cartes2025.map(() => 1));
+    etat.liens = [];
+    m.c.parties = [vieille];
+    expect(lotsAFaire(m.c, [m.f, ...m.autres], m.store.generations.get('bca:1')!).flatMap((l) => l.pages)).toEqual([2, 3, 4]); // pas d'impasse
+    await finir(g, m);
+    expect(new Set(chapitres(m))).toEqual(new Set(['f1 1', 'f2 202601']));
   });
 });

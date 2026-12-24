@@ -35,8 +35,8 @@ export function sectionsDeMatiere(id: IdMatiere, chapitres: Chapitre[]): Section
 }
 
 // Un chapitre en un seul document et une seule partie s'ouvre directement dans le lecteur (section 7.3) ; sinon, sa page. S'il a plusieurs versions,
-// toujours sa page : c'est là que je choisis.
-export const ouvertureDirecte = (c: Chapitre): boolean => !c.choix && c.parties.length <= 1 && new Set(c.parties.map((p) => p.document)).size <= 1;
+// ou si l'autre année a une fiche du même numéro, toujours sa page : c'est là que je choisis.
+export const ouvertureDirecte = (c: Chapitre): boolean => !c.choix && !c.jumeau && !c.memeCours && c.parties.length <= 1 && new Set(c.parties.map((p) => p.document)).size <= 1;
 export const premierePage = (c: Chapitre): RouteCours => ({ vue: 'lecteur', matiere: c.matiere, chapitre: c.numero, fichier: c.document.fichier, page: 1 });
 export const pageDePartie = (c: Chapitre, n: number, etape: number | null = null): RouteCours => {
   const p = c.parties.find((x) => x.n === n && x.etape === etape) ?? c.parties.find((x) => x.n === n);
@@ -49,15 +49,15 @@ export function fichiersDuChapitre(c: Chapitre, fichiers: FichierSuivi[]): Fichi
   const ids = new Set([c.document.fichier, ...c.parties.flatMap((p) => [p.document, p.fichier]), ...c.remplaces]);
   return fichiers.filter((f) => ids.has(f.id) && f.genre === 'fiche' && f.statut === 'range').sort((a, b) => comparer(a, b) || a.nom.localeCompare(b.nom, 'fr', { numeric: true }));
 }
-// L'année en cours n'est pas écrite, sauf si ce cours a son propre numéro : un autre chapitre du même numéro existe alors (domain/versions.ts).
-export const libelleEdition = (c: Chapitre): string | null => (estEditionCourante(c.document.edition) && !lireNumero(c.numero).annee ? null : `édition ${c.document.edition}`);
+// L'année en cours n'est pas écrite, sauf si un autre chapitre a le même numéro de fiche (domain/versions.ts).
+export const libelleEdition = (c: Chapitre): string | null => (estEditionCourante(c.document.edition) && !lireNumero(c.numero).annee && !c.jumeau ? null : `édition ${c.document.edition}`);
 
 // ---- vidéos (sections 6.7 et 7.2) ------------------------------------------------------------------------------------------
 export interface VideosDeMatiere { aClasser: FichierSuivi[]; parChapitre: Map<number, FichierSuivi[]> }
 const parDate = (a: FichierSuivi, b: FichierSuivi): number => b.modifie.localeCompare(a.modifie) || nomLisible(a).localeCompare(nomLisible(b));
 export function videosDeMatiere(fichiers: FichierSuivi[], id: IdMatiere, chapitres: Chapitre[]): VideosDeMatiere {
-  // Une vidéo rattachée à une version du cours reste avec lui quand je change de version.
-  const numeros = new Map(chapitresDe(chapitres, id).flatMap((c) => [...(c.choix?.versions ?? []), c].map((v) => [v.numero, c.numero] as const)));
+  // Une vidéo rattachée à une version du cours reste avec lui quand je change de version, ou quand je réunis deux fiches.
+  const numeros = new Map(chapitresDe(chapitres, id).flatMap((c) => [...(c.choix?.versions ?? []).map((v) => v.numero), ...(c.memeCours?.numeros ?? []), c.numero].map((n) => [n, c.numero] as const)));
   const r: VideosDeMatiere = { aClasser: [], parChapitre: new Map() };
   for (const f of fichiers.filter((x) => x.genre === 'video' && x.matiere === id && x.disparu === null).sort(parDate)) {
     // Un rattachement vers un chapitre qui n'existe plus : la vidéo revient dans la liste de la matière (rien n'est perdu).
@@ -73,20 +73,22 @@ export interface GroupeFonds { chapitre: Chapitre | null; fonds: FichierSuivi[] 
 export const estFond = (f: FichierSuivi): boolean => f.genre === 'fond' && f.disparu === null && (f.statut === 'range' || f.statut === 'a-confirmer');
 // Numéro de fiche annoncé par le nom d'un fond (« F3 - fond … ») : sert à le ranger dans le chapitre de ce numéro.
 const numeroDuFond = (f: FichierSuivi): number | null => indicesDuNom(f.nom).numero;
+// Deux cours du même numéro (domain/memeCours.ts) : un fond va avec celui de l'année de son dossier.
+const estSonFond = (f: FichierSuivi, c: Chapitre): boolean => numeroDuFond(f) === lireNumero(c.numero).fiche && (!c.jumeau || (f.annee === 'courante') === estEditionCourante(c.document.edition));
 export function fondsDeMatiere(fichiers: FichierSuivi[], id: IdMatiere, chapitres: Chapitre[]): GroupeFonds[] {
   const liste = chapitresDe(chapitres, id);
   const parNumero = new Map(liste.map((c) => [c.numero, c]));
   const groupes = new Map<number | null, FichierSuivi[]>();
   for (const f of fichiers.filter((x) => x.matiere === id && estFond(x))) {
-    const n = numeroDuFond(f);
-    const cle = n !== null && parNumero.has(n) ? n : null;
+    const cle = liste.find((c) => estSonFond(f, c))?.numero ?? null;
     groupes.set(cle, [...(groupes.get(cle) ?? []), f]);
   }
   const trier = (l: FichierSuivi[]): FichierSuivi[] => l.sort((a, b) => nomLisible(a).localeCompare(nomLisible(b), 'fr', { numeric: true }));
-  return [...groupes].sort((a, b) => (a[0] ?? 1e6) - (b[0] ?? 1e6)).map(([n, fonds]) => ({ chapitre: n === null ? null : parNumero.get(n)!, fonds: trier(fonds) }));
+  const rang = (n: number | null): number => (n === null ? Infinity : rangNumero(n));
+  return [...groupes].sort((a, b) => (a[0] === b[0] ? 0 : rang(a[0]) - rang(b[0]))).map(([n, fonds]) => ({ chapitre: n === null ? null : parNumero.get(n)!, fonds: trier(fonds) }));
 }
 export const nombreDeFonds = (fichiers: FichierSuivi[], id: IdMatiere): number => fichiers.filter((f) => f.matiere === id && estFond(f)).length;
-export const fondsDuChapitre = (fichiers: FichierSuivi[], c: Chapitre): number => fichiers.filter((f) => f.matiere === c.matiere && estFond(f) && numeroDuFond(f) === c.numero).length;
+export const fondsDuChapitre = (fichiers: FichierSuivi[], c: Chapitre): number => fichiers.filter((f) => f.matiere === c.matiere && estFond(f) && estSonFond(f, c)).length;
 // L'onglet « Fonds de schéma » n'existe que pour les 3 matières d'anatomie (section 7.4).
 export const aDesFonds = (id: IdMatiere): boolean => !!matiere(id)?.anatomie;
 

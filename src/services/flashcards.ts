@@ -1,13 +1,14 @@
 // Branchement des flashcards sur le site (étape 9) : cartes et générations relues depuis la base, réglages (niveau de détail,
 // profil, relecture automatique), modifier / supprimer, reprise d'une génération interrompue, écran gardé allumé.
-import type { FichierSuivi } from '../domain/chapitres';
+import type { Chapitre, FichierSuivi } from '../domain/chapitres';
 import { cleChapitre, detailAffiche, estPassagere, estVisible, lireReglagesFlashcards, paquetsDe, profilDe, reglagesFlashcardsParDefaut, sansAncienneAttente, sansFausseLongueur, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
 import { modelesPourCartes } from '../domain/modeles';
 import { matiere, type IdMatiere } from '../domain/matieres';
+import { cartesVues, generationsVues, pourLaBase, type Lien } from '../domain/memeCours';
 import type { PageElements } from '../domain/texteFiche';
 import { nomChapitre } from '../domain/versions';
 import type { Op } from './base';
-import { chapitres, dort, etatCours, gemini, noterOccupation, surChangementCours, versionAChoisir } from './cours';
+import { chapitreMontre, chapitres, dort, etatCours, gemini, noterOccupation, reunirCours, surChangementCours, versionAChoisir } from './cours';
 import { base, enregistrer, reglagesBase, sauvegarde, surRestauration } from './donnees';
 import { Generateur, type DocumentOuvert } from './generation';
 import { lireEtatGoogle, surChangementGoogle } from './google';
@@ -20,8 +21,16 @@ import { intervallesParDefaut, lireIntervalles, lireVacances, plages, VACANCES_P
 import { Revision } from './revision';
 
 // ---- état en mémoire ---------------------------------------------------------------------------------------------------
+// `cartes` et `generations` : exactement ce qui est dans la base. Tout le reste du site lit `vues()`, où deux fiches que j'ai réunies (« C'est le même
+// cours », domain/memeCours.ts) ne font qu'un chapitre ; sans rien de réuni, ce sont les mêmes objets.
 let cartes = new Map<string, Carte>();
 let generations = new Map<string, Generation>();
+let vue: { l: Lien[]; cartes: Map<string, Carte>; generations: Map<string, Generation> } | null = null; // null : à refaire
+function vues(): { cartes: Map<string, Carte>; generations: Map<string, Generation> } {
+  const { liens } = etatCours();
+  if (vue?.l !== liens) vue = { l: liens, cartes: cartesVues(liens, cartes), generations: generationsVues(liens, generations) };
+  return vue;
+}
 let reglages: ReglagesFlashcards = reglagesFlashcardsParDefaut();
 let relecture = true;
 let intervalles: Intervalles = intervallesParDefaut();
@@ -32,9 +41,9 @@ let charge = false;
 const ecouteurs = new Set<() => void>();
 const notifier = (): void => ecouteurs.forEach((f) => f());
 export const surChangementFlashcards = (f: () => void): (() => void) => { ecouteurs.add(f); return () => ecouteurs.delete(f); };
-export const etatFlashcards = () => ({ cartes: [...cartes.values()], generations, reglages, relecture, intervalles, vacances, jEclair, charge, enCours: generateur.enCours, detail: generateur.detail, relais: generateur.relais, surcharge: generateur.surcharge });
-export const cartesDe = (m: IdMatiere, n: number): Carte[] => [...cartes.values()].filter((c) => c.matiere === m && c.chapitre === n);
-export const generationDe = (m: IdMatiere, n: number): Generation | null => generations.get(cleChapitre(m, n)) ?? null;
+export const etatFlashcards = () => ({ cartes: [...vues().cartes.values()], generations: vues().generations, reglages, relecture, intervalles, vacances, jEclair, charge, enCours: generateur.enCours, detail: generateur.detail, relais: generateur.relais, surcharge: generateur.surcharge });
+export const cartesDe = (m: IdMatiere, n: number): Carte[] => [...vues().cartes.values()].filter((c) => c.matiere === m && c.chapitre === n);
+export const generationDe = (m: IdMatiere, n: number): Generation | null => vues().generations.get(cleChapitre(m, n)) ?? null;
 // Mes choix de version sont lus avec les cours : sans eux, une version en sommeil repartirait.
 export const pretAGenerer = (): boolean => charge && etatCours().charge && !base.lectureSeule && sauvegarde.phase === 'pret';
 
@@ -44,6 +53,7 @@ const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   const valeur = async (id: string): Promise<unknown> => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur;
   cartes = new Map((await base.lireTout('flashcards')).map((c) => [c.id as string, sansFausseLongueur(c as unknown as Carte)]));
   generations = new Map((await base.lireTout('generations')).map((g) => [g.id as string, sansAncienneAttente(g as unknown as Generation)]));
+  vue = null;
   reglages = lireReglagesFlashcards(await valeur('flashcards'));
   const fonctions = (await valeur('fonctions')) as Fonctions | undefined;
   relecture = fonctions?.relectureCartes !== false;
@@ -54,7 +64,8 @@ const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   charge = true;
   notifier();
 });
-async function ecrire(ops: Op[]): Promise<void> {
+async function ecrire(vuesOps: Op[]): Promise<void> {
+  const ops = pourLaBase(vuesOps, { liens: etatCours().liens, cartes, generations, fichiers: etatCours().fichiersSuivis });
   await enregistrer(ops);
   for (const o of ops) {
     if ('vers' in o) { if (o.magasin === 'flashcards') cartes.delete(o.id as string); } else if ('put' in o) {
@@ -66,6 +77,7 @@ async function ecrire(ops: Op[]): Promise<void> {
       if (o.store === 'niveaux-cartes') revision.recevoir(o.put as unknown as Suivi);
     } else if ('copier' in o) revision.copier(o.copier as string, o.sous as string);
   }
+  vue = null;
   notifier();
 }
 
@@ -73,7 +85,8 @@ async function ecrire(ops: Op[]): Promise<void> {
 export const revision = new Revision({
   lire: (x) => base.lireTout(x),
   ecrire: enregistrer,
-  cartes: () => cartes,
+  cartes: () => vues().cartes,
+  numero: chapitreMontre,
   visible: (c) => !dort(c.matiere, c.chapitre) && estVisible(c, detailAffiche(reglages, c.matiere, c.chapitre)),
   dort,
   paquets: (m, n) => paquetsDe(profilDe(reglages, m, n)),
@@ -110,6 +123,7 @@ export async function restaurerCarte(cle: string): Promise<void> {
   if (!c || !(await base.restaurerDeCorbeille(cle))) return;
   sauvegarde.apresModification();
   cartes.set(c.idOrigine as string, sansFausseLongueur(c.enregistrement as unknown as Carte));
+  vue = null;
   notifier();
 }
 
@@ -146,8 +160,8 @@ export const generateur = new Generateur({
   dort: enPause,
   ouvrir,
   generer: (d) => gemini.generer(d),
-  cartes: () => [...cartes.values()],
-  generations: () => [...generations.values()],
+  cartes: () => [...vues().cartes.values()],
+  generations: () => [...vues().generations.values()],
   ecrire,
   profil: (m, n) => profilDe(reglages, m, n),
   relecture: () => relecture,
@@ -162,6 +176,13 @@ export const generateur = new Generateur({
   journal: consigner,
   notifier: () => { suivreTravail(); notifier(); },
 });
+
+// « C'est le même cours » (toutes les matières sauf la biostatistique) et son annulation. Pendant une génération, le site attend : ses pages en route
+// appartiennent encore à l'une des deux fiches.
+export const GENERATION_EN_COURS = 'des flashcards sont en cours de génération pour l\'une de ces deux fiches. Attends la fin, puis recommence.';
+const numerosDe = (c: Chapitre): number[] => [c.numero, ...(c.jumeau ? [c.jumeau.numero] : []), ...(c.memeCours?.numeros ?? [])];
+export const enGeneration = (c: Chapitre): boolean => numerosDe(c).some((n) => !!generations.get(cleChapitre(c.matiere, n))?.travail);
+export const direMemeCours = (c: Chapitre, oui: boolean): Promise<boolean> => reunirCours(c, oui, () => (!charge ? 'tes flashcards ne sont pas encore lues, réessaie dans un instant.' : enGeneration(c) ? GENERATION_EN_COURS : null));
 
 // Écran gardé allumé pendant la génération (Screen Wake Lock) ; iPadOS le relâche en arrière-plan : redemandé au retour.
 let veille: { release: () => Promise<void>; released: boolean } | null = null;
@@ -184,7 +205,7 @@ function suivreTravail(): void {
   else void relacher();
   // Quota du jour atteint : alerte dans le nuage, et reprise toute seule à la remise à zéro. Autre arrêt passager : reprise à l'heure notée.
   let prochaine = Infinity;
-  for (const g of generations.values()) {
+  for (const g of vues().generations.values()) {
     const e = enPause(g.matiere, g.chapitre) ? null : g.travail?.erreur; // version en sommeil ou à choisir : ni alerte, ni reprise à prévoir
     const id = `flashcards-${g.id}`;
     if (e?.code === 'attente' && e.reprise && !sansModele(e)) {
@@ -218,7 +239,7 @@ export async function demarrerFlashcards(): Promise<void> {
     notifier(); // le bouton « Générer » dépend de cet état
     if (p) reprendre();
   });
-  const gemini = (): string => `${JSON.stringify(etatCours().choixVersions)} ${etatCours().charge} ${etatCours().aCle} ${modelesPourCartes(etatCours().reglagesGemini).length > 0} ${modelesPourCartes(etatCours().reglagesGemini, true).length > 0}`;
+  const gemini = (): string => `${JSON.stringify([etatCours().choixVersions, etatCours().liens])} ${etatCours().charge} ${etatCours().aCle} ${modelesPourCartes(etatCours().reglagesGemini).length > 0} ${modelesPourCartes(etatCours().reglagesGemini, true).length > 0}`;
   let avant = gemini();
   surChangementCours(() => {
     const g = gemini();

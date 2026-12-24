@@ -3,7 +3,7 @@
 // et sa génération ne peuvent donc jamais se mélanger à celles de 2025-2026, qui gardent le numéro simple (3). Calculs purs.
 import type { Chapitre } from './chapitres';
 import type { Generation } from './flashcards';
-import { sansBruit } from './fiches';
+import { sansBruit, titresEquivalents } from './fiches';
 import { ANNEE_COURANTE, estMatiere, type IdMatiere } from './matieres';
 import { sansAccents } from './reglages';
 
@@ -40,6 +40,21 @@ export function memeTitre(a: string, b: string): boolean {
   const [x, y] = [motsDuTitre(a), motsDuTitre(b)];
   if (!x.size || !y.size || !(inclus(x, y) || inclus(y, x))) return false;
   return [...x, ...y].every((m) => !DECISIFS.test(m) || (x.has(m) && y.has(m)));
+}
+// Autres matières : le titre d'un même cours varie parfois d'une partie à l'autre ; une seule paire de titres qui correspond suffit donc.
+export const memesTitres = (a: string[], b: string[]): boolean => a.some((x) => b.some((y) => memeTitre(x, y)));
+// Titres différents, mais assez proches pour douter (un mot important en commun, une faute de frappe, le même début, un sigle, un titre illisible) :
+// les deux cours restent séparés, et le site pose la question plus clairement.
+const uneLettrePres = (a: string, b: string): boolean => {
+  const [x, y] = a.length <= b.length ? [a, b] : [b, a];
+  if (x.length < 6 || y.length - x.length > 1) return false;
+  let i = 0;
+  while (i < x.length && x[i] === y[i]) i++;
+  return x.slice(x.length === y.length ? i + 1 : i) === y.slice(i + 1);
+};
+export function titresProches(a: string, b: string): boolean {
+  const [x, y] = [[...motsDuTitre(a)], [...motsDuTitre(b)]];
+  return !x.length || !y.length || titresEquivalents(a, b) || x.some((m) => m.length > 3 && y.some((n) => m === n || uneLettrePres(m, n)));
 }
 
 // ---- qui occupe un numéro ------------------------------------------------------------------------------------------------------------

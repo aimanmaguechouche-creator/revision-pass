@@ -1,11 +1,12 @@
 // Séance de flashcards (étape 10) : la carte qui se retourne, les 4 niveaux avec le prochain retour, annuler, modifier, supprimer, le bilan.
 // Aucune donnée ici : tout passe par `revision` (services/revision.ts), qui a déjà écrit la réponse quand l'écran avance.
 import { pageDeLaSource, NOMS_PAQUETS, type Carte } from '../domain/flashcards';
+import { nomDuChapitre } from '../domain/chapitres';
 import { lireNumero } from '../domain/versions';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { COURTS_MAITRISE, joursAvantRetour, MAITRISES, NOMS_MAITRISE, texteRetour, type Maitrise } from '../domain/revision';
 import { ancreCours, ancreSeance, type RouteSeance } from '../domain/routes';
-import { ECLAIR_MS, memeCible, nbTours, type Cible, type Place, type Seance } from '../domain/seance';
+import { ECLAIR_MS, nbTours, type Cible, type Place, type Seance } from '../domain/seance';
 import { ErreurBase } from '../services/base';
 import { brouillons } from '../services/brouillons';
 import { dort, etatCours, lesDeuxVersions, surChangementCours } from '../services/cours';
@@ -95,7 +96,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     if (x) return x.seance;
     // Réouverture de l'app sur une séance finie : son bilan, avec l'annulation de la dernière réponse.
     const d = revision.derniere && revision.seance(revision.derniere.seance);
-    return d && d.fin !== null && (route.g === 'eclair' ? d.g === 'eclair' && d.jour >= revision.aujourdhui() : !!c && memeCible(d, c)) ? d : null;
+    return d && d.fin !== null && (route.g === 'eclair' ? d.g === 'eclair' && d.jour >= revision.aujourdhui() : !!c && revision.memeSeance(d, c)) ? d : null;
   };
   const trop = (): boolean => performance.now() - changeeA < DOUBLE_APPUI_MS;
   // Une action écrit d'abord, puis l'écran change. En cas d'échec, rien n'avance et l'écran dit pourquoi.
@@ -122,8 +123,8 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
 
   // ---- la carte ------------------------------------------------------------------------------------------------------------------
   const titreChapitre = (m: IdMatiere, n: number): string => {
-    const { fiche, annee } = lireNumero(n);
-    return `${lesDeuxVersions().find((x) => x.matiere === m && x.numero === n)?.titre ?? `Chapitre ${fiche}`}${annee ? ` (${annee})` : ''}`;
+    const nom = nomDuChapitre(lesDeuxVersions(), m, n);
+    return nom.startsWith('Chapitre ') ? nom : nom.replace(/^\d+\. /, '');
   };
   // La version de ce cours que je n'ai pas choisie : ni carte ni bilan ici, et sa séance reste ouverte pour plus tard.
   const dormante = (): boolean => route.g === 'chapitre' && dort(route.m, route.c);

@@ -1,6 +1,6 @@
 // Flashcards : bloc de la page chapitre (génération, avancement, curseur), onglet Flashcards (lancer ou reprendre une séance), « Gérer les
 // cartes » (liste d'un chapitre, « Modifier / Supprimer »), réglages et corbeille. Tout texte venu de Gemini s'affiche avec textContent (section 2.4).
-import type { Chapitre } from '../domain/chapitres';
+import { nomDuChapitre, type Chapitre } from '../domain/chapitres';
 import {
   cleChapitre, detailAffiche, estPassagere, estVisible, etatParties, modelesIndisponibles, nbEtoilees, NOMS_DETAILS, NOMS_PAQUETS, pageDeLaSource, paquetsDe, profilDe, reglagesFlashcardsParDefaut, texteAppelsBilan, texteReprise, trierCartes, totalAppels,
   type Carte, type Detail, type Generation, type Paquet,
@@ -13,7 +13,7 @@ import { nomChapitre, rangNumero } from '../domain/versions';
 import { ANCRE_GERER, ancreCours, ancreFiltre, ancreSeance, type FiltreChapitre, type RouteSeance } from '../domain/routes';
 import { COURTS_MAITRISE, dateLisible, retour } from '../domain/revision';
 import type { PaquetMatiere } from '../domain/seance';
-import { choisirVersion, dort, etatCours, lesDeuxVersions, remettreGeminiParDefaut, remettreMatieresParDefaut, surChangementCours } from '../services/cours';
+import { chapitreMontre, choisirVersion, dort, etatCours, lesDeuxVersions, remettreGeminiParDefaut, remettreMatieresParDefaut, surChangementCours } from '../services/cours';
 import {
   cartesDe, cartesSupprimees, etatFlashcards, generateur, generationDe, modifierReglagesFlashcards, pretAGenerer, reglerEclair, reglerRelecture, restaurerCarte, revision, supprimerCarte, surChangementFlashcards,
 } from '../services/flashcards';
@@ -161,6 +161,7 @@ export function blocFlashcards(c: Chapitre): Bloc {
       h('p', {}, h('strong', {}, c.choix ? `Refaire toutes les flashcards de ce chapitre, version ${c.version} ?` : 'Refaire toutes les flashcards de ce chapitre ?')),
       h('p', { class: 'detail' }, `Gemini réécrit les cartes à partir de la fiche (environ ${pluriel(generateur.appelsPrevus(c), 'appel')}, 1 ou 2 de plus si une notion à étoiles est oubliée). Tes cartes actuelles restent en place jusqu'à ce que les nouvelles soient prêtes, puis vont dans la corbeille pendant 30 jours. Les cartes que tu as créées ou modifiées sont gardées.`),
       h('p', { class: 'detail', 'data-avis-progression': '' }, 'Ta progression : une carte dont la question et la réponse restent presque les mêmes garde son niveau. Les autres repartent de zéro, et une séance en cours sur ce chapitre s\'arrête.'),
+      c.memeCours ? h('p', { class: 'detail', 'data-avis-reunis-refaire': '' }, 'Tu as réuni deux fiches (« C\'est le même cours ») : les cartes des deux sont remplacées. Si tu annules la réunion plus tard, les anciennes ne reviennent pas toutes seules : il faudra les restaurer depuis la corbeille, ou générer à nouveau.') : null,
       h('div', { class: 'actions' }, bouton('Confirmer', async () => { confirmer = false; await avecVersion(() => generateur.refaire(c.matiere, c.numero), true)(); }, 'accent', { 'data-refaire-oui': '', disabled: !possible }), bouton('Annuler', fin, '', { 'data-refaire-non': '' })))];
   }
   // Deux versions du cours et aucune choisie : la question d'abord. `memeParties` : la demande ne vaut que pour la fiche montrée (une partie, une
@@ -292,7 +293,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
     const jour = retour(histoire, revision.regles().vacances)!;
     return h('span', { class: `mention maitrise-${der[1]}`, 'data-maitrise': String(der[1]) }, `${COURTS_MAITRISE[der[1]]} · ${jour <= revision.aujourdhui() ? 'à revoir' : `revient le ${dateLisible(jour, { day: 'numeric', month: 'long' })}`}`);
   };
-  const titreDe = (chapitres: Chapitre[], m: IdMatiere, n: number): string => nomChapitre(n, chapitres.find((x) => x.matiere === m && x.numero === n)?.titre);
+  const titreDe = (chapitres: Chapitre[], m: IdMatiere, n: number): string => nomDuChapitre(chapitres, m, n);
   // Les cartes d'une version du cours que je n'ai pas choisie n'apparaissent nulle part ici.
   const eveillees = (cartes: Carte[]): Carte[] => cartes.filter((c) => c.etat === 'active' && !dort(c.matiere, c.chapitre));
 
@@ -454,12 +455,13 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
   function maj(): void {
     const e = etatFlashcards();
     const fichiers = etatCours().fichiersSuivis;
-    const k = JSON.stringify([e.charge, e.reglages, filtre ? cartesDe(filtre.matiere, filtre.chapitre) : e.cartes.map((c) => [c.id, c.etat, c.signe]), revision.version, revision.aujourdhui(), e.vacances, e.intervalles, e.jEclair, base.lectureSeule, message, etatCours().modelesDispo.length, etatCours().choixVersions, fichiers.map((f) => [f.id, f.md5, f.identification?.titre]), filtre ? !!generationDe(filtre.matiere, filtre.chapitre)?.travail : 0]);
+    const ou = filtre && { ...filtre, chapitre: chapitreMontre(filtre.matiere, filtre.chapitre) }; // réuni à un autre depuis (« C'est le même cours »)
+    const k = JSON.stringify([e.charge, e.reglages, ou ? cartesDe(ou.matiere, ou.chapitre) : e.cartes.map((c) => [c.id, c.etat, c.signe]), revision.version, revision.aujourdhui(), e.vacances, e.intervalles, e.jEclair, base.lectureSeule, message, etatCours().modelesDispo.length, etatCours().choixVersions, etatCours().liens, fichiers.map((f) => [f.id, f.md5, f.identification?.titre]), ou ? !!generationDe(ou.matiere, ou.chapitre)?.travail : 0]);
     if (k === avant) return;
     avant = k;
     vider(ecran);
     const chapitres = lesDeuxVersions(); // chaque version sous son propre numéro : jamais le titre de l'autre
-    if (filtre) vueChapitre(chapitres, filtre.matiere, filtre.chapitre);
+    if (ou) vueChapitre(chapitres, ou.matiere, ou.chapitre);
     else if (gerer) vueGerer(chapitres);
     else vueOnglet(chapitres);
   }

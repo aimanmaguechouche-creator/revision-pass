@@ -4,7 +4,8 @@ import type { Couverture, Genre, Identification } from './fiches';
 import type { Annee, IdMatiere } from './matieres';
 import { ANNEE_ANCIENNE, ANNEE_COURANTE, ANNEE_PRECEDENTE } from './matieres';
 import { partRetrouvee, type InfoPage } from './pages';
-import { aDesVersions, enSommeil, lireNumero, memeTitre, numeroVersion, rangNumero, titreIdentique, type ChoixVersion, type Occupation } from './versions';
+import { lienDe, numeroReuni, type Lien } from './memeCours';
+import { aDesVersions, enSommeil, lireNumero, memesTitres, memeTitre, nomChapitre, numeroVersion, rangNumero, titreIdentique, titresProches, type ChoixVersion, type Occupation } from './versions';
 
 export type Statut = 'range' | 'a-confirmer' | 'attente-gemini' | 'signale' | 'a-lire' | 'autre';
 export interface VersionAncienne { md5: string | null; modifie: string; pages: InfoPage[] | null; archive: string | null; remplaceeLe: number }
@@ -65,6 +66,9 @@ export interface Chapitre {
   version?: string; // année du cours montré : la donnée à garder dans chaque ligne du tableau de suivi (étape 12)
   commun?: number; // numéro commun à toutes les versions du cours, pour ce qui ne dépend pas de la version (QCM, annales, carnet, vidéos)
   choix?: ChoixDuCours; // absent : une seule version, rien à choisir
+  // Les autres matières (domain/memeCours.ts) :
+  jumeau?: { numero: number; titre: string; edition: string; doute: boolean }; // l'autre année a une fiche du même numéro, d'un autre cours
+  memeCours?: { numeros: number[]; neufs: string | null; avant: string | null }; // réunis par moi : titres de 2026-2027 et de 2025-2026
 }
 export interface ChoixDuCours {
   versions: { version: string; numero: number }[]; // la plus récente d'abord ; `numero` : le chapitre de ses cartes
@@ -284,35 +288,43 @@ const parNumero = (l: FichierSuivi[]): Map<number, FichierSuivi[]> => {
 // L'année d'une fiche est celle de son dossier ; sans dossier d'année dans le chemin, celle de sa première page.
 const estAncienne = (f: FichierSuivi): boolean => f.annee === 'ancienne' || (f.annee === null && f.identification!.edition === ANNEE_ANCIENNE);
 const estActuelle = (f: FichierSuivi): boolean => f.identification!.edition === ANNEE_COURANTE;
+const anneeDe = (l: FichierSuivi[]): string => (estActuelle(l[0]!) ? ANNEE_COURANTE : ANNEE_PRECEDENTE);
+// Quel numéro de chapitre pour la fiche n° `n` de 2026-2027 (`neufs`) et pour celle de 2025-2026 (`avant`) ? Le même : un seul chapitre, que 2026-2027
+// actualise partie par partie (section 6.5 bis). 2025-2026 garde le numéro simple ; 2026-2027 en a un à part si son titre est celui d'un autre
+// cours. Un numéro qui a déjà des cartes (`occupes`) ou mon choix (`aMoi`) reste au même cours.
+function numerotation(m: IdMatiere, tous: FichierSuivi[], occupes: Occupation[], aMoi: (l: FichierSuivi[], numero: number) => boolean, meme: (a: FichierSuivi[], b: FichierSuivi[], n: number) => boolean) {
+  const occupants = (numero: number): string[] | undefined => occupes.find((x) => x.m === m && x.numero === numero)?.fichiers;
+  // Numéro déjà pris par les fiches d'une année : à part si elle y a des cartes ou mon choix, simple si ses cartes ou mon choix y sont. null : libre.
+  const attache = (l: FichierSuivi[], n: number): number | null => {
+    if (!l.length) return null;
+    const aPart = numeroVersion(anneeDe(l), n);
+    if (occupants(aPart) || aMoi(l, aPart)) return aPart;
+    return l.some((f) => occupants(n)?.includes(f.id)) || aMoi(l, n) ? n : null;
+  };
+  // Fiche seule, numéro libre : ses cartes y sont peut-être celles d'une fiche de l'autre année, retirée depuis, avec un autre titre.
+  const prisParUnAutre = (l: FichierSuivi[], n: number): boolean => {
+    const autres = tous.filter((f) => occupants(n)?.includes(f.id) && f.identification && estActuelle(f) !== estActuelle(l[0]!));
+    return autres.length > 0 && !autres.some((f) => meme([f], l, n));
+  };
+  return (n: number, neufs: FichierSuivi[], avant: FichierSuivi[]): { neufs: number | null; avant: number | null } => {
+    const [a, b] = [attache(neufs, n), attache(avant, n)];
+    const seul = (l: FichierSuivi[], x: number | null): number | null => (l.length ? x ?? (prisParUnAutre(l, n) ? numeroVersion(anneeDe(l), n) : n) : null);
+    if (!neufs.length || !avant.length) return { neufs: seul(neufs, a), avant: seul(avant, b) };
+    const pareils = meme(neufs, avant, n);
+    const numeroAvant = b ?? (a === n && !pareils ? numeroVersion(ANNEE_PRECEDENTE, n) : n);
+    return { avant: numeroAvant, neufs: a ?? (numeroAvant === n && !pareils ? numeroVersion(ANNEE_COURANTE, n) : n) };
+  };
+}
 interface Cours { numero: number; fiche: number; fichiers: FichierSuivi[]; titre: string }
 function coursAVersions(m: IdMatiere, fichiers: FichierSuivi[], choix: ChoixVersion[], tous: FichierSuivi[], occupes: Occupation[]): { actif: Chapitre; autre: Chapitre | null }[] {
   const cours = (numero: number, l: FichierSuivi[]): Cours => ({ numero, fiche: lireNumero(numero).fiche, fichiers: l, titre: unChapitre(m, numero, l).titre });
   const miens = choix.filter((x) => x.m === m);
   const mien = (...numeros: number[]): ChoixVersion | undefined => miens.find((x) => numeros.some((n) => x.membres.includes(n)));
-  const occupants = (numero: number): string[] | undefined => occupes.find((x) => x.m === m && x.numero === numero)?.fichiers;
-  // Numéro déjà pris par les fiches d'une année : à part si elle y a des cartes ou mon choix, simple si ses cartes ou mon choix y sont. null : libre.
-  const attache = (annee: string, l: FichierSuivi[], n: number): number | null => {
-    const aPart = numeroVersion(annee, n);
-    if (occupants(aPart) || mien(aPart)) return aPart;
-    return l.some((f) => occupants(n)?.includes(f.id)) || miens.some((x) => x.numero === n && x.version === annee) ? n : null;
-  };
-  // Fiche seule, numéro libre : ses cartes y sont peut-être celles d'une fiche de l'autre année, retirée depuis, avec un autre titre.
-  const prisParUnAutre = (l: FichierSuivi[], n: number): boolean => {
-    const autres = tous.filter((f) => occupants(n)?.includes(f.id) && f.identification && estActuelle(f) !== estActuelle(l[0]!));
-    return autres.length > 0 && !autres.some((f) => memeTitre(f.identification!.titre, cours(n, l).titre));
-  };
-  // 2025-2026 garde le numéro simple. 2026-2027 l'actualise (section 6.5 bis), sauf si son titre est celui d'un autre cours.
+  const n0 = numerotation(m, tous, occupes, (l, k) => miens.some((x) => (k === lireNumero(k).fiche ? x.numero === k && x.version === anneeDe(l) : x.membres.includes(k))), (x, y, n) => memeTitre(cours(n, x).titre, cours(n, y).titre));
   const actuels = [...parNumero(fichiers.filter((f) => !estAncienne(f)))].flatMap(([n, l]) => {
     const [neufs, avant] = [l.filter(estActuelle), l.filter((f) => !estActuelle(f))];
-    const [a, b] = [neufs.length ? attache(ANNEE_COURANTE, neufs, n) : null, avant.length ? attache(ANNEE_PRECEDENTE, avant, n) : null];
-    if (!neufs.length || !avant.length) {
-      const annee = neufs.length ? ANNEE_COURANTE : ANNEE_PRECEDENTE;
-      return [cours(a ?? b ?? (prisParUnAutre(l, n) ? numeroVersion(annee, n) : n), l)];
-    }
-    const meme = memeTitre(cours(n, neufs).titre, cours(n, avant).titre);
-    const numeroAvant = b ?? (a === n && !meme ? numeroVersion(ANNEE_PRECEDENTE, n) : n);
-    const numeroNeufs = a ?? (numeroAvant === n && !meme ? numeroVersion(ANNEE_COURANTE, n) : n);
-    return numeroAvant === numeroNeufs ? [cours(n, l)] : [cours(numeroAvant, avant), cours(numeroNeufs, neufs)];
+    const x = n0(n, neufs, avant);
+    return !neufs.length || !avant.length || x.neufs === x.avant ? [cours((neufs.length ? x.neufs : x.avant)!, l)] : [cours(x.avant!, avant), cours(x.neufs!, neufs)];
   });
   const anciens = [...parNumero(fichiers.filter(estAncienne))].map(([n, l]) => cours(numeroVersion(ANNEE_ANCIENNE, n), l.map((f) => ({ ...f, identification: { ...f.identification!, edition: ANNEE_ANCIENNE } }))));
   // Quelle fiche de 2024-2025 est le même cours ? Celle que j'ai déjà choisie, sinon le même numéro avec un titre qui correspond, sinon un titre
@@ -350,29 +362,65 @@ function coursAVersions(m: IdMatiere, fichiers: FichierSuivi[], choix: ChoixVers
   });
 }
 
-function construire(fichiers: FichierSuivi[], choix: ChoixVersion[], occupes: Occupation[], toutes: boolean): Chapitre[] {
+// ---- les autres matières : jamais de choix de version, mais jamais deux cours mélangés (24/12/2026) ---------------------------------------
+const titresDe = (l: FichierSuivi[]): string[] => l.map((f) => f.identification!.titre);
+function coursSepares(m: IdMatiere, fichiers: FichierSuivi[], tous: FichierSuivi[], occupes: Occupation[], liens: readonly Lien[]): Chapitre[] {
+  const numeros = numerotation(m, tous, occupes, () => false, (a, b) => memesTitres(titresDe(a), titresDe(b)));
+  return [...parNumero(fichiers)].flatMap(([n, l]) => {
+    const [neufs, avant] = [l.filter(estActuelle), l.filter((f) => !estActuelle(f))];
+    const lien = lienDe(liens, m, n);
+    // Le cas courant, sans rien comparer ; au-delà de 99, pas de numéro à part possible.
+    if (n > 99 || ((!neufs.length || !avant.length) && !lien && !occupes.length)) return [unChapitre(m, n, l)];
+    const x = numeros(n, neufs, avant);
+    const reunis = !neufs.length || !avant.length || x.neufs === x.avant;
+    if (lien) {
+      const c = unChapitre(m, numeroReuni(lien), l);
+      const titre = (y: FichierSuivi[]): string | null => (y.length ? unChapitre(m, n, y).titre : null);
+      return [{ ...c, memeCours: { numeros: [lien.neufs, lien.avant], neufs: titre(neufs), avant: titre(avant) } }]; // toujours marqué, même quand une génération en cours occupe les deux fichiers
+    }
+    if (reunis) {
+      const c = unChapitre(m, (x.neufs ?? x.avant)!, l);
+      // Cartes faites sur les deux fiches quand elles étaient encore mélangées : les séparer déplacerait des cartes. Le site le dit, sans rien toucher.
+      return [neufs.length && avant.length && !memesTitres(titresDe(neufs), titresDe(avant)) ? { ...c, aVerifier: [...c.aVerifier, `les fiches ${ANNEE_PRECEDENTE} et ${ANNEE_COURANTE} de ce numéro ont des titres différents, et des cartes viennent des deux : elles restent ensemble`] } : c];
+    }
+    const [a, b] = [unChapitre(m, x.avant!, avant), unChapitre(m, x.neufs!, neufs)];
+    const doute = titresDe(neufs).some((t) => titresDe(avant).some((u) => titresProches(t, u)));
+    const jumeau = (c: Chapitre): Chapitre['jumeau'] => ({ numero: c.numero, titre: c.titre, edition: c.document.edition, doute });
+    return [{ ...a, jumeau: jumeau(b) }, { ...b, jumeau: jumeau(a) }];
+  });
+}
+
+function construire(fichiers: FichierSuivi[], choix: ChoixVersion[], occupes: Occupation[], liens: readonly Lien[], toutes: boolean): Chapitre[] {
   const rangees = fichiers.filter(estRangee);
   const chapitres = [...new Set(rangees.map((f) => f.matiere!))].flatMap((m) => {
     const l = rangees.filter((f) => f.matiere === m);
-    if (!aDesVersions(m)) return [...parNumero(l)].map(([n, x]) => unChapitre(m, n, x));
+    if (!aDesVersions(m)) return coursSepares(m, l, fichiers, occupes, liens);
     return coursAVersions(m, l, choix, fichiers, occupes).flatMap(({ actif, autre }) => (toutes && autre ? [actif, autre] : [actif]));
   });
   return chapitres.sort((a, b) => a.matiere.localeCompare(b.matiere) || rangNumero(a.numero) - rangNumero(b.numero));
 }
 // Les chapitres tels que je les vois : pour un cours qui a plusieurs versions, celle que j'ai choisie (2025-2026 par défaut).
-// `occupes` : les numéros qui ont déjà des cartes (domain/versions.ts).
-export const construireChapitres = (fichiers: FichierSuivi[], choix: ChoixVersion[] = [], occupes: Occupation[] = []): Chapitre[] => construire(fichiers, choix, occupes, false);
+// `occupes` : les numéros qui ont déjà des cartes (domain/versions.ts) ; `liens` : « C'est le même cours » (domain/memeCours.ts).
+export const construireChapitres = (fichiers: FichierSuivi[], choix: ChoixVersion[] = [], occupes: Occupation[] = [], liens: readonly Lien[] = []): Chapitre[] => construire(fichiers, choix, occupes, liens, false);
 // Les deux versions de chaque cours, pour « Fiches rangées ».
-export const toutesLesFiches = (fichiers: FichierSuivi[], choix: ChoixVersion[] = [], occupes: Occupation[] = []): Chapitre[] => construire(fichiers, choix, occupes, true);
+export const toutesLesFiches = (fichiers: FichierSuivi[], choix: ChoixVersion[] = [], occupes: Occupation[] = [], liens: readonly Lien[] = []): Chapitre[] => construire(fichiers, choix, occupes, liens, true);
 const aPourVersion = (c: Chapitre, m: IdMatiere, n: number): boolean => c.matiere === m && !!c.choix?.versions.some((v) => v.numero === n);
 // En sommeil : par mon choix, ou parce que mon choix vaut maintenant aussi pour ce numéro (deux chapitres réunis par un titre corrigé).
 export const endormi = (chapitres: Chapitre[], choix: readonly ChoixVersion[], m: IdMatiere, n: number): boolean =>
   enSommeil(choix, m, n) || (aDesVersions(m) && chapitres.some((c) => !!c.choix?.choisie && c.numero !== n && aPourVersion(c, m, n)));
 // Plusieurs versions et aucune choisie : aucun appel à Gemini avant ma réponse, même pour une génération commencée quand il n'y en avait qu'une.
 export const aChoisir = (chapitres: Chapitre[], m: IdMatiere, n: number): boolean => aDesVersions(m) && chapitres.some((c) => !!c.choix && !c.choix.choisie && aPourVersion(c, m, n));
+// Le chapitre qui porte ce numéro, ou celui où il a été réuni par « C'est le même cours ».
+export const chapitreNumero = (chapitres: Chapitre[], m: IdMatiere, n: number): Chapitre | undefined =>
+  chapitres.find((c) => c.matiere === m && c.numero === n) ?? chapitres.find((c) => c.matiere === m && c.memeCours?.numeros.includes(n));
 // Le chapitre d'une adresse, d'une vidéo ou d'une carte : le numéro d'une version en sommeil mène à celle qui est montrée.
-export const trouverChapitre = (chapitres: Chapitre[], m: IdMatiere, n: number): Chapitre | undefined =>
-  chapitres.find((c) => c.matiere === m && c.numero === n) ?? chapitres.find((c) => aPourVersion(c, m, n));
+export const trouverChapitre = (chapitres: Chapitre[], m: IdMatiere, n: number): Chapitre | undefined => chapitreNumero(chapitres, m, n) ?? chapitres.find((c) => aPourVersion(c, m, n));
+// « 3. Titre », avec l'année quand deux chapitres ont le même numéro de fiche.
+export function nomDuChapitre(chapitres: Chapitre[], m: IdMatiere, n: number): string {
+  const c = chapitreNumero(chapitres, m, n);
+  const numero = c?.numero ?? n;
+  return `${nomChapitre(numero, c?.titre)}${c?.jumeau && !lireNumero(numero).annee ? ` (${c.document.edition})` : ''}`;
+}
 export const estEditionCourante = (e: string): boolean => e === ANNEE_COURANTE;
 const plage = (d: number, f: number): string => (d === f ? `${d}` : `${d}-${f}`);
 export const sommaire = (c: Chapitre): string => c.parties.map((p) => `Partie ${p.n}${p.etape ? 'abcdefghijklmnopqrstuvwxyz'[p.etape - 1] ?? `.${p.etape}` : ''} : p. ${[{ debut: p.debut, fin: p.fin }, ...(p.suite ?? [])].map((x) => plage(x.debut, x.fin)).join(' + ')}${p.edition !== c.document.edition ? ` (${p.edition})` : ''}`).join(' · ');

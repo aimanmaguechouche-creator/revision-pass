@@ -259,10 +259,10 @@ describe('dossier 2024-2025 : une seule exception', () => {
 
 describe('les autres matières : rien ne change', () => {
   const autres = MATIERES.map((m) => m.id).filter((m) => m !== 'biostat');
-  it.each(autres)('%s : regroupées par numéro comme avant, sans version ni choix, même avec un choix enregistré', (matiere) => {
-    const f = [suivi('p3', 'precedente', 3, 'Lois fictives', { matiere }), suivi('c3', 'courante', 3, 'Tableaux fictifs', { matiere }), suivi('c4', 'courante', 4, 'Notions', { matiere })];
+  it.each(autres)('%s : titres qui se correspondent, regroupées par numéro comme avant, sans version ni choix, même avec un choix enregistré', (matiere) => {
+    const f = [suivi('p3', 'precedente', 3, 'Lois fictives', { matiere }), suivi('c3', 'courante', 3, 'Les lois fictives', { matiere }), suivi('c4', 'courante', 4, 'Notions', { matiere })];
     const l = construireChapitres(f);
-    expect(l.map((c) => [c.cle, c.titre, c.document.fichier, c.editions])).toEqual([[`${matiere}:3`, 'Tableaux fictifs', 'c3', ['2026-2027', '2025-2026']], [`${matiere}:4`, 'Notions', 'c4', ['2026-2027']]]);
+    expect(l.map((c) => [c.cle, c.titre, c.document.fichier, c.editions])).toEqual([[`${matiere}:3`, 'Les lois fictives', 'c3', ['2026-2027', '2025-2026']], [`${matiere}:4`, 'Notions', 'c4', ['2026-2027']]]);
     expect(l.map((c) => Object.keys(c).sort())).toEqual(l.map(() => ['aVerifier', 'cle', 'document', 'editions', 'incomplete', 'matiere', 'numero', 'parties', 'remplaces', 'titre']));
     const mien = [choix('2024-2025', 202403, [3, 202403])];
     expect(construireChapitres(f, mien)).toEqual(l);

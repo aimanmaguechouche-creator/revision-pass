@@ -250,6 +250,7 @@ button.ligne-chapitre:disabled { cursor: default; opacity: .6; }
 a.lecteur-chapitre { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .bloc-version { margin: 14px 0 6px; padding: 12px 16px; background: var(--bloc); border: 1px solid var(--bordure); border-radius: 12px; }
 .bloc-version .actions { margin: 0 0 6px; align-items: center; }
+.bloc-version > p:first-child { margin-top: 0; }
 .version-titre { font-weight: 500; }
 .bouton.version[aria-pressed='true'] { color: var(--accent); background: var(--accent-discret); border-color: var(--accent); font-weight: 500; }
 .encadre { background: var(--bloc); border: 1px solid var(--bordure); border-radius: 12px; padding: 12px 16px; margin: 10px 0; }

@@ -244,3 +244,102 @@ test('de bout en bout : dossier 2024-2025 ajouté par son lien, « Générer » 
   await expect(page.locator('.lecteur-titre')).toHaveText('3. Lois fictives (2024-2025)');
   await expect(page.locator('.lecteur-page canvas').first()).toBeVisible({ timeout: 20_000 });
 });
+
+// ---- les autres matières (24/12/2026) : deux cours du même numéro ne sont plus mélangés, « C'est le même cours » les réunit --------------------
+const bca = <T extends object>(l: T[]): T[] => l.map((x) => ({ ...x, matiere: 'bca' }));
+const BCA = bca([fiche('p3', 'precedente', '2025-2026', 'Membranes fictives'), fiche('c3', 'courante', '2026-2027', 'Les membranes inventées', 7)]);
+const generation = (chapitre: number, fichier: string, travail: unknown = null) => ({ id: `bca:${chapitre}`, matiere: 'bca', chapitre, faites: [2, 3, 4, 5, 6].map((page) => ({ partie: 1, fichier, md5: `m${fichier}`, page, sig: null })), lectures: {}, bilans: [], manquantes: [], travail });
+const etatBase = async (page: Page) => ({ niveaux: await lireBase(page, 'niveaux-cartes'), seances: await lireBase(page, 'seances'), cartes: await lireBase(page, 'flashcards'), generations: await lireBase(page, 'generations') });
+
+test('autre matière, titres proches : deux chapitres avec leur année ; « C\'est le même cours » les réunit, tient après fermeture, et s\'annule sans rien déplacer', async ({ page }, info) => {
+  const jour = Math.floor(Date.parse(MARDI) / 86_400_000) - 14;
+  const avant = bca(cartes(3, 'p3', '2025-2026', 4)), neuves = bca(cartes(202603, 'c3', '2026-2027', 2));
+  await preparer(page, { 'fichiers-drive': BCA, flashcards: [...avant, ...neuves] as never, generations: [generation(3, 'p3'), generation(202603, 'c3')], 'niveaux-cartes': [...avant, ...neuves].map((c, i) => ({ id: c.id, h: [[jour, i % 2 ? 1 : 3, 1]] })) });
+  await aller(page, '#/cours/bca');
+  await expect(page.locator('[data-chapitres] li .chapitre-titre')).toHaveText(['3. Membranes fictives', '3. Les membranes inventées']);
+  await expect(page.locator('[data-chapitre-cours="3"]')).toContainText('édition 2025-2026');
+  await expect(page.locator('[data-chapitre-cours="202603"]')).toContainText('édition 2026-2027');
+  await page.locator('[data-chapitre-cours="202603"]').click(); // sa page, pas directement le lecteur
+  await expect(page.locator('[data-version-cours]')).toHaveCount(0); // pas de choix de version ici
+  await expect(page.locator('[data-jumeau="3"]')).toHaveAttribute('data-doute', 'true');
+  await expect(page.locator('[data-jumeau]')).toContainText('L\'autre (2025-2026) : Membranes fictives');
+  await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', '2');
+  // Une séance commencée sur la fiche 2026-2027, puis les deux fiches réunies.
+  await page.locator('[data-reviser]').click();
+  await page.waitForTimeout(420);
+  await page.locator('[data-voir-reponse]').click();
+  await page.waitForTimeout(420);
+  await page.locator('[data-niveau="4"]').click();
+  await expect(page.locator('[data-place]')).toHaveText('Tour 1 · 2 sur 2');
+  const enCours = await page.locator('[data-carte-seance]').getAttribute('data-carte-seance');
+  await page.locator('[data-quitter]').click();
+  const base = await etatBase(page);
+  await page.screenshot({ path: info.outputPath('deux-fiches.png'), fullPage: true });
+  await page.locator('[data-meme-cours]').click();
+  await expect(page.locator('[data-enregistre="oui"]')).toBeVisible();
+  await expect(page.locator('[data-cours-reunis]')).toContainText('« Membranes fictives » (2025-2026) et « Les membranes inventées » (2026-2027)');
+  await expect(page.locator('[data-avis-reunis]')).toContainText('restent 30 jours dans la corbeille');
+  await expect(page.locator('h1')).toHaveText('3. Les membranes inventées');
+  await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', '6');
+  await expect(page.locator('[data-reviser]')).toHaveText('Reprendre la séance (2 sur 2)');
+  await expect(page.locator('[data-fichiers-origine] li')).toHaveCount(1); // la fiche 2026-2027 actualise la partie, comme avant
+  expect(await etatBase(page)).toEqual(base); // seul mon choix est écrit
+  expect((await lireBase(page, 'reglages')).find((r) => r.id === 'memes-cours')).toEqual({ id: 'memes-cours', valeur: [{ m: 'bca', n: 3, neufs: 202603, avant: 3 }] });
+  await page.screenshot({ path: info.outputPath('reunies.png'), fullPage: true });
+
+  await page.reload();
+  await expect(page.locator('[data-cours-reunis]')).toBeVisible(); // l'ancienne adresse mène au chapitre réuni
+  await aller(page, '#/cours/bca');
+  await expect(page.locator('[data-chapitres] li')).toHaveCount(1);
+  await aller(page, '#/flashcards');
+  await expect(page.locator('[data-lancer-chapitre]')).toHaveCount(1);
+  await expect(page.locator('[data-lancer-chapitre="bca:3"]')).toContainText('3. Les membranes inventées');
+  await expect(page.locator('[data-a-reprendre]')).toContainText('3. Les membranes inventées');
+  await page.locator('[data-lancer-chapitre="bca:3"]').click();
+  await expect(page.locator('[data-carte-seance]')).toHaveAttribute('data-carte-seance', enCours!);
+  // Une carte de la fiche 2026-2027 modifiée pendant qu'elles sont réunies garde son numéro dans la base.
+  await aller(page, '#/flashcards/bca/202603');
+  await expect(page.locator('[data-carte]')).toHaveCount(6);
+  const carte = page.locator('[data-carte="202603-1"]');
+  await carte.locator('[data-modifier]').click();
+  await carte.locator('textarea').first().fill('Question corrigée ?');
+  await carte.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(page.locator('[data-carte="202603-1"]')).toContainText('Question corrigée ?');
+  const corrigee = { ...base, cartes: await lireBase(page, 'flashcards') };
+  expect(corrigee.cartes.map((c) => [c.id, c.chapitre])).toEqual(base.cartes.map((c) => [c.id, c.chapitre]));
+  expect(corrigee.cartes.filter((c) => c.id !== '202603-1')).toEqual(base.cartes.filter((c) => c.id !== '202603-1'));
+
+  // Annuler : chacun retrouve ses cartes, ses niveaux et sa séance.
+  await aller(page, '#/cours/bca/3');
+  await page.locator('[data-pas-meme-cours]').click();
+  await expect(page.locator('h1')).toHaveText('3. Membranes fictives');
+  await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', '4');
+  await expect(page.locator('[data-reviser]')).toHaveText('Réviser les flashcards');
+  await page.locator('[data-voir-jumeau]').click();
+  await expect(page.locator('h1')).toHaveText('3. Les membranes inventées');
+  await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', '2');
+  await expect(page.locator('[data-reviser]')).toHaveText('Reprendre la séance (2 sur 2)');
+  expect(await etatBase(page)).toEqual(corrigee);
+  await page.reload();
+  await expect(page.locator('[data-jumeau]')).toBeVisible();
+  await aller(page, '#/flashcards');
+  await expect(page.locator('[data-lancer-chapitre] .chapitre-titre')).toHaveText(['3. Membranes fictives (2025-2026)', '3. Les membranes inventées (2026-2027)']);
+});
+
+test('autre matière : titres qui se correspondent, rien ne change ; titres d\'un autre cours, le bouton est là ; génération en cours, il attend', async ({ page }) => {
+  const travail = { lots: [{ partie: 1, etape: null, edition: '2025-2026', fichier: 'p5', md5: 'mp5', pages: [2, 3] }], total: 1, etape: 'cartes', essais: 0, appels: { 1: 0, 2: 0, 3: 0 }, cartes: 0, pages: 0, parties: [], debut: 1,
+    erreur: { code: 'attente', message: 'Quota du jour atteint.', reprise: Date.parse('2027-01-20T08:00:00Z') } };
+  await preparer(page, { 'fichiers-drive': [...bca([fiche('p3', 'precedente', '2025-2026', 'Lois fictives'), fiche('c3', 'courante', '2026-2027', 'Les lois fictives', 7),
+    fiche('p5', 'precedente', '2025-2026', 'Membranes fictives', 6, 5), fiche('c5', 'courante', '2026-2027', 'Noyau inventé', 6, 5)])], generations: [{ ...generation(5, 'p5', travail), faites: [] }] });
+  await aller(page, '#/cours/bca');
+  await expect(page.locator('[data-chapitres] li .chapitre-titre')).toHaveText(['3. Les lois fictives', '5. Membranes fictives', '5. Noyau inventé']);
+  await expect(page.locator('[data-chapitre-cours="3"]')).not.toContainText('édition');
+  await page.locator('[data-chapitre-cours="3"]').click();
+  await expect(page.locator('[data-zone-lecteur]')).toBeVisible(); // une seule partie : directement le lecteur, comme avant
+  await aller(page, '#/cours/bca/202605');
+  await expect(page.locator('[data-jumeau="5"]')).toHaveAttribute('data-doute', 'false');
+  await expect(page.locator('[data-jumeau]')).toContainText('le site en fait deux cours');
+  await expect(page.locator('[data-meme-cours]')).toBeDisabled();
+  await expect(page.locator('[data-attendre-generation]')).toBeVisible();
+  expect((await lireBase(page, 'generations'))[0]!.travail).toEqual(travail);
+});
