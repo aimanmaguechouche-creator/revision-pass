@@ -246,6 +246,7 @@ test('première page illisible : deux modèles, proposition tirée du nom, « R�
   await page.locator('[data-nuage]').click();
   await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
   await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+  await calme(page); // même adresse : la page est rechargée, ce qui couperait la copie de sécurité en cours
   await page.goto('/#/reglages/compte');
   await page.getByLabel('Clé Gemini', { exact: true }).fill('AIza' + 'x'.repeat(35));
   await page.getByRole('button', { name: 'Enregistrer la clé' }).first().click();
