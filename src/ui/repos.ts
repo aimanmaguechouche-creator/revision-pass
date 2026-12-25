@@ -73,6 +73,7 @@ export function vueRepos(redessine: () => void): HTMLElement[] {
     const maintenant = jours.includes(auj);
     const annuler = async (): Promise<void> => {
       if (!(await enregistrement(modifierRepos([], jours), 'planning'))) return;
+      choix = null; // resté ouvert, « Valider le repos » le remettrait
       redessine();
       messageAnnulable('Repos annulé', () => modifierRepos(jours, []).then(redessine));
     };

@@ -593,8 +593,9 @@ test('jour de repos : choisi pour le week-end, le vendredi prend ce qui tient, l
   // App rouverte : pareil. Annulé : exactement comme avant.
   await page.reload();
   await expect(page.locator('[data-journee] [data-avance]')).toHaveCount(1);
+  await page.locator('[data-repos]').click(); // formulaire resté ouvert : il se ferme, sinon « Valider » remettrait le repos
   await page.locator('[data-annuler-repos]').click();
-  await expect(page.locator('[data-repos-prevu]')).toHaveCount(0);
+  await expect(page.locator('[data-repos-prevu], [data-formulaire-repos]')).toHaveCount(0);
   expect(await placees(page)).toEqual(avant);
   expect(await reposEnBase(page)).toEqual([]);
   await page.getByRole('button', { name: 'Annuler', exact: true }).click(); // du message

@@ -178,7 +178,7 @@ export class Tableau {
   private choix(jour = this.aujourdhui()): Choix {
     if (this.essai) return this.essai.jour === jour ? this.essai.choix : SANS_CHOIX;
     const p = this.plan;
-    return p?.jour === jour && jour === this.aujourdhui() && (this.equilibre() || this.reposApres(jour).length) ? { avances: p.avances ?? [], repousses: p.repousses ?? [], montres: p.montres ?? [] } : SANS_CHOIX;
+    return p?.jour === jour && jour === this.aujourdhui() && ((this.equilibre() && jourSemaine(jour) <= 3) || this.reposApres(jour).length) ? { avances: p.avances ?? [], repousses: p.repousses ?? [], montres: p.montres ?? [] } : SANS_CHOIX;
   }
   // Le J de cette ligne qui tombe demain (ou dans 2 jours, avant un week-end de repos) peut se faire ce jour-là : le plan l'a avancé, ou il est déjà commencé
   // (plan perdu, minuit passé, interrupteur coupé, repos annulé). Renvoie de combien de jours ; 0 : non.
@@ -201,7 +201,7 @@ export class Tableau {
   // Les jours de repos dont ce jour travaillé est le premier jour d'après (des vacances peuvent être entre les deux).
   private reposAvant(jour: number): number[] {
     const l: number[] = [];
-    if (this.repos(jour)) return l;
+    if (this.repos(jour) || vacancesLe(jour, this.d.vacances())) return l;
     for (let d = jour - 1; this.repos(d) || vacancesLe(d, this.d.vacances()); d--) if (this.repos(d)) l.unshift(d);
     return l;
   }
@@ -215,7 +215,7 @@ export class Tableau {
   // Ce qui est prévu ces jours-là, pour le dire avant de valider : tout ce qui attend aujourd'hui, et ce qui tombe les autres jours.
   prevusLe(jours: number[]): { j: number; renforts: number; minutes: number } {
     const auj = this.aujourdhui();
-    const l = jours.flatMap((d): { renfort: boolean; duree: number }[] => { if (d !== auj) return seancesPrevues(this.toutes(), this.joursDe, auj, d, this.d.vacances(), this.d.regles?.()); const x = this.liste(); return [...x.aujourdhui, ...x.sansPlace, ...x.facultatif]; });
+    const l = jours.flatMap((d): { renfort: boolean; duree: number }[] => { if (d !== auj) return seancesPrevues(this.toutes(), this.joursDe, auj, d, this.d.vacances(), this.d.regles?.()); const x = this.liste(); return [...x.aujourdhui, ...x.sansPlace, ...x.facultatif].filter((e) => !e.avance); }); // avancé : compté à sa date
     const renforts = l.filter((x) => x.renfort).length;
     return { j: l.length - renforts, renforts, minutes: l.reduce((s, x) => s + x.duree, 0) };
   }

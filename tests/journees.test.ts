@@ -273,6 +273,7 @@ it(`${NB_REPOS} week-ends de repos au hasard : rien le jour du repos, personne n
     const t = hasard(7_000_000 + n), s = await ouvrir(plages(t() < 0.5 ? [h(14, 20)] : [h(13, 16), h(17, 20)]));
     const JEUDI = LUNDI + 3, choisis = [[5], [6], [5, 6]][Math.floor(t() * 3)]!.map((k) => LUNDI + k), choix = JEUDI + t() * 2.6, fin = t() < 0.25 ? choix + t() * 2 : Infinity;
     s.e.equilibre = t() < 0.3;
+    if (t() < 0.25) s.e.vacances = [[LUNDI + 7, LUNDI + 7 + Math.floor(t() * 3)]]; // des vacances juste après
     a(s, JEUDI, 13);
     for (let i = 0; i < 12; i++) {
       const r = ([1, 3, 7, 14, 30] as const)[Math.floor(t() * 5)]!, j0 = Math.min(JEUDI, JEUDI + Math.floor(t() * 7) - r);

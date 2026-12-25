@@ -359,6 +359,37 @@ it('dernier week-end avant le 19 avril : ce qui ne tient pas la veille n\'aurait
   expect(s.tableau.apresRepos([jourDe('2027-04-17')!, jourDe('2027-04-18')!])).toBeNull();
 });
 
+describe('défauts trouvés à la relecture', () => {
+  it('repos suivi de vacances : ses J sont montrés une seule fois, le premier jour après les vacances', async () => {
+    const s = await semaine();
+    a(s, VENDREDI - 3, 13);
+    s.e.vacances = [[DIMANCHE, DIMANCHE + 7]];
+    repos(s, SAMEDI);
+    for (let d = SAMEDI; d <= DIMANCHE + 7; d++) expect(indicatifs(s, d)).toEqual([]);
+    expect(indicatifs(s, DIMANCHE + 8)).toEqual(expect.arrayContaining(['s1:7', 's2:7']));
+    expect(indicatifs(s, DIMANCHE + 9)).not.toEqual(expect.arrayContaining(['s1:7']));
+  });
+  it('équilibrage activé : le repos annulé ne laisse aucun J « avancé » à noter', async () => {
+    const s = await semaine(), t = await semaine();
+    for (const x of [s, t]) { x.e.equilibre = true; x.tableau.liste(); }
+    repos(s, SAMEDI, DIMANCHE);
+    expect(avances(s)).toHaveLength(4);
+    annuler(s, SAMEDI, DIMANCHE);
+    expect(s.tableau.liste()).toEqual(t.tableau.liste());
+    await s.tableau.recharger();
+    expect(s.tableau.liste()).toEqual(t.tableau.liste());
+  });
+  it('le samedi, veille d\'un dimanche de repos : un J du dimanche déjà avancé n\'est annoncé qu\'une fois', async () => {
+    const s = await semaine();
+    s.e.plages.periodes[0]!.jours[5] = { plages: [h(9, 18)] };
+    await s.tableau.fait('v', 7, 67);
+    a(s, SAMEDI, 8);
+    repos(s, DIMANCHE);
+    expect(avances(s)).toEqual(['d1:14', 'd2:14']);
+    expect(s.tableau.prevusLe([SAMEDI, DIMANCHE])).toEqual({ j: 4, renforts: 0, minutes: 240 });
+  });
+});
+
 describe('réglage « journee:<date> »', () => {
   it('une ancienne valeur se lit comme avant ; une valeur bizarre n\'est pas un repos', () => {
     const avant = { occupes: [], finis: {}, matin: 600, soir: ['x:0'] };
