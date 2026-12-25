@@ -47,7 +47,7 @@ const COLLES: Colle[] = [{ s: 0, de: 17.5, a: 19 }, { s: 3, de: 17.5, a: 19 }, {
 const ACTIFS = MATIERES.map((m) => m.id);
 export interface Resultat { fevrier7: number; minutes7: number; repousses7: number; repousses: number; fin: number; ecart: number; duCours: string; cartesMax: number; cours: number; chevauchements: number; ecarts: number; ecartsSansSoir: number; ecartTotal: number; paires: number; avances: number; repoussesDemain: number; lundis: string }
 
-export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof typeof SEMAINES; vite?: number; plages?: ReglagesPlages; colles?: Colle[]; equilibre?: boolean; repos?: string[]; suivre?: string[] }): Promise<Resultat> {
+export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof typeof SEMAINES; vite?: number; plages?: ReglagesPlages; colles?: Colle[]; equilibre?: boolean; repos?: string[]; suivre?: string[]; observer?: (tableau: Tableau, t: number, eclair: boolean) => Promise<void> }): Promise<Resultat> {
   const tire = hasard(graine);
   const vacances: Plage[] = [[J('2026-12-17'), J('2027-01-03')]], pause: Plage[] = [[J('2027-03-01'), J('2027-03-07')]];
   let t = 0;
@@ -112,6 +112,7 @@ export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof 
     if (jour < J('2027-04-03') && !enPause) for (const c of (jour >= J('2027-03-08') && o.mars === 5 ? MARS5 : SEMAINES[o.semaine])[s] ?? []) { await ajouter(c, jour); r.cours++; }
     let cartesDuJour = 0;
     if (suivis.has(jour)) r.lundis += ` ${tableau.enAttente().nombre}`;
+    await o.observer?.(tableau, t, e.eclair);
     for (let pas = 0; pas < 80; pas++) {
       const x = tableau.liste();
       for (const [i, a] of x.places.entries()) for (const b of x.places.slice(i + 1)) if (a.debut < b.fin && b.debut < a.fin) r.chevauchements++;
@@ -138,6 +139,7 @@ export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof 
         for (const c of tableau.cartesDe(y.ligne)) poser(c.id, jour);
         version++;
       }
+      await o.observer?.(tableau, t, e.eclair);
     }
     r.cartesMax = Math.max(r.cartesMax, cartesDuJour);
     r.repoussesDemain += tableau.liste().repousses.length;

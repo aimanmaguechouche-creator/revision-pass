@@ -1,12 +1,14 @@
-// Google Agenda à l'écran (étape 13, livraison 2) : l'état de la lecture et l'écran des 7 jours dans l'onglet Planning, les agendas cochés dans les réglages.
-// Le site ne fait que lire : « Ne pas compter » est un choix gardé dans le site, l'événement Google ne change jamais.
+// Google Agenda à l'écran (étape 13, livraisons 2 et 3) : l'état de la lecture et de l'envoi, l'écran des 7 jours dans l'onglet Planning, les agendas cochés
+// dans les réglages. Mes événements ne sont que lus : « Ne pas compter » est un choix gardé dans le site ; l'envoi n'écrit que dans l'agenda du site.
 import { ancienJ, estIgnore, nomEvenement, TEXTES_RAISON, type Evenement, type Passage } from '../domain/agenda';
 import { DERNIER_TOUR, minuteDuJour } from '../domain/methodeJ';
 import { texteHeure } from '../domain/plages';
 import { dateLisible, isoDe, jourRevision } from '../domain/revision';
 import { base } from '../services/donnees';
 import type { ErreurGoogle } from '../services/drive';
-import { agenda, cocherAgenda, compterEvenements, lesReglagesAgenda, modifierReglagesAgenda, tableau } from '../services/flashcards';
+import { nomAgenda } from '../domain/envoiAgenda';
+import { EDITION } from '../services/espace';
+import { agenda, cocherAgenda, compterEvenements, envoi, lesReglagesAgenda, modifierReglagesAgenda, tableau } from '../services/flashcards';
 import { lireEtatGoogle } from '../services/google';
 import { bouton } from './bouton';
 import { h } from './dom';
@@ -27,9 +29,9 @@ function quandLu(ms: number): string {
   const jour = jourRevision(ms), heure = texteHeure(minuteDuJour(ms));
   return jour === jourRevision(Date.now()) ? `à ${heure}` : `le ${dateLisible(jour)} à ${heure}`;
 }
-function cause(e: ErreurGoogle | null): string {
-  if (e?.refus === 'api') return 'L\'API Google Agenda n\'est pas activée dans ton projet Google : ouvre la page ci-dessous, touche « Activer », attends quelques minutes, puis touche « Actualiser ».';
-  if (e?.refus === 'autorisation') return 'Google n\'a pas donné au site le droit de lire ton agenda : dans les réglages, rubrique « Compte et Gemini », touche « Changer de compte », choisis le même compte et coche toutes les cases.';
+function cause(e: ErreurGoogle | null, droit = 'lire ton agenda', toucher = 'Actualiser'): string {
+  if (e?.refus === 'api') return `L'API Google Agenda n'est pas activée dans ton projet Google : ouvre la page ci-dessous, touche « Activer », attends quelques minutes, puis touche « ${toucher} ».`;
+  if (e?.refus === 'autorisation') return `Google n'a pas donné au site le droit de ${droit} : dans les réglages, rubrique « Compte et Gemini », touche « Changer de compte », choisis le même compte et coche toutes les cases.`;
   return e?.message ?? 'La lecture a échoué.';
 }
 // Ce que je dois savoir, sans jamais laisser croire que l'agenda est vide quand il n'a pas été lu.
@@ -52,6 +54,32 @@ const vueEtat = (...boutons: (Node | null)[]): HTMLElement => {
   return h('div', { 'data-etat-agenda': agenda.etat }, h('div', { class: 'actions' }, h('span', { class: 'detail', 'data-agenda-lu': agenda.lu === null ? 'non' : 'oui' }, texte), ...boutons),
     ...alerte.map((t) => h('p', { class: 'message alerte-texte', role: 'status', 'data-agenda-alerte': '' }, t)), activer ? h('p', { class: 'detail' }, h('a', { href: ACTIVER, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir la page Google Agenda API')) : null);
 };
+
+// ---- l'envoi dans l'agenda du site -----------------------------------------------------------------------------------------------------------------------
+function etatEnvoi(): { texte: string; alerte: string[] } {
+  const { etat, erreur, fini } = envoi, nom = `« ${nomAgenda(EDITION)} »`, google = lireEtatGoogle();
+  const texte = etat === 'controle' ? `Vérification de l'agenda ${nom}…`
+    : etat === 'envoi' ? `Envoi de tes J dans ${nom}${envoi.total ? ` : ${envoi.fait} sur ${envoi.total}` : ''}…`
+    : etat === 'echec' ? `Tes J ne sont pas à jour dans ${nom}.`
+    : etat === 'attente-session' ? `Tes J seront mis à jour dans ${nom} dès que tu seras reconnecté à Google.`
+    : etat === 'attente' ? `Tes J seront mis à jour dans ${nom} une fois ta sauvegarde et ton agenda lus.`
+    : envoi.cree ? `Tes J sont dans l'agenda ${nom}${fini === null ? '' : `, mis à jour ${quandLu(fini)}`}. Un changement y arrive environ une minute après.`
+    : `L'agenda ${nom} sera créé dans ton compte Google avec ton premier J.`;
+  return { texte, alerte: [
+    etat === 'echec' ? `${cause(erreur, 'remplir son agenda', 'Tout vérifier')}${erreur?.refus ? '' : ' Le site réessaiera tout seul.'}` : '',
+    etat === 'attente-session' && google.etat === 'mauvais-compte' ? google.message : '',
+    envoi.recree ? `L'agenda ${nom} n'était plus dans ton compte Google : le site l'a recréé, avec tes J à partir d'aujourd'hui.` : '',
+    envoi.autres ? `Il y a un agenda ${nom} en trop dans ton compte Google : le site l'a vidé, tu peux supprimer celui qui est vide.` : '',
+  ].filter(Boolean) };
+}
+export function vueEnvoi(): HTMLElement {
+  const { texte, alerte } = etatEnvoi(), occupe = envoi.etat === 'controle' || envoi.etat === 'envoi';
+  return h('div', { 'data-envoi': envoi.etat }, h('div', { class: 'actions' }, h('span', { class: 'detail', role: 'status' }, texte),
+    bouton('Tout vérifier', () => { void envoi.toutVerifier(); }, 'petit', { 'data-tout-verifier': '', disabled: occupe || base.lectureSeule !== null })),
+  ...alerte.map((t) => h('p', { class: 'message alerte-texte', 'data-envoi-alerte': '' }, t)));
+}
+// La progression ne redessine que cette ligne, jamais tout l'onglet.
+export const suivreEnvoi = (ecran: HTMLElement): (() => void) => envoi.surChangement(() => ecran.querySelector('[data-envoi]')?.replaceWith(vueEnvoi()));
 
 // ---- l'écran des 7 jours --------------------------------------------------------------------------------------------------------------------------------------
 const boutonsCompte = (e: Evenement, quand: string, redessine: () => void): HTMLElement[] => {
@@ -79,7 +107,7 @@ function vueSemaine(redessine: () => void): HTMLElement {
   const l = jours.map((jour) => ({ jour, passages: agenda.jour(jour).filter((p) => p.etat !== 'site' && !vieux.has(p.evenement.id)) })).filter((x) => x.passages.length);
   const fermer = async (): Promise<void> => { if (!vu && !(await enregistrement(modifierReglagesAgenda((r) => { r.vu = true; }), 'agenda'))) return; ouvert = false; redessine(); };
   return h('section', { class: 'encadre', 'data-agenda-7-jours': '', 'aria-label': 'Mon agenda, 7 jours' }, h('h3', { class: 'sous-groupe' }, 'Mon agenda, les 7 prochains jours'),
-    h('p', { class: 'detail' }, `${vu ? '' : 'Vérifie ce que le site a lu. '}Tes J évitent ce qui est marqué « bloque ». Le site ne modifie jamais ton agenda.`),
+    h('p', { class: 'detail' }, `${vu ? '' : 'Vérifie ce que le site a lu. '}Tes J évitent ce qui est marqué « bloque ». Le site ne modifie jamais tes événements : il n'écrit que dans son propre agenda, « ${nomAgenda(EDITION)} ».`),
     ids.length ? h('div', { 'data-anciens-j': String(ids.length) }, h('h4', {}, 'Anciens J ?'),
       h('p', { class: 'detail' }, `${ids.length > 1 ? `${ids.length} événements commencent` : '1 événement commence'} par « J » et un nombre, d'ici au 18 avril${proches.length < ids.length ? ` (${proches.length ? `${proches.length} ces 7 jours` : 'aucun ces 7 jours'})` : ''}. S'ils viennent de ton ancien système, mets-les de côté : sinon, tes J les évitent.`),
       h('div', { class: 'actions' }, bouton(ids.length > 1 ? `Ne pas compter ces ${ids.length} événements` : 'Ne pas compter cet événement', () => neplusCompter(ids, `${pluriel(ids.length, 'événement')} non compté${ids.length > 1 ? 's' : ''}`, redessine), 'accent petit', { 'data-ecarter-anciens': '', ...verrou() })),
@@ -92,7 +120,7 @@ function vueSemaine(redessine: () => void): HTMLElement {
 export function vueAgenda(redessine: () => void): HTMLElement[] {
   if (!lireEtatGoogle().compte && agenda.lu === null) return [];
   const lu = agenda.lu !== null, semaine = lu && (ouvert || !lesReglagesAgenda().vu);
-  return [h('div', { 'data-agenda': '' }, vueEtat(actualiser(), lu && !semaine ? bouton('Voir les 7 jours', () => { ouvert = true; redessine(); }, 'petit', { 'data-voir-agenda': '' }) : null), semaine ? vueSemaine(redessine) : null)];
+  return [h('div', { 'data-agenda': '' }, vueEtat(actualiser(), lu && !semaine ? bouton('Voir les 7 jours', () => { ouvert = true; redessine(); }, 'petit', { 'data-voir-agenda': '' }) : null), lireEtatGoogle().compte ? vueEnvoi() : null, semaine ? vueSemaine(redessine) : null)];
 }
 
 // ---- réglages : agendas cochés, événements à ne pas compter ----------------------------------------------------------------------------------------------------

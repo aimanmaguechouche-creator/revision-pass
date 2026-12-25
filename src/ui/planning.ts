@@ -19,7 +19,7 @@ import { h } from './dom';
 import { enregistrement, messageAnnulable, messageDiscret } from './enregistre';
 import { champHeure } from './heure';
 import { icone } from './icones';
-import { vueAgenda } from './agenda';
+import { suivreEnvoi, vueAgenda } from './agenda';
 import { boutonOccupe, dansLOrdre, heures, vueAutrePlace, vueMatin, vueOccupe, vueRetard, vuesOccupees, vueSuite } from './journee';
 import { redessinPrudent } from './redessin';
 import { boutonRepos, vueChoixRepos, vueRepos } from './repos';
@@ -426,6 +426,6 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
   dessiner();
   const prudent = redessinPrudent(ecran, dessiner);
   const minute = setInterval(() => prudent.redessiner(), 60_000); // le temps qui reste avance, et le jour change à 4 h
-  const arrets = [surChangementFlashcards(prudent.redessiner), agenda.surChangement(prudent.redessiner), surChangementCours(prudent.redessiner), prudent.nettoyer, () => clearInterval(minute)];
+  const arrets = [surChangementFlashcards(prudent.redessiner), agenda.surChangement(prudent.redessiner), suivreEnvoi(ecran), surChangementCours(prudent.redessiner), prudent.nettoyer, () => clearInterval(minute)];
   return { element: ecran, nettoyer: () => { aNoter = aSupprimer = null; arrets.forEach((f) => f()); } };
 }

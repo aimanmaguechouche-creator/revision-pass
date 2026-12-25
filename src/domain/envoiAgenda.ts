@@ -1,0 +1,125 @@
+// Écriture dans l'agenda « Révisions » (étape 13, livraison 3 ; cahier 10.5, 11.1 et 2.3 bis, point 7) : ce que l'agenda doit montrer, et la liste des
+// différences à envoyer. Calculs purs : rien n'est appelé ici. Le site fait foi, Google n'est qu'un affichage : aucune place n'est jamais écrite dans mes données.
+import { ETIQUETTE, marqueAgenda, type AgendaBrut, type EvenementBrut } from './agenda';
+import type { Edition } from './espace';
+import type { IdMatiere } from './matieres';
+import { DERNIER_TOUR, minuteDuJour } from './methodeJ';
+import { MINUIT } from './plages';
+import { isoDe, jourDe, jourRevision } from './revision';
+
+// ---- l'agenda du site -----------------------------------------------------------------------------------------------------------------------------
+export const nomAgenda = (v: Edition): string => (v === 'test' ? 'Révisions (TEST)' : 'Révisions');
+export const agendaNeuf = (v: Edition): Record<string, string> => ({
+  summary: nomAgenda(v), timeZone: 'Europe/Paris',
+  description: `Tes J, placés par ton site de révision. Ce que tu changes ici est remis en place par le site. Garde la ligne suivante : elle lui sert à reconnaître cet agenda.\n${marqueAgenda(v)}`,
+});
+// Reconnus par leur marque, jamais par leur nom ; jamais l'agenda principal, ni celui de quelqu'un d'autre. Il n'y en a normalement qu'un : deux seulement si
+// deux appareils l'ont créé au même instant. Tous les appareils prennent alors le premier, et vident les autres de ce que le site y a mis.
+export const agendasDuSite = (l: (AgendaBrut & { accessRole?: string })[], v: Edition): string[] =>
+  l.filter((a) => typeof a.id === 'string' && !a.primary && !a.deleted && a.accessRole === 'owner' && (a.description ?? '').includes(marqueAgenda(v))).map((a) => a.id!).sort();
+
+// ---- un événement voulu ------------------------------------------------------------------------------------------------------------------------------
+export type TypeEnvoi = 'j' | 'renfort' | 'eclair';
+const TYPES: readonly string[] = ['j', 'renfort', 'eclair'] satisfies TypeEnvoi[];
+export interface Voulu {
+  objet: string; // identifiant du J, du renfort, ou « eclair:<date> » : un objet n'a jamais qu'un événement
+  type: TypeEnvoi;
+  jour: number;
+  heures: { debut: number; fin: number } | null; // minutes du jour de révision ; null : toute la journée
+  titre: string;
+  couleur: string;
+  fait?: true;
+  sansHeure?: true; // fait, mais le site n'en connaît pas l'heure : celles d'un événement déjà « ✓ » ce jour-là restent
+}
+export const idEclair = (jour: number): string => `eclair:${isoDe(jour)}`;
+// Couleurs de Google Agenda (liste fixe) les plus proches de celles du site.
+export const COULEURS: Record<IdMatiere, string> = {
+  biomarqueurs: '7', // Paon
+  biostat: '9', // Myrtille
+  biophysique: '3', // Raisin
+  reproduction: '4', // Flamant
+  bca: '10', // Basilic
+  'anat-abdomen': '5', // Banane
+  'anat-tronc': '6', // Mandarine
+  'anat-tete': '2', // Sauge
+};
+export const SANS_MATIERE = '8'; // Graphite : le J éclair de demain, quand sa matière dépend de celui d'aujourd'hui
+const FAIT = '✓ ';
+export function titreEnvoi(x: { type: TypeEnvoi; r?: number; regroupes?: readonly number[]; nom: string | null; fait: boolean }): string {
+  const quoi = x.type === 'eclair' ? 'J éclair' : `${x.type === 'renfort' ? 'Renfort ' : ''}J${x.r}${x.regroupes?.length ? ` (+ ${x.regroupes.map((r) => `J${r}`).join(', ')})` : ''}`;
+  return `${x.fait ? FAIT : ''}${quoi}${x.nom ? ` · ${x.nom.replace(/\s+/g, ' ').trim()}` : ''}`.slice(0, 200).trim();
+}
+
+// ---- identifiant calculé --------------------------------------------------------------------------------------------------------------------------------
+// Le même J a toujours le même identifiant, sans rien enregistrer : un envoi répété répond « existe déjà ». Lettres a à v et chiffres (règle de Google).
+// `n` : numéro suivant, si Google refuse de reprendre l'identifiant d'un événement effacé.
+const LETTRES = '0123456789abcdefghijklmnopqrstuv';
+export function idGoogle(v: Edition, objet: string, n = 0): string {
+  let bits = 0, reste = 0, r = '';
+  for (const o of new TextEncoder().encode(n ? `${objet}#${n}` : objet)) {
+    reste = (reste << 8) | o;
+    for (bits += 8; bits >= 5; bits -= 5) r += LETTRES[(reste >> (bits - 5)) & 31];
+    reste &= (1 << bits) - 1;
+  }
+  return `pass${v === 'test' ? 't' : 's'}${r}${bits ? LETTRES[(reste << (5 - bits)) & 31] : ''}`;
+}
+
+// ---- vers Google, et retour ---------------------------------------------------------------------------------------------------------------------------------
+export interface EvenementSite extends EvenementBrut { colorId?: string; reminders?: { useDefault?: boolean; overrides?: unknown[] }; recurrence?: string[] }
+// L'heure est celle de Paris, sans décalage écrit : Google applique l'heure d'été.
+const instant = (jour: number, minute: number): { dateTime: string; timeZone: string } => {
+  const m = Math.round(minute), dans = m % MINUIT;
+  return { dateTime: `${isoDe(jour + Math.floor(m / MINUIT))}T${String(Math.floor(dans / 60)).padStart(2, '0')}:${String(dans % 60).padStart(2, '0')}:00`, timeZone: 'Europe/Paris' };
+};
+// L'événement complet, jamais un morceau : passer de « toute la journée » à une heure ne laisse rien d'avant. Ni lien, ni rappel, ni créneau bloqué.
+export function corps(v: Voulu, version: Edition): Record<string, unknown> {
+  return {
+    status: 'confirmed', summary: v.titre, colorId: v.couleur, transparency: 'transparent', reminders: { useDefault: false, overrides: [] },
+    start: v.heures ? instant(v.jour, v.heures.debut) : { date: isoDe(v.jour) }, end: v.heures ? instant(v.jour, v.heures.fin) : { date: isoDe(v.jour + 1) },
+    extendedProperties: { private: { [ETIQUETTE.version]: version, [ETIQUETTE.type]: v.type, [ETIQUETTE.objet]: v.objet } },
+  };
+}
+export interface Envoye { id: string; v: Voulu; abime?: true } // ce que Google montre ; `abime` : changé à la main, à remettre en place
+// Un événement lu dans l'agenda du site. `null` : pas à nous (pas notre étiquette, ou d'un type que cette étape n'écrit pas) : jamais touché.
+export function lireEnvoye(b: EvenementSite, version: Edition): Envoye | null {
+  const p = b.extendedProperties?.private, type = p?.[ETIQUETTE.type] ?? '', objet = p?.[ETIQUETTE.objet];
+  if (!b.id || b.status === 'cancelled' || p?.[ETIQUETTE.version] !== version || !TYPES.includes(type) || !objet) return null;
+  const titre = b.summary ?? '', de = jourDe(b.start?.date ?? ''), a = jourDe(b.end?.date ?? '');
+  const [debut, fin] = [Date.parse(b.start?.dateTime ?? ''), Date.parse(b.end?.dateTime ?? '')];
+  const jour = de ?? (Number.isNaN(debut) ? 0 : jourRevision(debut));
+  const heures = de !== null || Number.isNaN(debut) || Number.isNaN(fin) ? null : { debut: minuteDuJour(debut), fin: minuteDuJour(debut) + Math.round((fin - debut) / 60_000) };
+  const intact = (de !== null ? a === de + 1 : heures !== null) && b.transparency === 'transparent' && b.reminders?.useDefault === false && !b.reminders.overrides?.length && !b.recurrence?.length && !b.recurringEventId;
+  return { id: b.id, v: { objet, type: type as TypeEnvoi, jour, heures, titre, couleur: b.colorId ?? '', ...(titre.startsWith(FAIT) ? { fait: true } : {}) }, ...(intact ? {} : { abime: true }) };
+}
+
+// ---- les différences -----------------------------------------------------------------------------------------------------------------------------------------
+export function pareil(e: Envoye, v: Voulu): boolean {
+  const x = e.v;
+  if (e.abime || x.jour !== v.jour || x.titre !== v.titre || x.couleur !== v.couleur || x.type !== v.type) return false;
+  if (v.sansHeure && x.fait) return true;
+  return x.heures === null || v.heures === null ? x.heures === v.heures : x.heures.debut === Math.round(v.heures.debut) && x.heures.fin === Math.round(v.heures.fin);
+}
+export type Envoi = { quoi: 'retirer'; objet: string; id: string } | { quoi: 'poser'; v: Voulu; id: string | null };
+// Ce qui n'a plus lieu d'être part d'abord, puis aujourd'hui, les jours suivants, et le passé. `depuis` : jour de création de l'agenda ; ce qui a été fait
+// avant n'y est pas ajouté (agenda recréé : aujourd'hui et la suite seulement), mais ce qui y est déjà est suivi.
+export function differences(voulus: Voulu[], envoyes: ReadonlyMap<string, Envoye>, depuis: number, auj: number): Envoi[] {
+  const la = new Set(voulus.map((v) => v.objet));
+  const loin = (v: Voulu): number => (v.jour >= auj ? v.jour - auj : DERNIER_TOUR + auj - v.jour);
+  return [
+    ...[...envoyes].filter(([objet]) => !la.has(objet)).map(([objet, e]): Envoi => ({ quoi: 'retirer', objet, id: e.id })),
+    ...voulus.filter((v) => { const e = envoyes.get(v.objet); return e ? !pareil(e, v) : v.jour >= Math.min(auj, depuis); }).sort((a, b) => loin(a) - loin(b) || (a.heures?.debut ?? 0) - (b.heures?.debut ?? 0))
+      .map((v): Envoi => ({ quoi: 'poser', v, id: envoyes.get(v.objet)?.id ?? null })),
+  ];
+}
+// Le contrôle complet : ce que l'agenda contient vraiment. `connus` : ce que je croyais y avoir mis. Un double part ; un événement « ✓ » d'un jour passé que
+// le site ne connaît plus (ancienne copie restaurée) reste : c'est du vrai travail, il n'est ni compté ni touché.
+export function comparer(lus: Envoye[], voulus: Voulu[], connus: ReadonlyMap<string, Envoye>, version: Edition, auj: number): { envoyes: Map<string, Envoye>; doubles: string[]; premier: number } {
+  const la = new Set(voulus.map((v) => v.objet)), envoyes = new Map<string, Envoye>(), doubles: string[] = [];
+  const rang = (e: Envoye): number => (connus.get(e.v.objet)?.id === e.id ? 0 : e.id === idGoogle(version, e.v.objet) ? 1 : 2);
+  for (const e of [...lus].sort((a, b) => rang(a) - rang(b) || a.id.localeCompare(b.id))) {
+    const { objet, fait, jour } = e.v;
+    if (envoyes.has(objet)) doubles.push(e.id);
+    else if (la.has(objet) || !fait || jour >= auj || connus.has(objet)) envoyes.set(objet, e);
+  }
+  return { envoyes, doubles, premier: Math.min(auj, ...lus.map((e) => e.v.jour)) };
+}

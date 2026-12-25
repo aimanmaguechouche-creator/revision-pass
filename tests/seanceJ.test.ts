@@ -6,6 +6,7 @@ import type { JourJ, Rang, Reponses } from '../src/domain/methodeJ';
 import { jourRevision, type Maitrise } from '../src/domain/revision';
 import type { Cible, Seance } from '../src/domain/seance';
 import { carteDe } from './aides/cartes';
+import { evenementsVoulus } from '../src/services/planAgenda';
 import { site } from './aides/site';
 import { fiche } from './aides/suivis';
 
@@ -31,6 +32,17 @@ const jour = async (s: S, id: string): Promise<JourJ> => (await s.base.lire('jou
 const FAITS = { 0: 67, 1: 67 } as const;
 
 describe('faire un J', () => {
+  it('Google Agenda : l\'heure d\'un J fait dans le site est celle de sa séance ; noté à la main, aucune heure', async () => {
+    const s = await ouvrir();
+    await ajouter(s, 'l1', 1, [0, 1], { 0: 67 });
+    await commencer(s, 'l1:1');
+    for (let k = 0; k < 4; k++) await repondre(s, 'l1:1', 3, 5 * MIN); // de 19 h à 19 h 20
+    await ajouter(s, 'l2', 0, null);
+    await s.tableau.fait('l2', 0, 67);
+    const v = evenementsVoulus({ tableau: s.tableau, heuresDuJ: s.revision.heuresDuJ, eclairsFaits: s.revision.eclairsFaits, eclair: () => null, nomMatiere: (m) => m });
+    expect(v.filter((x) => x.fait && x.jour === AUJ).map((x) => [x.objet, x.heures, x.sansHeure ?? false, x.titre])).toEqual([['l1:1', { debut: 19 * 60, fin: 19 * 60 + 20 }, false, '✓ J1 · Lois fictives'], ['l2:0', null, true, '✓ J0 · Cours sans fiche']]);
+    expect([s.revision.heuresDuJ('l1:1', AUJ + 1), s.revision.heuresDuJ('l2:0', AUJ)]).toEqual([null, null]);
+  });
   it('J1 : ses cartes par tours, coché tout seul à la dernière carte réussie, puis ressenti ; tout est dans la base', async () => {
     const s = await ouvrir();
     await ajouter(s, 'l1', 1, [0, 1], { 0: 67 });

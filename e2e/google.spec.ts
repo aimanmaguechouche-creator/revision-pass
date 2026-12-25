@@ -20,7 +20,7 @@ window.google = { accounts: { oauth2: { initTokenClient(cfg) {
 async function simulerGoogle(page: Page, etat: { compte: { emailAddress: string; permissionId: string }; ecartDrive?: (u: URL) => number | null }): Promise<FauxAgenda> {
   await page.route('https://accounts.google.com/gsi/client', (r) => r.fulfill({ contentType: 'application/javascript', body: FAUX_GIS }));
   const agenda = new FauxAgenda();
-  await page.route('https://www.googleapis.com/calendar/v3/**', (r) => { const x = agenda.repondre(r.request().url(), r.request().method())!; return r.fulfill({ status: x.status, contentType: 'application/json', body: x.body }); });
+  await page.route('https://www.googleapis.com/calendar/v3/**', (r) => { const x = agenda.repondre(r.request().url(), r.request().method(), r.request().postData())!; return r.fulfill({ status: x.status, contentType: 'application/json', body: x.body }); });
   await page.route('https://www.googleapis.com/drive/v3/**', (r) => {
     const u = new URL(r.request().url());
     const code = etat.ecartDrive?.(u);
