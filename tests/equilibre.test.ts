@@ -106,6 +106,26 @@ describe('jour léger puis chargé : un J de demain est avancé', () => {
     expect(s.tableau.liste().aujourdhui.find((e) => e.id === 'm4:7')).toMatchObject({ retard: 0, regroupes: [], groupe: 4, date: LUNDI + 1 });
     expect(s.tableau.liste().aujourdhui.find((e) => e.id === 'm4:7')).not.toHaveProperty('avance');
   });
+  it('il ne tient plus dans la journée : à part, sans heure, mais je peux encore le noter jusqu\'au soir', async () => {
+    const s = await leger();
+    s.tableau.liste();
+    const part = () => s.tableau.liste().notables.map((e) => e.id);
+    expect(part()).toEqual([]);
+    a(s, LUNDI, 16.5); s.tableau.liste();
+    a(s, LUNDI, 22);
+    expect([ids(s.tableau.liste()), part()]).toEqual([[], ['m4:7']]);
+    expect(ids(s.tableau.demain())).toContain('m4:7'); // pas fait : toujours prévu demain
+    await s.tableau.recharger();
+    expect(part()).toEqual(['m4:7']);
+    expect(await s.tableau.saisir([{ id: 'l', r: 7, renfort: false, s: 67 }, { id: 'm4', r: 7, renfort: false, s: 67 }])).toBe(2);
+    expect(await s.base.lire('jours', 'm4:7')).toMatchObject({ etat: 'fait', d: LUNDI });
+    expect(part()).toEqual([]);
+    await s.tableau.annuler('m4', 'm4:7'); // annulé trop tard pour lui rendre une heure : il reste notable
+    expect(part()).toEqual(['m4:7']);
+    a(s, LUNDI + 1, 13);
+    expect(part()).toEqual([]);
+    expect(await s.tableau.fait('m4', 7, 67)).not.toBeNull();
+  });
   it('commencé, app fermée puis rouverte, plan perdu ou interrupteur coupé : il se reprend et se finit', async () => {
     const s = await leger();
     a(s, LUNDI, 14);

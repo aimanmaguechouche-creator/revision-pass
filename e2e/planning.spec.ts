@@ -469,6 +469,16 @@ test('équilibrer les fins de journée : « avancé d\'un jour », fait la veill
   await page.getByRole('button', { name: 'Annuler', exact: true }).click();
   await expect(e.locator('[data-avance]')).toBeVisible();
   expect((await lireBase(page, 'jours')).some((x) => x.id === 'e:7')).toBe(false);
+  // Le soir, trop tard pour lui donner une heure : à part, et encore dans la « Saisie du soir ».
+  await page.clock.setFixedTime(new Date('2027-01-12T20:30:00Z'));
+  await page.reload();
+  await expect(page.locator('[data-notables] [data-entree="e:7"] [data-fait]')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('notable.png') });
+  await page.locator('[data-ouvrir-saisie]').click();
+  await expect(page.locator('[data-saisie="e:7"]')).toHaveCount(1);
+  await page.clock.setFixedTime(new Date('2027-01-12T12:00:00Z'));
+  await page.reload();
+  await expect(e.locator('[data-avance]')).toBeVisible();
   await aller(page, '#/reglages/planning');
   await page.getByLabel('Équilibrer les fins de journée').click();
   await expect.poll(async () => (await lireBase(page, 'reglages')).find((x) => x.id === 'tableau')?.valeur).toMatchObject({ equilibre: false });

@@ -221,7 +221,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
   // ---- saisie du soir : les J faits hors du site, tous d'un coup ------------------------------------------------------------------------------------------
   function vueSaisie(x: ReturnType<typeof tableau.liste>): HTMLElement {
     const coches = saisie!;
-    const lignes = [...x.aujourdhui, ...x.sansPlace, ...x.repousses, ...x.facultatif];
+    const lignes = [...x.aujourdhui, ...x.sansPlace, ...x.repousses, ...x.notables, ...x.facultatif];
     const auj = tableau.aujourdhui();
     const faits = tableau.toutes().flatMap((l) => { const j = dernierFait(tableau.joursDe(l.id)); return j && j.d === auj ? [{ l, j }] : []; });
     const rang = (id: string, texte: string, detail: string, choixPossibles: { valeur: Ressenti | 'fait' | 'non'; nom: string }[], defaut: Ressenti | 'non' | null): HTMLElement => h('li', { class: 'entree-j', 'data-saisie': id }, h('div', { class: 'entree-texte' }, h('span', { class: 'paquet-titre' }, texte), h('span', { class: 'detail' }, detail)),
@@ -273,8 +273,8 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
       ...laJournee(auj).occupes.map((b) => ({ debut: b.debut, element: vueBloc(auj, b, redessine) })),
     ]);
     // Plus rien dans le plan, ni rien qui attende une place : le site le dit, il n'ajoute rien pour remplir mes plages.
-    const finie = (faits.length > 0 || revision.eclair().etat === 'fait') && !x.places.length && !x.sansPlace.length && !x.retires.cartes && !x.retires.anatomie && !x.retires.eclair;
-    const listes = new Set([...x.aujourdhui, ...x.sansPlace, ...x.repousses, ...x.facultatif].map((e) => idDe(e.ligne.id, e.r, e.renfort)));
+    const finie = (faits.length > 0 || revision.eclair().etat === 'fait') && !x.places.length && !x.sansPlace.length && !x.notables.length && !x.retires.cartes && !x.retires.anatomie && !x.retires.eclair;
+    const listes = new Set([...x.aujourdhui, ...x.sansPlace, ...x.repousses, ...x.notables, ...x.facultatif].map((e) => idDe(e.ligne.id, e.r, e.renfort)));
     const autres = revision.seancesJ().filter(({ seance: s }) => !listes.has(s.j!) && tableau.ligne(s.l!)); // commencé avant 4 h, le J suivant vient d'arriver
     return h('section', { 'data-aujourdhui': String(x.aujourdhui.length) },
       h('div', { class: 'entete-tableau' }, h('h2', { class: 'groupe' }, `Aujourd'hui, ${dateLisible(auj)}`), h('div', { class: 'actions' }, boutonOccupe(redessine), saisie ? null : bouton('Saisie du soir', () => { saisie = new Map(); redessine(); }, 'petit', { 'data-ouvrir-saisie': '' }))),
@@ -292,6 +292,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
       ...(x.vacances || anatomie ? [] : vueAnatomie(x.anatomie)),
       x.facultatif.length || (x.vacances && x.anatomie) ? h('div', { 'data-facultatif': String(x.facultatif.length) }, h('h3', { class: 'sous-groupe' }, 'Si tu veux avancer'), x.facultatif.length ? h('ol', { class: 'liste-j' }, ...x.facultatif.map((e) => vueEntree(e, x))) : null, ...vueAnatomie(x.anatomie)) : null,
       autresSans.length ? h('div', { 'data-sans-place': String(autresSans.length) }, h('h3', { class: 'sous-groupe' }, j0Sans.length ? 'Pas de place non plus' : 'Pas de place aujourd\'hui'), h('p', { class: 'detail' }, 'Le site les repropose demain, dans le même ordre. Tu peux quand même les faire.'), h('ol', { class: 'liste-j' }, ...autresSans.map((e) => vueEntree(e, x)))) : null,
+      x.notables.length ? h('div', { 'data-notables': String(x.notables.length) }, h('h3', { class: 'sous-groupe' }, 'Avancé d\'un jour, plus d\'heure aujourd\'hui'), h('p', { class: 'detail' }, 'Il reste prévu demain. Si tu l\'as déjà fait, note-le ici.'), h('ol', { class: 'liste-j' }, ...x.notables.map((e) => vueEntree(e, x)))) : null,
       x.repousses.length ? h('div', { 'data-repousses': String(x.repousses.length) }, h('h3', { class: 'sous-groupe' }, 'Repoussé à demain'), h('p', { class: 'detail' }, 'Pour finir moins tard aujourd\'hui. Tu peux quand même le faire.'), h('ol', { class: 'liste-j' }, ...x.repousses.map((e) => vueEntree(e, x)))) : null,
       faits.length ? h('p', { class: 'detail', 'data-faits-aujourdhui': String(faits.length) }, `Fait aujourd'hui : ${faits.map(({ l, j }) => `${estRenfort(j) ? 'renfort du ' : ''}J${j.r} de « ${titreDe(l)} »`).join(', ')}.`) : null);
   }

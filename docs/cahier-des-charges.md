@@ -1266,7 +1266,7 @@ Je n'ai pas accès aux corrigés des Séances SupMédical. Le site les génère,
 - La progression de chaque carte (niveau, date de retour) est **conservée** : seul le texte change.
 
 ### 9.7 J éclair
-- En fin de journée, **20 minutes maximum**, **une matière par jour, en rotation** (avec 8 matières, chacune revient environ tous les 8 jours). Pas de J éclair pendant la demi-journée de repos. Il prend les 20 dernières minutes de la dernière plage de révision du jour ; un jour de J0 d'anatomie, les 20 dernières minutes avant le soir réservé à ce J0. Il cède sa place à un J0 ou à un J1 qui n'en a pas (section 10.5). La rotation suit l'ordre des matières de la section 3 ; une veille de colle remplace le tour du jour sans décaler la suite.
+- En fin de journée, **20 minutes maximum**, **une matière par jour, en rotation** (avec 8 matières, chacune revient environ tous les 8 jours). Pas de J éclair pendant la demi-journée de repos. Il vient juste après la dernière activité du jour, jamais plus tard pour remplir la plage (section 10.5) ; un jour de J0 d'anatomie, avant le soir réservé à ce J0. Il cède sa place à un J0 ou à un J1 qui n'en a pas (section 10.5). La rotation suit l'ordre des matières de la section 3 ; une veille de colle remplace le tour du jour sans décaler la suite.
 - Contenu, pour la matière du jour, **depuis son dernier J éclair** (14 jours au plus ; pour son premier J éclair, les 14 derniers jours) :
   1. flashcards de **maîtrise 1 et 2** vues sur cette période, étoilées en premier (environ 15 min) ;
   2. **relecture du carnet** : entrées de la matière ajoutées sur cette période, carnet d'erreurs et carnet de révision (environ 5 min).
@@ -1837,6 +1837,7 @@ Un interrupteur par petite fonction, pour alléger le site à ma guise, **rangé
 | Fonction | Section | Gemini | Quand elle est désactivée |
 |---|---|---|---|
 | J éclair | 9.7 | — | Plus de J éclair placés ; les cartes restent dans le paquet par matière |
+| Équilibrer les fins de journée | 10.5 | — | Chaque J reste à sa date, comme avant |
 | Relecture automatique des cartes par Gemini | 9.1 | oui | Les cartes sont générées sans second appel ; les contrôles par le code restent |
 | Reformulation automatique | 9.6 | oui | Plus de reformulation automatique (le bouton manuel reste) |
 | Paquet « Images » | 9.2 bis | oui | Plus de repérage ; les cartes déjà créées ne passent plus en révision |

@@ -190,8 +190,8 @@ export function creneauDuSoir(x: { duree: number; dispo: number }, o: Pick<Optio
 // ---- le plan gardé -----------------------------------------------------------------------------------------------------------------------------------------
 // Gardé en entier tant qu'il reste juste : rien de nouveau, et moins de 15 min d'écart. Sinon, refait en entier à partir de maintenant.
 export interface Attendu { id: string; duree: number; dispo: number; commence: boolean; debut: number | null }
-// `avances`, `repousses` : ce que l'équilibrage a choisi (domain/equilibre.ts) ; gardé avec le plan, jamais dans les données sauvegardées.
-export interface PlanGarde extends Plan { id: string; jour: number; cle: string; attendus: Attendu[]; avances?: string[]; repousses?: string[] }
+// `avances`, `repousses` : ce que l'équilibrage a choisi (domain/equilibre.ts) ; `montres` : tout ce qu'il a avancé dans la journée ; gardé avec le plan, jamais dans les données sauvegardées.
+export interface PlanGarde extends Plan { id: string; jour: number; cle: string; attendus: Attendu[]; avances?: string[]; repousses?: string[]; montres?: string[] }
 export const idPlan = (jour: number): string => `plan:${jour}`;
 export const attendusDe = (o: OptionsPlan): Attendu[] => [
   ...o.ordre.map((e) => ({ id: e.id, duree: e.duree, dispo: e.dispo, commence: e.commence, debut: e.ouvert?.debut ?? null })),

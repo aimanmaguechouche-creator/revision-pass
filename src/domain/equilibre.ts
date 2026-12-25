@@ -6,7 +6,8 @@ import type { OptionsPlan, Plan } from './placement';
 export const ECART_MAX = 45; // minutes entre les deux fins : au-delà, on équilibre
 export const DEPASSE_MAX = 15; // aujourd'hui ne finit jamais plus tard que demain de plus que ça, à cause d'un J avancé
 export const GAIN_MIN = 15; // « vraiment plus tôt » : la même marge que pour garder un plan
-export interface Choix { avances: string[]; repousses: string[] } // identifiants de J et de renforts
+// `montres` : tout J avancé aujourd'hui, même s'il ne tient plus : fait sur papier, je dois pouvoir le noter jusqu'au soir.
+export interface Choix { avances: string[]; repousses: string[]; montres?: string[] } // identifiants de J et de renforts
 export const SANS_CHOIX: Choix = { avances: [], repousses: [] };
 export interface JourneePlacee { o: OptionsPlan; plan: Plan }
 export interface Essai { auj: JourneePlacee; demain: JourneePlacee }

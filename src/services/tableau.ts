@@ -70,6 +70,7 @@ export interface ListeJour {
   aujourdhui: EntreePlacee[]; // dans l'ordre des heures
   sansPlace: Entree[]; // « Pas de place aujourd'hui », dans l'ordre de priorité
   repousses: Entree[]; // repoussés à demain, pour finir moins tard aujourd'hui
+  notables: Entree[]; // avancés plus tôt dans la journée, sans heure maintenant : encore à noter si je les ai faits
   facultatif: Entree[]; // vacances : rien n'est obligatoire
   vacances: boolean;
   places: Place[]; // tout le plan : J, cartes, anatomie, J éclair, réserve
@@ -80,7 +81,7 @@ export interface ListeJour {
   anatomie: Anatomie | null;
   ceSoir: Record<string, number>; // J0 sans place : l'heure possible ce soir
 }
-interface Preparation { o: OptionsPlan; repousses: Entree[]; vacances: boolean; facultatif: Entree[]; rattrape: number; limite: number | null; anatomie: Anatomie | null }
+interface Preparation { o: OptionsPlan; repousses: Entree[]; notables: Entree[]; vacances: boolean; facultatif: Entree[]; rattrape: number; limite: number | null; anatomie: Anatomie | null }
 interface VueChapitre { suite: PageSuite[]; situation: Situation; ligneDe: Map<string, string>; endormies: Set<string> }
 
 export class Tableau {
@@ -175,16 +176,16 @@ export class Tableau {
   private choix(): Choix {
     if (this.essai) return this.essai;
     const p = this.plan;
-    return p?.jour === this.aujourdhui() && this.equilibre() ? { avances: p.avances ?? [], repousses: p.repousses ?? [] } : SANS_CHOIX;
+    return p?.jour === this.aujourdhui() && this.equilibre() ? { avances: p.avances ?? [], repousses: p.repousses ?? [], montres: p.montres ?? [] } : SANS_CHOIX;
   }
   // Le J de demain de cette ligne peut se faire ce jour-là : le plan l'a avancé, ou il est déjà commencé (plan perdu, minuit passé, interrupteur coupé).
   private avancee(l: Ligne, jour: number): boolean {
-    const { avances } = this.choix();
-    if (!avances.length && !this.d.ouverte) return false;
+    const { avances, montres = [] } = this.choix();
+    if (!avances.length && !montres.length && !this.d.ouverte) return false;
     const { seance, suivant } = etatLigne(l, this.joursDe(l.id), jour, this.d.vacances(), this.d.regles?.());
     if (seance || !suivant || suivant.r < 3 || suivant.date !== jour + 1) return false;
     const id = idJ(l.id, suivant.r);
-    return (jour === this.aujourdhui() && avances.includes(id)) || (this.d.ouverte?.(id) ?? false);
+    return (jour === this.aujourdhui() && (avances.includes(id) || montres.includes(id))) || (this.d.ouverte?.(id) ?? false);
   }
   private cartes4 = (l: Ligne): number => this.cartesDe(l).filter((c) => this.d.historique(c.id).at(-1)?.[1] === 4).length;
   scoreDuChapitre = (c: Chapitre): { score: number; cours: number } | null => { const l = this.lignesDuChapitre(c).map((x) => scoreLigne(this.joursDe(x.id))).filter((x) => x !== null); const score = scoreChapitre(l); return score === null ? null : { score, cours: l.length }; };
@@ -216,11 +217,12 @@ export class Tableau {
       ...(regles ? { regles } : {}), ...(jour === this.aujourdhui() && this.d.commence ? { commence: this.d.commence } : {}), avance: (l) => this.avancee(l, jour),
     });
     const ailleurs = new Set(jour === this.aujourdhui() ? this.choix().repousses : []);
-    const repousses = tous.filter((e) => ailleurs.has(e.id) && !e.commence), ordre = tous.filter((e) => !repousses.includes(e)); // commencé quand même : il revient
+    const repousses = tous.filter((e) => ailleurs.has(e.id) && !e.commence), notables = tous.filter((e) => e.avance && !e.commence && !this.choix().avances.includes(e.id));
+    const ordre = tous.filter((e) => !repousses.includes(e) && !notables.includes(e)); // repoussé mais commencé quand même : il revient
     const anatomie = this.anatomie(jour);
     const enAnatomie = new Set(anatomie?.cartes);
     const attend = this.avecJ(jour);
-    for (const e of repousses) attend.delete(e.ligne.id); // son J n'est plus aujourd'hui : ses cartes à revoir, si
+    for (const e of [...repousses, ...notables]) attend.delete(e.ligne.id); // son J n'est plus aujourd'hui : ses cartes à revoir, si
     const dues = MATIERES.flatMap((m) => this.d.dues(m.id, jour)).filter((c) => !enAnatomie.has(c.id) && !sansCartes.has(c.id)).map((c) => this.ligneDe(c));
     const j = this.d.journee(jour), { periodes, cours } = this.d.plages();
     const j0DuJour = lignes.filter((l) => l.j0 === jour);
@@ -234,7 +236,7 @@ export class Tableau {
       dernierAjout: lignes.length ? Math.max(...lignes.map((l) => jourRevision(l.cree))) : null, auj: this.aujourdhui(), creux: [...v, ...pause],
     });
     return {
-      repousses, vacances, rattrape, limite, anatomie, facultatif: vacances ? ordre : [],
+      repousses, notables, vacances, rattrape, limite, anatomie, facultatif: vacances ? ordre : [],
       o: {
         minute, plages, soir, pris: j.occupes.map((b) => occupation(b, j.finis)), ordre: vacances ? [] : ordre, limite: limite === null ? null : Math.max(0, limite - rattrape), eclair: !vacances && this.d.eclair(jour) ? 20 : 0,
         anatomie: anatomie && anatomie.etat !== 'fait' ? anatomie.min : 0, reserve, ceSoir: j.soir, ...(jour === this.aujourdhui() ? { travail: this.d.travail?.() ?? null } : {}),
@@ -250,7 +252,7 @@ export class Tableau {
     const sansPlace = plan.sansPlace.map((id) => de.get(id)!);
     const soirs = sansPlace.filter((e) => e.r === 0 && !e.renfort).map((e) => [e.id, creneauDuSoir(e, o, plan.places)] as const).filter((y): y is readonly [string, number] => y[1] !== null);
     return {
-      aujourdhui, sansPlace, repousses: x.repousses, facultatif: x.facultatif, vacances: x.vacances, places: plan.places, utile: Math.floor(tempsUtile(o.plages, o.pris, o.minute) + 1e-6),
+      aujourdhui, sansPlace, repousses: x.repousses, notables: x.notables, facultatif: x.facultatif, vacances: x.vacances, places: plan.places, utile: Math.floor(tempsUtile(o.plages, o.pris, o.minute) + 1e-6),
       rattrapage: x.rattrape + aujourdhui.filter((e) => [3, 5, 6].includes(e.groupe)).reduce((t, e) => t + e.duree, 0),
       retires: { cartes: plan.cartes, anatomie: o.anatomie, eclair: o.eclair }, limite: x.limite, anatomie: x.anatomie, ceSoir: Object.fromEntries(soirs),
     };
@@ -262,7 +264,7 @@ export class Tableau {
     const cle = `${cleDuPlan(x.o, x.limite)}${this.equilibre() ? ' équilibré' : ''}`;
     if (this.plan?.jour === jour && encoreJuste(this.plan, x.o, cle)) return this.enListe(x, resteDuPlan(this.plan, x.o));
     const choix = this.equilibrer(jour);
-    if (choix) return this.refaire(jour, cle, choix);
+    if (choix) return this.refaire(jour, cle, { ...choix, montres: [...new Set([...this.choix().montres ?? [], ...choix.avances])] });
     const plan = planDuJour(x.o);
     this.poserPlan({ ...plan, id: idPlan(jour), jour, cle, attendus: attendusDe(x.o) });
     return this.enListe(x, plan);

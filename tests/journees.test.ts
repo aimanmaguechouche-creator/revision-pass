@@ -221,12 +221,12 @@ it('ce que j\'ai saisi revient sur un iPad neuf ; le plan n\'est jamais dans la 
 
 const NB = Number(process.env.JOURNEES ?? 40), DEPART = Number(process.env.DEPART ?? 0);
 const bouges: [number, number] = [0, 0]; // J repoussés, J avancés : la preuve que le hasard y passe
-it(`${NB} semaines au hasard : la liste est toujours le plan, aucun J perdu, rien sur un événement`, async () => {
+it.each([false, true])(`${NB} semaines au hasard : la liste est toujours le plan, aucun J perdu, rien sur un événement (équilibrage : %s)`, async (eq) => {
   for (let n = DEPART; n < DEPART + NB; n++) {
     const t = hasard(n), s = await ouvrir(plages(t() < 0.5 ? [h(14, 20)] : [h(13.5, 17), h(18, 21)]));
     let k = 0;
-    // Une semaine sur deux avec l'équilibrage, et des cours plus anciens : J3, J7, J14 toute la semaine.
-    const eq = n % 2 === 1, hier = new Set<string>();
+    // Avec l'équilibrage : des semaines plus légères et des cours plus anciens : J3, J7, J14 toute la semaine.
+    const hier = new Set<string>();
     s.e.equilibre = eq;
     if (eq) for (let i = 0; i < 14; i++) { const r = [3, 7, 14][Math.floor(t() * 3)]!, j0 = Math.min(LUNDI, LUNDI + Math.floor(t() * 6) - r); await ajouter(s, `v${i}`, j0, { long: t() < 0.5 ? 'courte' : 'moyenne', reponses: Object.fromEntries([0, 1, 3, 7].filter((x) => x < r && j0 + x < LUNDI).map((x) => [x, 67])) as Record<number, Ressenti> }); }
     for (let d = LUNDI; d < LUNDI + 7; d++) {
@@ -242,7 +242,7 @@ it(`${NB} semaines au hasard : la liste est toujours le plan, aucun J perdu, rie
         try {
           verifier(s, d, x);
           const dus = s.tableau.toutes().flatMap((l) => { const e = s.tableau.vue(l).etat; return e.seance ? [`${l.id}:${e.seance.r}`] : e.renfort && e.renfort.date <= d ? [`${l.id}:R${e.renfort.r}`] : []; }).sort();
-          expect([...x.aujourdhui, ...x.sansPlace, ...x.repousses].map((e) => e.id).sort()).toEqual(dus);
+          expect([...x.aujourdhui, ...x.sansPlace, ...x.repousses, ...x.notables].map((e) => e.id).sort()).toEqual(dus);
           for (const e of x.aujourdhui.filter((y) => y.avance)) expect([e.r >= 3, e.date, e.retard, e.regroupes, x.sansPlace.map((y) => y.id)], e.id).toEqual([true, d + 1, 0, [], []]);
           for (const e of x.repousses) { expect([e.renfort ? e.contenu !== 'complet' : e.r >= 3, e.date, e.commence ?? false, hier.has(e.id)], e.id).toEqual([true, d, false, false]); repousses.add(e.id); }
           if (!eq || d - LUNDI > 3) expect([x.repousses.length, x.aujourdhui.some((y) => y.avance)]).toEqual([0, false]);
@@ -262,5 +262,5 @@ it(`${NB} semaines au hasard : la liste est toujours le plan, aucun J perdu, rie
       for (const x of repousses) hier.add(x);
     }
   }
-  expect(Math.min(...bouges), `repoussés, avancés : ${bouges.join(', ')}`).toBeGreaterThan(NB / 10);
+  if (eq) expect(Math.min(...bouges), `repoussés, avancés : ${bouges.join(', ')}`).toBeGreaterThan(NB / 10);
 }, 60_000);
