@@ -461,7 +461,7 @@ test('matin fini plus tôt : des J dès 30 min après, jamais pendant le repas ;
   await expect(page.locator('[data-plan-demain]')).toHaveAttribute('data-plan-demain', '1');
   await expect(page.locator('[data-demain="b:1"]')).toContainText('9 h – 9 h 30');
   await page.locator('[data-matin-habituel="aujourd\'hui"]').click();
-  expect((await placees(page))[0]).toBe('b:0 14 h – 15 h 30');
+  await expect.poll(async () => (await placees(page))[0]).toBe('b:0 14 h – 15 h 30');
   // Le J0 d'un cours de l'après-midi n'est jamais avant sa fin.
   await page.locator('[data-ligne="b"]').click();
   await page.getByLabel('Fin du cours', { exact: true }).fill('15:30');
