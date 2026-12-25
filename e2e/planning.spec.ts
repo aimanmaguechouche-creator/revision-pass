@@ -448,6 +448,16 @@ test('heures du jour : « Occupé » de 14 h à 15 h, « C\'est fini », annuler
   await expect(page.locator('[data-bloc-occupe]')).toHaveCount(1);
 });
 
+test('tout est fait : la journée est finie, rien n\'est ajouté pour remplir la plage', async ({ page }) => {
+  await preparer(page, '2027-01-12T13:05:00Z', { // mardi, 14 h 05
+    reglages: [PLAGES([[14, 21]])], lignes: [LIGNE('a', '2027-01-12')], jours: [],
+  });
+  await page.locator('[data-entree="a:0"] [data-fait]').click();
+  await page.locator('[data-ressenti-valeur="67"]').click();
+  await expect(page.locator('[data-rien-aujourdhui]')).toHaveText('Tout est fait pour aujourd\'hui : ta journée est finie.');
+  await expect(page.locator('[data-journee]')).toHaveCount(0);
+});
+
 test('matin fini plus tôt : des J dès 30 min après, jamais pendant le repas ; « Pas de cours » demain ; fin d\'un cours de l\'après-midi', async ({ page }, info) => {
   await preparer(page, '2027-01-12T08:00:00Z', { // mardi, 9 h
     reglages: [PLAGES([[14, 18]])], lignes: [LIGNE('a', '2027-01-11'), LIGNE('b', '2027-01-12')], jours: [FAIT('a', 0, '2027-01-11')],

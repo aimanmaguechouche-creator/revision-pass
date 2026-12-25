@@ -140,7 +140,7 @@ function placer(o: OptionsPlan, cartesTotal: number): Plan {
   groupe((e) => !e.commence && e.groupe === 2);
   cartesJusqua(cartesTotal);
   if (o.anatomie) prendre({ id: 'anatomie', genre: 'anatomie', duree: o.anatomie, dispo: 0, rang: 1e6, premier: false });
-  // Le J éclair : la fin du dernier créneau libre, seulement si personne n'y perd sa place.
+  // Le J éclair a une place si la fin du dernier créneau libre peut lui être laissée sans que personne n'y perde la sienne. Son heure vient plus bas.
   const dernier = o.eclair ? trous.filter((h) => h.fin - h.debut >= o.eclair).at(-1) : undefined;
   if (dernier) {
     const p: Place = { id: 'eclair', genre: 'eclair', debut: dernier.fin - o.eclair, fin: dernier.fin };
@@ -152,6 +152,14 @@ function placer(o: OptionsPlan, cartesTotal: number): Plan {
     if (!x || e.commence || e.groupe <= 2) continue;
     if ((compte(e) && o.limite !== null && rattrapage + e.duree > o.limite) || !prendre(x)) sans.push(x);
     else if (compte(e)) rattrapage += e.duree;
+  }
+  // La fin d'une plage est une limite, pas un objectif : une fois tout placé, le J éclair vient juste après la dernière activité, ou au créneau libre
+  // suivant s'il n'y reste pas 20 min ; sinon il reste où il est. Le J0 d'anatomie du soir ne compte pas : le J éclair reste avant.
+  const eclair = fixes.find((p) => p.genre === 'eclair');
+  if (eclair) {
+    const derniere = Math.max(0, ...[...commences, ...plan].map((p) => p.fin));
+    const h = libres.map((x) => ({ debut: Math.max(x.debut, derniere), fin: x.fin })).find((x) => x.fin - x.debut >= o.eclair);
+    if (h) Object.assign(eclair, { debut: h.debut, fin: h.debut + o.eclair });
   }
   let places = [...fixes, ...plan];
   // « Placer ce soir » : après ma dernière plage, avant minuit.
