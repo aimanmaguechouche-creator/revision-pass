@@ -74,6 +74,20 @@ export const REGLAGES: Reglage[] = [
     mots: ['flashcards', 'éclair', 'mal maîtrisées', 'soir'],
   },
   {
+    id: 'agenda-google',
+    rubrique: 'planning',
+    nom: 'Google Agenda',
+    explication: 'Les événements des agendas cochés bloquent tes heures : aucun J dessus. Seulement ceux qui ont une heure et qui sont marqués « occupé ». Le site lit, il ne modifie jamais ton agenda.',
+    mots: ['agenda', 'calendrier', 'événements', 'TD', 'colle', 'tutorat', 'occupé', 'actualiser', 'planning'],
+  },
+  {
+    id: 'agenda-ignores',
+    rubrique: 'planning',
+    nom: 'Événements à ne pas compter',
+    explication: 'Ceux de ton agenda Google que tu as mis de côté : les J peuvent être placés dessus.',
+    mots: ['agenda', 'calendrier', 'ne pas compter', 'anciens J', 'planning'],
+  },
+  {
     id: 'vacances',
     rubrique: 'planning',
     nom: 'Vacances (périodes sans J)',

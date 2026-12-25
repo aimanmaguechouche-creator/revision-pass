@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { carteDe } from '../tests/aides/cartes';
+import { FauxAgenda } from '../tests/aides/fauxAgenda';
 
 // Étape 12, livraison 1 : l'onglet Planning dans le vrai navigateur. Fiches et cartes fictives, aucun appel à Google ni à Gemini.
 test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
@@ -708,4 +709,142 @@ test('jour de repos qui commence pendant des vacances : la veille ne prend rien,
   await page.locator('[data-repos]').click(); // un autre repos, sans toucher à celui que je modifiais
   await expect(page.getByLabel('Premier jour', { exact: true })).toHaveValue('2027-01-16');
   await expect(annonce).not.toContainText('Plus en repos');
+});
+
+// ---- Google Agenda (étape 13, livraison 2) : lecture seule. Compte déjà lié et jeton encore bon ; titres et horaires inventés. -------------------------
+const EVT = (id: string, jour: string, de: string, a: string, titre: string, plus: Record<string, unknown> = {}) => ({ id, summary: titre, start: { dateTime: `${jour}T${de}:00+01:00` }, end: { dateTime: `${jour}T${a}:00+01:00` }, ...plus });
+async function avecAgenda(page: Page, quand: string, faux: FauxAgenda, lignes: Lignes, vu = true): Promise<void> {
+  await page.addInitScript(([t]) => {
+    localStorage.setItem('preview.pass.google', JSON.stringify({ clientId: 'c.apps.googleusercontent.com', methode: 'fenetre', dossiers: [], compte: { email: 'moi@exemple.fr', permissionId: 'P1' } }));
+    localStorage.setItem('preview.pass.google.jeton', JSON.stringify({ jeton: 'tok', expiration: (t as number) + 3_000_000, permissionId: 'P1', clientId: 'c.apps.googleusercontent.com' }));
+  }, [Date.parse(quand)]);
+  await preparer(page, quand, {});
+  await page.route('https://www.googleapis.com/calendar/v3/**', (r) => { const x = faux.repondre(r.request().url(), r.request().method()); return x ? r.fulfill({ status: x.status, contentType: 'application/json', body: x.body }) : r.abort(); });
+  await ecrireBase(page, { ...lignes, reglages: [...(lignes.reglages ?? []), ...(vu ? [{ id: 'agenda', valeur: { coches: ['primary'], ignores: [], vu: true } }] : [])] });
+  await page.reload();
+  await expect(page.locator('[data-ajouter-cours]')).toBeEnabled();
+}
+const SECRET = 'Titre fictif <img src=x onerror=alert(1)>';
+
+test('Google Agenda : écran des 7 jours, anciens J mis de côté, « disponible », mode avion ; rien n\'est écrit dans Google', async ({ page }, info) => {
+  const faux = new FauxAgenda();
+  faux.contenu.primary = [
+    EVT('td', '2027-01-12', '15:00', '16:00', SECRET), EVT('dispo', '2027-01-12', '14:00', '18:00', 'Fictif disponible', { transparency: 'transparent' }),
+    { id: 'jour', summary: 'Fictif journée', start: { date: '2027-01-12' }, end: { date: '2027-01-13' } },
+    EVT('vieux1', '2027-01-12', '16:30', '18:00', 'J7 Ancien fictif'), EVT('vieux2', '2027-02-23', '14:00', '15:00', 'J30 Ancien fictif'),
+    EVT('serie_1', '2027-01-13', '14:00', '15:00', 'Série fictive', { recurringEventId: 'serie' }), EVT('serie_2', '2027-01-20', '14:00', '15:00', 'Série fictive', { recurringEventId: 'serie' }),
+  ];
+  await avecAgenda(page, '2027-01-12T13:05:00Z', faux, { reglages: [PLAGES([[14, 18]])], lignes: [LIGNE('b', '2027-01-12')] }, false); // mardi, 14 h 05
+  const semaine = page.locator('[data-agenda-7-jours]');
+  await expect(semaine).toBeVisible(); // la première fois, il s'ouvre tout seul
+  await expect(page.locator('[data-agenda-lu]')).toHaveText('Agenda Google lu à 14 h 05.');
+  await expect(semaine.locator('[data-jour-agenda="2027-01-12"] [data-passage]')).toHaveCount(3);
+  await expect(semaine.locator('[data-passage="journee"]')).toContainText('ne bloque pas : toute la journée');
+  await expect(semaine.locator('[data-passage="disponible"]')).toContainText('marqué « disponible »');
+  await expect(semaine).toContainText(SECRET); // du texte, jamais du HTML
+  await expect(page.locator('[data-agenda] img')).toHaveCount(0);
+  await expect(semaine.locator('[data-anciens-j="2"]')).toContainText('2 événements commencent par « J » et un nombre, d\'ici au 18 avril (1 ces 7 jours)');
+  await page.screenshot({ path: info.outputPath('sept-jours.png'), fullPage: true });
+  expect(await placees(page)).toEqual([]); // TD puis ancien J : aucun trou d'1 h 30
+  await semaine.locator('[data-ecarter-anciens]').click();
+  await expect(semaine.locator('[data-anciens-j]')).toHaveCount(0);
+  expect(await placees(page)).toEqual(['b:0 16 h – 17 h 30']);
+  await page.locator('[data-message-annulable] button').click();
+  await expect(semaine.locator('[data-anciens-j="2"]')).toBeVisible();
+  await semaine.locator('[data-ecarter-anciens]').click();
+  await semaine.locator('[data-jour-agenda="2027-01-13"] [data-ne-pas-compter-serie]').click();
+  await expect(semaine.locator('[data-jour-agenda="2027-01-13"] [data-passage="ignore"]')).toBeVisible();
+  await semaine.locator('[data-agenda-vu]').click();
+  await expect(semaine).toHaveCount(0);
+  await expect(page.locator('[data-journee] [data-evenement]')).toHaveCount(1);
+  await expect(page.locator('[data-journee] [data-evenement]')).toContainText('15 h – 16 h');
+  await page.screenshot({ path: info.outputPath('journee-agenda.png'), fullPage: true });
+  // Marqué « disponible » dans Google, puis « Actualiser » : le J remonte.
+  faux.contenu.primary[0] = EVT('td', '2027-01-12', '15:00', '16:00', SECRET, { transparency: 'transparent' });
+  await page.locator('[data-actualiser-agenda]').click();
+  await expect(page.locator('[data-journee] [data-evenement]')).toHaveCount(0);
+  expect(await placees(page)).toEqual(['b:0 14 h 05 – 15 h 35']);
+  // Mode avion, une heure plus tard, app rouverte : la dernière lecture sert encore, avec son heure.
+  faux.contenu.primary[0] = EVT('td', '2027-01-12', '15:30', '16:00', SECRET);
+  await page.locator('[data-actualiser-agenda]').click();
+  await expect(page.locator('[data-journee] [data-evenement]')).toHaveCount(1);
+  await expect.poll(async () => JSON.stringify(await lireBase(page, 'agenda-lu'))).toContain('Titre fictif');
+  faux.panne = 0;
+  await page.clock.setFixedTime(new Date('2027-01-12T13:45:00Z'));
+  await page.reload();
+  await expect(page.locator('[data-journee] [data-evenement]')).toHaveCount(1);
+  await expect(page.locator('[data-agenda-alerte]')).toContainText('La dernière lecture reste utilisée.', { timeout: 15_000 });
+  await expect(page.locator('[data-agenda-lu]')).toHaveText('Agenda Google lu à 14 h 05.');
+  expect(await placees(page)).toEqual(['b:0 16 h – 17 h 30']);
+  await expect(semaine).toHaveCount(0);
+  // Rien d'écrit dans Google ; aucun titre dans ce qui est sauvegardé ni dans le journal.
+  expect(faux.ecritures).toEqual([]);
+  expect(JSON.stringify([await lireBase(page, 'reglages'), await lireBase(page, 'placements'), await lireBase(page, 'jours')])).not.toMatch(/fictif/i);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toMatch(/fictif/i);
+});
+
+test('Google Agenda : « C\'est fini », « Ne pas compter » puis annuler, demain et les jours d\'après, réglages', async ({ page }, info) => {
+  const faux = new FauxAgenda();
+  faux.agendas.push({ id: 'sport@exemple', summary: 'Sport fictif' });
+  faux.contenu.primary = [EVT('colle', '2027-01-12', '14:00', '16:00', 'Colle fictive'), EVT('demain', '2027-01-13', '14:00', '15:00', 'Fictif demain'), EVT('loin', '2027-01-15', '14:00', '16:00', 'Fictif vendredi')];
+  faux.contenu['sport@exemple'] = [EVT('sport', '2027-01-12', '16:15', '17:00', 'Sport fictif du mardi')];
+  await avecAgenda(page, '2027-01-12T13:05:00Z', faux, { reglages: [PLAGES([[14, 20]])], lignes: [LIGNE('b', '2027-01-12')] });
+  await expect(page.locator('[data-journee] [data-evenement]')).toHaveCount(1);
+  expect(await placees(page)).toEqual(['b:0 16 h 15 – 17 h 45']); // 15 min de pause après une colle
+  await page.locator('[data-journee] [data-cest-fini]').click();
+  await expect(page.locator('[data-journee] [data-fini]')).toHaveText('fini à 14 h 05');
+  expect(await placees(page)).toEqual(['b:0 14 h 20 – 15 h 50']);
+  await page.locator('[data-journee] [data-pas-fini]').click();
+  await page.locator('[data-journee] [data-ne-pas-compter]').click();
+  await expect(page.locator('[data-journee] [data-evenement]')).toHaveCount(0);
+  expect(await placees(page)).toEqual(['b:0 14 h 05 – 15 h 35']);
+  await page.locator('[data-message-annulable] button').click();
+  await expect(page.locator('[data-journee] [data-evenement]')).toHaveCount(1);
+  const suite = page.locator('[data-jours-suivants]');
+  await expect(suite.locator('[data-evenement]')).toContainText('Fictif demain');
+  await expect(suite.locator('[data-demain="b:1"] .heures')).toHaveText('15 h – 15 h 30');
+  await page.getByLabel('Jour à regarder').fill('2027-01-15');
+  await page.getByLabel('Jour à regarder').blur();
+  await expect(suite.locator('[data-evenement]')).toContainText('Fictif vendredi');
+  await expect(suite.locator('[data-indicative="b:3"] .heures')).toHaveText('vers 16 h');
+  // L'écran des 7 jours se rouvre et se ferme quand je veux.
+  await page.locator('[data-voir-agenda]').click();
+  await expect(page.locator('[data-agenda-7-jours] [data-jour-agenda]')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Ne pas compter : Fictif demain, 14 h – 15 h' }).first().click();
+  await page.locator('[data-agenda-vu]').click();
+  // Réglages : un autre agenda coché est lu tout de suite ; l'événement mis de côté peut être compté de nouveau.
+  await aller(page, '#/reglages/planning');
+  await page.screenshot({ path: info.outputPath('reglages-agenda.png') });
+  await expect(page.locator('[data-ignores="1"]')).toContainText('Fictif demain');
+  await page.locator('[data-ignores] button').click();
+  await expect(page.locator('[data-ignores]')).toHaveCount(0);
+  await page.getByLabel('Agenda : Sport fictif').check();
+  await aller(page, '#/planning');
+  await expect(page.locator('[data-journee] [data-evenement]')).toHaveCount(2);
+  expect(await placees(page)).toEqual(['b:0 17 h – 18 h 30']);
+  expect(faux.ecritures).toEqual([]);
+});
+
+test('Google Agenda : API pas activée, puis agenda retiré ; jamais « vide » en silence', async ({ page }) => {
+  const faux = new FauxAgenda();
+  faux.panne = 403;
+  faux.corpsPanne = '{"error":{"errors":[{"domain":"usageLimits","reason":"accessNotConfigured"}],"code":403}}';
+  faux.agendas.push({ id: 'sport@exemple', summary: 'Sport fictif' });
+  await avecAgenda(page, '2027-01-12T13:05:00Z', faux, { reglages: [PLAGES([[14, 20]])], lignes: [LIGNE('b', '2027-01-12')] });
+  await expect(page.locator('[data-agenda-alerte]')).toContainText('L\'API Google Agenda n\'est pas activée');
+  await expect(page.locator('[data-agenda-lu]')).toContainText('n\'a pas encore été lu');
+  await expect(page.locator('[data-agenda] a')).toHaveAttribute('href', /^https:\/\/console\.cloud\.google\.com\/apis\/library\/calendar-json/);
+  faux.panne = null;
+  await page.locator('[data-actualiser-agenda]').click();
+  await expect(page.locator('[data-agenda-lu]')).toHaveText('Agenda Google lu à 14 h 05.');
+  await expect(page.locator('[data-agenda-alerte]')).toHaveCount(0);
+  await aller(page, '#/reglages/planning');
+  await page.getByLabel('Agenda : Sport fictif').check();
+  await expect.poll(() => faux.lectures).toBeGreaterThan(2);
+  faux.agendas.pop();
+  await page.locator('[data-actualiser-agenda]').click();
+  await expect(page.locator('[data-agenda-alerte]')).toContainText('« Sport fictif » n\'est plus dans ton compte Google');
+  await page.getByLabel('Agenda : Sport fictif').click(); // décoché, il disparaît tout de suite de la liste
+  await expect(page.locator('[data-agenda-alerte]')).toHaveCount(0);
+  await expect(page.getByLabel('Agenda : Sport fictif')).toHaveCount(0);
 });

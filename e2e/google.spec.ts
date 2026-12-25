@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { FauxAgenda } from '../tests/aides/fauxAgenda';
 
 // Google est simulé : faux script Google Identity Services et fausse API Drive. Aucune vraie connexion.
 test.use({ serviceWorkers: 'block' });
@@ -16,8 +17,10 @@ window.google = { accounts: { oauth2: { initTokenClient(cfg) {
   } };
 } } } };`;
 
-async function simulerGoogle(page: Page, etat: { compte: { emailAddress: string; permissionId: string }; ecartDrive?: (u: URL) => number | null }) {
+async function simulerGoogle(page: Page, etat: { compte: { emailAddress: string; permissionId: string }; ecartDrive?: (u: URL) => number | null }): Promise<FauxAgenda> {
   await page.route('https://accounts.google.com/gsi/client', (r) => r.fulfill({ contentType: 'application/javascript', body: FAUX_GIS }));
+  const agenda = new FauxAgenda();
+  await page.route('https://www.googleapis.com/calendar/v3/**', (r) => { const x = agenda.repondre(r.request().url(), r.request().method())!; return r.fulfill({ status: x.status, contentType: 'application/json', body: x.body }); });
   await page.route('https://www.googleapis.com/drive/v3/**', (r) => {
     const u = new URL(r.request().url());
     const code = etat.ecartDrive?.(u);
@@ -36,6 +39,7 @@ async function simulerGoogle(page: Page, etat: { compte: { emailAddress: string;
     if (q.includes("'d2' in parents")) return json({ files: [{ id: 'f2', name: 'ACC sujet 2024.pdf', mimeType: 'application/pdf' }] });
     return json({ files: [{ id: 'fS1', name: 'ne-doit-pas-apparaitre.pdf', mimeType: 'application/pdf' }] });
   });
+  return agenda;
 }
 const MOI = { emailAddress: 'moi@gmail.com', permissionId: 'P1' };
 const appels = (page: Page) => page.evaluate(() => (window as unknown as { __gis: { calls: { prompt?: string; hint?: string }[] } }).__gis.calls);
@@ -153,6 +157,27 @@ test.describe('connexion Google (simulée)', () => {
     await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
     await expect(page.locator('.bandeau-google')).toBeVisible();
     await expect(page.locator('.bandeau-google')).toContainText('Mauvais compte Google. Reconnecte-toi avec moi@gmail.com.');
+  });
+
+  test('Google Agenda : lu une fois par connexion, jamais avec un mauvais compte, relu tout de suite après « Changer de compte »', async ({ page }) => {
+    const etat = { compte: MOI };
+    const agenda = await simulerGoogle(page, etat);
+    await connecter(page);
+    await expect.poll(() => agenda.lectures).toBe(1);
+    await page.waitForTimeout(500);
+    expect(agenda.lectures).toBe(1); // aucune boucle
+    etat.compte = { emailAddress: 'autre@gmail.com', permissionId: 'P2' };
+    await page.getByRole('button', { name: 'Tester un autre compte' }).click();
+    await expect(page.locator('.message.alerte')).toContainText('Mauvais compte Google.');
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForTimeout(500);
+    expect(agenda.lectures).toBe(1); // l'agenda de l'autre compte n'est jamais lu
+    await page.getByRole('button', { name: 'Changer de compte' }).last().click();
+    await page.getByRole('button', { name: 'Choisir un autre compte' }).click();
+    await expect(page.locator('[data-compte]')).toHaveText('Compte lié : autre@gmail.com');
+    await expect.poll(() => agenda.lectures).toBe(2);
+    await page.waitForTimeout(500);
+    expect([agenda.lectures, agenda.ecritures]).toEqual([2, []]);
   });
 
   test('« Changer de compte » demande confirmation puis lie le nouveau compte', async ({ page }) => {

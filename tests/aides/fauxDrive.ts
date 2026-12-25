@@ -1,6 +1,7 @@
 // Faux Google Drive pour les tests : la partie de l'API Drive v3 utilisée par la sauvegarde, en mémoire.
 // Sert dans les tests Vitest (via fetch) et dans les tests Playwright (via une route). Aucune vraie connexion.
 import { createHash } from 'node:crypto';
+import { FauxAgenda } from './fauxAgenda';
 
 export interface FichierFaux {
   id: string;
@@ -17,6 +18,7 @@ export interface Requete { methode: string; url: URL; corps: Uint8Array; entetes
 export type Intercepteur = (r: Requete) => 'reseau' | Response | void;
 
 export class FauxDrive {
+  agenda = new FauxAgenda(); // le même compte Google a aussi un agenda
   fichiers = new Map<string, FichierFaux>();
   compte = { emailAddress: 'moi@gmail.com', permissionId: 'P1' };
   journal: { methode: string; chemin: string; statut: number }[] = [];
@@ -72,6 +74,11 @@ export class FauxDrive {
   }
 
   fetch = async (entree: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
+    if (String(entree).includes('/calendar/v3/')) {
+      const r = this.agenda.repondre(String(entree), init.method ?? 'GET');
+      if (!r) throw new TypeError('réseau coupé');
+      return new Response(r.body, { status: r.status, headers: { 'content-type': 'application/json' } });
+    }
     const url = new URL(typeof entree === 'string' ? entree : entree instanceof URL ? entree.href : entree.url);
     const entetes = Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
     const corps = init.body ? (typeof init.body === 'string' ? new TextEncoder().encode(init.body) : new Uint8Array(init.body as ArrayBuffer | Uint8Array)) : new Uint8Array();

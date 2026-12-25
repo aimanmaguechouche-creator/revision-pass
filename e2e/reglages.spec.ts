@@ -48,6 +48,7 @@ async function changerSur(page: Page, f: () => Promise<unknown>): Promise<void> 
 }
 async function preparer(context: BrowserContext, page: Page): Promise<Monde> {
   const m = new Monde();
+  m.drive.agenda.agendas.push({ id: 'sport@exemple', summary: 'Sport fictif' });
   m.drive.ajouter({ id: RACINE, name: 'PREPA 2026-2027', mimeType: DOSSIER });
   await m.installer(context);
   await page.goto('/#/reglages/compte');
@@ -159,6 +160,12 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await page.getByLabel('Dernier jour de la nouvelle période').fill('2027-02-28');
   await changer(() => page.getByRole('button', { name: 'Ajouter une période' }).click());
   await expect(page.locator('[data-periode]')).toHaveCount(2);
+  // Google Agenda (étape 13, livraison 2) : l'agenda principal seul coché au départ ; un autre coché, et un événement mis de côté.
+  await expect(page.locator('[data-agendas]')).toHaveAttribute('data-agendas', '2');
+  await expect(page.getByLabel('Agenda : Agenda principal')).toBeChecked();
+  await expect(page.getByLabel('Agenda : Sport fictif')).not.toBeChecked();
+  await changer(() => page.getByLabel('Agenda : Sport fictif').check());
+  await expect(page.locator('[data-ignores]')).toHaveCount(0);
   // Mes horaires (étape 13) : lundi à jeudi en une fois, une 2e plage, un jour à part, les jours d'anatomie, les jours de cours. Heures inventées.
   await page.locator('[data-nuage]').click(); // referme le panneau de la sauvegarde, qui cache le bas de la page
   const plage = (p: Page, nom: string): Locator => p.getByLabel(`${nom}, à partir du 2026-12-14`, { exact: true });
@@ -218,6 +225,8 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await aller(p, '#/reglages/flashcards');
   for (const [nom, v] of rythme) await expect(p.getByLabel(nom, { exact: true })).toHaveValue(v);
   await aller(p, '#/reglages/planning');
+  await expect(p.getByLabel('Agenda : Sport fictif')).toBeChecked();
+  await expect(p.getByLabel('Agenda : Agenda principal')).toBeChecked();
   await expect(p.locator('[data-periode]')).toHaveCount(2);
   await expect(p.locator('[data-periode="2026-12-17/2027-01-04"]')).toBeVisible();
   await expect(p.locator('[data-periode="2027-02-20/2027-02-28"]')).toBeVisible();
@@ -240,6 +249,8 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await expect(p.locator('[data-periode]')).toHaveCount(1);
   await expect(p.locator('[data-periode="2026-12-17/2027-01-03"]')).toBeVisible();
   await expect(p.locator('[data-pause]')).toHaveCount(0);
+  await expect(p.getByLabel('Agenda : Sport fictif')).not.toBeChecked();
+  await expect(p.getByLabel('Agenda : Agenda principal')).toBeChecked();
   await expect(plage(p, 'Lundi à jeudi, plage 1, fin')).toHaveValue('21:00');
   await expect(p.getByLabel('J\'ai cours le vendredi')).not.toBeChecked();
   // « Valeurs par défaut » remet vraiment la rubrique « Compte et Gemini », sans vider la liste des modèles ni toucher la clé.

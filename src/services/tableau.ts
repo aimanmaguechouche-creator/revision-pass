@@ -7,14 +7,14 @@ import { matiere, MATIERES, type IdMatiere } from '../domain/matieres';
 import {
   annulerDernier, estRenfort, CARTES_MAX, dateJ, DERNIER_TOUR, dernierFait, etatLigne, finirJ, finirRenfort, jourSemaine, listeDuJour, minuteDuJour, reponsesPassees, SECONDES_PAR_CARTE,
   contenuPour, CONTENU_RENFORT, dureeJ, idJ, idRenfort, type ReglesJ, type Mesure, type Contenu,
-  scoreLigne, type Difficulte, type Entree, type EtatLigne, type JourJ, type Ligne, type Longueur, type Ouvert, type PagesLigne, type Photo, type Rang, type Reponses, type Ressenti,
+  scoreLigne, type Difficulte, type Entree, type EtatLigne, type Horaire, type JourJ, type Ligne, type Longueur, type Ouvert, type PagesLigne, type Photo, type Rang, type Reponses, type Ressenti,
 } from '../domain/methodeJ';
 import { equilibrer, SANS_CHOIX, type Choix, type Essai, type JourneePlacee } from '../domain/equilibre';
 import { avancerAvantRepos } from '../domain/repos';
 import { fraicheur, lireIdJ, prevision, relecturePrevue, scoreChapitre, TEMPS_MAX, type Fraicheur, type JourMesure } from '../domain/faireJ';
 import { cartesDesLignes, pagesDe, situerLignes, suitePages, type Etendue, type PageSuite, type Situation, type VuePages } from '../domain/pagesLigne';
 import { attendusDe, choixDeCote, cleDuPlan, creneauDuSoir, enAttente, encoreJuste, idPlan, joursAvecJ0Reporte, modeDuPlan, planDuJour, planIndicatif, reserveJ0, resteDuPlan, retardDesDimanches, seancesApresRepos, seancesPrevues, supposerFait, type Attente, type ModeChoix, type OptionsPlan, type Place, type Plan, type PlanGarde, type Prevue } from '../domain/placement';
-import { estFerie, jourPlagesLe, occupation, plagesDuJour, tempsUtile, type Journee, type ReglagesPlages } from '../domain/plages';
+import { estFerie, jourPlagesLe, occupation, plagesDuJour, tempsUtile, type Bloc, type Journee, type ReglagesPlages } from '../domain/plages';
 import { isoDe, jourRevision, vacancesLe, type Entree as Note, type Plage, type Suivi } from '../domain/revision';
 import { cartesEndormies, lireEndormies, opsRestaurerLigne, opsSupprimerLigne, REGLAGE_ENDORMIES, type LigneSupprimee, type PagesEndormies } from '../domain/tableau';
 import { ressemblance, titreIdentique } from '../domain/versions';
@@ -44,6 +44,7 @@ export interface DepsTableau {
   pause: () => Plage[]; // pause pédagogique : pas de limite de rattrapage
   plages: () => ReglagesPlages; // mes horaires
   journee: (jour: number) => Journee; // « Occupé », « C'est fini », fin des cours du matin, « Placer ce soir »
+  agenda?: (jour: number) => Bloc[]; // ce qui bloque dans Google Agenda, en lecture seule
   garder?: (p: PlanGarde) => void; // le plan du jour, pour le retrouver à la prochaine ouverture (recréable, jamais sauvegardé)
   pret?: () => boolean; // cours et cartes lus : avant, un plan serait faux et remplacerait le bon
   limite: () => number;
@@ -322,12 +323,17 @@ export class Tableau {
     return {
       repousses, notables: repos ? [] : notables, vacances, repos, rattrape, limite, anatomie, facultatif: vacances || repos ? [...ordre, ...(repos ? notables : [])] : [],
       o: {
-        minute, plages, soir, pris: j.occupes.map((b) => occupation(b, j.finis)), ordre: vacances || repos ? [] : ordre, limite: limite === null ? null : Math.max(0, limite - rattrape), eclair: !vacances && !repos && this.d.eclair(jour) ? 20 : 0,
+        minute, plages, soir, pris: this.pris(jour), ordre: vacances || repos ? [] : ordre, limite: limite === null ? null : Math.max(0, limite - rattrape), eclair: !vacances && !repos && this.d.eclair(jour) ? 20 : 0,
         anatomie: anatomie && anatomie.etat !== 'fait' && !repos ? anatomie.min : 0, reserve, ceSoir: j.soir, ...(jour === this.aujourdhui() ? { travail: this.d.travail?.() ?? null } : {}),
         // Celles d'un J qui a une place, ou des 15 min d'anatomie, sont dans leur durée.
         cartes: (sansPlace) => repos ? 0 : Math.min(CARTES_MAX, Math.round((dues.filter((l) => !l || !attend.has(l) || sansPlace.has(l)).length * SECONDES_PAR_CARTE) / 60)),
       },
     };
+  }
+  // Le temps déjà pris ce jour-là : mes blocs « Occupé » et mes événements Google, arrêtés par « C'est fini », pause après une colle comprise.
+  private pris(jour: number): Horaire[] {
+    const { occupes, finis } = this.d.journee(jour);
+    return [...occupes, ...(this.d.agenda?.(jour) ?? [])].map((b) => occupation(b, finis));
   }
   private enListe(x: Preparation, plan: Plan): ListeJour {
     const { o } = x;
@@ -429,8 +435,7 @@ export class Tableau {
       ...(jour === premier && !chome(jour) ? j0.map((ligne): Prevue => ({ id: idJ(ligne.id, 0), ligne, renfort: false, r: 0, duree: dureeJ(ligne, 0, 'normal', 0, this.d.regles?.()) })) : []),
       ...suivent.filter((x) => !j0.includes(x.ligne) || !suivent.some((y) => y.ligne === x.ligne && y.r > x.r)),
     ];
-    const j = this.d.journee(jour);
-    const p = planIndicatif(jourPlagesLe(this.d.plages().periodes, jour).plages, j.occupes.map((b) => occupation(b, j.finis)), l);
+    const p = planIndicatif(jourPlagesLe(this.d.plages().periodes, jour).plages, this.pris(jour), l);
     const de = new Map(l.map((x) => [x.id, x]));
     return { places: p.places.map((x) => ({ prevue: de.get(x.id)!, debut: x.debut })), journee: p.journee.map((id) => de.get(id)!) };
   }

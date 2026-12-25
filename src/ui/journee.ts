@@ -1,5 +1,6 @@
 // Onglet Planning, étape 13 : ce que je dis d'une journée (« Occupé », « C'est fini », fin des cours du matin) et les jours suivants.
 // Rien n'est calculé ici : les heures viennent de services/tableau.ts, et chaque appui est enregistré tout de suite (réglage « journee:<date> »).
+import { nomEvenement, type Passage } from '../domain/agenda';
 import { matiere } from '../domain/matieres';
 import { DERNIER_TOUR, minuteDuJour } from '../domain/methodeJ';
 import type { Place, Prevue } from '../domain/placement';
@@ -7,7 +8,7 @@ import { MINUIT, texteHeure, TYPES_BLOC, type Bloc, type TypeBloc } from '../dom
 import { dateLisible, isoDe, jourDe } from '../domain/revision';
 import { nomEntree, texteDuree } from '../domain/tableau';
 import { base } from '../services/donnees';
-import { laJournee, modifierJournee, tableau } from '../services/flashcards';
+import { agenda, compterEvenements, laJournee, modifierJournee, tableau } from '../services/flashcards';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement, messageAnnulable } from './enregistre';
@@ -56,15 +57,35 @@ export function vueOccupe(redessine: () => void): HTMLElement | null {
     h('div', { class: 'actions' }, date, h('span', { class: 'detail' }, 'de'), champHeure('Début', o.debut, (m) => { o.debut = m; }), h('span', { class: 'detail' }, 'à'), champHeure('Fin', o.fin, (m) => { o.fin = m; }), type),
     message, h('div', { class: 'actions' }, bouton('Ajouter', ajouter, 'accent', { 'data-ajouter-occupe': '', ...verrou() }), bouton('Annuler', () => { occupe = null; redessine(); })));
 }
-// Un bloc, à sa place dans la journée. « C'est fini » : seulement pendant le bloc, et on peut l'annuler ; les heures du bloc ne changent pas.
-export function vueBloc(jour: number, b: Bloc, redessine: () => void): HTMLElement {
-  const fini = laJournee(jour).finis[b.id];
+// « C'est fini » : seulement pendant le bloc ou l'événement, et on peut l'annuler ; ses heures ne changent pas.
+function boutonFini(jour: number, b: Bloc, redessine: () => void): HTMLElement | null {
   const m = maintenant(), pendant = jour === tableau.aujourdhui() && m >= b.debut && m < b.fin;
   const changer = (f: Parameters<typeof modifierJournee>[1]): Promise<void> => enregistrement(modifierJournee(jour, f), 'planning').then(redessine);
-  return h('li', { class: 'entree-j fixe', 'data-bloc-occupe': b.id }, h('div', { class: 'entree-texte' }, h('span', { class: 'entree-quoi' }, h('strong', { class: 'heures' }, heures(b)), h('span', {}, `Occupé : ${nomBloc(b.type).toLowerCase()}`), fini === undefined ? null : h('span', { class: 'mention', 'data-fini': '' }, `fini à ${texteHeure(fini)}`))),
+  return laJournee(jour).finis[b.id] !== undefined ? bouton('Annuler « C\'est fini »', () => changer((j) => { delete j.finis[b.id]; }), 'petit', { 'data-pas-fini': '', ...verrou() })
+    : pendant ? bouton('C\'est fini', () => changer((j) => { j.finis[b.id] = maintenant(); }), 'accent petit', { 'data-cest-fini': '', ...verrou() }) : null;
+}
+const mentionFini = (jour: number, b: Bloc): HTMLElement | null => { const fini = laJournee(jour).finis[b.id]; return fini === undefined ? null : h('span', { class: 'mention', 'data-fini': '' }, `fini à ${texteHeure(fini)}`); };
+// Un événement de Google Agenda qui bloque, à sa place dans la journée. Le site ne le modifie jamais : il peut seulement ne pas le compter.
+export const heuresPassage = (p: Passage): string => (p.evenement.jours || (p.debut === 4 * 60 && p.fin === MINUIT + 4 * 60) ? 'toute la journée' : heures(p));
+export function neplusCompter(ids: string[], texte: string, redessine: () => void): Promise<void> {
+  return enregistrement(compterEvenements(ids, false), 'agenda').then((ok) => { redessine(); if (ok) messageAnnulable(texte, () => compterEvenements(ids, true).then(redessine)); });
+}
+function vueEvenement(jour: number, p: Passage, redessine: () => void): HTMLElement {
+  const nom = nomEvenement(p.evenement);
+  return h('li', { class: 'entree-j fixe', 'data-evenement': p.id }, h('div', { class: 'entree-texte' }, h('span', { class: 'entree-quoi' }, h('strong', { class: 'heures' }, heuresPassage(p)), h('span', {}, nom), h('span', { class: 'mention' }, 'Google Agenda'), mentionFini(jour, p))),
+    h('div', { class: 'entree-actions' }, boutonFini(jour, p, redessine), bouton('Ne pas compter', () => neplusCompter([p.evenement.id], 'Événement non compté', redessine), 'petit', { 'data-ne-pas-compter': '', 'aria-label': `Ne pas compter : ${nom}, ${heuresPassage(p)}`, ...verrou() })));
+}
+// Mes blocs « Occupé » et mes événements Google, un jour donné.
+export const vuesOccupees = (jour: number, redessine: () => void): { debut: number; element: HTMLElement }[] => [
+  ...laJournee(jour).occupes.map((b) => ({ debut: b.debut, element: vueBloc(jour, b, redessine) })), ...agenda.bloque(jour).map((p) => ({ debut: p.debut, element: vueEvenement(jour, p, redessine) })),
+];
+// Un bloc, à sa place dans la journée.
+export function vueBloc(jour: number, b: Bloc, redessine: () => void): HTMLElement {
+  const fini = laJournee(jour).finis[b.id];
+  const changer = (f: Parameters<typeof modifierJournee>[1]): Promise<void> => enregistrement(modifierJournee(jour, f), 'planning').then(redessine);
+  return h('li', { class: 'entree-j fixe', 'data-bloc-occupe': b.id }, h('div', { class: 'entree-texte' }, h('span', { class: 'entree-quoi' }, h('strong', { class: 'heures' }, heures(b)), h('span', {}, `Occupé : ${nomBloc(b.type).toLowerCase()}`), mentionFini(jour, b))),
     h('div', { class: 'entree-actions' },
-      fini !== undefined ? bouton('Annuler « C\'est fini »', () => changer((j) => { delete j.finis[b.id]; }), 'petit', { 'data-pas-fini': '', ...verrou() })
-        : pendant ? bouton('C\'est fini', () => changer((j) => { j.finis[b.id] = maintenant(); }), 'accent petit', { 'data-cest-fini': '', ...verrou() }) : null,
+      boutonFini(jour, b, redessine),
       bouton('Supprimer', async () => { await changer((j) => { j.occupes = j.occupes.filter((x) => x.id !== b.id); delete j.finis[b.id]; }); messageAnnulable('Occupé supprimé', () => modifierJournee(jour, (j) => { j.occupes.push(b); if (fini !== undefined) j.finis[b.id] = fini; }).then(redessine)); }, 'petit', { 'aria-label': `Supprimer : occupé, ${heures(b)}`, ...verrou() })));
 }
 
@@ -98,7 +119,7 @@ export function vueSuite(titre: (x: { ligne: Prevue['ligne'] }) => string, redes
   date.addEventListener('change', () => { const n = jourDe(date.value); date.blur(); aller(n); });
   const quoi = (x: { ligne: Prevue['ligne'] }, nom: string, duree: number): HTMLElement[] => [h('span', { class: 'puce' }, nom), h('span', {}, titre(x)), h('span', { class: 'detail' }, `${matiere(x.ligne.m)!.court}, ${texteDuree(duree)}`)];
   const ligne = (attrs: Record<string, string>, ...x: (Node | null)[]): HTMLElement => h('li', { class: 'entree-j fixe', ...attrs }, h('span', { class: 'entree-quoi' }, ...x));
-  const blocs = laJournee(jour).occupes.map((b) => ({ debut: b.debut, element: vueBloc(jour, b, redessine) }));
+  const blocs = vuesOccupees(jour, redessine);
   const nomPrevue = (p: Prevue): string => (p.renfort ? `Renfort du J${p.r}` : `J${p.r}`);
   const contenu = (): HTMLElement[] => {
     if (jour === demain) {

@@ -410,3 +410,47 @@ it(`${NB_REPOS} repos de 1 à 7 jours au hasard, tous les jours de la semaine : 
   }
   if (NB_REPOS >= 25) expect(Math.min(...Object.values(vusSemaine)), JSON.stringify(vusSemaine)).toBeGreaterThan(0);
 }, 60_000);
+
+describe('Google Agenda (livraison 2) : lu, jamais écrit', () => {
+  const evenement = (s: Site, n: number, debut: number, fin: number, type: TypeBloc = 'autre'): Bloc => { const b = { id: `g:${n}@${debut * 60}`, debut: debut * 60, fin: fin * 60, type }; s.e.agenda.set(n, [...(s.e.agenda.get(n) ?? []), b]); return b; };
+  it('un événement compte exactement comme un bloc « Occupé » : aujourd\'hui, demain, les jours d\'après et « Simuler une date »', async () => {
+    const [x, y] = [await ouvrir(), await ouvrir()];
+    for (const s of [x, y]) for (let k = 0; k < 3; k++) { await ajouter(s, `c${k}`, LUNDI - 7 * k, k ? { reponses: k > 1 ? { 0: 67, 1: 67, 3: 67, 7: 67 } : { 0: 67, 1: 67 } } : {}); }
+    const vues = (s: Site) => JSON.stringify([s.tableau.liste(), s.tableau.demain(), ...Array.from({ length: 30 }, (_, k) => s.tableau.aVenir(LUNDI + 2 + k)), s.tableau.liste(LUNDI + 3)]);
+    const libre = vues(x);
+    for (let k = 0; k < 30; k++) { const type: TypeBloc = k % 3 ? 'autre' : 'colle'; evenement(x, LUNDI + k, 14, 15.5, type); occuper(y, LUNDI + k, 14, 15.5, type); }
+    expect(vues(x)).toBe(vues(y));
+    expect(vues(x)).not.toBe(libre);
+  });
+  it('événement ajouté, déplacé puis retiré : le plan suit, et revient exactement au même', async () => {
+    const s = await ouvrir();
+    await ajouter(s, 'c', LUNDI);
+    const avant = heures(s.tableau.liste());
+    expect(avant).toEqual(['c:0 14-15.5']);
+    evenement(s, LUNDI, 14, 15);
+    expect(heures(s.tableau.liste())).toEqual(['c:0 15-16.5']);
+    s.e.agenda.clear(); evenement(s, LUNDI, 16, 17);
+    s.tableau.liste();
+    s.e.agenda.clear();
+    expect(heures(s.tableau.liste())).toEqual(avant);
+  });
+  it('« C\'est fini » pendant un événement : le temps libéré est repris, 15 min après une colle ; l\'événement ne change pas', async () => {
+    for (const [type, attendu] of [['autre', 15], ['colle', 15.25]] as const) {
+      const s = await ouvrir();
+      await ajouter(s, 'c', LUNDI);
+      const b = evenement(s, LUNDI, 14, 17, type);
+      a(s, LUNDI, 15);
+      expect(s.tableau.liste().aujourdhui[0]!.place.debut).toBe((type === 'colle' ? 17.25 : 17) * 60);
+      jour(s, LUNDI).finis[b.id] = 15 * 60;
+      expect(s.tableau.liste().aujourdhui[0]!.place.debut).toBe(attendu * 60);
+      expect(s.e.agenda.get(LUNDI)).toEqual([b]);
+    }
+  });
+  it('toute la journée prise : le J attend, il ne se perd pas et sa date ne change pas', async () => {
+    const s = await ouvrir();
+    await ajouter(s, 'c', LUNDI);
+    evenement(s, LUNDI, 4, 28);
+    expect([s.tableau.liste().aujourdhui, s.tableau.liste().sansPlace.map((e) => [e.id, e.date])]).toEqual([[], [['c:0', LUNDI]]]);
+    expect(s.tableau.demain().aujourdhui[0]!.id).toBe('c:0');
+  });
+});
