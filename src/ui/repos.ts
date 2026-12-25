@@ -32,7 +32,7 @@ function weekend(): { de: string; a: string } {
 }
 
 export function boutonRepos(redessine: () => void): HTMLElement {
-  return bouton('Jour de repos', () => { choix ??= { ...weekend(), remplace: [] }; redessine(); }, 'petit', { 'data-repos': '', disabled: base.lectureSeule !== null || tableau.aujourdhui() >= DERNIER_TOUR });
+  return bouton('Jour de repos', () => { if (!choix || choix.remplace.length) choix = { ...weekend(), remplace: [] }; redessine(); }, 'petit', { 'data-repos': '', disabled: base.lectureSeule !== null || tableau.aujourdhui() >= DERNIER_TOUR });
 }
 // Ce que le repos change, dit avant de valider.
 function annonce(c: ChangementRepos, choisis: number): string[] {
@@ -46,12 +46,13 @@ function annonce(c: ChangementRepos, choisis: number): string[] {
   const apres = tableau.apresRepos(utiles, c.non), veille = c.bloc[0]! - 1, n = j + renforts;
   const quoi = `${majuscule(texteJours(utiles))}${c.bloc.length > choisis ? ' (avec le repos juste à côté)' : ''} : ${n ? `${[j ? `${j} J` : '', renforts ? pluriel(renforts, 'renfort') : ''].filter(Boolean).join(' et ')} ${n > 1 ? 'prévus' : 'prévu'}, ${texteDuree(minutes)} en tout.` : 'aucun J ni renfort prévu pour l\'instant.'}`;
   const suite = apres === null ? 'ne sera plus proposé : à partir du 19 avril, il n\'y a plus de J.' : `passera au ${dateLisible(apres)}, premier jour travaillé, puis aux jours suivants.`;
-  const prend = veille >= auj && !vacancesLe(veille, v);
+  const prend = veille >= auj && !vacancesLe(veille, v) && !vacancesLe(c.bloc[0]!, v); // un jour de vacances n'est pas un jour de repos : la veille n'avance rien
   const cm = utiles.some((d) => tableau.cmPossible(d));
   return [
     quoi,
     n ? (prend ? `Le ${dateLisible(veille, { weekday: 'long' })} en prendra ce qui tient dans tes plages${c.bloc.length > 2 ? ' (2 jours d\'avance au plus)' : ''} ; le reste ${suite}` : `Tout ${suite}`) : '',
     cm ? `Si tu as des CM ${utiles.length > 1 ? 'ces jours-là' : 'ce jour-là'}, ajoute-les normalement : leurs J0 ${apres === null ? 'resteront à faire à partir du 19 avril.' : `passeront en premier le ${dateLisible(apres)}, premier jour travaillé.`}` : '',
+    c.non.length ? `Plus en repos : ${c.non.at(-1)! - c.non[0]! === c.non.length - 1 ? texteJours(c.non) : c.non.map((d) => dateLisible(d)).join(', ')}.` : '',
     'Aucune date de J ne change.',
   ].filter(Boolean);
 }

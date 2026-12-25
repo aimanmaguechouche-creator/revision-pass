@@ -692,3 +692,20 @@ test('jour de repos : un repos du dimanche, enregistré avant cette version, mar
   await expect(page.locator('[data-repos-prevu]')).toContainText('mercredi 10 février');
   expect(await reposEnBase(page)).toEqual(['journee:2027-01-17', 'journee:2027-02-10']);
 });
+test('jour de repos qui commence pendant des vacances : la veille ne prend rien, et l\'annonce ne le promet pas ; modifié ailleurs : les jours enlevés sont dits', async ({ page }) => {
+  await preparer(page, '2027-01-11T08:00:00Z', { reglages: [PLAGES([[9, 12], [13, 20]]), { id: 'vacances', valeur: [{ debut: '2027-01-14', fin: '2027-01-14' }] }], ...suivis([J7le('v', '2027-01-15'), J7le('s', '2027-01-16'), J7le('m', '2027-01-20')]) }); // lundi
+  await page.locator('[data-repos]').click();
+  await dates(page, '2027-01-14', '2027-01-16');
+  const annonce = page.locator('[data-annonce-repos]');
+  await expect(annonce).toContainText('Tout passera au dimanche 17 janvier');
+  await expect(annonce).not.toContainText('en prendra');
+  await dates(page, '2027-01-20', '2027-01-21');
+  await expect(annonce).toContainText('Le mardi en prendra');
+  await page.locator('[data-valider-repos]').click();
+  await page.locator('[data-modifier-repos]').click();
+  await dates(page, '2027-01-26', '2027-01-26');
+  await expect(annonce).toContainText('Plus en repos : mercredi 20 et jeudi 21 janvier.');
+  await page.locator('[data-repos]').click(); // un autre repos, sans toucher à celui que je modifiais
+  await expect(page.getByLabel('Premier jour', { exact: true })).toHaveValue('2027-01-16');
+  await expect(annonce).not.toContainText('Plus en repos');
+});
