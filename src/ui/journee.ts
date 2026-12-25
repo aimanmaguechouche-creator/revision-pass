@@ -105,12 +105,13 @@ export function vueSuite(titre: (x: { ligne: Prevue['ligne'] }) => string, redes
       const x = tableau.demain();
       const l = dansLOrdre([...blocs, ...x.aujourdhui.map((e) => ({ debut: e.place.debut, element: ligne({ 'data-demain': e.id }, h('strong', { class: 'heures' }, heures(e.place)), ...quoi(e, nomEntree(e), e.duree)) })), ...x.places.filter((p) => p.genre !== 'j').map((p) => ({ debut: p.debut, element: vueAutrePlace(p) }))]);
       return [
-        x.vacances ? h('p', { class: 'detail' }, 'C\'est les vacances : rien n\'est obligatoire.') : vueMatin(demain, redessine),
-        l.length ? h('ol', { class: 'liste-j', 'data-plan-demain': String(x.aujourdhui.length) }, ...l) : h('p', { class: 'vide', 'data-plan-demain': '0' }, 'Rien de prévu.'),
+        x.vacances ? h('p', { class: 'detail' }, 'C\'est les vacances : rien n\'est obligatoire.') : x.repos ? h('p', { class: 'detail', 'data-demain-repos': '' }, 'Jour de repos : rien n\'est prévu.') : vueMatin(demain, redessine),
+        l.length ? h('ol', { class: 'liste-j', 'data-plan-demain': String(x.aujourdhui.length) }, ...l) : x.repos ? null : h('p', { class: 'vide', 'data-plan-demain': '0' }, 'Rien de prévu.'),
         ...(x.sansPlace.length ? [h('p', { class: 'detail', 'data-demain-sans-place': String(x.sansPlace.length) }, `Pas de place demain : ${x.sansPlace.map((e) => `${nomEntree(e)} de « ${titre(e)} »`).join(', ')}.`)] : []),
-        h('p', { class: 'detail' }, 'En supposant que tu fais tout ce qui a une place aujourd\'hui.'),
-      ];
+        x.repos ? null : h('p', { class: 'detail' }, 'En supposant que tu fais tout ce qui a une place aujourd\'hui.'),
+      ].filter((y): y is HTMLElement => y !== null);
     }
+    if (tableau.repos(jour)) return [h('p', { class: 'detail', 'data-indicatif-repos': '' }, 'Jour de repos : rien n\'est prévu.'), ...(blocs.length ? [h('ol', { class: 'liste-j' }, ...dansLOrdre(blocs))] : [])];
     const x = tableau.aVenir(jour);
     const l = dansLOrdre([...blocs, ...x.places.map(({ prevue: p, debut }) => ({ debut, element: ligne({ class: 'entree-j fixe indicative', 'data-indicative': p.id }, h('span', { class: 'heures' }, `vers ${texteHeure(debut)}`), ...quoi(p, nomPrevue(p), p.duree)) }))]);
     return [

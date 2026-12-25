@@ -39,19 +39,21 @@ export const TYPES_BLOC: [TypeBloc, string][] = [['cours', 'Cours ou TD'], ['col
 export interface Bloc { id: string; debut: number; fin: number; type: TypeBloc }
 // `finis` : « C'est fini », l'heure où j'ai touché le bouton, par identifiant de bloc. Le bloc garde ses heures : on peut annuler.
 // `matin` : fin de mes cours du matin ; « aucun » : pas de cours ; absent : comme d'habitude. `soir` : J0 que j'accepte de faire après ma dernière plage.
-export interface Journee { occupes: Bloc[]; finis: Record<string, number>; matin?: number | 'aucun'; soir: string[] }
+// `repos` : « Jour de repos », seulement un samedi ou un dimanche (`estRepos`).
+export interface Journee { occupes: Bloc[]; finis: Record<string, number>; matin?: number | 'aucun'; soir: string[]; repos?: true }
 export const REGLAGE_JOURNEE = 'journee:';
 export const idJournee = (jour: number): string => `${REGLAGE_JOURNEE}${isoDe(jour)}`;
 export const journeeVide = (): Journee => ({ occupes: [], finis: {}, soir: [] });
+export const estRepos = (jour: number, j: Pick<Journee, 'repos'>): boolean => !!j.repos && jourSemaine(jour) >= 5;
 export const MINUIT = 24 * 60;
 const minuteValable = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= MINUIT + 4 * 60;
 export const blocValable = (x: Partial<Bloc> | null | undefined): x is Bloc => !!x && typeof x.id === 'string' && minuteValable(x.debut) && minuteValable(x.fin) && x.debut < x.fin && TYPES_BLOC.some(([t]) => t === x.type);
 export function lireJournee(brut: unknown): Journee {
-  const x = (brut && typeof brut === 'object' ? brut : {}) as { occupes?: unknown; finis?: unknown; matin?: unknown; soir?: unknown };
+  const x = (brut && typeof brut === 'object' ? brut : {}) as { occupes?: unknown; finis?: unknown; matin?: unknown; soir?: unknown; repos?: unknown };
   const finis = Object.fromEntries(Object.entries(x.finis && typeof x.finis === 'object' ? x.finis : {}).filter(([, v]) => minuteValable(v))) as Record<string, number>;
   return {
     occupes: (Array.isArray(x.occupes) ? (x.occupes as Bloc[]) : []).filter(blocValable).map(({ id, debut, fin, type }) => ({ id, debut, fin, type })).sort((a, b) => a.debut - b.debut || a.fin - b.fin || a.id.localeCompare(b.id)), finis,
-    ...(x.matin === 'aucun' || minuteValable(x.matin) ? { matin: x.matin } : {}), soir: Array.isArray(x.soir) ? x.soir.filter((i): i is string => typeof i === 'string') : [],
+    ...(x.matin === 'aucun' || minuteValable(x.matin) ? { matin: x.matin } : {}), soir: Array.isArray(x.soir) ? x.soir.filter((i): i is string => typeof i === 'string') : [], ...(x.repos === true ? { repos: true as const } : {}),
   };
 }
 

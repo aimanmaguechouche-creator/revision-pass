@@ -1,5 +1,6 @@
 // Un semestre entier, jour par jour et minute par minute, avec le vrai tableau et le vrai plan : je fais tout ce qui a une place, à la durée prévue.
 // Emploi du temps, horaires, colles et rendez-vous INVENTÉS. Tirages fixes : le même numéro donne toujours le même semestre.
+import { expect } from 'vitest';
 import { construireCours, trouverChapitre, type FichierSuivi } from '../../src/domain/chapitres';
 import type { Carte } from '../../src/domain/flashcards';
 import { MATIERES, matiere, type IdMatiere } from '../../src/domain/matieres';
@@ -44,9 +45,9 @@ const MARS5: Cm[][] = [[['bca', 'moyenne']], [['bca', 'courte'], ['anat-tronc', 
 export interface Colle { s: number; de: number; a: number; deux?: true }
 const COLLES: Colle[] = [{ s: 0, de: 17.5, a: 19 }, { s: 3, de: 17.5, a: 19 }, { s: 4, de: 16, a: 17.5, deux: true }];
 const ACTIFS = MATIERES.map((m) => m.id);
-export interface Resultat { fevrier7: number; minutes7: number; repousses7: number; repousses: number; fin: number; ecart: number; duCours: string; cartesMax: number; cours: number; chevauchements: number; ecarts: number; ecartsSansSoir: number; ecartTotal: number; paires: number; avances: number; repoussesDemain: number }
+export interface Resultat { fevrier7: number; minutes7: number; repousses7: number; repousses: number; fin: number; ecart: number; duCours: string; cartesMax: number; cours: number; chevauchements: number; ecarts: number; ecartsSansSoir: number; ecartTotal: number; paires: number; avances: number; repoussesDemain: number; lundis: string }
 
-export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof typeof SEMAINES; vite?: number; plages?: ReglagesPlages; colles?: Colle[]; equilibre?: boolean }): Promise<Resultat> {
+export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof typeof SEMAINES; vite?: number; plages?: ReglagesPlages; colles?: Colle[]; equilibre?: boolean; repos?: string[]; suivre?: string[] }): Promise<Resultat> {
   const tire = hasard(graine);
   const vacances: Plage[] = [[J('2026-12-17'), J('2027-01-03')]], pause: Plage[] = [[J('2027-03-01'), J('2027-03-07')]];
   let t = 0;
@@ -85,7 +86,7 @@ export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof 
     await tableau.ajouter({ id, m, chapitre: c, titre: '', j0, plage: [libre.de, libre.a], dif: 'moyen', long, ...(fin ? { fin } : {}), ...(reponses ? { reponses } : {}) });
     if (reponses) for (const x of cartes.values()) if (x.source.fichier === `f${id}`) poser(x.id, j0);
   };
-  const r: Resultat = { fevrier7: 0, minutes7: 0, repousses7: 0, repousses: 0, fin: 0, ecart: 0, duCours: '', cartesMax: 0, cours: 0, chevauchements: 0, ecarts: 0, ecartsSansSoir: 0, ecartTotal: 0, paires: 0, avances: 0, repoussesDemain: 0 };
+  const r: Resultat = { fevrier7: 0, minutes7: 0, repousses7: 0, repousses: 0, fin: 0, ecart: 0, duCours: '', cartesMax: 0, cours: 0, chevauchements: 0, ecarts: 0, ecartsSansSoir: 0, ecartTotal: 0, paires: 0, avances: 0, repoussesDemain: 0, lundis: '' };
   const fins = new Map<number, number>(); // fin réelle de chaque journée
   const soirs = new Set<number>(); // jours finis par un J0 d'anatomie dans son soir réservé
   const debut = J('2027-01-04');
@@ -97,6 +98,8 @@ export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof 
     if (s === (o.semaine === 'reguliere' ? 0 : 3)) occuper(jour, 14.5, 16, 'cours');
     for (const c of o.colles ?? COLLES) if (s === c.s && (!c.deux || semaine % 2)) occuper(jour, c.de, c.a, 'colle');
   }
+  for (const iso of o.repos ?? []) journees.set(J(iso), { ...(journees.get(J(iso)) ?? journeeVide()), repos: true });
+  const suivis = new Set((o.suivre ?? []).map(J)); // lundis où l'on compte ce qui attend : le matin, puis le soir
   // Huit cours de décembre : J0 et J1 faits avant les vacances.
   t = paris(debut, 8 * 60);
   for (const [k, c] of ([['bca', 'moyenne'], ['biostat', 'courte'], ['anat-tronc', 'moyenne'], ['bca', 'courte'], ['biophysique', 'moyenne'], ['reproduction', 'moyenne'], ['bca', 'moyenne'], ['biostat', 'courte']] as Cm[]).entries()) await ajouter(c, J('2026-12-14') + (k >> 2), { 0: 67, 1: 67 });
@@ -108,6 +111,7 @@ export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof 
     t = paris(jour, minute);
     if (jour < J('2027-04-03') && !enPause) for (const c of (jour >= J('2027-03-08') && o.mars === 5 ? MARS5 : SEMAINES[o.semaine])[s] ?? []) { await ajouter(c, jour); r.cours++; }
     let cartesDuJour = 0;
+    if (suivis.has(jour)) r.lundis += ` ${tableau.enAttente().nombre}`;
     for (let pas = 0; pas < 80; pas++) {
       const x = tableau.liste();
       for (const [i, a] of x.places.entries()) for (const b of x.places.slice(i + 1)) if (a.debut < b.fin && b.debut < a.fin) r.chevauchements++;
@@ -137,6 +141,7 @@ export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof 
     }
     r.cartesMax = Math.max(r.cartesMax, cartesDuJour);
     r.repoussesDemain += tableau.liste().repousses.length;
+    if (suivis.has(jour)) r.lundis += `→${tableau.enAttente().nombre}`;
     if (jour === J('2027-02-07')) { const a = tableau.enAttente(); r.fevrier7 = a.nombre; r.minutes7 = a.minutes; }
     if (jour === DERNIER_TOUR - 1) r.fin = tableau.enAttente().nombre;
   }
@@ -158,4 +163,14 @@ export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof 
     for (const [i, d] of dates.slice(1).entries()) { const n = joursSansVacances(dates[i]!, d, vacances); if (n > r.ecart) { r.ecart = n; r.duCours = `${l.id} ${jours.map((j) => `${estRenfort(j) ? 'R' : 'J'}${j.r}@${j.d - debut}`).join(' ')}`; } }
   }
   return r;
+}
+
+// Les limites demandées, pour tout semestre ; `attendu` : les chiffres du compte rendu, toujours identiques.
+const LIMITE = 40;
+export async function verifier(graine: number, o: Parameters<typeof semestre>[1], attendu: Partial<Resultat>): Promise<void> {
+  const r = await semestre(graine, o);
+  expect(r.ecart, `${r.duCours}`).toBeLessThanOrEqual(LIMITE);
+  expect([r.chevauchements, r.fin]).toEqual([0, attendu.fin ?? 0]); // jamais deux choses à la même heure ; plus rien en attente le 18 avril
+  expect(r.cartesMax).toBeLessThan(o.repos ? 80 : 60); // après deux jours sans cartes, le lundi en a davantage
+  expect(r).toMatchObject(attendu); // les chiffres du compte rendu : toujours identiques
 }

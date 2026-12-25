@@ -195,7 +195,7 @@ describe('jours particuliers', () => {
 it('ce que j\'ai saisi revient sur un iPad neuf ; le plan n\'est jamais dans la sauvegarde', async () => {
   const m = new Monde();
   const c = m.contexte('A');
-  const dit = { occupes: [{ id: 'b1', debut: 840, fin: 900, type: 'colle' }], finis: { b1: 870 }, matin: 600, soir: ['x:0'] };
+  const dit = { occupes: [{ id: 'b1', debut: 840, fin: 900, type: 'colle' }], finis: { b1: 870 }, matin: 600, soir: ['x:0'], repos: true };
   const p = plages([h(14, 17), h(18, 20)]);
   p.periodes[0]!.jours[1]!.anatomie = { plages: [h(14, 17)], soir: h(18, 20) };
   await c.base.ecrire([
@@ -213,7 +213,7 @@ it('ce que j\'ai saisi revient sur un iPad neuf ; le plan n\'est jamais dans la 
   if (b.sauv.phase === 'proposition') await b.sauv.restaurerProposition();
   const valeur = async (id: string) => ((await b.base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur;
   expect(lireReglagesPlages(await valeur('plages'), undefined)).toEqual(p);
-  expect(lireJournee(await valeur(idJournee(LUNDI)))).toEqual(dit);
+  expect(lireJournee(await valeur(idJournee(LUNDI)))).toEqual(dit); // « Jour de repos » compris
   expect(lireJournee(await valeur(idJournee(LUNDI + 1))).matin).toBe('aucun');
   expect(await b.base.lireTout('lignes')).toMatchObject([{ id: 'x', fin: 930 }]);
   expect(await b.base.lireTout('placements')).toEqual([]);
@@ -263,4 +263,74 @@ it.each([false, true])(`${NB} semaines au hasard : la liste est toujours le plan
     }
   }
   if (eq) expect(Math.min(...bouges), `repoussés, avancés : ${bouges.join(', ')}`).toBeGreaterThan(NB / 10);
+}, 60_000);
+
+// « Jour de repos » au hasard : du jeudi au mercredi suivant, choisi ou annulé n'importe quand, avec des événements, des J faits et des plages serrées.
+const NB_REPOS = Number(process.env.JOURNEES ?? 25);
+const vusRepos = { avances: 0, reportes: 0, annules: 0 };
+it(`${NB_REPOS} week-ends de repos au hasard : rien le jour du repos, personne n'y perd sa place, aucun J perdu ni en double`, async () => {
+  for (let n = DEPART; n < DEPART + NB_REPOS; n++) {
+    const t = hasard(7_000_000 + n), s = await ouvrir(plages(t() < 0.5 ? [h(14, 20)] : [h(13, 16), h(17, 20)]));
+    const JEUDI = LUNDI + 3, choisis = [[5], [6], [5, 6]][Math.floor(t() * 3)]!.map((k) => LUNDI + k), choix = JEUDI + t() * 2.6, fin = t() < 0.25 ? choix + t() * 2 : Infinity;
+    s.e.equilibre = t() < 0.3;
+    a(s, JEUDI, 13);
+    for (let i = 0; i < 12; i++) {
+      const r = ([1, 3, 7, 14, 30] as const)[Math.floor(t() * 5)]!, j0 = Math.min(JEUDI, JEUDI + Math.floor(t() * 7) - r);
+      await ajouter(s, `v${i}`, j0, { long: t() < 0.5 ? 'courte' : 'moyenne', reponses: Object.fromEntries([0, 1, 3, 7, 14].filter((x) => x < r && j0 + x < JEUDI && t() < 0.9).map((x) => [x, t() < 0.5 ? 67 : 33])) as Record<number, Ressenti> });
+    }
+    let dit = false;
+    for (let d = JEUDI; d < LUNDI + 10; d++) {
+      a(s, d, 9);
+      if (t() < 0.3) await ajouter(s, `c${d}`, d, { long: 'courte' });
+      for (let heure = 9; heure < 21; heure += 1 + t() * 3) {
+        a(s, d, heure);
+        const quand = d + heure / 24;
+        if (!dit && quand >= choix) { dit = true; for (const x of choisis) if (x >= d) jour(s, x).repos = true; }
+        if (dit && quand >= fin) { for (const x of choisis) if (x >= d && jour(s, x).repos) { delete jour(s, x).repos; vusRepos.annules++; } }
+        if (t() < 0.1) { const de = 13 + Math.floor(t() * 6); occuper(s, d, de, de + 1); }
+        const x = s.tableau.liste(), chome = (y: number): boolean => !!s.e.journees.get(y)?.repos;
+        try {
+          verifier(s, d, x);
+          const dus = s.tableau.toutes().flatMap((l) => { const e = s.tableau.vue(l).etat; return e.seance ? [`${l.id}:${e.seance.r}`] : e.renfort && e.renfort.date <= d ? [`${l.id}:R${e.renfort.r}`] : []; }).sort();
+          const montres = [...x.aujourdhui, ...x.sansPlace, ...x.repousses, ...x.notables, ...x.facultatif];
+          expect(montres.map((e) => e.id).sort()).toEqual(dus);
+          expect(x.repos).toBe(chome(d));
+          if (chome(d)) expect([x.places, x.aujourdhui, x.sansPlace, x.repousses, x.notables]).toEqual([[], [], [], [], []]);
+          const suite = chome(d) ? [] : [d + 1, d + 2].filter((y) => chome(y) && (y === d + 1 || chome(d + 1)));
+          const pris = x.aujourdhui.filter((y) => y.avance);
+          if (suite.length) for (const e of pris) expect([e.r >= 3, suite.includes(e.date), e.retard, e.regroupes], e.id).toEqual([true, true, 0, []]);
+          if (suite.length && pris.length) expect(x.sansPlace).toEqual([]);
+          // Le même jour sans repos : tout ce qui y avait une place l'a encore.
+          if (suite.length) {
+            const garde = structuredClone(s.e.garde), eq = s.e.equilibre;
+            const refait = async (): Promise<ListeJour> => { s.e.garde = []; await s.tableau.recharger(); return s.tableau.liste(); }; // les deux plans faits à la même minute
+            s.e.equilibre = false;
+            const avec = await refait();
+            for (const y of suite) delete jour(s, y).repos;
+            const sans = await refait();
+            for (const y of suite) jour(s, y).repos = true;
+            s.e.garde = garde; s.e.equilibre = eq;
+            await s.tableau.recharger();
+            for (const e of sans.aujourdhui) expect(avec.aujourdhui.some((y) => y.id === e.id), `${e.id} a perdu sa place`).toBe(true);
+            expect(avec.sansPlace.map((e) => e.id)).toEqual(sans.sansPlace.map((e) => e.id));
+          }
+          vusRepos.avances += pris.length * Number(suite.length > 0);
+          vusRepos.reportes += x.aujourdhui.filter((e) => s.tableau.reporte(e)).length;
+          expect(s.tableau.liste()).toEqual(x);
+          const y = s.tableau.demain();
+          expect(y.repos).toBe(chome(d + 1));
+          if (chome(d + 1)) expect([y.places, y.aujourdhui]).toEqual([[], []]);
+          // Les jours suivants : un J prévu n'est montré qu'une fois, jamais un jour de repos.
+          const vus = [...x.aujourdhui.map((e) => e.id), ...Array.from({ length: 12 }, (_, k) => s.tableau.aVenir(d + 2 + k)).flatMap((z, k) => { const l = [...z.places.map((p) => p.prevue.id), ...z.journee.map((p) => p.id)]; if (chome(d + 2 + k)) expect(l).toEqual([]); return l; })];
+          expect(vus.filter((id, i) => vus.indexOf(id) !== i)).toEqual([]);
+          expect(s.tableau.liste()).toEqual(x);
+        } catch (e) { throw new Error(`week-end ${n}, jour ${d - LUNDI}, ${heure.toFixed(2)} h : ${e instanceof Error ? e.message : String(e)}`); }
+        for (const e of (chome(d) ? x.facultatif : x.aujourdhui).slice(0, 3)) if (t() < (chome(d) ? 0.1 : 0.6)) {
+          const ecrits = await (e.renfort ? s.tableau.renfortFait(e.ligne.id, e.r) : s.tableau.fait(e.ligne.id, e.r, 67));
+          if (!ecrits || (e.avance && ecrits.length > 1 && ecrits.some((y) => y.etat === 'regroupe' || (y.etat === 'prevu')))) throw new Error(`week-end ${n} : ${e.id} mal noté`);
+        }
+      }
+    }
+  }
+  if (NB_REPOS >= 25) expect(Math.min(...Object.values(vusRepos)), JSON.stringify(vusRepos)).toBeGreaterThan(NB_REPOS / 10);
 }, 60_000);

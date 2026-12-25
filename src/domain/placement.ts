@@ -233,8 +233,8 @@ export function supposerFait(lignes: Ligne[], jours: JourJ[], ids: ReadonlySet<s
   return lignes.flatMap((l) => {
     const siens = jours.filter((j) => j.ligne === l.id);
     const e = etatLigne(l, siens, jour, v, regles);
-    const avance = !e.seance && !!e.suivant && ids.has(idJ(l.id, e.suivant.r)); // un J avancé d'un jour
-    const ecrits = avance ? finirJ(l, siens, jour, v, { s: null, f: null }, regles, true) : e.seance && ids.has(idJ(l.id, e.seance.r)) ? finirJ(l, siens, jour, v, { s: null, f: null }, regles) : e.renfort && ids.has(idRenfort(l.id, e.renfort.r)) ? finirRenfort(l, siens, jour, v, { f: null }, regles) : null;
+    const avance = !e.seance && e.suivant && ids.has(idJ(l.id, e.suivant.r)) ? e.suivant.date - jour : 0; // un J avancé
+    const ecrits = avance ? finirJ(l, siens, jour, v, { s: null, f: null }, regles, avance) : e.seance && ids.has(idJ(l.id, e.seance.r)) ? finirJ(l, siens, jour, v, { s: null, f: null }, regles) : e.renfort && ids.has(idRenfort(l.id, e.renfort.r)) ? finirRenfort(l, siens, jour, v, { f: null }, regles) : null;
     return ecrits ? [...siens.filter((j) => !ecrits.some((x) => x.id === j.id)), ...ecrits] : siens;
   });
 }
@@ -260,6 +260,23 @@ export function seancesPrevues(lignes: Ligne[], joursDe: (id: string) => JourJ[]
     const j = e.cases.filter((c) => c.date === jour && (c.etat === 'a-venir' || c.etat === 'attend-j0')).map((c): Prevue => ({ id: idJ(l.id, c.r), ligne: l, renfort: false, r: c.r, duree: dureeJ(l, c.r, 'normal', 0, regles) }));
     return e.renfort?.date === jour ? [...j, { id: idRenfort(l.id, e.renfort.r), ligne: l, renfort: true, r: e.renfort.r, duree: e.renfort.duree }] : j;
   }).sort((a, b) => rang(a) - rang(b) || a.ligne.j0 - b.ligne.j0 || a.ligne.cree - b.ligne.cree || a.ligne.id.localeCompare(b.ligne.id) || a.r - b.r);
+}
+// Un jour qui suit des jours de repos (`avant`, du plus ancien au plus récent) : ses J, puis ceux de ces jours-là, une seule séance par cours, la plus avancée.
+export function seancesApresRepos(lignes: Ligne[], joursDe: (id: string) => JourJ[], auj: number, jour: number, avant: number[], v: Plage[], regles?: ReglesJ): Prevue[] {
+  const siennes = seancesPrevues(lignes, joursDe, auj, jour, v, regles);
+  if (!avant.length || jour >= DERNIER_TOUR) return siennes;
+  const vus = new Set(siennes.map((x) => x.ligne.id));
+  const reste = [...avant].reverse().map((d) => {
+    const l = d > auj ? seancesPrevues(lignes, joursDe, auj, d, v, regles) : lignes.flatMap((x): Prevue[] => { // aujourd'hui, ou hier : sa date est arrivée, il attend
+      const { seance: s, renfort: n } = etatLigne(x, joursDe(x.id), auj, v, regles);
+      if (s) return s.date === d ? [{ id: idJ(x.id, s.r), ligne: x, renfort: false, r: s.r, duree: dureeJ(x, s.r, 'normal', 0, regles) }] : [];
+      return n?.date === d ? [{ id: idRenfort(x.id, n.r), ligne: x, renfort: true, r: n.r, duree: n.duree }] : [];
+    });
+    const derniere = l.filter((x) => !vus.has(x.ligne.id) && !l.some((y) => y.ligne.id === x.ligne.id && Number(!y.renfort) * 100 + y.r > Number(!x.renfort) * 100 + x.r));
+    for (const x of derniere) vus.add(x.ligne.id);
+    return derniere;
+  });
+  return [...siennes, ...reste.reverse().flat()];
 }
 // `journee` : ce qui ne rentre pas, « toute la journée » à sa date.
 export function planIndicatif(plages: Horaire[], pris: Horaire[], l: Prevue[]): { places: Place[]; journee: string[] } {
@@ -300,8 +317,12 @@ export function enAttente(lignes: Ligne[], joursDe: (id: string) => JourJ[], jou
   return { nombre: l.length, minutes: l.reduce((s, n) => s + n, 0) };
 }
 // Les trois derniers dimanches finis, du plus ancien au plus récent. Alerte seulement si le retard a monté deux dimanches de suite.
-export function retardDesDimanches(lignes: Ligne[], joursDe: (id: string) => JourJ[], auj: number, v: Plage[], regles?: ReglesJ): { attentes: Attente[]; monte: boolean } {
+// `repos` : un jour de repos. Un week-end de repos ne dit rien de mon retard : pas d'alerte juste après, et il est sauté les semaines suivantes.
+const DIMANCHES_MAX = 12;
+export function retardDesDimanches(lignes: Ligne[], joursDe: (id: string) => JourJ[], auj: number, v: Plage[], regles?: ReglesJ, repos: (jour: number) => boolean = () => false): { attentes: Attente[]; monte: boolean } {
   const dernier = auj - jourSemaine(auj) - 1;
-  const attentes = [dernier - 14, dernier - 7, dernier].map((d) => enAttente(lignes, joursDe, d, v, regles));
-  return { attentes, monte: auj < DERNIER_TOUR && !vacancesLe(auj, v) && attentes[2]!.minutes > attentes[1]!.minutes && attentes[1]!.minutes > attentes[0]!.minutes };
+  const chome = (d: number): boolean => repos(d) || repos(d - 1);
+  const travailles = Array.from({ length: DIMANCHES_MAX }, (_, k) => dernier - 7 * k).filter((d) => !chome(d));
+  const attentes = travailles.slice(0, 3).reverse().map((d) => enAttente(lignes, joursDe, d, v, regles));
+  return { attentes, monte: attentes.length === 3 && !chome(dernier) && auj < DERNIER_TOUR && !vacancesLe(auj, v) && attentes[2]!.minutes > attentes[1]!.minutes && attentes[1]!.minutes > attentes[0]!.minutes };
 }

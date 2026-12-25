@@ -31,17 +31,18 @@ export function texteContenu(e: Pick<Entree, 'renfort' | 'r' | 'contenu'>): stri
   if (e.r === 0) return 'relis le cours, puis ses cartes';
   return e.contenu === 'complet' ? 'J complet : relis les pages, toutes les cartes, moitié plus de questions' : e.contenu === 'court' ? 'J court : toutes les cartes, moitié moins de questions' : 'J normal : toutes les cartes, questions prévues';
 }
-// Détail d'un cours : la date de chaque J, prévue ou faite, et celle de ses renforts, à leur place. `ecrire` : la date en toutes lettres.
-export function datesDesJ(e: EtatLigne, jours: JourJ[], auj: number, ecrire: (jour: number) => string): { nom: string; texte: string }[] {
+// Détail d'un cours : la date de chaque J, prévue ou faite, et celle de ses renforts, à leur place. `ecrire` : la date en toutes lettres. `reporte` : son retard vient seulement d'un jour de repos.
+export function datesDesJ(e: EtatLigne, jours: JourJ[], auj: number, ecrire: (jour: number) => string, reporte = false): { nom: string; texte: string }[] {
   const prevu = (date: number): string => (date === auj ? `prévu aujourd'hui, le ${ecrire(date)}` : `prévu le ${ecrire(date)}`);
   return e.cases.flatMap(({ r, date, etat, jour }) => {
     const texte = etat === 'fait' ? `fait le ${ecrire(jour!.d)}` : etat === 'regroupe' && jour ? `regroupé avec le J${jour.avec}, le ${ecrire(jour.d)}` : etat === 'dernier-tour' ? `pas de J, dernier tour à partir du ${ecrire(DERNIER_TOUR)}`
-      : `${prevu(date)}${etat === 'regroupe' || etat === 'rate' ? ', pas fait' : etat === 'attend-j0' ? ', après le J0' : etat === 'a-faire' && date < auj ? ', en retard' : ''}`;
+      : `${prevu(date)}${etat === 'regroupe' || etat === 'rate' ? ', pas fait' : etat === 'attend-j0' ? ', après le J0' : etat === 'a-faire' && date < auj ? (reporte ? `, ${REPORTE}` : ', en retard') : ''}`;
     const fait = jours.find((j) => estRenfort(j) && j.r === r && j.etat === 'fait');
     const renfort = fait ? `fait le ${ecrire(fait.d)}` : e.renfort?.r === r ? prevu(e.renfort.date) : null;
     return [{ nom: `J${r}`, texte }, ...(renfort ? [{ nom: `Renfort du J${r}`, texte: renfort }] : [])];
   });
 }
+export const REPORTE = 'reporté (jour de repos)';
 export const texteRetard = (n: number): string => (n > 0 ? `${n} jour${n > 1 ? 's' : ''} de retard` : '');
 
 // ---- lignes supprimées ------------------------------------------------------------------------------------------------------------------

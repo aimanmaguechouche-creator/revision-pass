@@ -148,8 +148,9 @@ export interface EtatLigne {
 const parRang = (jours: JourJ[], renfort: boolean): Map<Rang, JourJ> => new Map(jours.filter((j) => estRenfort(j) === renfort).map((j) => [j.r, j]));
 // Le J le plus avancé qui est fait ; null : même pas le J0.
 export const dernierFait = (jours: JourJ[]): JourJ | null => faits(jours).filter((j) => !estRenfort(j)).at(-1) ?? null;
-// `avance` : le J de demain peut se faire aujourd'hui, parce que le plan l'a avancé d'un jour (domain/equilibre.ts) ; jamais au choix. Sa date ne change pas.
-export function etatLigne(l: Ligne, jours: JourJ[], auj: number, v: Plage[], x: ReglesJ = DEPART, avance = false): EtatLigne {
+// `avance` : le J qui tombe dans ce nombre de jours (1 ou 2) peut se faire aujourd'hui, parce que le plan l'a avancé (domain/equilibre.ts, domain/repos.ts) ;
+// jamais au choix. Sa date ne change pas.
+export function etatLigne(l: Ligne, jours: JourJ[], auj: number, v: Plage[], x: ReglesJ = DEPART, avance = 0): EtatLigne {
   const j = parRang(jours, false);
   const dates = new Map(RANGS.map((r) => [r, dateJ(l, r, v)]));
   const date = (r: Rang): number => dates.get(r)!;
@@ -162,7 +163,7 @@ export function etatLigne(l: Ligne, jours: JourJ[], auj: number, v: Plage[], x: 
   const des = (r: Rang): number => Math.max(date(r), j0Fait ? j0Fait.d + 1 : -Infinity);
   const montree = (r: Rang): number => (r > 0 && j0Fait && j0Fait.d >= date(r) ? Math.max(date(r), ajouterJoursJ(j0Fait.d, 1, v)) : date(r));
   const reste = RANGS.filter((r) => !passe(r) && !finie(r));
-  const prets = !j0Fait && !passe(0) ? reste.filter((r) => r === 0 && l.j0 <= auj) : reste.filter((r) => des(r) <= auj + (avance ? 1 : 0));
+  const prets = !j0Fait && !passe(0) ? reste.filter((r) => r === 0 && l.j0 <= auj) : reste.filter((r) => des(r) <= auj + avance);
   const r = prets.at(-1);
   const seance: SeanceJ | null = r === undefined ? null : { r, regroupes: prets.slice(0, -1), date: date(r), premier: date(prets[0]!), retard: joursSansVacances(date(prets[0]!), auj, v) };
   const venir = passe(0) ? reste.filter((x) => !prets.includes(x)) : l.j0 > auj ? reste.slice(0, 1) : [];
@@ -190,7 +191,7 @@ export interface Mesure { ct?: Contenu; prev?: number; ms?: number; t?: number; 
 export interface Resultat extends Mesure { s: Ressenti | null; f: Photo | null; cartes4?: number }
 const mesure = ({ ms, t, q, sr }: Mesure): Mesure => ({ ...(ms === undefined ? {} : { ms }), ...(t === undefined ? {} : { t }), ...(q === undefined ? {} : { q }), ...(sr ? { sr } : {}) });
 // Le J du jour de cette ligne est fait : lui, les J ratés qu'il regroupe, le renfort qu'il absorbe et celui qu'il laisse. Tout s'écrit en un seul bloc.
-export function finirJ(l: Ligne, jours: JourJ[], auj: number, v: Plage[], x: Resultat, regles: ReglesJ = DEPART, avance = false): JourJ[] | null {
+export function finirJ(l: Ligne, jours: JourJ[], auj: number, v: Plage[], x: Resultat, regles: ReglesJ = DEPART, avance = 0): JourJ[] | null {
   const { seance, score } = etatLigne(l, jours, auj, v, regles, avance);
   if (!seance) return null;
   const { r, regroupes } = seance;
@@ -262,7 +263,7 @@ export interface Entree {
   ouvert: Ouvert | null;
   soir: boolean; // J0 d'anatomie du jour : le soir lui est réservé
   dispo: number; // jamais placé avant cette minute du jour : la fin de son CM
-  avance?: true; // J de demain, avancé d'un jour par le plan
+  avance?: true; // J de demain, ou d'un jour de repos qui suit, avancé par le plan : `date` est dans 1 ou 2 jours
 }
 export interface Ouvert { debut: number | null; actif: number } // séance ouverte : la minute où elle a commencé aujourd'hui (null : un autre jour), et les minutes déjà faites
 export interface OptionsListe {
@@ -272,7 +273,7 @@ export interface OptionsListe {
   regles?: ReglesJ;
   prevoir?: (l: Ligne, renfort: boolean, r: Rang, depart: number) => number | null; // mon temps réel (domain/faireJ.ts) ; null : pas encore assez de mesures
   commence?: (id: string) => { ct: Contenu; prev: number; ouvert?: Ouvert } | null; // J ou renfort commencé, par son identifiant
-  avance?: (l: Ligne) => boolean; // son J de demain est avancé à aujourd'hui
+  avance?: (l: Ligne) => number; // son J qui tombe dans ce nombre de jours est avancé à aujourd'hui ; 0 : non
 }
 // Qui passe avant qui. Ce qui rentre dans la journée, c'est le plan qui le dit (domain/placement.ts).
 export interface ListeDuJour {

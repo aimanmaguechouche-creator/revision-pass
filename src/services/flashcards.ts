@@ -108,6 +108,7 @@ export const revision = new Revision({
   intervalles: () => intervalles,
   vacances: () => sansJ,
   eclair: () => jEclair,
+  repos: (jour) => tableau.repos(jour),
   peutEcrire: () => charge && !base.lectureSeule,
   horloge: () => Date.now(),
   nouvelId: () => crypto.randomUUID(),
@@ -132,6 +133,16 @@ export const lesPlages = (): ReglagesPlages => reglagesPlages;
 export const modifierPlages = (f: (r: ReglagesPlages) => ReglagesPlages | void): Promise<boolean> => reglagesBase.changer('plages', lirePlages, f, (n) => { reglagesPlages = n; notifier(); });
 export const laJournee = (jour: number): Journee => journees.get(jour) ?? RIEN_DIT;
 export const modifierJournee = (jour: number, f: (j: Journee) => void): Promise<boolean> => reglagesBase.changer(idJournee(jour), lireJournee, f, (n) => { journees.set(jour, n); notifier(); });
+// « Jour de repos » : mis ces jours-là, enlevé ceux-ci, en un seul bloc (samedi et dimanche ensemble, ou rien). Le reste de la journée ne change pas.
+export const modifierRepos = (oui: number[], non: number[]): Promise<void> => reglagesBase.enFile(async () => {
+  const l = await Promise.all([...oui, ...non].map(async (jour) => {
+    const { repos: _, ...j } = lireJournee(((await base.lire('reglages', idJournee(jour))) as { valeur?: unknown } | undefined)?.valeur);
+    return [jour, oui.includes(jour) ? { ...j, repos: true as const } : j] as const;
+  }));
+  if (l.length) await enregistrer(l.map(([jour, valeur]) => ({ store: 'reglages', put: { id: idJournee(jour), valeur } })));
+  for (const [jour, j] of l) journees.set(jour, j);
+  notifier();
+});
 export const tableau = new Tableau({
   lire: (x) => base.lireTout(x),
   lireReglage: async (id) => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur,

@@ -9,11 +9,12 @@ import {
   contenuPour, CONTENU_RENFORT, dureeJ, idJ, idRenfort, type ReglesJ, type Mesure, type Contenu,
   scoreLigne, type Difficulte, type Entree, type EtatLigne, type JourJ, type Ligne, type Longueur, type Ouvert, type PagesLigne, type Photo, type Rang, type Reponses, type Ressenti,
 } from '../domain/methodeJ';
-import { equilibrer, SANS_CHOIX, type Choix, type Essai } from '../domain/equilibre';
+import { equilibrer, SANS_CHOIX, type Choix, type Essai, type JourneePlacee } from '../domain/equilibre';
+import { avancerAvantRepos } from '../domain/repos';
 import { fraicheur, lireIdJ, prevision, relecturePrevue, scoreChapitre, TEMPS_MAX, type Fraicheur, type JourMesure } from '../domain/faireJ';
 import { cartesDesLignes, pagesDe, situerLignes, suitePages, type Etendue, type PageSuite, type Situation, type VuePages } from '../domain/pagesLigne';
-import { attendusDe, cleDuPlan, creneauDuSoir, enAttente, encoreJuste, idPlan, planDuJour, planIndicatif, reserveJ0, resteDuPlan, retardDesDimanches, seancesPrevues, supposerFait, type Attente, type OptionsPlan, type Place, type Plan, type PlanGarde, type Prevue } from '../domain/placement';
-import { estFerie, jourPlagesLe, occupation, plagesDuJour, tempsUtile, type Journee, type ReglagesPlages } from '../domain/plages';
+import { attendusDe, cleDuPlan, creneauDuSoir, enAttente, encoreJuste, idPlan, planDuJour, planIndicatif, reserveJ0, resteDuPlan, retardDesDimanches, seancesApresRepos, seancesPrevues, supposerFait, type Attente, type OptionsPlan, type Place, type Plan, type PlanGarde, type Prevue } from '../domain/placement';
+import { estFerie, estRepos, jourPlagesLe, occupation, plagesDuJour, tempsUtile, type Journee, type ReglagesPlages } from '../domain/plages';
 import { isoDe, jourRevision, vacancesLe, type Entree as Note, type Plage, type Suivi } from '../domain/revision';
 import { cartesEndormies, lireEndormies, opsRestaurerLigne, opsSupprimerLigne, REGLAGE_ENDORMIES, type LigneSupprimee, type PagesEndormies } from '../domain/tableau';
 import { ressemblance, titreIdentique } from '../domain/versions';
@@ -71,8 +72,9 @@ export interface ListeJour {
   sansPlace: Entree[]; // « Pas de place aujourd'hui », dans l'ordre de priorité
   repousses: Entree[]; // repoussés à demain, pour finir moins tard aujourd'hui
   notables: Entree[]; // avancés plus tôt dans la journée, sans heure maintenant : encore à noter si je les ai faits
-  facultatif: Entree[]; // vacances : rien n'est obligatoire
+  facultatif: Entree[]; // vacances ou jour de repos : rien n'est obligatoire
   vacances: boolean;
+  repos: boolean; // « Jour de repos » : la journée est vide
   places: Place[]; // tout le plan : J, cartes, anatomie, J éclair, réserve
   utile: number; // minutes de travail possibles d'ici la fin de mes plages
   rattrapage: number; // déjà fait compris
@@ -81,7 +83,7 @@ export interface ListeJour {
   anatomie: Anatomie | null;
   ceSoir: Record<string, number>; // J0 sans place : l'heure possible ce soir
 }
-interface Preparation { o: OptionsPlan; repousses: Entree[]; notables: Entree[]; vacances: boolean; facultatif: Entree[]; rattrape: number; limite: number | null; anatomie: Anatomie | null }
+interface Preparation { o: OptionsPlan; repousses: Entree[]; notables: Entree[]; vacances: boolean; repos: boolean; facultatif: Entree[]; rattrape: number; limite: number | null; anatomie: Anatomie | null }
 interface VueChapitre { suite: PageSuite[]; situation: Situation; ligneDe: Map<string, string>; endormies: Set<string> }
 
 export class Tableau {
@@ -92,7 +94,7 @@ export class Tableau {
   version = 0;
   private occupe = false;
   private plan: PlanGarde | null = null; // celui d'aujourd'hui
-  private essai: Choix | null = null; // équilibrage : le choix en train d'être essayé, sinon celui du plan gardé
+  private essai: { jour: number; choix: Choix } | null = null; // le choix en train d'être essayé pour ce jour-là (équilibrage, veille d'un repos), sinon celui du plan gardé
   private cache: { cles: unknown[]; chapitres: Map<string, VueChapitre>; duChapitre: Map<string, Carte[]> } | null = null;
   constructor(private d: DepsTableau) {}
 
@@ -173,19 +175,74 @@ export class Tableau {
   }
   private etat = (l: Ligne, jour = this.aujourdhui()): EtatLigne => etatLigne(l, this.joursDe(l.id), jour, this.d.vacances(), this.d.regles?.(), this.avancee(l, jour));
   private equilibre = (): boolean => this.d.equilibre?.() ?? false;
-  private choix(): Choix {
-    if (this.essai) return this.essai;
+  private choix(jour = this.aujourdhui()): Choix {
+    if (this.essai) return this.essai.jour === jour ? this.essai.choix : SANS_CHOIX;
     const p = this.plan;
-    return p?.jour === this.aujourdhui() && this.equilibre() ? { avances: p.avances ?? [], repousses: p.repousses ?? [], montres: p.montres ?? [] } : SANS_CHOIX;
+    return p?.jour === jour && jour === this.aujourdhui() && (this.equilibre() || this.reposApres(jour).length) ? { avances: p.avances ?? [], repousses: p.repousses ?? [], montres: p.montres ?? [] } : SANS_CHOIX;
   }
-  // Le J de demain de cette ligne peut se faire ce jour-là : le plan l'a avancé, ou il est déjà commencé (plan perdu, minuit passé, interrupteur coupé).
-  private avancee(l: Ligne, jour: number): boolean {
-    const { avances, montres = [] } = this.choix();
-    if (!avances.length && !montres.length && !this.d.ouverte) return false;
+  // Le J de cette ligne qui tombe demain (ou dans 2 jours, avant un week-end de repos) peut se faire ce jour-là : le plan l'a avancé, ou il est déjà commencé
+  // (plan perdu, minuit passé, interrupteur coupé, repos annulé). Renvoie de combien de jours ; 0 : non.
+  private avancee(l: Ligne, jour: number): number {
+    const { avances, montres = [] } = this.choix(jour);
+    if (!avances.length && !montres.length && !this.d.ouverte) return 0;
     const { seance, suivant } = etatLigne(l, this.joursDe(l.id), jour, this.d.vacances(), this.d.regles?.());
-    if (seance || !suivant || suivant.r < 3 || suivant.date !== jour + 1) return false;
+    if (seance || !suivant || suivant.r < 3 || suivant.date > jour + 2) return 0;
     const id = idJ(l.id, suivant.r);
-    return (jour === this.aujourdhui() && (avances.includes(id) || montres.includes(id))) || (this.d.ouverte?.(id) ?? false);
+    return avances.includes(id) || montres.includes(id) || this.d.ouverte?.(id) ? suivant.date - jour : 0;
+  }
+  // ---- « Jour de repos » (domain/repos.ts) -----------------------------------------------------------------------------------------------------
+  // Pendant les vacances, ce sont les vacances qui comptent.
+  repos = (jour: number): boolean => estRepos(jour, this.d.journee(jour)) && !vacancesLe(jour, this.d.vacances());
+  // Les jours de repos qui suivent tout de suite un jour travaillé ; vide un jour de repos ou de vacances.
+  private reposApres(jour: number): number[] {
+    if (!this.repos(jour + 1) || this.repos(jour) || vacancesLe(jour, this.d.vacances())) return [];
+    return this.repos(jour + 2) ? [jour + 1, jour + 2] : [jour + 1];
+  }
+  // Les jours de repos dont ce jour travaillé est le premier jour d'après (des vacances peuvent être entre les deux).
+  private reposAvant(jour: number): number[] {
+    const l: number[] = [];
+    if (this.repos(jour)) return l;
+    for (let d = jour - 1; this.repos(d) || vacancesLe(d, this.d.vacances()); d--) if (this.repos(d)) l.unshift(d);
+    return l;
+  }
+  // Le premier jour travaillé après ces jours-là, choisis pour un même week-end ; `null` : plus aucun J, c'est le dernier tour.
+  apresRepos(jours: number[]): number | null {
+    let d = Math.max(...jours) + 1;
+    const dimanche = d - 1 - jourSemaine(d - 1) + 6;
+    while (d < DERNIER_TOUR && ((d !== dimanche && this.repos(d)) || vacancesLe(d, this.d.vacances()))) d++;
+    return d < DERNIER_TOUR ? d : null;
+  }
+  // Ce qui est prévu ces jours-là, pour le dire avant de valider : tout ce qui attend aujourd'hui, et ce qui tombe les autres jours.
+  prevusLe(jours: number[]): { j: number; renforts: number; minutes: number } {
+    const auj = this.aujourdhui();
+    const l = jours.flatMap((d): { renfort: boolean; duree: number }[] => { if (d !== auj) return seancesPrevues(this.toutes(), this.joursDe, auj, d, this.d.vacances(), this.d.regles?.()); const x = this.liste(); return [...x.aujourdhui, ...x.sansPlace, ...x.facultatif]; });
+    const renforts = l.filter((x) => x.renfort).length;
+    return { j: l.length - renforts, renforts, minutes: l.reduce((s, x) => s + x.duree, 0) };
+  }
+  // Son retard vient seulement d'un jour de repos : chaque jour depuis sa date était en repos (ou en vacances).
+  reporte(e: Pick<Entree, 'ligne' | 'renfort' | 'r' | 'regroupes' | 'date'>, jour = this.aujourdhui()): boolean {
+    const v = this.d.vacances(), des = e.renfort ? e.date : dateJ(e.ligne, Math.min(e.r, ...e.regroupes) as Rang, v);
+    const jours = Array.from({ length: Math.max(0, jour - des) }, (_, k) => des + k).filter((d) => !vacancesLe(d, v));
+    return jours.length > 0 && jours.every((d) => this.repos(d));
+  }
+  // La veille d'un repos : les J de ces jours-là que ce jour peut prendre. `null` : ce jour n'est pas la veille d'un repos.
+  private avantRepos(jour: number, minute: number, sansCartes?: ReadonlySet<string>): Choix | null {
+    const jours = this.reposApres(jour);
+    if (!jours.length) return null;
+    if (!(this.d.pret?.() ?? true) || jour >= DERNIER_TOUR) return SANS_CHOIX;
+    const avant = this.choix(jour), travailles = this.travailles(jour);
+    const candidats = this.toutes().flatMap((l) => {
+      const { seance, renfort, suivant } = etatLigne(l, this.joursDe(l.id), jour, this.d.vacances(), this.d.regles?.());
+      return seance || (renfort && renfort.date <= jour) || travailles.has(l.id) || !suivant || suivant.r < 3 || suivant.date > jours.at(-1)! ? [] : [idJ(l.id, suivant.r)];
+    });
+    const essayer = (c: Choix): JourneePlacee => this.avec(jour, c, () => { const { o } = this.preparerPlan(jour, minute, sansCartes); return { o, plan: planDuJour(o) }; });
+    return this.garderFaits(jour, avant, avancerAvantRepos({ candidats, avant, essayer }));
+  }
+  // Un jour qui n'est pas aujourd'hui (demain, « Simuler une date ») : rien n'est gardé.
+  private placerJour(jour: number, sansCartes?: ReadonlySet<string>): ListeJour {
+    const faire = (): ListeJour => { const x = this.preparerPlan(jour, 0, sansCartes); return this.enListe(x, planDuJour(x.o)); };
+    const choix = this.avantRepos(jour, 0, sansCartes);
+    return choix ? this.avec(jour, choix, faire) : faire();
   }
   private cartes4 = (l: Ligne): number => this.cartesDe(l).filter((c) => this.d.historique(c.id).at(-1)?.[1] === 4).length;
   scoreDuChapitre = (c: Chapitre): { score: number; cours: number } | null => { const l = this.lignesDuChapitre(c).map((x) => scoreLigne(this.joursDe(x.id))).filter((x) => x !== null); const score = scoreChapitre(l); return score === null ? null : { score, cours: l.length }; };
@@ -216,8 +273,9 @@ export class Tableau {
       auj: jour, vacances: v, cartes4: this.cartes4, prevoir: (l, renfort, r, depart) => prevision(mesures, { m: l.m, r, renfort, depart, q: false }), // questions : quand elles seront dans le site
       ...(regles ? { regles } : {}), ...(jour === this.aujourdhui() && this.d.commence ? { commence: this.d.commence } : {}), avance: (l) => this.avancee(l, jour),
     });
-    const ailleurs = new Set(jour === this.aujourdhui() ? this.choix().repousses : []);
-    const repousses = tous.filter((e) => ailleurs.has(e.id) && !e.commence), notables = tous.filter((e) => e.avance && !e.commence && !this.choix().avances.includes(e.id));
+    const repos = this.repos(jour), choix = this.choix(jour);
+    const ailleurs = new Set(choix.repousses);
+    const repousses = tous.filter((e) => ailleurs.has(e.id) && !e.commence), notables = tous.filter((e) => e.avance && !e.commence && !choix.avances.includes(e.id));
     const ordre = tous.filter((e) => !repousses.includes(e) && !notables.includes(e)); // repoussé mais commencé quand même : il revient
     const anatomie = this.anatomie(jour);
     const enAnatomie = new Set(anatomie?.cartes);
@@ -231,17 +289,17 @@ export class Tableau {
     // Le J0 d'anatomie du soir ne prend rien sur l'après-midi : il ne fait pas baisser la réserve.
     const leSoir = soir ? j0DuJour.find((l) => matiere(l.m)?.anatomie) : undefined;
     const reserve = reserveJ0({
-      minute, sansCours: !cours[jourSemaine(jour)] || vacances || limite === null || estFerie(jour) || j.matin === 'aucun' || jour >= DERNIER_TOUR,
+      minute, sansCours: !cours[jourSemaine(jour)] || vacances || repos || limite === null || estFerie(jour) || j.matin === 'aucun' || jour >= DERNIER_TOUR,
       ajoutes: j0DuJour.filter((l) => l !== leSoir).reduce((t, l) => t + dureeJ(l, 0, 'normal', 0, regles), 0),
       dernierAjout: lignes.length ? Math.max(...lignes.map((l) => jourRevision(l.cree))) : null, auj: this.aujourdhui(), creux: [...v, ...pause],
     });
     return {
-      repousses, notables, vacances, rattrape, limite, anatomie, facultatif: vacances ? ordre : [],
+      repousses, notables, vacances, repos, rattrape, limite, anatomie, facultatif: vacances || repos ? ordre : [],
       o: {
-        minute, plages, soir, pris: j.occupes.map((b) => occupation(b, j.finis)), ordre: vacances ? [] : ordre, limite: limite === null ? null : Math.max(0, limite - rattrape), eclair: !vacances && this.d.eclair(jour) ? 20 : 0,
-        anatomie: anatomie && anatomie.etat !== 'fait' ? anatomie.min : 0, reserve, ceSoir: j.soir, ...(jour === this.aujourdhui() ? { travail: this.d.travail?.() ?? null } : {}),
+        minute, plages, soir, pris: j.occupes.map((b) => occupation(b, j.finis)), ordre: vacances || repos ? [] : ordre, limite: limite === null ? null : Math.max(0, limite - rattrape), eclair: !vacances && !repos && this.d.eclair(jour) ? 20 : 0,
+        anatomie: anatomie && anatomie.etat !== 'fait' && !repos ? anatomie.min : 0, reserve, ceSoir: j.soir, ...(jour === this.aujourdhui() ? { travail: this.d.travail?.() ?? null } : {}),
         // Celles d'un J qui a une place, ou des 15 min d'anatomie, sont dans leur durée.
-        cartes: (sansPlace) => Math.min(CARTES_MAX, Math.round((dues.filter((l) => !l || !attend.has(l) || sansPlace.has(l)).length * SECONDES_PAR_CARTE) / 60)),
+        cartes: (sansPlace) => repos ? 0 : Math.min(CARTES_MAX, Math.round((dues.filter((l) => !l || !attend.has(l) || sansPlace.has(l)).length * SECONDES_PAR_CARTE) / 60)),
       },
     };
   }
@@ -252,18 +310,18 @@ export class Tableau {
     const sansPlace = plan.sansPlace.map((id) => de.get(id)!);
     const soirs = sansPlace.filter((e) => e.r === 0 && !e.renfort).map((e) => [e.id, creneauDuSoir(e, o, plan.places)] as const).filter((y): y is readonly [string, number] => y[1] !== null);
     return {
-      aujourdhui, sansPlace, repousses: x.repousses, notables: x.notables, facultatif: x.facultatif, vacances: x.vacances, places: plan.places, utile: Math.floor(tempsUtile(o.plages, o.pris, o.minute) + 1e-6),
+      aujourdhui, sansPlace, repousses: x.repousses, notables: x.notables, facultatif: x.facultatif, vacances: x.vacances, repos: x.repos, places: plan.places, utile: Math.floor(tempsUtile(o.plages, o.pris, o.minute) + 1e-6),
       rattrapage: x.rattrape + aujourdhui.filter((e) => [3, 5, 6].includes(e.groupe)).reduce((t, e) => t + e.duree, 0),
       retires: { cartes: plan.cartes, anatomie: o.anatomie, eclair: o.eclair }, limite: x.limite, anatomie: x.anatomie, ceSoir: Object.fromEntries(soirs),
     };
   }
   // Le plan d'aujourd'hui, gardé tant qu'il reste juste. Une autre date (« Simuler une date ») : la journée prise depuis son début, rien n'est gardé.
   liste(jour = this.aujourdhui()): ListeJour {
-    if (jour !== this.aujourdhui()) { const x = this.preparerPlan(jour, 0); return this.enListe(x, planDuJour(x.o)); }
+    if (jour !== this.aujourdhui()) return this.placerJour(jour);
     const x = this.preparerPlan(jour, minuteDuJour(this.d.horloge()));
-    const cle = `${cleDuPlan(x.o, x.limite)}${this.equilibre() ? ' équilibré' : ''}`;
+    const cle = `${cleDuPlan(x.o, x.limite)}${this.equilibre() ? ' équilibré' : ''}${x.repos ? ' repos' : ''}${this.reposApres(jour).map((d) => ` avant ${d}`).join('')}`;
     if (this.plan?.jour === jour && encoreJuste(this.plan, x.o, cle)) return this.enListe(x, resteDuPlan(this.plan, x.o));
-    const choix = this.equilibrer(jour);
+    const choix = this.avantRepos(jour, x.o.minute) ?? this.equilibrer(jour);
     if (choix) return this.refaire(jour, cle, { ...choix, montres: [...new Set([...this.choix().montres ?? [], ...choix.avances])] });
     const plan = planDuJour(x.o);
     this.poserPlan({ ...plan, id: idPlan(jour), jour, cle, attendus: attendusDe(x.o) });
@@ -276,22 +334,25 @@ export class Tableau {
     if (!this.equilibre()) return null;
     if (!(this.d.pret?.() ?? true) || jourSemaine(jour) > 3 || loin || jour + 1 >= DERNIER_TOUR) return SANS_CHOIX;
     const avant = this.choix(), minute = minuteDuJour(this.d.horloge());
-    const fait = (id: string): boolean => { const x = lireIdJ(id); return !!x && this.joursDe(x.ligne).some((j) => j.id === id && j.etat === 'fait' && j.d === jour); };
-    const travailles = new Set([...this.jours].filter(([, l]) => l.some((j) => j.etat === 'fait' && j.d === jour)).map(([id]) => id));
-    const essayer = (c: Choix): Essai => this.avec(c, () => {
+    const essayer = (c: Choix): Essai => this.avec(jour, c, () => {
       const { o } = this.preparerPlan(jour, minute), plan = planDuJour(o);
       return { auj: { o, plan }, demain: this.apres(o, plan) };
     });
-    const c = equilibrer({ auj: jour, avant, travailles, essayer });
-    return { ...c, avances: [...avant.avances.filter((id) => fait(id) || this.d.ouverte?.(id)), ...c.avances] }; // fait ou commencé : « Annuler » doit pouvoir le rendre
+    return this.garderFaits(jour, avant, equilibrer({ auj: jour, avant, travailles: this.travailles(jour), essayer }));
   }
-  private avec<T>(c: Choix, f: () => T): T {
+  private travailles = (jour: number): Set<string> => new Set([...this.jours].filter(([, l]) => l.some((j) => j.etat === 'fait' && j.d === jour)).map(([id]) => id));
+  // Avancé puis fait ou commencé : il reste dans le choix, « Annuler » doit pouvoir le rendre.
+  private garderFaits(jour: number, avant: Choix, c: Choix): Choix {
+    const fait = (id: string): boolean => { const x = lireIdJ(id); return !!x && this.joursDe(x.ligne).some((j) => j.id === id && j.etat === 'fait' && j.d === jour); };
+    return { ...c, avances: [...avant.avances.filter((id) => fait(id) || this.d.ouverte?.(id)), ...c.avances] };
+  }
+  private avec<T>(jour: number, choix: Choix, f: () => T): T {
     const avant = this.essai;
-    this.essai = c;
+    this.essai = { jour, choix };
     try { return f(); } finally { this.essai = avant; }
   }
   private refaire(jour: number, cle: string, choix: Choix): ListeJour {
-    return this.avec(choix, () => {
+    return this.avec(jour, choix, () => {
       const x = this.preparerPlan(jour, minuteDuJour(this.d.horloge())), plan = planDuJour(x.o);
       this.poserPlan({ ...plan, ...choix, id: idPlan(jour), jour, cle, attendus: attendusDe(x.o) });
       return this.enListe(x, plan);
@@ -305,7 +366,7 @@ export class Tableau {
   // Demain, en supposant le plan d'aujourd'hui fait : ce qui n'y a pas eu de place attend donc demain, jamais plus loin.
   demain(): ListeJour {
     const x = this.liste(), { cartesSansPlace = 1 } = this.plan ?? {};
-    return this.suppose(x.aujourdhui, x.places, cartesSansPlace, (vues) => { const y = this.preparerPlan(this.aujourdhui() + 1, 0, vues); return this.enListe(y, planDuJour(y.o)); });
+    return this.suppose(x.aujourdhui, x.places, cartesSansPlace, (vues) => this.placerJour(this.aujourdhui() + 1, vues));
   }
   private apres(o: OptionsPlan, plan: Plan): Essai['demain'] {
     const places = new Set(plan.places.map((p) => p.id));
@@ -327,14 +388,18 @@ export class Tableau {
   }
   // Un jour d'après : heures indicatives, « vers 14 h ». `journee` : ce qui ne rentre pas, à sa date.
   aVenir(jour: number): { places: { prevue: Prevue; debut: number }[]; journee: Prevue[] } {
-    const l = seancesPrevues(this.toutes(), this.joursDe, this.aujourdhui(), jour, this.d.vacances(), this.d.regles?.());
+    if (this.repos(jour)) return { places: [], journee: [] };
+    // Après un repos : les J de ces jours-là, sauf ceux que la veille prend déjà.
+    const avant = this.reposAvant(jour), veille = avant[0]! - 1, auj = this.aujourdhui();
+    const pris = new Set((veille === auj ? this.liste() : veille === auj + 1 ? this.demain() : null)?.aujourdhui.filter((e) => e.avance).map((e) => e.id));
+    const l = seancesApresRepos(this.toutes(), this.joursDe, auj, jour, avant, this.d.vacances(), this.d.regles?.()).filter((x) => !pris.has(x.id));
     const j = this.d.journee(jour);
     const p = planIndicatif(jourPlagesLe(this.d.plages().periodes, jour).plages, j.occupes.map((b) => occupation(b, j.finis)), l);
     const de = new Map(l.map((x) => [x.id, x]));
     return { places: p.places.map((x) => ({ prevue: de.get(x.id)!, debut: x.debut })), journee: p.journee.map((id) => de.get(id)!) };
   }
   enAttente = (): Attente => enAttente(this.toutes(), this.joursDe, this.aujourdhui(), this.d.vacances(), this.d.regles?.());
-  retard = (): ReturnType<typeof retardDesDimanches> => retardDesDimanches(this.toutes(), this.joursDe, this.aujourdhui(), this.d.vacances(), this.d.regles?.());
+  retard = (): ReturnType<typeof retardDesDimanches> => retardDesDimanches(this.toutes(), this.joursDe, this.aujourdhui(), this.d.vacances(), this.d.regles?.(), this.repos);
   // Ce que le formulaire propose pour un chapitre : le prochain morceau de la fiche, et les autres.
   proposer(c: Chapitre, sauf?: string): { suite: PageSuite[]; situation: Situation } {
     const suite = suitePages(c, this.d.fichiers());

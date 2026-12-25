@@ -37,6 +37,7 @@ export interface DepsRevision {
   intervalles: () => Intervalles;
   vacances: () => Plage[];
   eclair: () => boolean; // fonction facultative (section 13.1)
+  repos?: (jour: number) => boolean; // « Jour de repos » : pas de J éclair à commencer
   peutEcrire: () => boolean;
   horloge: () => number;
   nouvelId: () => string;
@@ -137,10 +138,11 @@ export class Revision {
   }
   chapitre = (m: IdMatiere, c: number, p: number | null = null): Carte[] => duChapitre(this.etat(), m, c, p);
   matiere = (m: IdMatiere, jour = this.aujourdhui()): PaquetMatiere => paquetMatiere(this.etat(), m, jour);
-  eclair(jour = this.aujourdhui()): EtatEclair | { etat: 'desactive' } | { etat: 'encours'; m: IdMatiere; vue: EnCours } {
+  eclair(jour = this.aujourdhui()): EtatEclair | { etat: 'desactive' | 'repos' } | { etat: 'encours'; m: IdMatiere; vue: EnCours } {
     if (!this.d.eclair()) return { etat: 'desactive' };
     if (jour === this.aujourdhui()) for (const s of this.seances.values()) if (s.g === 'eclair' && s.fin === null) { const vue = this.voir(s.id)!; if (!this.perimee(vue)) return { etat: 'encours', m: s.m, vue }; }
-    return eclairDuJour(this.etat(), jour);
+    const e = eclairDuJour(this.etat(), jour);
+    return e.etat === 'pret' && this.d.repos?.(jour) ? { etat: 'repos' } : e;
   }
   contenu(cible: Cible, jour = this.aujourdhui()): Carte[] {
     if (cible.g === 'chapitre') { const x = this.montree(cible); return this.chapitre(x.m, x.c!, x.p); }

@@ -252,10 +252,10 @@ export function blocSimuler(): Bloc {
     const vacances = revision.enVacances(jour);
     const e = revision.eclair(jour);
     const eclair = 'm' in e ? `${matiere(e.m)!.court}, ${e.etat === 'fait' ? 'déjà fait' : e.etat === 'encours' ? 'séance commencée' : pluriel(e.cartes.length, 'carte')}`
-      : { desactive: 'désactivé dans les réglages', vacances: 'aucun pendant les vacances', vide: 'rien à revoir' }[e.etat];
+      : { desactive: 'désactivé dans les réglages', vacances: 'aucun pendant les vacances', repos: 'aucun, jour de repos', vide: 'rien à revoir' }[e.etat];
     const lignes = MATIERES.filter((m) => etatFlashcards().cartes.some((c) => c.matiere === m.id && c.etat === 'active')).map((m) => ({ m, p: revision.matiere(m.id, jour) }));
     resultat.replaceChildren(
-      h('p', {}, `${dateLisible(jour, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}${vacances ? ' : vacances' : ''}, si tu ne révises rien d'ici là.`),
+      h('p', {}, `${dateLisible(jour, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}${vacances ? ' : vacances' : tableau.repos(jour) ? ' : jour de repos' : ''}, si tu ne révises rien d'ici là.`),
       h('p', { 'data-simulation-eclair': '' }, `J éclair : ${eclair}.`),
       lignes.length ? h('table', { class: 'tableau' }, h('thead', {}, h('tr', {}, ...['Matière', 'À revoir', 'Nouvelles', 'Nouvelles à part'].map((x) => h('th', {}, x)))),
         h('tbody', {}, ...lignes.map(({ m, p }) => h('tr', { 'data-simulation-matiere': m.id }, h('td', {}, m.court), h('td', {}, String(p.dues.length)), h('td', {}, String(p.nouvelles.length)), h('td', {}, String(p.aPart)))))) : h('p', { class: 'vide' }, 'Aucune carte.'),
@@ -275,7 +275,7 @@ function simulerJ(jour: number): HTMLElement[] {
   const l = [...liste('J de ce jour', x.aujourdhui, 'data-simulation-j'), ...liste('Pas de place ce jour-là', x.sansPlace, 'data-simulation-sans-place'), ...liste('Si tu veux avancer', x.facultatif, 'data-simulation-facultatif')];
   const cours = tableau.toutes();
   const a = x.anatomie;
-  const anatomie = a ? [h('p', { 'data-simulation-anatomie': String(a.cartes.length) }, `${texteDuree(a.min)} d'anatomie${x.vacances ? ', si tu veux avancer' : ''} : ${a.etat === 'fait' ? 'fait' : `${pluriel(a.cartes.length, 'carte')} ${a.etat === 'encours' ? 'à finir' : 'à revoir'}`}.`)] : [];
+  const anatomie = a ? [h('p', { 'data-simulation-anatomie': String(a.cartes.length) }, `${texteDuree(a.min)} d'anatomie${x.vacances || x.repos ? ', si tu veux avancer' : ''} : ${a.etat === 'fait' ? 'fait' : `${pluriel(a.cartes.length, 'carte')} ${a.etat === 'encours' ? 'à finir' : 'à revoir'}`}.`)] : [];
   // Couleur de chaque cours ce jour-là, si je ne travaille pas d'ici là. Aucun bouton : rien ne se commence ici.
   const couleurs = cours.length ? [h('p', {}, h('strong', {}, 'Couleur des cours')), h('ul', { class: 'liste-simple', 'data-simulation-couleurs': '' }, ...cours.map((c) => {
     const { fraicheur: f, etat: { score } } = tableau.vue(c, jour);
