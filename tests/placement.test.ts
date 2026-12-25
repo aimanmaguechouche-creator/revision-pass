@@ -43,6 +43,15 @@ describe('pauses', () => {
     expect([texte(p), p.sansPlace]).toEqual([['a 14 h-15 h 30', 'j1 15 h 35-16 h'], ['petit']]);
     expect(texte(planDuJour(options([entree('a', 1, 90), entree('petit', 4, 15)], { plages })))).toEqual(['a 14 h-15 h 30', 'petit 15 h 45-16 h']);
   });
+  it('un J déjà fait dans le site compte pour la pause du suivant, moins le repos déjà pris', () => {
+    const p = (minutes: number, depuis: number, l = [entree('b', 4, 60)], plages = [h(14, 19)]): string[] => texte(planDuJour(options(l, { plages, minute: 16 * 60, travail: { minutes, fin: 16 * 60 - depuis } })));
+    expect([p(90, 0), p(90, 10), p(90, 15), p(60, 0)]).toEqual([['b 16 h 15-17 h 15'], ['b 16 h 05-17 h 05'], ['b 16 h-17 h'], ['b 16 h-17 h']]);
+    expect(p(60, 0, [entree('b', 4, 30), entree('c', 4, 30)])).toEqual(['b 16 h-16 h 30', 'c 16 h 45-17 h 15']); // 60 + 30, puis la pause
+    expect(p(90, 2, [entree('j1', 2, 25)], [h(14, 16.5)])).toEqual(['j1 16 h 03-16 h 28']); // réduite à 5 min en tout pour un J1
+    expect(p(90, 7, [entree('j1', 2, 25)], [h(14, 16.5)])).toEqual(['j1 16 h-16 h 25']);
+    const c = entree('c', 4, 45, { commence: true, ouvert: { debut: 16 * 60 - 5, actif: 5 } });
+    expect(p(60, 7, [c, entree('b', 4, 60)])).toEqual(['c 15 h 55-16 h 40', 'b 16 h 55-17 h 55']); // enchaînés : 60 + 45
+  });
   it('15 min de pause après une colle, aussi après « C\'est fini », pas après un TD', () => {
     const b = { id: 'x', debut: 15 * 60, fin: 17 * 60 };
     const debut = (type: 'colle' | 'cours', finis = {}): string => texte(planDuJour(options([entree('a', 4, 60)], { minute: 15.5 * 60, pris: [occupation({ ...b, type }, finis)] })))[0]!;

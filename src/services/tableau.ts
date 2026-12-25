@@ -47,6 +47,7 @@ export interface DepsTableau {
   limite: () => number;
   regles?: () => ReglesJ; // durées et seuils réglés
   commence?: (id: string) => { ct: Contenu; prev: number; ouvert?: Ouvert } | null; // séance de J ouverte
+  travail?: () => OptionsPlan['travail']; // ce que je viens de finir dans le site, pour la pause du J suivant ; un J fait ailleurs n'a pas d'heure
   preparer: (c: Chapitre, ligne: string, pages: PagesLigne[], depart?: Op | null) => Op | null; // demande de flashcards, à écrire avec la ligne
   oublier: (c: Chapitre, ligne: string, pages: PagesLigne[], gardees?: PagesLigne[]) => Op | null;
   pasEcrites: (c: Chapitre) => (fichier: string, md5: string | null, page: number) => boolean;
@@ -213,7 +214,7 @@ export class Tableau {
       vacances, rattrape, limite, anatomie, facultatif: vacances ? ordre : [],
       o: {
         minute, plages, soir, pris: j.occupes.map((b) => occupation(b, j.finis)), ordre: vacances ? [] : ordre, limite: limite === null ? null : Math.max(0, limite - rattrape), eclair: !vacances && this.d.eclair(jour) ? 20 : 0,
-        anatomie: anatomie && anatomie.etat !== 'fait' ? anatomie.min : 0, reserve, ceSoir: j.soir,
+        anatomie: anatomie && anatomie.etat !== 'fait' ? anatomie.min : 0, reserve, ceSoir: j.soir, ...(jour === this.aujourdhui() ? { travail: this.d.travail?.() ?? null } : {}),
         // Celles d'un J qui a une place, ou des 15 min d'anatomie, sont dans leur durée.
         cartes: (sansPlace) => Math.min(CARTES_MAX, Math.round((dues.filter((l) => !l || !attend.has(l) || sansPlace.has(l)).length * SECONDES_PAR_CARTE) / 60)),
       },

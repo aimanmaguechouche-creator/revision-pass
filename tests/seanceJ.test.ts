@@ -52,6 +52,23 @@ describe('faire un J', () => {
     expect([s.tableau.sansRessenti(), s.revision.seanceJ('l1:1'), s.revision.aReprendre()]).toEqual([[], null, []]);
     expect((await s.base.lireTout('seances')).find((y) => y.id === x.id)).not.toHaveProperty('tous');
   });
+  it('l\'heure de fin compte pour la pause du J suivant ; séances enchaînées ajoutées ; après réouverture aussi', async () => {
+    const s = await ouvrir();
+    await ajouter(s, 'l1', 1, [0, 1], { 0: 67 });
+    await ajouter(s, 'l2', 1, [2, 3], { 0: 67 });
+    expect(s.revision.travailFini()).toBeNull();
+    await commencer(s, 'l1:1');
+    for (let i = 0; i < 4; i++) await repondre(s, 'l1:1', 3, 12 * MIN);
+    expect(s.revision.travailFini()).toEqual({ minutes: 48, fin: 19 * 60 + 48 });
+    s.e.t += 2 * MIN;
+    await commencer(s, 'l2:1');
+    expect(s.revision.travailFini()).toMatchObject({ minutes: 48 }); // pas encore finie
+    for (let i = 0; i < 4; i++) await repondre(s, 'l2:1', 3, 11 * MIN);
+    await s.relire();
+    expect(s.revision.travailFini()).toEqual({ minutes: 92, fin: 20 * 60 + 34 });
+    s.e.t += JOUR;
+    expect(s.revision.travailFini()).toBeNull();
+  });
   it('fin de séance et J dans le même bloc : une panne d\'écriture ne laisse ni l\'un ni l\'autre, et la même réponse repart', async () => {
     const s = await ouvrir(cartes(1));
     await ajouter(s, 'l1', 1, [0, 0], { 0: 67 });

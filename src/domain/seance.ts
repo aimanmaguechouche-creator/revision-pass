@@ -98,6 +98,19 @@ export const relectureFinie = (s: Seance, maintenant: number): Seance => ({ ...s
 export const tempsJ = (s: Seance): number => s.ms + (s.rl?.ms ?? 0);
 // Pour le placement (étape 13) : la minute du jour où la séance a commencé (null : un autre jour), et les minutes déjà faites.
 export const ouverture = (s: Seance, auj: number): Ouvert => ({ debut: jourRevision(s.debut) === auj ? minuteDuJour(s.debut) : null, actif: Math.round(tempsJ(s) / 60_000) });
+// Le travail que je viens de finir dans le site, séances enchaînées comprises (moins de 5 min entre deux) : la pause du J suivant en tient compte.
+export function travailFini(l: Seance[], auj: number): { minutes: number; fin: number } | null {
+  const faites = l.filter((s) => s.fin !== null && jourRevision(s.fin) === auj).map((s) => {
+    const fin = minuteDuJour(s.fin!), actif = Math.round(tempsJ(s) / 60_000);
+    return { debut: jourRevision(s.debut) === auj ? Math.max(minuteDuJour(s.debut), fin - actif) : fin - actif, fin };
+  }).filter((x) => x.fin > x.debut).sort((a, b) => b.fin - a.fin);
+  let r: { debut: number; fin: number; minutes: number } | null = null;
+  for (const x of faites) {
+    if (r && r.debut - x.fin >= 5) break;
+    r = r ? { debut: Math.min(r.debut, x.debut), fin: r.fin, minutes: r.minutes + Math.max(0, Math.min(x.fin, r.debut) - x.debut) } : { ...x, minutes: x.fin - x.debut };
+  }
+  return r && { minutes: r.minutes, fin: r.fin };
+}
 export const entamee = (s: Seance): boolean => s.faits > 0 || !!s.rl && (s.rl.f || s.rl.d !== null);
 // « Terminer » : toutes les cartes vues au moins une fois.
 export const toutVu = (s: Seance, reste: string[]): boolean => !aRelire(s) && (s.tour > 1 || !reste.length);

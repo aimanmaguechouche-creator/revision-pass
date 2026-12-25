@@ -22,22 +22,26 @@ interface Element { id: string; genre: GenrePlace; duree: number; dispo: number;
 // ---- remplir de vrais créneaux ------------------------------------------------------------------------------------------------------------------------
 // À chaque instant, le premier élément de l'ordre qui tient avant la fin du créneau. Les cartes (qui se coupent) prennent les trous que rien d'autre ne
 // remplit. `null` si un seul élément, ou une seule minute de cartes, n'a pas trouvé de place.
-// `avant` : un J commencé, qui ne bouge pas ; son temps compte pour la pause de ce qui le suit.
-function remplir(trous: Horaire[], elements: Element[], cartes: number, avant: Place[] = []): Place[] | null {
+// `avant` : le travail qui touche le début d'un créneau (J commencé, qui ne bouge pas, ou ce que je viens de finir) ; il compte pour la pause de ce qui
+// le suit, moins le repos déjà pris.
+interface Avant { a: number; minutes: number; repos: number }
+function remplir(trous: Horaire[], elements: Element[], cartes: number, avant: Avant[] = []): Place[] | null {
   const attente = [...elements].sort((a, b) => a.rang - b.rang);
   const places: Place[] = [];
   let reste = cartes;
   for (const { debut, fin } of trous) {
     const tient = (t: number): Element | undefined => attente.find((x) => x.dispo <= t && t + x.duree <= fin);
     const morceau = (t: number, limite = fin): boolean => reste > 0 && limite - t >= Math.min(CARTES_MORCEAU, reste);
-    let travail = avant.filter((p) => p.fin === debut).reduce((s, p) => s + p.fin - p.debut, 0);
+    const fait = avant.filter((x) => x.a === debut);
+    let travail = fait.reduce((s, x) => s + x.minutes, 0), repos = Math.max(0, ...fait.map((x) => x.repos));
     for (let t = debut; t < fin;) {
       if (travail >= TRAVAIL_MAX) {
-        const long = tient(t + PAUSE_MIN), court = tient(t + PAUSE_COURTE);
+        const longue = Math.max(0, PAUSE_MIN - repos), courte = Math.max(0, PAUSE_COURTE - repos);
+        const long = tient(t + longue), court = tient(t + courte);
         const mieux = court?.premier && (!long || court.rang < long.rang);
-        const rienDautre = !long && (court || (!morceau(t + PAUSE_MIN) && morceau(t + PAUSE_COURTE)));
-        t += mieux || rienDautre ? PAUSE_COURTE : PAUSE_MIN;
-        travail = 0;
+        const rienDautre = !long && (court || (!morceau(t + longue) && morceau(t + courte)));
+        t += mieux || rienDautre ? courte : longue;
+        travail = repos = 0;
         continue;
       }
       const x = tient(t);
@@ -77,6 +81,7 @@ export interface OptionsPlan {
   anatomie: number;
   cartes: (sansPlace: ReadonlySet<string>) => number; // minutes de cartes à revoir ; celles d'un cours (son identifiant) dont le J n'a pas de place y comptent
   reserve: number; // minutes gardées pour les J0 que je n'ai pas encore ajoutés
+  travail?: { minutes: number; fin: number } | null; // ce que je viens de finir sans pause
   ceSoir: string[]; // J0 que j'accepte de faire après ma dernière plage
 }
 export interface Plan { places: Place[]; sansPlace: string[]; cartesSansPlace: number; cartes: number }
@@ -103,6 +108,9 @@ function placer(o: OptionsPlan, cartesTotal: number): Plan {
   });
   pris.push(...fixes);
   const commences = [...fixes];
+  const fini = o.travail && o.travail.fin <= o.minute && o.minute - o.travail.fin < PAUSE_MIN ? o.travail : null;
+  const suite = fini && commences.find((p) => Math.abs(p.debut - fini.fin) < PAUSE_COURTE); // enchaîné : les deux temps s'ajoutent
+  const avant: Avant[] = [...commences.map((p) => ({ a: p.fin, minutes: p.fin - p.debut + (p === suite ? fini!.minutes : 0), repos: 0 })), ...(fini && !commences.length ? [{ a: o.minute, minutes: fini.minutes, repos: o.minute - fini.fin }] : [])];
   // Le soir d'anatomie, pour le premier J0 d'anatomie du jour. Déjà pris, ou trop court : l'après-midi, comme les autres.
   for (const e of o.soir ? o.ordre.filter((x) => x.soir && elements.has(x.id)) : []) {
     const x = elements.get(e.id)!;
@@ -118,7 +126,7 @@ function placer(o: OptionsPlan, cartesTotal: number): Plan {
   let cartes = 0;
   let plan: Place[] = [];
   const essayer = (l: Element[], c: number, dans = trous): boolean => {
-    const p = remplir(dans, l, c, commences);
+    const p = remplir(dans, l, c, avant);
     if (!p) return false;
     [plan, acceptes, cartes, trous] = [p, l, c, dans];
     return true;
