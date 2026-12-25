@@ -102,6 +102,13 @@ export const REGLAGES: Reglage[] = [
     mots: ['retard', 'limite', 'renfort', 'trois heures', 'planning'],
   },
   {
+    id: 'equilibre-fins',
+    rubrique: 'planning',
+    nom: 'Équilibrer les fins de journée',
+    explication: 'En semaine, si aujourd\'hui finit bien plus tôt que demain, un J de demain est avancé d\'un jour ; s\'il finit bien plus tard, un J est repoussé à demain. Jamais un J0, un J1, un J en retard ou un J commencé. Les dates des J ne changent pas.',
+    mots: ['fin de journée', 'soir', 'avancé', 'repoussé', 'demain', 'régulière', 'planning'],
+  },
+  {
     id: 'anatomie-jour',
     rubrique: 'planning',
     nom: 'Anatomie chaque jour',

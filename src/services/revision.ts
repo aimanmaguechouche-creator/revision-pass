@@ -123,6 +123,7 @@ export class Revision {
   // Un J dont le cours est supprimé attend sa restauration, tant que la corbeille le garde (30 jours).
   // L'anatomie de la veille ne se reprend jamais, même juste après 4 h : seul l'écran resté ouvert la finit.
   private perimee(x: EnCours): boolean { return x.seance.g === 'anatomie' && x.seance.jour !== this.aujourdhui() ? true : x.seance.g === 'j' ? x.j === 'passe' || (x.j === 'supprime' && this.d.horloge() - x.seance.dernier > 31 * 86_400_000) : (!x.reste.length && !x.revoir.length) || (x.seance.g !== 'chapitre' && x.jour !== x.seance.jour); }
+  ouverteJ = (j: string): boolean => [...this.seances.values()].some((s) => s.g === 'j' && s.fin === null && s.j === j); // sans demander au tableau, qui s'en sert
   travailFini = (): ReturnType<typeof travailFini> => travailFini([...this.seances.values()], this.aujourdhui());
   duesAnatomie = (jour = this.aujourdhui()): Carte[] => duesAnatomie(this.etat(), jour);
   // Les 15 min d'anatomie d'aujourd'hui : finies, ou à reprendre. Plus aucune carte à y faire (vues ailleurs entre-temps) : finies aussi.

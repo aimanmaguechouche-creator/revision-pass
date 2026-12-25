@@ -448,6 +448,43 @@ test('heures du jour : « Occupé » de 14 h à 15 h, « C\'est fini », annuler
   await expect(page.locator('[data-bloc-occupe]')).toHaveCount(1);
 });
 
+// J7 le jour dit : J0, J1 et J3 faits à leur date.
+const J7 = (id: string, j0: string, dates: [string, string, string]) => ({ ligne: LIGNE(id, j0), jours: [0, 1, 3].map((r, i) => FAIT(id, r, dates[i]!)) });
+const duMardi = (id: string) => J7(id, '2027-01-05', ['2027-01-05', '2027-01-06', '2027-01-08']);
+const duMercredi = (id: string) => J7(id, '2027-01-06', ['2027-01-06', '2027-01-07', '2027-01-09']);
+const suivis = (l: ReturnType<typeof J7>[]) => ({ lignes: l.map((x) => x.ligne), jours: l.flatMap((x) => x.jours) });
+
+test('équilibrer les fins de journée : « avancé d\'un jour », fait la veille puis annulé ; interrupteur coupé', async ({ page }, info) => {
+  const avant = { reglages: [PLAGES([[14, 21]]), { id: 'vacances', valeur: [] }], ...suivis([duMardi('a'), ...['b', 'c', 'd', 'e'].map(duMercredi)]) };
+  await preparer(page, '2027-01-12T12:00:00Z', avant); // mardi, 13 h
+  await expect(page.locator('[data-journee] [data-entree]')).toHaveCount(2);
+  const e = page.locator('[data-entree="e:7"]');
+  await expect(e.locator('[data-avance]')).toHaveText('avancé d\'un jour');
+  await expect(page.locator('[data-demain="e:7"]')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('avance.png') });
+  await e.locator('[data-fait]').click();
+  await page.locator('[data-ressenti-valeur="67"]').click();
+  await expect(page.locator('[data-faits-aujourdhui]')).toContainText('J7 de « Cours e »');
+  expect((await lireBase(page, 'jours')).find((x) => x.id === 'e:7')).toMatchObject({ etat: 'fait', d: Date.parse('2027-01-12') / 86_400_000 });
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+  await expect(e.locator('[data-avance]')).toBeVisible();
+  expect((await lireBase(page, 'jours')).some((x) => x.id === 'e:7')).toBe(false);
+  await aller(page, '#/reglages/planning');
+  await page.getByLabel('Équilibrer les fins de journée').click();
+  await expect.poll(async () => (await lireBase(page, 'reglages')).find((x) => x.id === 'tableau')?.valeur).toMatchObject({ equilibre: false });
+  await aller(page, '#/planning');
+  await expect(page.locator('[data-journee] [data-entree]')).toHaveCount(1);
+  await expect(page.locator('[data-demain="e:7"]')).toHaveCount(1);
+});
+test('équilibrer les fins de journée : « repoussé à demain », à part, jamais sous « Pas de place aujourd\'hui »', async ({ page }, info) => {
+  await preparer(page, '2027-01-12T12:00:00Z', { reglages: [PLAGES([[14, 21]]), { id: 'vacances', valeur: [] }], ...suivis([...['a', 'b', 'c', 'd'].map(duMardi), duMercredi('e')]) });
+  await expect(page.locator('[data-repousses] [data-entree]')).toHaveCount(1);
+  await expect(page.locator('[data-repousses] [data-repousse]')).toHaveText('repoussé à demain');
+  await expect(page.locator('[data-sans-place]')).toHaveCount(0);
+  await expect(page.locator('[data-journee] [data-entree]')).toHaveCount(3);
+  await expect(page.locator('[data-demain="d:7"]')).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath('repousse.png') });
+});
 test('tout est fait : la journée est finie, rien n\'est ajouté pour remplir la plage', async ({ page }) => {
   await preparer(page, '2027-01-12T13:05:00Z', { // mardi, 14 h 05
     reglages: [PLAGES([[14, 21]])], lignes: [LIGNE('a', '2027-01-12')], jours: [],

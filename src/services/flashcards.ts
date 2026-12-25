@@ -160,6 +160,8 @@ export const tableau = new Tableau({
   regles: () => reglagesTableau.j,
   commence: departDuJ,
   travail: () => revision.travailFini(),
+  equilibre: () => reglagesTableau.equilibre,
+  ouverte: (id) => revision.ouverteJ(id),
   preparer: (c, id, pages, depart) => generateur.preparerLigne(c.matiere, c.numero, id, pages, depart),
   oublier: (c, id, pages, gardees) => generateur.sansLigne(c.matiere, c.numero, id, pages, gardees),
   pasEcrites: (c) => generateur.pasEcrites(c.matiere, c.numero),

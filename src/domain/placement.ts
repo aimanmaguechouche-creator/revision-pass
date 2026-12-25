@@ -190,7 +190,8 @@ export function creneauDuSoir(x: { duree: number; dispo: number }, o: Pick<Optio
 // ---- le plan gardé -----------------------------------------------------------------------------------------------------------------------------------------
 // Gardé en entier tant qu'il reste juste : rien de nouveau, et moins de 15 min d'écart. Sinon, refait en entier à partir de maintenant.
 export interface Attendu { id: string; duree: number; dispo: number; commence: boolean; debut: number | null }
-export interface PlanGarde extends Plan { id: string; jour: number; cle: string; attendus: Attendu[] }
+// `avances`, `repousses` : ce que l'équilibrage a choisi (domain/equilibre.ts) ; gardé avec le plan, jamais dans les données sauvegardées.
+export interface PlanGarde extends Plan { id: string; jour: number; cle: string; attendus: Attendu[]; avances?: string[]; repousses?: string[] }
 export const idPlan = (jour: number): string => `plan:${jour}`;
 export const attendusDe = (o: OptionsPlan): Attendu[] => [
   ...o.ordre.map((e) => ({ id: e.id, duree: e.duree, dispo: e.dispo, commence: e.commence, debut: e.ouvert?.debut ?? null })),
@@ -232,7 +233,8 @@ export function supposerFait(lignes: Ligne[], jours: JourJ[], ids: ReadonlySet<s
   return lignes.flatMap((l) => {
     const siens = jours.filter((j) => j.ligne === l.id);
     const e = etatLigne(l, siens, jour, v, regles);
-    const ecrits = e.seance && ids.has(idJ(l.id, e.seance.r)) ? finirJ(l, siens, jour, v, { s: null, f: null }, regles) : e.renfort && ids.has(idRenfort(l.id, e.renfort.r)) ? finirRenfort(l, siens, jour, v, { f: null }, regles) : null;
+    const avance = !e.seance && !!e.suivant && ids.has(idJ(l.id, e.suivant.r)); // un J avancé d'un jour
+    const ecrits = avance ? finirJ(l, siens, jour, v, { s: null, f: null }, regles, true) : e.seance && ids.has(idJ(l.id, e.seance.r)) ? finirJ(l, siens, jour, v, { s: null, f: null }, regles) : e.renfort && ids.has(idRenfort(l.id, e.renfort.r)) ? finirRenfort(l, siens, jour, v, { f: null }, regles) : null;
     return ecrits ? [...siens.filter((j) => !ecrits.some((x) => x.id === j.id)), ...ecrits] : siens;
   });
 }

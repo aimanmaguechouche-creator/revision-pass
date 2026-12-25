@@ -181,6 +181,8 @@ export function blocHoraires(): Bloc {
       x.addEventListener('change', () => { if (lire() === null) { x.value = String(garde); note.textContent = ` Entre 0 et ${max} : valeur précédente gardée.`; } });
       return h('span', {}, x, ' minutes', note);
     };
+    const equilibre = h('input', { type: 'checkbox', role: 'switch', class: 'interrupteur', checked: r.equilibre, 'aria-label': 'Équilibrer les fins de journée', 'data-equilibre': '' });
+    equilibre.addEventListener('change', () => { void enregistrement(modifierReglagesTableau((y) => { y.equilibre = equilibre.checked; })).then((ok) => { if (!ok) equilibre.checked = !equilibre.checked; }); equilibre.blur(); });
     return [
       ligneReglage('horaires', ''), ...periodes.map(periode),
       h('div', { class: 'actions', 'data-nouveaux-horaires': '' }, h('span', { class: 'detail' }, 'Autres heures à partir du'), date, bouton('Ajouter ces heures', async () => {
@@ -196,6 +198,7 @@ export function blocHoraires(): Bloc {
         return h('label', {}, x, ` ${nom}`);
       }))),
       ligneReglage('limite-rattrapage', champMinutes('Rattrapage par jour, en minutes', 600, 'limite')),
+      ligneReglage('equilibre-fins', equilibre),
       ligneReglage('anatomie-jour', champMinutes('Anatomie chaque jour, en minutes', ANATOMIE_MAX, 'anatomie')),
     ];
   });

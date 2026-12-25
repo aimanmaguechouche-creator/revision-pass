@@ -44,9 +44,9 @@ const MARS5: Cm[][] = [[['bca', 'moyenne']], [['bca', 'courte'], ['anat-tronc', 
 export interface Colle { s: number; de: number; a: number; deux?: true }
 const COLLES: Colle[] = [{ s: 0, de: 17.5, a: 19 }, { s: 3, de: 17.5, a: 19 }, { s: 4, de: 16, a: 17.5, deux: true }];
 const ACTIFS = MATIERES.map((m) => m.id);
-export interface Resultat { fevrier7: number; minutes7: number; repousses7: number; repousses: number; fin: number; ecart: number; duCours: string; cartesMax: number; cours: number; chevauchements: number }
+export interface Resultat { fevrier7: number; minutes7: number; repousses7: number; repousses: number; fin: number; ecart: number; duCours: string; cartesMax: number; cours: number; chevauchements: number; ecarts: number; ecartsSansSoir: number; ecartTotal: number; paires: number; avances: number; repoussesDemain: number }
 
-export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof typeof SEMAINES; vite?: number; plages?: ReglagesPlages; colles?: Colle[] }): Promise<Resultat> {
+export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof typeof SEMAINES; vite?: number; plages?: ReglagesPlages; colles?: Colle[]; equilibre?: boolean }): Promise<Resultat> {
   const tire = hasard(graine);
   const vacances: Plage[] = [[J('2026-12-17'), J('2027-01-03')]], pause: Plage[] = [[J('2027-03-01'), J('2027-03-07')]];
   let t = 0;
@@ -66,7 +66,7 @@ export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof 
     cartes: () => cartes, versionCartes: () => version, affichee: () => true,
     historique: (id) => [[0, Number(id.split('-')[1]) % 3 ? 3 : 2, 1]] as Entree[], // score normal, comme dans la préparation
     dues, anatomie: { minutes: () => 15, dues: (jour) => ACTIFS.filter((m) => matiere(m)!.anatomie).flatMap((m) => dues(m, jour)), seance: () => (e.anatomie ? { min: 15, etat: 'fait', cartes: [] } as never : null) },
-    eclair: () => e.eclair, vacances: () => vacances, pause: () => pause, plages: () => o.plages ?? PLAGES, journee: (jour) => journees.get(jour) ?? journeeVide(), limite: () => 180,
+    equilibre: () => o.equilibre ?? false, eclair: () => e.eclair, vacances: () => vacances, pause: () => pause, plages: () => o.plages ?? PLAGES, journee: (jour) => journees.get(jour) ?? journeeVide(), limite: () => 180,
     preparer: () => null, oublier: () => null, pasEcrites: () => () => false, seulGeneration: (f) => f(), lancer: () => undefined, peutEcrire: () => true, horloge: () => t, notifier: () => undefined,
   });
   await tableau.recharger();
@@ -85,7 +85,9 @@ export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof 
     await tableau.ajouter({ id, m, chapitre: c, titre: '', j0, plage: [libre.de, libre.a], dif: 'moyen', long, ...(fin ? { fin } : {}), ...(reponses ? { reponses } : {}) });
     if (reponses) for (const x of cartes.values()) if (x.source.fichier === `f${id}`) poser(x.id, j0);
   };
-  const r: Resultat = { fevrier7: 0, minutes7: 0, repousses7: 0, repousses: 0, fin: 0, ecart: 0, duCours: '', cartesMax: 0, cours: 0, chevauchements: 0 };
+  const r: Resultat = { fevrier7: 0, minutes7: 0, repousses7: 0, repousses: 0, fin: 0, ecart: 0, duCours: '', cartesMax: 0, cours: 0, chevauchements: 0, ecarts: 0, ecartsSansSoir: 0, ecartTotal: 0, paires: 0, avances: 0, repoussesDemain: 0 };
+  const fins = new Map<number, number>(); // fin réelle de chaque journée
+  const soirs = new Set<number>(); // jours finis par un J0 d'anatomie dans son soir réservé
   const debut = J('2027-01-04');
   // Rendez-vous : trois après-midi tirés en janvier. TD et colles : toutes les semaines hors pause.
   for (let k = 0; k < 3; k++) { const jour = debut + 7 * Math.floor(tire() * 5) + Math.floor(tire() * 5), a = 14 + Math.floor(tire() * 4); occuper(jour, a, a + 100 / 60, 'autre'); }
@@ -114,6 +116,7 @@ export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof 
       if (suivante.debut > minute) { minute = suivante.debut; t = paris(jour, minute); if (pas < 70) { const y = tableau.liste().places.filter((z) => z.genre !== 'reserve' && z.fin > minute).sort((a, b) => a.debut - b.debut)[0]; if (y?.id !== suivante.id || y.debut !== suivante.debut) continue; } }
       minute = suivante.debut + Math.max(1, Math.round((suivante.fin - suivante.debut) / (o.vite ?? 1)));
       t = paris(jour, minute);
+      fins.set(jour, minute);
       if (suivante.genre === 'eclair') e.eclair = false;
       else if (suivante.genre === 'anatomie') { for (const id of x.anatomie!.cartes.slice(0, 15 * 6)) poser(id, jour); e.anatomie = true; version++; }
       else if (suivante.genre === 'cartes') {
@@ -124,6 +127,8 @@ export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof 
         version++;
       } else {
         const y = x.aujourdhui.find((z) => z.id === suivante.id)!;
+        if (y.avance) r.avances++;
+        if (y.r === 0 && !y.renfort && y.ligne.j0 === jour && matiere(y.ligne.m)!.anatomie && suivante.debut >= 18 * 60) soirs.add(jour);
         if (y.r === 0 && !y.renfort && y.ligne.j0 < jour) { r.repousses++; if (jour <= J('2027-02-07')) r.repousses7++; }
         if (!(await (y.renfort ? tableau.renfortFait(y.ligne.id, y.r) : tableau.fait(y.ligne.id, y.r, 67)))) throw new Error(`J pas noté : ${y.id}`);
         for (const c of tableau.cartesDe(y.ligne)) poser(c.id, jour);
@@ -131,8 +136,19 @@ export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof 
       }
     }
     r.cartesMax = Math.max(r.cartesMax, cartesDuJour);
+    r.repoussesDemain += tableau.liste().repousses.length;
     if (jour === J('2027-02-07')) { const a = tableau.enAttente(); r.fevrier7 = a.nombre; r.minutes7 = a.minutes; }
     if (jour === DERNIER_TOUR - 1) r.fin = tableau.enAttente().nombre;
+  }
+  // Deux jours de suite du lundi au vendredi, hors pause, avec plus de 2 h entre leurs fins.
+  for (const [jour, a] of fins) {
+    const b = fins.get(jour + 1);
+    if (b === undefined || jourSemaine(jour) > 3 || pause.some(([x, y]) => jour + 1 >= x && jour <= y)) continue;
+    r.paires++;
+    r.ecartTotal += Math.abs(a - b);
+    if (Math.abs(a - b) <= 120) continue;
+    r.ecarts++;
+    if (!soirs.has(jour) && !soirs.has(jour + 1)) r.ecartsSansSoir++;
   }
   // Plus long temps sans revoir un cours entre son J0 et son J30 (ou le 18 avril), jours de vacances retirés.
   for (const l of tableau.toutes()) {
