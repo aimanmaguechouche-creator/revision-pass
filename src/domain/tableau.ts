@@ -9,14 +9,14 @@ import { lireVacances, type Periode } from './revision';
 import { cartesDesLignes, suitePages, type VuePages } from './pagesLigne';
 
 // ---- réglages -------------------------------------------------------------------------------------------------------------------------------
-export interface ReglagesTableau { limite: number; pause: Periode[]; horaires: PeriodeHoraires[]; j: ReglesJ; anatomie: number } // anatomie : minutes par jour, 0 : désactivé ; limite : minutes de rattrapage par jour ; pause : pause pédagogique, sans limite
+export interface ReglagesTableau { limite: number; pause: Periode[]; horaires: PeriodeHoraires[]; j: ReglesJ; anatomie: number; equilibre: boolean } // anatomie : minutes par jour, 0 : désactivé ; limite : minutes de rattrapage par jour ; pause : pause pédagogique, sans limite
 export const ANATOMIE_MAX = 120;
-export const reglagesTableauParDefaut = (): ReglagesTableau => ({ limite: 180, pause: [], horaires: horairesParDefaut(), j: reglesJParDefaut(), anatomie: 15 });
+export const reglagesTableauParDefaut = (): ReglagesTableau => ({ limite: 180, pause: [], horaires: horairesParDefaut(), j: reglesJParDefaut(), anatomie: 15, equilibre: false });
 export function lireReglagesTableau(v: unknown): ReglagesTableau {
   const x = (v ?? {}) as Partial<ReglagesTableau>;
   const limite = typeof x.limite === 'number' && Number.isInteger(x.limite) && x.limite >= 0 && x.limite <= 600 ? x.limite : 180;
   const pause = Array.isArray(x.pause) ? lireVacances(x.pause) : [];
-  return { limite, pause, horaires: x.horaires === undefined ? horairesParDefaut() : lireHoraires(x.horaires), j: lireReglesJ(x.j), anatomie: typeof x.anatomie === 'number' && Number.isInteger(x.anatomie) && x.anatomie >= 0 && x.anatomie <= ANATOMIE_MAX ? x.anatomie : 15 };
+  return { limite, pause, horaires: x.horaires === undefined ? horairesParDefaut() : lireHoraires(x.horaires), j: lireReglesJ(x.j), anatomie: typeof x.anatomie === 'number' && Number.isInteger(x.anatomie) && x.anatomie >= 0 && x.anatomie <= ANATOMIE_MAX ? x.anatomie : 15, equilibre: x.equilibre === true };
 }
 
 const brut = (x: object): Record<string, unknown> => x as Record<string, unknown>;
@@ -31,17 +31,18 @@ export function texteContenu(e: Pick<Entree, 'renfort' | 'r' | 'contenu'>): stri
   if (e.r === 0) return 'relis le cours, puis ses cartes';
   return e.contenu === 'complet' ? 'J complet : relis les pages, toutes les cartes, moitié plus de questions' : e.contenu === 'court' ? 'J court : toutes les cartes, moitié moins de questions' : 'J normal : toutes les cartes, questions prévues';
 }
-// Détail d'un cours : la date de chaque J, prévue ou faite, et celle de ses renforts, à leur place. `ecrire` : la date en toutes lettres.
-export function datesDesJ(e: EtatLigne, jours: JourJ[], auj: number, ecrire: (jour: number) => string): { nom: string; texte: string }[] {
+// Détail d'un cours : la date de chaque J, prévue ou faite, et celle de ses renforts, à leur place. `ecrire` : la date en toutes lettres. `reporte` : son retard vient seulement d'un jour de repos.
+export function datesDesJ(e: EtatLigne, jours: JourJ[], auj: number, ecrire: (jour: number) => string, reporte = false): { nom: string; texte: string }[] {
   const prevu = (date: number): string => (date === auj ? `prévu aujourd'hui, le ${ecrire(date)}` : `prévu le ${ecrire(date)}`);
   return e.cases.flatMap(({ r, date, etat, jour }) => {
     const texte = etat === 'fait' ? `fait le ${ecrire(jour!.d)}` : etat === 'regroupe' && jour ? `regroupé avec le J${jour.avec}, le ${ecrire(jour.d)}` : etat === 'dernier-tour' ? `pas de J, dernier tour à partir du ${ecrire(DERNIER_TOUR)}`
-      : `${prevu(date)}${etat === 'regroupe' || etat === 'rate' ? ', pas fait' : etat === 'attend-j0' ? ', après le J0' : etat === 'a-faire' && date < auj ? ', en retard' : ''}`;
+      : `${prevu(date)}${etat === 'regroupe' || etat === 'rate' ? ', pas fait' : etat === 'attend-j0' ? ', après le J0' : etat === 'a-faire' && date < auj ? (reporte ? `, ${REPORTE}` : ', en retard') : ''}`;
     const fait = jours.find((j) => estRenfort(j) && j.r === r && j.etat === 'fait');
     const renfort = fait ? `fait le ${ecrire(fait.d)}` : e.renfort?.r === r ? prevu(e.renfort.date) : null;
     return [{ nom: `J${r}`, texte }, ...(renfort ? [{ nom: `Renfort du J${r}`, texte: renfort }] : [])];
   });
 }
+export const REPORTE = 'reporté (jour de repos)';
 export const texteRetard = (n: number): string => (n > 0 ? `${n} jour${n > 1 ? 's' : ''} de retard` : '');
 
 // ---- lignes supprimées ------------------------------------------------------------------------------------------------------------------

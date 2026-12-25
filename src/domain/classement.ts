@@ -37,6 +37,8 @@ export const MAGASINS = {
   'cache-images': R,
   'cache-pdf': R,
   'index-drive': R,
+  placements: R, // plan d'aujourd'hui et de demain (étape 13) : toujours recalculable, jamais sauvegardé ; domain/placement.ts
+  'agenda-lu': R, // événements lus dans Google Agenda (étape 13, livraison 2) : ni sauvegardés, ni dans le journal
   // « jamais » : informations de synchronisation propres à l'appareil
   meta: J, // dernière révision lue, restauration en cours, contexte, dernière version vue…
   'avant-migration': J,

@@ -5,7 +5,7 @@ import type { Carte, Paquet } from '../domain/flashcards';
 import type { IdMatiere } from '../domain/matieres';
 import { jourRevision, noter, vacancesLe, type Entree, type Intervalles, type Maitrise, type Plage, type Regles, type Suivi } from '../domain/revision';
 import {
-  apresReponse, aRefaire, clePartie, duChapitre, eclairDuJour, jourDeSeance, memeCible, moderne, paquetMatiere, partiesCommencees, place, restantes, terminee, tourSuivant,
+  apresReponse, aRefaire, clePartie, duChapitre, eclairDuJour, jourDeSeance, memeCible, moderne, paquetMatiere, partiesCommencees, place, restantes, terminee, tourSuivant, travailFini,
   aRelire, duesAnatomie, duJ, entamee, relectureCommencee, relectureFinie, toutVu, type DonneesJ, type Cible, type Derniere, type Etat, type EtatEclair, type PaquetMatiere, type Place, type Seance,
 } from '../domain/seance';
 import { ErreurBase, type Op } from './base';
@@ -37,6 +37,7 @@ export interface DepsRevision {
   intervalles: () => Intervalles;
   vacances: () => Plage[];
   eclair: () => boolean; // fonction facultative (section 13.1)
+  repos?: (jour: number) => boolean; // « Jour de repos » : pas de J éclair à commencer
   peutEcrire: () => boolean;
   horloge: () => number;
   nouvelId: () => string;
@@ -117,11 +118,14 @@ export class Revision {
   // Séance ouverte d'un J, encore à faire.
   seanceJ(j: string): EnCours | null { return this.enCours({ g: 'j', m: 'bca', c: null, p: null, j }); }
   // Celles qui ne sont pas dans la liste du jour : J commencé avant 4 h, alors que le J suivant vient d'arriver.
-  seancesJ(): EnCours[] { return [...this.seances.values()].filter((s) => s.g === 'j' && s.fin === null).map((s) => this.voir(s.id)!).filter((x) => x.j === 'a-faire'); }
+  // Dans l'ordre où je les ai commencées : le même avant et après une réouverture (les identifiants des séances sont au hasard).
+  seancesJ(): EnCours[] { return [...this.seances.values()].filter((s) => s.g === 'j' && s.fin === null).map((s) => this.voir(s.id)!).filter((x) => x.j === 'a-faire').sort((a, b) => a.seance.debut - b.seance.debut || a.seance.j!.localeCompare(b.seance.j!)); }
   enSommeil(s: Seance): boolean { return s.g === 'chapitre' && s.c !== null && (this.d.dort?.(s.m, s.c) ?? false); }
   // Un J dont le cours est supprimé attend sa restauration, tant que la corbeille le garde (30 jours).
   // L'anatomie de la veille ne se reprend jamais, même juste après 4 h : seul l'écran resté ouvert la finit.
   private perimee(x: EnCours): boolean { return x.seance.g === 'anatomie' && x.seance.jour !== this.aujourdhui() ? true : x.seance.g === 'j' ? x.j === 'passe' || (x.j === 'supprime' && this.d.horloge() - x.seance.dernier > 31 * 86_400_000) : (!x.reste.length && !x.revoir.length) || (x.seance.g !== 'chapitre' && x.jour !== x.seance.jour); }
+  ouverteJ = (j: string): boolean => [...this.seances.values()].some((s) => s.g === 'j' && s.fin === null && s.j === j); // sans demander au tableau, qui s'en sert
+  travailFini = (): ReturnType<typeof travailFini> => travailFini([...this.seances.values()], this.aujourdhui());
   duesAnatomie = (jour = this.aujourdhui()): Carte[] => duesAnatomie(this.etat(), jour);
   // Les 15 min d'anatomie d'aujourd'hui : finies, ou à reprendre. Plus aucune carte à y faire (vues ailleurs entre-temps) : finies aussi.
   seanceAnatomie(): Anatomie | null {
@@ -134,10 +138,11 @@ export class Revision {
   }
   chapitre = (m: IdMatiere, c: number, p: number | null = null): Carte[] => duChapitre(this.etat(), m, c, p);
   matiere = (m: IdMatiere, jour = this.aujourdhui()): PaquetMatiere => paquetMatiere(this.etat(), m, jour);
-  eclair(jour = this.aujourdhui()): EtatEclair | { etat: 'desactive' } | { etat: 'encours'; m: IdMatiere; vue: EnCours } {
+  eclair(jour = this.aujourdhui()): EtatEclair | { etat: 'desactive' | 'repos' } | { etat: 'encours'; m: IdMatiere; vue: EnCours } {
     if (!this.d.eclair()) return { etat: 'desactive' };
     if (jour === this.aujourdhui()) for (const s of this.seances.values()) if (s.g === 'eclair' && s.fin === null) { const vue = this.voir(s.id)!; if (!this.perimee(vue)) return { etat: 'encours', m: s.m, vue }; }
-    return eclairDuJour(this.etat(), jour);
+    const e = eclairDuJour(this.etat(), jour);
+    return e.etat === 'pret' && this.d.repos?.(jour) ? { etat: 'repos' } : e;
   }
   contenu(cible: Cible, jour = this.aujourdhui()): Carte[] {
     if (cible.g === 'chapitre') { const x = this.montree(cible); return this.chapitre(x.m, x.c!, x.p); }

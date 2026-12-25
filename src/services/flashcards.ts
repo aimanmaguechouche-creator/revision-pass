@@ -17,8 +17,10 @@ import { lecture } from './lectureCours';
 import { ErreurLecture } from './lecturePdf';
 import { lireElements, pageEnJpeg } from './pdf';
 import { ouvrirPdf } from './pdfjs';
-import { intervallesParDefaut, lireIntervalles, lireVacances, plages, VACANCES_PAR_DEFAUT, type Intervalles, type Periode, type Plage, type Suivi } from '../domain/revision';
-import type { Contenu } from '../domain/methodeJ';
+import { intervallesParDefaut, jourDe, lireIntervalles, lireVacances, plages, VACANCES_PAR_DEFAUT, type Intervalles, type Periode, type Plage, type Suivi } from '../domain/revision';
+import type { Contenu, Ouvert } from '../domain/methodeJ';
+import { idJournee, journeeVide, lireJournee, lireReglagesPlages, plagesParDefaut, REGLAGE_JOURNEE, type Journee, type ReglagesPlages } from '../domain/plages';
+import { ouverture } from '../domain/seance';
 import { Revision } from './revision';
 import { Tableau } from './tableau';
 import { lireReglagesTableau, reglagesTableauParDefaut, type ReglagesTableau } from '../domain/tableau';
@@ -69,6 +71,8 @@ const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   intervalles = lireIntervalles(await valeur('intervalles'));
   poserVacances(lireVacances(await valeur('vacances')));
   reglagesTableau = lireReglagesTableau(await valeur('tableau'));
+  reglagesPlages = lirePlages(await valeur('plages'));
+  journees = new Map((await base.lireTout('reglages')).flatMap((r) => { const jour = String(r.id).startsWith(REGLAGE_JOURNEE) ? jourDe(String(r.id).slice(REGLAGE_JOURNEE.length)) : null; return jour === null ? [] : [[jour, lireJournee(r.valeur)] as const]; }));
   await revision.recharger();
   await tableau.recharger();
   charge = true;
@@ -104,6 +108,7 @@ export const revision = new Revision({
   intervalles: () => intervalles,
   vacances: () => sansJ,
   eclair: () => jEclair,
+  repos: (jour) => tableau.repos(jour),
   peutEcrire: () => charge && !base.lectureSeule,
   horloge: () => Date.now(),
   nouvelId: () => crypto.randomUUID(),
@@ -116,9 +121,28 @@ export const revision = new Revision({
 // ---- tableau de suivi (étape 12) : tout passe par `tableau`, seul à écrire les lignes et les J ------------------------------------------------
 let reglagesTableau: ReglagesTableau = reglagesTableauParDefaut();
 // Séance ouverte d'un J : son contenu et sa durée, fixés au départ.
-const departDuJ = (id: string): { ct: Contenu; prev: number } | null => { const s = revision.seanceJ(id)?.seance; return s ? { ct: s.ct!, prev: s.prev! } : null; };
+const departDuJ = (id: string): { ct: Contenu; prev: number; ouvert: Ouvert } | null => { const s = revision.seanceJ(id)?.seance; return s ? { ct: s.ct!, prev: s.prev!, ouvert: ouverture(s, revision.aujourdhui()) } : null; };
 export const lesReglagesTableau = (): ReglagesTableau => reglagesTableau;
 export const modifierReglagesTableau = (f: (r: ReglagesTableau) => void): Promise<boolean> => reglagesBase.changer('tableau', lireReglagesTableau, f, (n) => { reglagesTableau = n; notifier(); });
+// Mes plages et ce que je dis d'une journée (étape 13). Tant que je n'ai rien changé, les plages sont les anciennes heures, converties à chaque lecture.
+let reglagesPlages: ReglagesPlages = plagesParDefaut();
+let journees = new Map<number, Journee>();
+const RIEN_DIT = journeeVide();
+const lirePlages = (brut: unknown): ReglagesPlages => lireReglagesPlages(brut, reglagesTableau.horaires);
+export const lesPlages = (): ReglagesPlages => reglagesPlages;
+export const modifierPlages = (f: (r: ReglagesPlages) => ReglagesPlages | void): Promise<boolean> => reglagesBase.changer('plages', lirePlages, f, (n) => { reglagesPlages = n; notifier(); });
+export const laJournee = (jour: number): Journee => journees.get(jour) ?? RIEN_DIT;
+export const modifierJournee = (jour: number, f: (j: Journee) => void): Promise<boolean> => reglagesBase.changer(idJournee(jour), lireJournee, f, (n) => { journees.set(jour, n); notifier(); });
+// « Jour de repos » : mis ces jours-là, enlevé ceux-ci, en un seul bloc (tous les jours ensemble, ou rien). Le reste de la journée ne change pas.
+export const modifierRepos = (oui: number[], non: number[]): Promise<void> => reglagesBase.enFile(async () => {
+  const l = await Promise.all([...oui, ...non].map(async (jour) => {
+    const { repos: _, ...j } = lireJournee(((await base.lire('reglages', idJournee(jour))) as { valeur?: unknown } | undefined)?.valeur);
+    return [jour, oui.includes(jour) ? { ...j, repos: true as const } : j] as const;
+  }));
+  if (l.length) await enregistrer(l.map(([jour, valeur]) => ({ store: 'reglages', put: { id: idJournee(jour), valeur } })));
+  for (const [jour, j] of l) journees.set(jour, j);
+  notifier();
+});
 export const tableau = new Tableau({
   lire: (x) => base.lireTout(x),
   lireReglage: async (id) => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur,
@@ -138,10 +162,17 @@ export const tableau = new Tableau({
   eclair: (jour) => ['pret', 'encours'].includes(revision.eclair(jour).etat),
   vacances: () => sansJ,
   pause: () => plages(reglagesTableau.pause),
-  horaires: () => reglagesTableau.horaires,
+  plages: () => reglagesPlages,
+  journee: laJournee,
+  // Le plan du jour et rien d'autre dans ce magasin : ceux des jours passés s'en vont. Une panne n'empêche rien, il se recalcule.
+  garder: (p) => { if (!base.lectureSeule) void base.ecrire([{ store: 'placements', vider: true }, { store: 'placements', put: p as unknown as Record<string, unknown> }]).catch((e) => consigner('placement', e)); },
+  pret: () => charge && etatCours().charge,
   limite: () => reglagesTableau.limite,
   regles: () => reglagesTableau.j,
   commence: departDuJ,
+  travail: () => revision.travailFini(),
+  equilibre: () => reglagesTableau.equilibre,
+  ouverte: (id) => revision.ouverteJ(id),
   preparer: (c, id, pages, depart) => generateur.preparerLigne(c.matiere, c.numero, id, pages, depart),
   oublier: (c, id, pages, gardees) => generateur.sansLigne(c.matiere, c.numero, id, pages, gardees),
   pasEcrites: (c) => generateur.pasEcrites(c.matiere, c.numero),

@@ -90,7 +90,7 @@ it('semestre entier : 110 cours, tous leurs J faits à temps, en retard ou raté
   let cours = 0, plusLent = 0;
   const debut = jourRevision(Date.parse('2027-01-04T12:00:00Z'));
   for (let jour = debut; jour < DERNIER_TOUR + 3; jour++) {
-    s.e.t = m.ms = jour * 86_400_000 + 17 * 3_600_000;
+    s.e.t = m.ms = jour * 86_400_000 + 8 * 3_600_000; // le matin : ce que je fais ce jour-là est ce que le plan place (étape 13)
     const vac = s.e.vacances.some(([a, b]) => jour >= a && jour <= b);
     if (!vac && jour % 7 !== 3 && jour % 7 !== 2 && jour < debut + 95) for (let k = 0; k < 2 && cours < 110; k++) { // 5 jours par semaine
       const ch = s.cours().chapitres[cours % 28]!, libre = s.tableau.proposer(ch).situation.libres[0]!;
@@ -100,8 +100,8 @@ it('semestre entier : 110 cours, tous leurs J faits à temps, en retard ou raté
     const t0 = performance.now();
     const liste = s.tableau.liste();
     plusLent = Math.max(plusLent, performance.now() - t0);
-    if (jour >= DERNIER_TOUR) { expect([liste.aujourdhui, liste.plusTard, liste.facultatif]).toEqual([[], [], []]); continue; }
-    if (vac) { expect([liste.aujourdhui, liste.plusTard]).toEqual([[], []]); continue; }
+    if (jour >= DERNIER_TOUR) { expect([liste.aujourdhui, liste.sansPlace, liste.facultatif]).toEqual([[], [], []]); continue; }
+    if (vac) { expect([liste.aujourdhui, liste.sansPlace]).toEqual([[], []]); continue; }
     for (const e of liste.aujourdhui) if (h() < 0.8) await (e.renfort ? s.tableau.renfortFait(e.ligne.id, e.r) : s.tableau.fait(e.ligne.id, e.r, [33, 67, 100][Math.floor(h() * 3)] as Ressenti));
   }
   const jours = (await c.base.lireTout('jours')) as unknown as JourJ[];

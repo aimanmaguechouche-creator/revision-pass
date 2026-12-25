@@ -365,6 +365,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
     if (e.etat === 'desactive') return [];
     const nom = 'm' in e ? matiere(e.m)!.court : '';
     const texte = e.etat === 'vacances' ? `Pas de J éclair pendant les vacances : il reprend le ${dateLisible(revision.enVacances()![1] + 1)}.`
+      : e.etat === 'repos' ? 'Jour de repos : pas de J éclair aujourd\'hui.'
       : e.etat === 'vide' ? 'Rien pour l\'instant : il reprend les cartes notées « Pas du tout » ou « Partiellement ».'
       : e.etat === 'fait' ? `${nom} : fait aujourd'hui.`
       : e.etat === 'pret' ? `${nom} : ${pluriel(e.cartes.length, 'carte')} mal maîtrisée${e.cartes.length > 1 ? 's' : ''}, 20 minutes au plus.` : `${nom} : séance commencée.`;
