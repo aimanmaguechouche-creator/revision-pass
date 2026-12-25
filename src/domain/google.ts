@@ -95,12 +95,18 @@ export function idDossierDepuisLien(texte: string): string | null {
 
 export type ClasseErreur = 'session' | 'passagere' | 'definitive';
 // 401 : session expirée (opération mise en file) ; 403 « rate limit », 429, 5xx, réseau : on réessaie ; le reste : définitive.
+// Une API pas activée dans le projet Google répond aussi 403, avec le mot « usageLimits » : ce n'est pas une limite, réessayer n'y changerait rien.
 export function classerErreur(statut: number, raison = ''): ClasseErreur {
   if (statut === 401) return 'session';
+  if (refusDe(statut, raison)) return 'definitive';
   if (statut === 0 || statut === 429 || statut >= 500) return 'passagere';
   if (statut === 403 && /rate|quota|limit/i.test(raison)) return 'passagere';
   return 'definitive';
 }
+// Les refus que je peux régler moi-même : API pas activée, ou case pas cochée dans la fenêtre d'autorisation.
+export type Refus = 'api' | 'autorisation';
+export const refusDe = (statut: number, raison: string): Refus | null =>
+  statut !== 403 ? null : /accessNotConfigured|SERVICE_DISABLED/.test(raison) ? 'api' : /insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT/.test(raison) ? 'autorisation' : null;
 export const attenteAvantEssai = (essai: number): number => 1000 * 2 ** essai; // 1 s, 2 s, 4 s…
 
 // Retour de la connexion par redirection (secours) : le jeton revient dans l'ancre, avec le paramètre state.

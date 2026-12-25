@@ -11,7 +11,7 @@ import type { Op } from './base';
 import { chapitreMontre, chapitres, choisirVersion, dort, etatCours, gemini, noterOccupation, reunirCours, surChangementCours, versionAChoisir } from './cours';
 import { base, enregistrer, reglagesBase, relireBientot, sauvegarde, surRestauration } from './donnees';
 import { Generateur, type DocumentOuvert } from './generation';
-import { lireEtatGoogle, surChangementGoogle } from './google';
+import { depsDrive, jetonActuel, lireEtatGoogle, mettreEnFile, signalerSessionExpiree, surChangementGoogle } from './google';
 import { consigner } from './journal';
 import { lecture } from './lectureCours';
 import { ErreurLecture } from './lecturePdf';
@@ -21,6 +21,8 @@ import { intervallesParDefaut, jourDe, lireIntervalles, lireVacances, plages, VA
 import type { Contenu, Ouvert } from '../domain/methodeJ';
 import { idJournee, journeeVide, lireJournee, lireReglagesPlages, plagesParDefaut, REGLAGE_JOURNEE, type Journee, type ReglagesPlages } from '../domain/plages';
 import { ouverture } from '../domain/seance';
+import { lireReglagesAgenda, REGLAGE_AGENDA, type ReglagesAgenda } from '../domain/agenda';
+import { LecteurAgenda } from './agenda';
 import { Revision } from './revision';
 import { Tableau } from './tableau';
 import { lireReglagesTableau, reglagesTableauParDefaut, type ReglagesTableau } from '../domain/tableau';
@@ -73,6 +75,8 @@ const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   reglagesTableau = lireReglagesTableau(await valeur('tableau'));
   reglagesPlages = lirePlages(await valeur('plages'));
   journees = new Map((await base.lireTout('reglages')).flatMap((r) => { const jour = String(r.id).startsWith(REGLAGE_JOURNEE) ? jourDe(String(r.id).slice(REGLAGE_JOURNEE.length)) : null; return jour === null ? [] : [[jour, lireJournee(r.valeur)] as const]; }));
+  reglagesAgenda = lireReglagesAgenda(await valeur(REGLAGE_AGENDA));
+  await agenda.charger(); // avant le premier plan
   await revision.recharger();
   await tableau.recharger();
   charge = true;
@@ -143,6 +147,23 @@ export const modifierRepos = (oui: number[], non: number[]): Promise<void> => re
   for (const [jour, j] of l) journees.set(jour, j);
   notifier();
 });
+// Google Agenda, en lecture seule (étape 13, livraison 2) : mes choix sont sauvegardés, ce qui est lu reste sur l'iPad (`agenda-lu`).
+let reglagesAgenda: ReglagesAgenda = lireReglagesAgenda(undefined);
+export const lesReglagesAgenda = (): ReglagesAgenda => reglagesAgenda;
+export const modifierReglagesAgenda = (f: (r: ReglagesAgenda) => void): Promise<boolean> => reglagesBase.changer(REGLAGE_AGENDA, lireReglagesAgenda, f, (n) => { reglagesAgenda = n; notifier(); });
+const DELAI_AGENDA_MS = 30_000; // une demande sans réponse ne bloque jamais la suivante
+export const agenda = new LecteurAgenda({
+  google: { ...depsDrive(), fetch: (u, o) => fetch(u, { ...o, signal: AbortSignal.timeout(DELAI_AGENDA_MS) }) },
+  compte: () => lireEtatGoogle().compte?.permissionId ?? null,
+  reglages: () => reglagesAgenda,
+  lire: () => base.lireTout('agenda-lu'),
+  garder: (l) => { if (!base.lectureSeule) void base.ecrire([{ store: 'agenda-lu', vider: true }, ...l.map((put) => ({ store: 'agenda-lu' as const, put }))]).catch((e) => consigner('agenda', e)); },
+  attendreSession: (tache) => mettreEnFile('agenda', tache),
+  sessionExpiree: signalerSessionExpiree,
+  horloge: () => Date.now(),
+  journal: consigner,
+  change: notifier,
+});
 export const tableau = new Tableau({
   lire: (x) => base.lireTout(x),
   lireReglage: async (id) => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur,
@@ -164,6 +185,7 @@ export const tableau = new Tableau({
   pause: () => plages(reglagesTableau.pause),
   plages: () => reglagesPlages,
   journee: laJournee,
+  agenda: (jour) => agenda.bloque(jour),
   // Le plan du jour et rien d'autre dans ce magasin : ceux des jours passés s'en vont. Une panne n'empêche rien, il se recalcule.
   garder: (p) => { if (!base.lectureSeule) void base.ecrire([{ store: 'placements', vider: true }, { store: 'placements', put: p as unknown as Record<string, unknown> }]).catch((e) => consigner('placement', e)); },
   pret: () => charge && etatCours().charge,
@@ -182,6 +204,10 @@ export const tableau = new Tableau({
   horloge: () => Date.now(),
   notifier,
 });
+
+// « Ne pas compter » : cette date, ou toute la série. Le site ne modifie jamais l'événement.
+export const compterEvenements = (ids: string[], oui: boolean): Promise<boolean> => modifierReglagesAgenda((r) => { r.ignores = [...r.ignores.filter((i) => !ids.includes(i)), ...(oui ? [] : ids)]; });
+export const cocherAgenda = (id: string, oui: boolean): Promise<boolean> => modifierReglagesAgenda((r) => { r.coches = [...r.coches.filter((i) => i !== id), ...(oui ? [id] : [])]; }).then((ok) => { void agenda.actualiser(); return ok; });
 
 // ---- cartes -----------------------------------------------------------------------------------------------------------------
 // Modifier : ce que j'enregistre est tranché par moi, la carte n'est plus « douteuse » ni « à vérifier ».
@@ -323,7 +349,8 @@ const reprendre = (): void => {
 };
 
 export async function demarrerFlashcards(): Promise<void> {
-  const relire = (): Promise<void> => recharger().then(() => { suivreTravail(); reprendre(); }).catch((e) => { consigner('lecture des flashcards', e); relireBientot(e, () => { if (!charge) void relire(); }); });
+  const lireAgenda = (): void => { if (charge) void agenda.siBesoin(); };
+  const relire = (): Promise<void> => recharger().then(() => { suivreTravail(); reprendre(); lireAgenda(); }).catch((e) => { consigner('lecture des flashcards', e); relireBientot(e, () => { if (!charge) void relire(); }); });
   // Données remplacées (restauration, mise à jour depuis le Drive) : aucune génération ne repart avant de les avoir relues.
   surRestauration(() => { charge = false; void relire(); });
   let pret = sauvegarde.phase === 'pret';
@@ -351,9 +378,16 @@ export async function demarrerFlashcards(): Promise<void> {
     if (document.visibilityState !== 'visible') return;
     if (generateur.enCours) void garderAllume();
     notifier(); // le jour a pu changer pendant que l'app était en arrière-plan
-    if (charge) reprendre(); else void relire();
+    if (charge) { reprendre(); lireAgenda(); } else void relire();
   });
-  window.addEventListener('online', reprendre);
-  surChangementGoogle(() => { if (lireEtatGoogle().etat === 'connecte') reprendre(); });
+  window.addEventListener('online', () => { reprendre(); lireAgenda(); });
+  let jetonLu: string | null = null;
+  surChangementGoogle(() => {
+    if (lireEtatGoogle().etat === 'connecte') reprendre();
+    // Nouvelle session (reconnexion, autre compte, droit donné) : une lecture par jeton. À chaque changement, ou sans jeton, elle se remettrait en attente et reviendrait ici sans fin.
+    const j = jetonActuel();
+    if (j && j !== jetonLu && charge) { jetonLu = j; lireAgenda(); }
+    agenda.notifier();
+  });
   await relire();
 }

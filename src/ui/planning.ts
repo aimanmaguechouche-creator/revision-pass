@@ -11,7 +11,7 @@ import { ancreCours } from '../domain/routes';
 import { datesDesJ, nomEntree, REPORTE, texteContenu, texteDuree, texteRetard } from '../domain/tableau';
 import { base } from '../services/donnees';
 import { chapitres, surChangementCours } from '../services/cours';
-import { cartesDe as cartesDuChapitre, etatFlashcards, generationDe, laJournee, modifierJournee, revision, surChangementFlashcards, tableau } from '../services/flashcards';
+import { agenda, cartesDe as cartesDuChapitre, etatFlashcards, generationDe, modifierJournee, revision, surChangementFlashcards, tableau } from '../services/flashcards';
 import type { ListeJour } from '../services/tableau';
 import { consigner } from '../services/journal';
 import { bouton } from './bouton';
@@ -19,7 +19,8 @@ import { h } from './dom';
 import { enregistrement, messageAnnulable, messageDiscret } from './enregistre';
 import { champHeure } from './heure';
 import { icone } from './icones';
-import { boutonOccupe, dansLOrdre, heures, vueAutrePlace, vueBloc, vueMatin, vueOccupe, vueRetard, vueSuite } from './journee';
+import { vueAgenda } from './agenda';
+import { boutonOccupe, dansLOrdre, heures, vueAutrePlace, vueMatin, vueOccupe, vueRetard, vuesOccupees, vueSuite } from './journee';
 import { redessinPrudent } from './redessin';
 import { boutonRepos, vueChoixRepos, vueRepos } from './repos';
 import { lancerSeance } from './seance';
@@ -77,6 +78,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
       h('a', { class: 'bouton-icone', href: '#/reglages/planning', 'aria-label': 'Réglages de l\'onglet Planning', title: 'Réglages de l\'onglet Planning' }, icone('Settings', 18)))));
     if (!pret) { ecran.append(h('p', { class: 'vide' }, 'Chargement…')); return; }
     if (form) ecran.append(vueFormulaire(form));
+    ecran.append(...vueAgenda(redessine));
     if (!tableau.toutes().length) {
       if (!form) ecran.append(h('p', { class: 'vide', 'data-tableau-vide': '' }, 'Aucun cours suivi pour l\'instant. Après un CM, touche « + Ajouter un cours » : le site calcule ses J et prépare ses flashcards.'));
       const a = vueAnatomie();
@@ -267,12 +269,12 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     const faits = tableau.toutes().flatMap((l) => tableau.joursDe(l.id).filter((j) => j.etat === 'fait' && j.d === auj).map((j) => ({ l, j })));
     const finDes = tableau.dernierTourLe(auj);
     const j0Sans = x.sansPlace.filter((e) => e.r === 0 && !e.renfort), autresSans = x.sansPlace.filter((e) => !j0Sans.includes(e));
-    // Toute la journée dans l'ordre des heures : J, cartes, anatomie, J éclair, place gardée, et mes blocs « Occupé ».
+    // Toute la journée dans l'ordre des heures : J, cartes, anatomie, J éclair, place gardée, et mes blocs « Occupé » et mes événements Google.
     const anatomie = x.places.find((p) => p.genre === 'anatomie');
     const journee = dansLOrdre([
       ...x.aujourdhui.map((e) => ({ debut: e.place.debut, element: vueEntree(e, x, e.place) })),
       ...x.places.filter((p) => p.genre !== 'j').map((p) => ({ debut: p.debut, element: (p.genre === 'anatomie' && vueAnatomie(x.anatomie, p)[0]) || vueAutrePlace(p) })),
-      ...laJournee(auj).occupes.map((b) => ({ debut: b.debut, element: vueBloc(auj, b, redessine) })),
+      ...vuesOccupees(auj, redessine),
     ]);
     // Plus rien dans le plan, ni rien qui attende une place : le site le dit, il n'ajoute rien pour remplir mes plages.
     const finie = (faits.length > 0 || revision.eclair().etat === 'fait') && !x.places.length && !x.sansPlace.length && !x.notables.length && !x.retires.cartes && !x.retires.anatomie && !x.retires.eclair;
@@ -424,6 +426,6 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
   dessiner();
   const prudent = redessinPrudent(ecran, dessiner);
   const minute = setInterval(() => prudent.redessiner(), 60_000); // le temps qui reste avance, et le jour change à 4 h
-  const arrets = [surChangementFlashcards(prudent.redessiner), surChangementCours(prudent.redessiner), prudent.nettoyer, () => clearInterval(minute)];
+  const arrets = [surChangementFlashcards(prudent.redessiner), agenda.surChangement(prudent.redessiner), surChangementCours(prudent.redessiner), prudent.nettoyer, () => clearInterval(minute)];
   return { element: ecran, nettoyer: () => { aNoter = aSupprimer = null; arrets.forEach((f) => f()); } };
 }

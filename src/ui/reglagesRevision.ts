@@ -7,7 +7,8 @@ import { copieJour, jourValable, MINUIT, PLAGES_MAX, plagesParDefaut, retirer, t
 import { texteFraicheur } from '../domain/faireJ';
 import { textePages } from '../domain/pagesLigne';
 import { ANATOMIE_MAX, nomEntree, reglagesTableauParDefaut, texteDuree } from '../domain/tableau';
-import { etatFlashcards, lesPlages, lesReglagesTableau, modifierIntervalles, modifierPlages, modifierReglagesTableau, modifierVacances, revision, surChangementFlashcards, tableau } from '../services/flashcards';
+import { cochesParDefaut } from '../domain/agenda';
+import { agenda, etatFlashcards, lesPlages, lesReglagesAgenda, lesReglagesTableau, modifierReglagesAgenda, modifierIntervalles, modifierPlages, modifierReglagesTableau, modifierVacances, revision, surChangementFlashcards, tableau } from '../services/flashcards';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement } from './enregistre';
@@ -16,10 +17,10 @@ import { heures } from './journee';
 import { redessinPrudent } from './redessin';
 import { ligneReglage } from './sauvegardes';
 
-interface Bloc { element: HTMLElement; nettoyer: () => void }
+export interface Bloc { element: HTMLElement; nettoyer: () => void }
 const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`;
 // Une rubrique qui se relit : jamais redessinée pendant une frappe, jamais les valeurs par défaut à la place des vraies.
-function bloc(nom: string, cle: () => unknown, contenu: () => HTMLElement[]): Bloc & { refaire: () => void } {
+export function bloc(nom: string, cle: () => unknown, contenu: () => HTMLElement[]): Bloc & { refaire: () => void; redessiner: () => void } {
   const zone = h('div', { 'data-bloc': nom });
   let avant = '';
   const dessiner = (): void => {
@@ -31,7 +32,7 @@ function bloc(nom: string, cle: () => unknown, contenu: () => HTMLElement[]): Bl
   dessiner();
   const prudent = redessinPrudent(zone, dessiner);
   const arret = surChangementFlashcards(prudent.redessiner);
-  return { element: zone, nettoyer: () => { arret(); prudent.nettoyer(); }, refaire: () => { avant = ''; dessiner(); } };
+  return { element: zone, nettoyer: () => { arret(); prudent.nettoyer(); }, refaire: () => { avant = ''; dessiner(); }, redessiner: prudent.redessiner };
 }
 
 // ---- intervalles -----------------------------------------------------------------------------------------------------------------
@@ -299,6 +300,8 @@ export async function remettreRevisionParDefaut(rubrique: string): Promise<boole
   let suivi = JSON.stringify(actuels) !== JSON.stringify(d);
   if (suivi) await modifierReglagesTableau((r) => { Object.assign(r, d); });
   if (JSON.stringify(lesPlages()) !== JSON.stringify(plagesParDefaut())) { await modifierPlages(() => plagesParDefaut()); suivi = true; }
+  // Mes événements à ne pas compter sont des données, pas un réglage : ils restent.
+  if (JSON.stringify(lesReglagesAgenda().coches) !== JSON.stringify(cochesParDefaut())) { await modifierReglagesAgenda((r) => { r.coches = cochesParDefaut(); }); void agenda.actualiser(); suivi = true; }
   if (JSON.stringify(e.vacances) === JSON.stringify(VACANCES_PAR_DEFAUT)) return suivi;
   await modifierVacances(() => structuredClone(VACANCES_PAR_DEFAUT));
   return true;

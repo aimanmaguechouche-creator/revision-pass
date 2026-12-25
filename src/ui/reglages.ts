@@ -1,4 +1,5 @@
 // Page Réglages (section 13) : deux colonnes, rubriques à gauche, contenu à droite, recherche en haut à gauche.
+import { blocAgenda } from './agenda';
 import { chercherReglages, IDS_RUBRIQUES, REGLAGES, RUBRIQUES, type Reglage } from '../domain/reglages';
 import { ONGLETS, type IdOnglet } from '../domain/routes';
 import { lireJournal, surChangementJournal, texteDuJournal } from '../services/journal';
@@ -135,7 +136,7 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
       corps.push(bloc.element);
     }
   } else if (id === 'planning') {
-    for (const bloc of [blocVacances(), blocHoraires(), blocPause(), blocReglesJ()]) {
+    for (const bloc of [blocAgenda(), blocVacances(), blocHoraires(), blocPause(), blocReglesJ()]) {
       nettoyagesBlocs.push(bloc.nettoyer);
       corps.push(bloc.element);
     }

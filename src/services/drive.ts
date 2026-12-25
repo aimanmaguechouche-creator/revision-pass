@@ -1,11 +1,11 @@
 // Lecture du Drive suivi (sections 2.4 « Google » et 6.1) : toutes les pages de résultats, sous-dossiers compris,
 // dossiers déjà visités retenus. Un échec de lecture ne veut JAMAIS dire « vide » : on lève une erreur, jamais une liste partielle.
 // Seule exception, dite clairement : un dossier que Google refuse d'ouvrir est laissé de côté et nommé (`illisibles`).
-import { attenteAvantEssai, classerErreur, estDossierS1, MIME_DOSSIER, MIME_RACCOURCI, type ClasseErreur, type CompteGoogle, type FichierDrive } from '../domain/google';
+import { attenteAvantEssai, classerErreur, estDossierS1, MIME_DOSSIER, MIME_RACCOURCI, refusDe, type ClasseErreur, type CompteGoogle, type FichierDrive, type Refus } from '../domain/google';
 import type { DossierIllisible } from '../domain/verification';
 
 export class ErreurGoogle extends Error {
-  constructor(public classe: ClasseErreur, public statut: number, message: string) {
+  constructor(public classe: ClasseErreur, public statut: number, message: string, public refus: Refus | null = null) {
     super(message);
   }
 }
@@ -19,7 +19,7 @@ export const dormirVraiment = (ms: number): Promise<void> => new Promise((r) => 
 const ESSAIS = 4;
 const BASE = 'https://www.googleapis.com/drive/v3';
 
-async function lireJson<T>(url: string, d: DepsDrive): Promise<T> {
+export async function lireJson<T>(url: string, d: DepsDrive): Promise<T> {
   for (let essai = 0; ; essai++) {
     const jeton = d.jeton();
     if (!jeton) throw new ErreurGoogle('session', 401, 'Pas de session Google utilisable.');
@@ -36,7 +36,7 @@ async function lireJson<T>(url: string, d: DepsDrive): Promise<T> {
     }
     const classe = classerErreur(statut, raison);
     if (classe === 'session') throw new ErreurGoogle('session', statut, 'Session Google expirée.');
-    if (classe === 'definitive') throw new ErreurGoogle('definitive', statut, `Google a refusé la demande (code ${statut}).`);
+    if (classe === 'definitive') throw new ErreurGoogle('definitive', statut, `Google a refusé la demande (code ${statut}).`, refusDe(statut, raison));
     if (essai + 1 >= ESSAIS) throw new ErreurGoogle('passagere', statut, 'Google ne répond pas pour l\'instant.');
     await d.dormir(attenteAvantEssai(essai));
   }
