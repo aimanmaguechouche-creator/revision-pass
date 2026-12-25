@@ -4,6 +4,7 @@ import { etatLigne, idJ, RANGS, type JourJ, type Ligne, type Rang, type Ressenti
 import { copieJour, type ReglagesPlages } from '../src/domain/plages';
 import { jourDe, type Plage } from '../src/domain/revision';
 import type { Cible } from '../src/domain/seance';
+import { lireReglagesTableau, reglagesTableauParDefaut } from '../src/domain/tableau';
 import type { ListeJour } from '../src/services/tableau';
 import { h } from './aides/plan';
 import { site } from './aides/site';
@@ -260,4 +261,11 @@ it('interrupteur coupé : les plans sont exactement ceux d\'avant, et le couper 
     expect(s.tableau.demain()).toEqual(t.tableau.demain());
     expect(s.e.garde.map(({ avances: _, repousses: __, ...p }) => p)).toEqual(t.e.garde);
   }
+});
+describe('l\'interrupteur', () => {
+  it('coupé au départ, et pour une ancienne valeur sans ce champ ou illisible ; gardé une fois activé', () => {
+    expect(reglagesTableauParDefaut().equilibre).toBe(false);
+    expect([undefined, {}, { limite: 150 }, { equilibre: 'oui' }, { equilibre: false }].map((x) => lireReglagesTableau(x).equilibre)).toEqual([false, false, false, false, false]);
+    expect(lireReglagesTableau({ equilibre: true }).equilibre).toBe(true);
+  });
 });

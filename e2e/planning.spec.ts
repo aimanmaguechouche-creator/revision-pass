@@ -454,8 +454,9 @@ const duMardi = (id: string) => J7(id, '2027-01-05', ['2027-01-05', '2027-01-06'
 const duMercredi = (id: string) => J7(id, '2027-01-06', ['2027-01-06', '2027-01-07', '2027-01-09']);
 const suivis = (l: ReturnType<typeof J7>[]) => ({ lignes: l.map((x) => x.ligne), jours: l.flatMap((x) => x.jours) });
 
+const EQUILIBRE = { id: 'tableau', valeur: { equilibre: true } }; // coupé au départ
 test('équilibrer les fins de journée : « avancé d\'un jour », fait la veille puis annulé ; interrupteur coupé', async ({ page }, info) => {
-  const avant = { reglages: [PLAGES([[14, 21]]), { id: 'vacances', valeur: [] }], ...suivis([duMardi('a'), ...['b', 'c', 'd', 'e'].map(duMercredi)]) };
+  const avant = { reglages: [PLAGES([[14, 21]]), { id: 'vacances', valeur: [] }, EQUILIBRE], ...suivis([duMardi('a'), ...['b', 'c', 'd', 'e'].map(duMercredi)]) };
   await preparer(page, '2027-01-12T12:00:00Z', avant); // mardi, 13 h
   await expect(page.locator('[data-journee] [data-entree]')).toHaveCount(2);
   const e = page.locator('[data-entree="e:7"]');
@@ -487,7 +488,7 @@ test('équilibrer les fins de journée : « avancé d\'un jour », fait la veill
   await expect(page.locator('[data-demain="e:7"]')).toHaveCount(1);
 });
 test('équilibrer les fins de journée : « repoussé à demain », à part, jamais sous « Pas de place aujourd\'hui »', async ({ page }, info) => {
-  await preparer(page, '2027-01-12T12:00:00Z', { reglages: [PLAGES([[14, 21]]), { id: 'vacances', valeur: [] }], ...suivis([...['a', 'b', 'c', 'd'].map(duMardi), duMercredi('e')]) });
+  await preparer(page, '2027-01-12T12:00:00Z', { reglages: [PLAGES([[14, 21]]), { id: 'vacances', valeur: [] }, EQUILIBRE], ...suivis([...['a', 'b', 'c', 'd'].map(duMardi), duMercredi('e')]) });
   await expect(page.locator('[data-repousses] [data-entree]')).toHaveCount(1);
   await expect(page.locator('[data-repousses] [data-repousse]')).toHaveText('repoussé à demain');
   await expect(page.locator('[data-sans-place]')).toHaveCount(0);

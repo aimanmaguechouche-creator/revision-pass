@@ -11,12 +11,12 @@ import { cartesDesLignes, suitePages, type VuePages } from './pagesLigne';
 // ---- réglages -------------------------------------------------------------------------------------------------------------------------------
 export interface ReglagesTableau { limite: number; pause: Periode[]; horaires: PeriodeHoraires[]; j: ReglesJ; anatomie: number; equilibre: boolean } // anatomie : minutes par jour, 0 : désactivé ; limite : minutes de rattrapage par jour ; pause : pause pédagogique, sans limite
 export const ANATOMIE_MAX = 120;
-export const reglagesTableauParDefaut = (): ReglagesTableau => ({ limite: 180, pause: [], horaires: horairesParDefaut(), j: reglesJParDefaut(), anatomie: 15, equilibre: true });
+export const reglagesTableauParDefaut = (): ReglagesTableau => ({ limite: 180, pause: [], horaires: horairesParDefaut(), j: reglesJParDefaut(), anatomie: 15, equilibre: false });
 export function lireReglagesTableau(v: unknown): ReglagesTableau {
   const x = (v ?? {}) as Partial<ReglagesTableau>;
   const limite = typeof x.limite === 'number' && Number.isInteger(x.limite) && x.limite >= 0 && x.limite <= 600 ? x.limite : 180;
   const pause = Array.isArray(x.pause) ? lireVacances(x.pause) : [];
-  return { limite, pause, horaires: x.horaires === undefined ? horairesParDefaut() : lireHoraires(x.horaires), j: lireReglesJ(x.j), anatomie: typeof x.anatomie === 'number' && Number.isInteger(x.anatomie) && x.anatomie >= 0 && x.anatomie <= ANATOMIE_MAX ? x.anatomie : 15, equilibre: x.equilibre !== false };
+  return { limite, pause, horaires: x.horaires === undefined ? horairesParDefaut() : lireHoraires(x.horaires), j: lireReglesJ(x.j), anatomie: typeof x.anatomie === 'number' && Number.isInteger(x.anatomie) && x.anatomie >= 0 && x.anatomie <= ANATOMIE_MAX ? x.anatomie : 15, equilibre: x.equilibre === true };
 }
 
 const brut = (x: object): Record<string, unknown> => x as Record<string, unknown>;
