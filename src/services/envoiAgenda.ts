@@ -61,6 +61,7 @@ export class EnvoiAgenda {
   private envoyes = new Map<string, Envoye>();
   private charge = false;
   private lecture = 0; // change quand mes données sont remplacées : l'envoi en cours s'arrête, sa liste est à refaire
+  manque = false; // un envoi prévu n'a pas pu partir : tout n'était pas lu
   private demande = false; // contrôle complet demandé, pas encore fait
   private verifie: { id: string; autres: string[]; compte: string | null } | null = null; // l'agenda où écrire, vérifié depuis l'ouverture
   private travaille = false;
@@ -102,7 +103,7 @@ export class EnvoiAgenda {
   // `ouverture` : ouverture, retour dans l'app, réseau ou session revenus.
   prevoir(ouverture = false): void {
     if (!this.d.compte() || !this.charge) return;
-    if (this.etat === 'echec' && !ouverture) return; // la reprise est déjà prévue, ou c'est à moi de régler le refus
+    if (this.etat === 'echec' && !ouverture && !this.manque) return; // la reprise est déjà prévue, ou c'est à moi de régler le refus
     const t = this.d.horloge();
     this.auPlusTard = Math.min(this.auPlusTard, t + (ouverture ? OUVERTURE_MS : ATTENTE_MAX_MS));
     this.programmer(Math.min(DELAI_MS, this.auPlusTard - t));
@@ -116,7 +117,10 @@ export class EnvoiAgenda {
 
   async envoyer(): Promise<void> {
     if (this.travaille) { this.encore = true; return; }
-    if (!this.d.compte() || !this.charge || !this.d.pret()) return; // `auPlusTard` reste : le prochain `prevoir` (tout est lu) part tout de suite
+    if (!this.d.compte() || !this.charge) return;
+    this.manque = !this.d.pret();
+    if (this.manque && this.demande) { this.etat = 'attente'; this.notifier(); } // « Tout vérifier » : l'écran dit ce qu'il attend
+    if (this.manque) return; // le prochain `prevoir`, quand tout est lu, le fait partir (`auPlusTard` reste)
     if (!this.d.google.jeton()) return this.attendre();
     this.annuler?.();
     this.annuler = null;

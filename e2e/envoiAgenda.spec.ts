@@ -108,3 +108,20 @@ test('API refusée : dit à l\'écran, aucun essai en boucle ; « Tout vérifier
   await expect(etat(page)).toHaveAttribute('data-envoi', 'a-jour', ATTENTE);
   expect(g.visibles().length).toBeGreaterThan(4);
 });
+
+test('retour dans l\'app : rien n\'est envoyé avant que le Drive soit relu', async ({ page }) => {
+  test.setTimeout(90_000);
+  const g = (await ouvrir(page)).agenda;
+  await expect(etat(page)).toHaveAttribute('data-envoi', 'a-jour', ATTENTE);
+  let ouvrirPorte = (): void => undefined;
+  const porte = new Promise<void>((ok) => { ouvrirPorte = ok; });
+  await page.route(/googleapis\.com\/(upload\/)?drive\//, async (r) => { await porte; await r.fallback(); });
+  await page.getByRole('button', { name: 'J0 fait, Sujet fictif a' }).click();
+  await page.locator('[data-ressenti] button').first().click();
+  const n = g.ecritures.length;
+  await revenir(page);
+  await page.waitForTimeout(8000);
+  expect(g.ecritures).toHaveLength(n); // un autre appareil a peut-être envoyé des données plus récentes
+  ouvrirPorte();
+  await expect.poll(() => g.visibles().find((e) => objetDe(e) === 'a:0')?.summary, ATTENTE).toBe('✓ J0 · Sujet fictif a');
+});

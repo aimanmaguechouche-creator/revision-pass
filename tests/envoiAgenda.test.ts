@@ -256,6 +256,7 @@ describe('pannes et sécurité', () => {
     m.voulus = [j('a:1', MARDI, 14)];
     m.pret = false;
     await a.envoyer(); await a.toutVerifier();
+    expect([a.etat, a.manque]).toEqual(['attente', true]);
     m.pret = true; m.compte = null;
     await a.envoyer(); a.prevoir(true);
     expect([m.entetes.length, m.minuteurs.length]).toEqual([0, 0]);
@@ -317,6 +318,29 @@ describe('pannes et sécurité', () => {
     expect(m.minuteurs.map((x) => x.ms)).toEqual([30_000]);
     a.prevoir(true);
     expect(m.minuteurs.map((x) => x.ms)).toEqual([OUVERTURE_MS]);
+  });
+  it('envoi raté, puis retour dans l\'app pendant que l\'agenda se lit encore : la suite part dès que tout est lu, rien n\'est oublié', async () => {
+    for (const retour of [true, false]) { // par un retour dans l'app, ou par la reprise prévue
+      const m = monde(), a = await m.neuf();
+      m.voulus = [j('a:1', MARDI, 14)];
+      m.faux.panne = 503;
+      await a.envoyer();
+      a.prevoir(); // un changement ne remplace pas la reprise prévue
+      expect([a.etat, m.minuteurs.map((x) => x.ms)]).toEqual(['echec', [60_000]]);
+      m.faux.panne = null;
+      if (retour) a.prevoir(true);
+      m.pret = false;
+      const t = m.minuteurs.pop()!;
+      m.t += t.ms;
+      t.f();
+      expect([a.manque, m.minuteurs.length]).toEqual([true, 0]);
+      m.pret = true;
+      a.prevoir(); // la lecture est finie
+      expect(m.minuteurs).toHaveLength(1);
+      m.minuteurs.pop()!.f();
+      await expect.poll(() => a.etat).toBe('a-jour');
+      expect([m.ids(), a.manque]).toEqual([['a:1'], false]);
+    }
   });
   it('jamais un seul envoi hors de l\'agenda du site, quoi qu\'il arrive (parties au hasard)', async () => {
     const DEPART = Number(process.env.DEPART ?? 1), ENVOIS = Number(process.env.ENVOIS ?? 150);
