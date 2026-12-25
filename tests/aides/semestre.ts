@@ -171,6 +171,6 @@ export async function verifier(graine: number, o: Parameters<typeof semestre>[1]
   const r = await semestre(graine, o);
   expect(r.ecart, `${r.duCours}`).toBeLessThanOrEqual(LIMITE);
   expect([r.chevauchements, r.fin]).toEqual([0, attendu.fin ?? 0]); // jamais deux choses à la même heure ; plus rien en attente le 18 avril
-  expect(r.cartesMax).toBeLessThan(o.repos ? 80 : 60); // après deux jours sans cartes, le lundi en a davantage
+  expect(r.cartesMax).toBeLessThan(attendu.cartesMax !== undefined ? attendu.cartesMax + 1 : o.repos ? 80 : 60); // après des jours sans cartes, le premier jour en a davantage
   expect(r).toMatchObject(attendu); // les chiffres du compte rendu : toujours identiques
 }

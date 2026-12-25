@@ -1,35 +1,11 @@
 // Étape 13, « Jour de repos » (domain/repos.ts, services/tableau.ts). Cours et horaires inventés.
 import { describe, expect, it } from 'vitest';
-import { idJ, RANGS, type Rang, type Ressenti } from '../src/domain/methodeJ';
-import { copieJour, journeeVide, lireJournee, type Journee, type ReglagesPlages } from '../src/domain/plages';
+import { idJ, RANGS } from '../src/domain/methodeJ';
+import { lireJournee } from '../src/domain/plages';
 import { jourDe } from '../src/domain/revision';
-import type { Cible } from '../src/domain/seance';
-import type { ListeJour } from '../src/services/tableau';
 import { h } from './aides/plan';
-import { site } from './aides/site';
+import { a, annuler, avances, cible, cours, DIMANCHE, enBase, ids, indicatifs, LUNDI, ouvrir, repos, RIEN, rien, SAMEDI, VENDREDI, type Site } from './aides/repos';
 
-const VENDREDI = jourDe('2027-01-15')!, SAMEDI = VENDREDI + 1, DIMANCHE = VENDREDI + 2, LUNDI = VENDREDI + 3;
-type Site = Awaited<ReturnType<typeof site>>;
-const a = (s: Site, jour: number, heure: number): void => { s.e.t = (jour * 1440 + Math.round(heure * 60) - 60) * 60_000; };
-async function ouvrir(semaine = [h(14, 20)], weekend = [h(10, 13)]): Promise<Site> {
-  const s = await site({ fichiers: [], tableau: true });
-  const plages: ReglagesPlages = { periodes: [{ des: '2026-12-14', jours: Array.from({ length: 7 }, (_, k) => copieJour({ plages: k < 5 ? semaine : weekend })) }], cours: Array.from({ length: 7 }, () => false) };
-  Object.assign(s.e, { plages, vacances: [], anatomie: 0 });
-  a(s, VENDREDI, 13);
-  return s;
-}
-const journee = (s: Site, n: number): Journee => { const j = s.e.journees.get(n) ?? journeeVide(); s.e.journees.set(n, j); return j; };
-const repos = (s: Site, ...l: number[]): void => { for (const n of l) journee(s, n).repos = true; };
-const annuler = (s: Site, ...l: number[]): void => { for (const n of l) delete journee(s, n).repos; };
-// Un cours dont le J`r` tombe à cette date ; les J d'avant sont faits à la leur (`sauf` : pas faits).
-const cours = (s: Site, id: string, r: Rang, date: number, x: { s?: Ressenti; sauf?: Rang[]; m?: 'bca' | 'anat-tronc' } = {}) => s.tableau.ajouter({ id, m: x.m ?? 'bca', chapitre: null, titre: `Cours ${id}`, j0: date - r, plage: null, dif: 'moyen', long: 'moyenne', reponses: Object.fromEntries(RANGS.filter((y) => y < r && !x.sauf?.includes(y)).map((y) => [y, x.s ?? 67])) });
-const ids = (x: ListeJour): string[] => x.aujourdhui.map((e) => `${e.id}${e.avance ? ' avancé' : ''}`).sort();
-const avances = (s: Site): string[] => s.tableau.liste().aujourdhui.filter((e) => e.avance).map((e) => e.id).sort();
-const indicatifs = (s: Site, jour: number): string[] => { const x = s.tableau.aVenir(jour); return [...x.places.map((p) => p.prevue.id), ...x.journee.map((p) => p.id)]; };
-const enBase = async (s: Site) => JSON.stringify([await s.base.lireTout('lignes'), await s.base.lireTout('jours'), await s.base.lireTout('seances')]);
-const cible = (j: string): Cible => ({ g: 'j', m: 'bca', c: null, p: null, j });
-const rien = (x: ListeJour) => [x.repos, x.places, x.aujourdhui, x.sansPlace, x.repousses, x.notables, x.retires];
-const RIEN = [true, [], [], [], [], [], { cartes: 0, anatomie: 0, eclair: 0 }];
 // Un J le vendredi, deux le samedi, deux le dimanche, un le lundi.
 async function semaine(plages = [h(14, 20)]): Promise<Site> {
   const s = await ouvrir(plages);
@@ -149,10 +125,8 @@ describe('la veille du repos', () => {
     repos(s, SAMEDI, DIMANCHE);
     expect(s.tableau.liste()).toMatchObject({ vacances: true, repos: false, aujourdhui: [] });
   });
-  it('seulement le samedi et le dimanche : la même note un autre jour ne compte pas ; pendant les vacances, ce sont les vacances', async () => {
+  it('pendant les vacances, ce sont les vacances qui comptent', async () => {
     const s = await semaine();
-    repos(s, VENDREDI, LUNDI);
-    expect([s.tableau.liste().repos, ids(s.tableau.liste())]).toEqual([false, ['v:7']]);
     s.e.vacances = [[SAMEDI, DIMANCHE]];
     repos(s, SAMEDI, DIMANCHE);
     expect(avances(s)).toEqual([]);

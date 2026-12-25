@@ -39,12 +39,11 @@ export const TYPES_BLOC: [TypeBloc, string][] = [['cours', 'Cours ou TD'], ['col
 export interface Bloc { id: string; debut: number; fin: number; type: TypeBloc }
 // `finis` : « C'est fini », l'heure où j'ai touché le bouton, par identifiant de bloc. Le bloc garde ses heures : on peut annuler.
 // `matin` : fin de mes cours du matin ; « aucun » : pas de cours ; absent : comme d'habitude. `soir` : J0 que j'accepte de faire après ma dernière plage.
-// `repos` : « Jour de repos », seulement un samedi ou un dimanche (`estRepos`).
+// `repos` : « Jour de repos », n'importe quel jour (domain/repos.ts).
 export interface Journee { occupes: Bloc[]; finis: Record<string, number>; matin?: number | 'aucun'; soir: string[]; repos?: true }
 export const REGLAGE_JOURNEE = 'journee:';
 export const idJournee = (jour: number): string => `${REGLAGE_JOURNEE}${isoDe(jour)}`;
 export const journeeVide = (): Journee => ({ occupes: [], finis: {}, soir: [] });
-export const estRepos = (jour: number, j: Pick<Journee, 'repos'>): boolean => !!j.repos && jourSemaine(jour) >= 5;
 export const MINUIT = 24 * 60;
 const minuteValable = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= MINUIT + 4 * 60;
 export const blocValable = (x: Partial<Bloc> | null | undefined): x is Bloc => !!x && typeof x.id === 'string' && minuteValable(x.debut) && minuteValable(x.fin) && x.debut < x.fin && TYPES_BLOC.some(([t]) => t === x.type);

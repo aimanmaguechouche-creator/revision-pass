@@ -3,6 +3,7 @@
 // L'ordre (domain/methodeJ.ts) décide QUI a une place, l'heure décide de l'affichage : un J n'est accepté que si tous ceux qui passent avant lui gardent
 // la leur. La place se vérifie toujours dans de vrais créneaux, jamais sur un total de minutes.
 import { DERNIER_TOUR, dureeJ, etatLigne, estRenfort, finirJ, finirRenfort, idJ, idRenfort, joursSansVacances, jourSemaine, type Entree, type Horaire, type JourJ, type Ligne, type Rang, type ReglesJ } from './methodeJ';
+import type { Choix } from './equilibre';
 import { MINUIT, PAUSE_MIN, retirer } from './plages';
 import { jourRevision, vacancesLe, type Plage } from './revision';
 
@@ -191,7 +192,23 @@ export function creneauDuSoir(x: { duree: number; dispo: number }, o: Pick<Optio
 // Gardé en entier tant qu'il reste juste : rien de nouveau, et moins de 15 min d'écart. Sinon, refait en entier à partir de maintenant.
 export interface Attendu { id: string; duree: number; dispo: number; commence: boolean; debut: number | null }
 // `avances`, `repousses` : ce que l'équilibrage a choisi (domain/equilibre.ts) ; `montres` : tout ce qu'il a avancé dans la journée ; gardé avec le plan, jamais dans les données sauvegardées.
-export interface PlanGarde extends Plan { id: string; jour: number; cle: string; attendus: Attendu[]; avances?: string[]; repousses?: string[]; montres?: string[] }
+// `autres` : ce que l'équilibrage (ou la veille d'un repos) avait choisi avant qu'un repos posé dans la journée ne prenne sa place : repos annulé, il revient.
+export type ModeChoix = 'equilibre' | 'approche' | 'veille' | 'repos';
+const NIVEAUX: Record<ModeChoix, number> = { equilibre: 0, approche: 1, veille: 1, repos: 2 };
+export interface PlanGarde extends Plan { id: string; jour: number; cle: string; attendus: Attendu[]; avances?: string[]; repousses?: string[]; montres?: string[]; autres?: Partial<Record<ModeChoix, Choix>> }
+// Pourquoi ce plan a avancé ou repoussé des J : c'est écrit à la fin de sa clé, après les réglages du jour.
+export function modeDuPlan({ cle }: Pick<PlanGarde, 'cle'>): ModeChoix | null {
+  const fin = cle.slice(cle.lastIndexOf(']') + 1);
+  return fin.includes(' repos') ? 'repos' : fin.includes(' avant ') ? 'veille' : fin.includes(' approche') ? 'approche' : fin.includes(' équilibré') ? 'equilibre' : null;
+}
+// Les choix à garder de côté quand la journée passe à ce mode : ceux des modes plus ordinaires, jamais les autres.
+export function choixDeCote(p: PlanGarde, mode: ModeChoix | null): PlanGarde['autres'] {
+  if (!mode) return undefined;
+  const sien = modeDuPlan(p);
+  const tous: PlanGarde['autres'] = { ...p.autres, ...(sien && (p.avances?.length || p.repousses?.length || p.montres?.length) ? { [sien]: { avances: p.avances ?? [], repousses: p.repousses ?? [], montres: p.montres ?? [] } } : {}) };
+  const l = Object.entries(tous).filter(([m]) => NIVEAUX[m as ModeChoix] < NIVEAUX[mode]);
+  return l.length ? Object.fromEntries(l) : undefined;
+}
 export const idPlan = (jour: number): string => `plan:${jour}`;
 export const attendusDe = (o: OptionsPlan): Attendu[] => [
   ...o.ordre.map((e) => ({ id: e.id, duree: e.duree, dispo: e.dispo, commence: e.commence, debut: e.ouvert?.debut ?? null })),
@@ -262,6 +279,7 @@ export function seancesPrevues(lignes: Ligne[], joursDe: (id: string) => JourJ[]
   }).sort((a, b) => rang(a) - rang(b) || a.ligne.j0 - b.ligne.j0 || a.ligne.cree - b.ligne.cree || a.ligne.id.localeCompare(b.ligne.id) || a.r - b.r);
 }
 // Un jour qui suit des jours de repos (`avant`, du plus ancien au plus récent) : ses J, puis ceux de ces jours-là, une seule séance par cours, la plus avancée.
+// Les J1 de ces jours-là passent avec ceux du jour, comme dans le vrai plan.
 export function seancesApresRepos(lignes: Ligne[], joursDe: (id: string) => JourJ[], auj: number, jour: number, avant: number[], v: Plage[], regles?: ReglesJ): Prevue[] {
   const siennes = seancesPrevues(lignes, joursDe, auj, jour, v, regles);
   if (!avant.length || jour >= DERNIER_TOUR) return siennes;
@@ -276,7 +294,15 @@ export function seancesApresRepos(lignes: Ligne[], joursDe: (id: string) => Jour
     for (const x of derniere) vus.add(x.ligne.id);
     return derniere;
   });
-  return [...siennes, ...reste.reverse().flat()];
+  const reportes = reste.reverse().flat(), j1 = (x: Prevue): boolean => x.r === 1 && !x.renfort;
+  return [...siennes.filter(j1), ...reportes.filter(j1), ...siennes.filter((x) => !j1(x)), ...reportes.filter((x) => !j1(x))];
+}
+// Pendant un repos, un J0 attend le premier jour travaillé (`premier`) : il y passe avant tout, et les autres J de ce cours viennent au plus tôt le lendemain,
+// en une seule séance s'ils tombent ensemble. `des` : le premier des jours sans travail où l'on est (repos, vacances collées).
+export function joursAvecJ0Reporte(lignes: Ligne[], joursDe: (id: string) => JourJ[], auj: number, premier: number, des: number, v: Plage[], regles?: ReglesJ): { j0: Ligne[]; joursDe: (id: string) => JourJ[] } {
+  const j0 = lignes.filter((l) => { const s = etatLigne(l, joursDe(l.id), auj, v, regles).seance; return s?.r === 0 && s.date >= des; });
+  const ids = new Set(j0.map((l) => l.id));
+  return { j0, joursDe: (id) => (ids.has(id) ? [...joursDe(id), { id: idJ(id, 0), ligne: id, r: 0, etat: 'fait', d: premier }] : joursDe(id)) };
 }
 // `journee` : ce qui ne rentre pas, « toute la journée » à sa date.
 export function planIndicatif(plages: Horaire[], pris: Horaire[], l: Prevue[]): { places: Place[]; journee: string[] } {
@@ -317,11 +343,11 @@ export function enAttente(lignes: Ligne[], joursDe: (id: string) => JourJ[], jou
   return { nombre: l.length, minutes: l.reduce((s, n) => s + n, 0) };
 }
 // Les trois derniers dimanches finis, du plus ancien au plus récent. Alerte seulement si le retard a monté deux dimanches de suite.
-// `repos` : un jour de repos. Un week-end de repos ne dit rien de mon retard : pas d'alerte juste après, et il est sauté les semaines suivantes.
+// `repos` : un jour de repos. Une semaine qui en contient un ne dit rien de mon retard : pas d'alerte à son dimanche, et il est sauté les semaines suivantes.
 const DIMANCHES_MAX = 12;
 export function retardDesDimanches(lignes: Ligne[], joursDe: (id: string) => JourJ[], auj: number, v: Plage[], regles?: ReglesJ, repos: (jour: number) => boolean = () => false): { attentes: Attente[]; monte: boolean } {
   const dernier = auj - jourSemaine(auj) - 1;
-  const chome = (d: number): boolean => repos(d) || repos(d - 1);
+  const chome = (d: number): boolean => Array.from({ length: 7 }, (_, k) => d - k).some(repos);
   const travailles = Array.from({ length: DIMANCHES_MAX }, (_, k) => dernier - 7 * k).filter((d) => !chome(d));
   const attentes = travailles.slice(0, 3).reverse().map((d) => enAttente(lignes, joursDe, d, v, regles));
   return { attentes, monte: attentes.length === 3 && !chome(dernier) && auj < DERNIER_TOUR && !vacancesLe(auj, v) && attentes[2]!.minutes > attentes[1]!.minutes && attentes[1]!.minutes > attentes[0]!.minutes };

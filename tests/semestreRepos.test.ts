@@ -13,3 +13,15 @@ it.each([
   ['semaine régulière, 9 cours', 2, { semaine: 'reguliere', mars: 9 }, { ecart: 31, fin: 0, lundis: ' 27→24 32→29 57→54 54→47 43→40 39→36' }],
   ['semaine régulière, 5 cours', 23, { semaine: 'reguliere', mars: 5 }, { ecart: 34, fin: 0, lundis: ' 26→23 28→25 55→52 54→48 24→20 12→9' }],
 ] as const)('trois week-ends de repos : %s', (_nom, graine, o, attendu) => verifier(graine, { ...o, repos: REPOS, suivre: SUIVRE }, attendu), 60_000);
+
+// Un jeudi de repos en janvier, un week-end en février, cinq jours de maladie en mars (du mercredi au dimanche) : les cours de ces jours-là ont lieu quand même.
+// `repousses` : J0 faits après le jour de leur cours, dans tout le semestre (sans repos : 4, 1, 0, 0). `fin` : séances en attente le 18 avril ; avec 9 cours par
+// semaine en mars, le retard de la maladie n'est pas rattrapé : dit à l'utilisateur, aucune règle changée.
+const jours = (de: string, n: number): string[] => Array.from({ length: n }, (_, k) => new Date(Date.parse(de) + k * 86_400_000).toISOString().slice(0, 10));
+const MALADE = ['2027-01-21', ...jours('2027-02-20', 2), ...jours('2027-03-17', 5)];
+it.each([
+  ['semaine chargée, 9 cours', 3, { semaine: 'chargee', mars: 9 }, { ecart: 37, fin: 17, repousses: 14, cartesMax: 73 }],
+  ['semaine chargée, 5 cours', 1, { semaine: 'chargee', mars: 5 }, { ecart: 37, fin: 0, repousses: 5, cartesMax: 70 }],
+  ['semaine régulière, 9 cours', 2, { semaine: 'reguliere', mars: 9 }, { ecart: 37, fin: 16, repousses: 10, cartesMax: 99 }],
+  ['semaine régulière, 5 cours', 23, { semaine: 'reguliere', mars: 5 }, { ecart: 34, fin: 0, repousses: 4, cartesMax: 66 }],
+] as const)('un jeudi, un week-end et 5 jours de maladie : %s', (_nom, graine, o, attendu) => verifier(graine, { ...o, repos: MALADE }, attendu), 60_000);

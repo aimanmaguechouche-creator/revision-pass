@@ -133,7 +133,7 @@ export const lesPlages = (): ReglagesPlages => reglagesPlages;
 export const modifierPlages = (f: (r: ReglagesPlages) => ReglagesPlages | void): Promise<boolean> => reglagesBase.changer('plages', lirePlages, f, (n) => { reglagesPlages = n; notifier(); });
 export const laJournee = (jour: number): Journee => journees.get(jour) ?? RIEN_DIT;
 export const modifierJournee = (jour: number, f: (j: Journee) => void): Promise<boolean> => reglagesBase.changer(idJournee(jour), lireJournee, f, (n) => { journees.set(jour, n); notifier(); });
-// « Jour de repos » : mis ces jours-là, enlevé ceux-ci, en un seul bloc (samedi et dimanche ensemble, ou rien). Le reste de la journée ne change pas.
+// « Jour de repos » : mis ces jours-là, enlevé ceux-ci, en un seul bloc (tous les jours ensemble, ou rien). Le reste de la journée ne change pas.
 export const modifierRepos = (oui: number[], non: number[]): Promise<void> => reglagesBase.enFile(async () => {
   const l = await Promise.all([...oui, ...non].map(async (jour) => {
     const { repos: _, ...j } = lireJournee(((await base.lire('reglages', idJournee(jour))) as { valeur?: unknown } | undefined)?.valeur);
