@@ -77,7 +77,7 @@ export function vueRepos(redessine: () => void): HTMLElement[] {
       messageAnnulable('Repos annulé', () => modifierRepos(jours, []).then(redessine));
     };
     return h('div', { class: 'encadre', [maintenant ? 'data-jour-repos' : 'data-repos-prevu']: String(jours.length) },
-      h('p', {}, h('strong', {}, maintenant ? 'Jour de repos' : 'Jour de repos prévu'), maintenant ? ' : rien à faire aujourd\'hui. Ce que tu fais quand même compte.' : ` : ${texteJours(jours)}.`, maintenant && jours.length > 1 ? ' Demain aussi.' : ''),
+      h('p', {}, h('strong', {}, maintenant ? 'Jour de repos' : 'Jour de repos prévu'), maintenant ? ` : rien à faire aujourd'hui${jours.length > 1 ? ' ni demain' : ''}. Ce que tu fais quand même compte.` : ` : ${texteJours(jours)}.`),
       h('div', { class: 'actions' }, bouton('Annuler le repos', annuler, 'petit', { 'data-annuler-repos': '', 'aria-label': `Annuler le repos : ${texteJours(jours)}`, ...verrou() })));
   });
 }

@@ -1266,7 +1266,7 @@ Je n'ai pas accès aux corrigés des Séances SupMédical. Le site les génère,
 - La progression de chaque carte (niveau, date de retour) est **conservée** : seul le texte change.
 
 ### 9.7 J éclair
-- En fin de journée, **20 minutes maximum**, **une matière par jour, en rotation** (avec 8 matières, chacune revient environ tous les 8 jours). Pas de J éclair pendant la demi-journée de repos. Il vient juste après la dernière activité du jour, jamais plus tard pour remplir la plage (section 10.5) ; un jour de J0 d'anatomie, avant le soir réservé à ce J0. Il cède sa place à un J0 ou à un J1 qui n'en a pas (section 10.5). La rotation suit l'ordre des matières de la section 3 ; une veille de colle remplace le tour du jour sans décaler la suite.
+- En fin de journée, **20 minutes maximum**, **une matière par jour, en rotation** (avec 8 matières, chacune revient environ tous les 8 jours). Pas de J éclair un « Jour de repos » (10.5), ni pendant la demi-journée de repos. Il vient juste après la dernière activité du jour, jamais plus tard pour remplir la plage (section 10.5) ; un jour de J0 d'anatomie, avant le soir réservé à ce J0. Il cède sa place à un J0 ou à un J1 qui n'en a pas (section 10.5). La rotation suit l'ordre des matières de la section 3 ; une veille de colle remplace le tour du jour sans décaler la suite.
 - Contenu, pour la matière du jour, **depuis son dernier J éclair** (14 jours au plus ; pour son premier J éclair, les 14 derniers jours) :
   1. flashcards de **maîtrise 1 et 2** vues sur cette période, étoilées en premier (environ 15 min) ;
   2. **relecture du carnet** : entrées de la matière ajoutées sur cette période, carnet d'erreurs et carnet de révision (environ 5 min).
@@ -1448,6 +1448,11 @@ Corrigé le 24/12/2026 (préparation de l'étape 13). Livraison 1 : placement da
   - Aujourd'hui finit plus tard : un J3 ou plus, ou un renfort de 10 ou 20 min, dont la date est aujourd'hui, est **repoussé à demain**, une seule fois, seulement si tout a une place demain et si l'écart diminue vraiment. Le lendemain, c'est un retard comme un autre.
   - Jamais déplacés : J0, J1, J en retard, renfort de 30 min, J commencé.
   - Un J avancé est noté au jour où il est fait ; sa date prévue et celles des J suivants ne changent pas. C'est la seule exception à « jamais un J avant sa date ». Pas fait : il est à sa date le lendemain, sans retard.
+- **Jour de repos** (25/12/2026) : un samedi, un dimanche ou les deux sans travailler, pour le week-end en cours ou à venir. Bouton « Jour de repos » de l'onglet Planning ; avant de valider, le site dit combien de J et de renforts sont prévus ces jours-là, leur durée totale, et où ils passeront. « Annuler le repos » à tout moment : tout redevient comme avant ; un J déjà fait reste fait, un jour déjà passé reste un jour de repos. Enregistré avec la journée (`journee:<date>`), donc sauvegardé. Ce n'est pas une période de vacances (10.5 bis) : les écarts entre J comptent, aucune date de J ne change.
+  - **Ce jour-là** : ni J, ni renfort, ni cartes, ni 15 min d'anatomie, ni J éclair, ni réserve, ni alerte. Ce qui attend est sous « Si tu veux avancer », facultatif ; un J commencé s'y reprend.
+  - **La veille** (le dernier jour travaillé, s'il touche le repos) : elle prend les J dont la date tombe pendant le repos, dans l'ordre habituel, tant que tout le reste de la journée garde sa place, réserve comprise, et seulement dans mes plages. Un jour d'avance, ou deux pour un dimanche quand le samedi est aussi en repos. Seulement un J3 ou plus, sans retard ni regroupement, d'un cours sans J ni renfort à faire ou fait ce jour-là : un J3 du dimanche a son J1 le vendredi, il n'est donc jamais avancé au vendredi. Cela marche avec l'équilibrage coupé, et sans ses limites d'heure de fin.
+  - **Après** : le reste passe au premier jour travaillé, dans l'ordre habituel et avec la limite de rattrapage habituelle. Il est dit « reporté (jour de repos) », et non « en retard », tant qu'aucun jour travaillé n'est passé depuis sa date. Dans les jours suivants, il est montré ce jour-là, après les J de ce jour.
+  - Un week-end de repos ne déclenche jamais l'alerte « deux dimanches de suite » ; il est sauté dans la comparaison.
 - **Stabilité** : le plan du jour est gardé en entier tant qu'il reste juste (rien de nouveau, moins de 15 min d'écart) ; sinon il est refait en entier à partir de maintenant. Un J commencé ne bouge jamais. Les jours futurs ne changent que pour les raisons ci-dessus.
 - **Réserve de 2 h 30 pour les J0** du jour et du lendemain, seulement un jour de cours (cases à cocher) : elle baisse à chaque J0 ajouté et disparaît à 15 h. Jamais pendant la pause pédagogique, les vacances, un jour férié ou avec « Pas de cours », ni si aucun cours n'a été ajouté depuis 7 jours.
 - **J0 sans place** : en tête de liste, avec un bouton « Placer ce soir » (après la dernière plage, avant minuit). Sans réponse : premier demain.
@@ -1469,7 +1474,7 @@ Corrigé le 24/12/2026 (préparation de l'étape 13). Livraison 1 : placement da
 
 - **Ajustement des durées** : CM de 1 h × 0,6 (× 0,8 en anatomie), de 2 h × 1, de plus de 2 h × 1,25 ; contenu court × 0,75, complet × 1,25 (jamais pour J0 et J1).
 - **Journée trop chargée** : ce qui n'a pas de place attend le lendemain, sans alerte par J. Le total des séances en attente reste visible.
-- **Contrôle de charge** : chaque dimanche, le site compare le temps total des séances en attente à celui du dimanche précédent. Alerte seulement si ce retard monte **deux dimanches de suite**. Aucune suppression de J n'est proposée avant l'étape 14 bis. Propositions prévues à partir de cette étape, chacune avec le temps qu'elle fait gagner :
+- **Contrôle de charge** : chaque dimanche, le site compare le temps total des séances en attente à celui du dimanche précédent. Alerte seulement si ce retard monte **deux dimanches de suite** (un week-end de repos est sauté). Aucune suppression de J n'est proposée avant l'étape 14 bis. Propositions prévues à partir de cette étape, chacune avec le temps qu'elle fait gagner :
   1. passer en entretien, après leur J14, les chapitres de score 85 ou plus ;
   2. utiliser une partie de la demi-journée de repos, ou rallonger le samedi.
 
@@ -1837,7 +1842,7 @@ Un interrupteur par petite fonction, pour alléger le site à ma guise, **rangé
 | Fonction | Section | Gemini | Quand elle est désactivée |
 |---|---|---|---|
 | J éclair | 9.7 | — | Plus de J éclair placés ; les cartes restent dans le paquet par matière |
-| Équilibrer les fins de journée | 10.5 | — | Chaque J reste à sa date, comme avant |
+| Équilibrer les fins de journée (coupé au départ) | 10.5 | — | Chaque J reste à sa date, comme avant |
 | Relecture automatique des cartes par Gemini | 9.1 | oui | Les cartes sont générées sans second appel ; les contrôles par le code restent |
 | Reformulation automatique | 9.6 | oui | Plus de reformulation automatique (le bouton manuel reste) |
 | Paquet « Images » | 9.2 bis | oui | Plus de repérage ; les cartes déjà créées ne passent plus en révision |

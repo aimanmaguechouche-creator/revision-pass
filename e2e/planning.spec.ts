@@ -602,7 +602,7 @@ test('jour de repos : choisi pour le week-end, le vendredi prend ce qui tient, l
   // Le samedi : rien, mais je peux avancer si je veux.
   await page.clock.setFixedTime(new Date('2027-01-16T09:00:00Z'));
   await page.reload();
-  await expect(page.locator('[data-jour-repos]')).toContainText('Jour de repos : rien à faire aujourd\'hui.');
+  await expect(page.locator('[data-jour-repos]')).toContainText('Jour de repos : rien à faire aujourd\'hui ni demain.');
   await expect(page.locator('[data-journee]')).toHaveCount(0);
   await expect(page.locator('[data-retard-monte], [data-attente], [data-matin-jour], [data-rien-aujourdhui]')).toHaveCount(0);
   await expect(page.locator('[data-facultatif] [data-entree="s1:7"] [data-fait]')).toBeVisible();
