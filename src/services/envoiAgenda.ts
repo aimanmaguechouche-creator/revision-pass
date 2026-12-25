@@ -2,7 +2,7 @@
 // pour la version de test), reconnu par sa marque et vérifié avant le premier envoi. Un J = un événement, à l'identifiant calculé : un envoi répété, coupé ou
 // fait par deux appareils ne donne jamais de double. Le site fait foi : rien de ce qui est lu ici ne change mes données. Dépendances passées : testé sans navigateur.
 import type { AgendaBrut } from '../domain/agenda';
-import { agendasDuSite, agendaNeuf, comparer, corps, differences, idGoogle, lireEnvoye, type Envoi, type Envoye, type EvenementSite, type Voulu } from '../domain/envoiAgenda';
+import { agendasDuSite, agendaNeuf, comparer, corps, differences, garderHeures, idGoogle, lireEnvoye, type Envoi, type Envoye, type EvenementSite, type Voulu } from '../domain/envoiAgenda';
 import { ETIQUETTE } from '../domain/agenda';
 import type { Edition } from '../domain/espace';
 import { attenteAvantEssai, classerErreur, refusDe } from '../domain/google';
@@ -162,9 +162,9 @@ export class EnvoiAgenda {
   private async unEnvoi(encore = true): Promise<boolean> {
     const compte = this.d.compte(), auj = this.aujourdhui(), { lecture } = this;
     if (this.g.compte !== compte) { this.g = this.neuf(); this.envoyes.clear(); this.verifie = null; }
-    const voulus = this.d.voulus();
+    const voulus = this.d.voulus(), reste = (): Envoi[] => differences(garderHeures(voulus, this.envoyes), this.envoyes, this.g.depuis, auj);
     const complet = this.demande || this.g.controle !== auj || !this.g.agenda;
-    if (!complet && !differences(voulus, this.envoyes, this.g.depuis, auj).length) return true;
+    if (!complet && !reste().length) return true;
     try {
       this.passer(complet ? 'controle' : 'envoi');
       if (complet) this.verifie = null;
@@ -172,10 +172,12 @@ export class EnvoiAgenda {
       if (change === null) return true; // rien à y mettre : pas d'agenda vide créé d'avance
       if (complet || change) await this.controler(voulus, auj);
       if (this.lecture !== lecture) throw new Interrompu();
-      const l = differences(voulus, this.envoyes, this.g.depuis, auj);
+      const l = reste();
       this.passer('envoi', l.length);
+      if (l.length) { this.g.controle = null; this.garder(); } // envoi coupé, réponse perdue, app fermée : l'agenda est relu avant d'écrire de nouveau
       await this.appliquer(l, compte, lecture);
-      if (complet) { this.g.controle = auj; this.demande = false; }
+      this.g.controle = auj;
+      if (complet) this.demande = false;
       return false;
     } catch (e) {
       if (!(e instanceof AgendaParti)) throw e;
@@ -221,14 +223,16 @@ export class EnvoiAgenda {
     let [id, ...autres] = agendasDuSite(l, this.d.version);
     if (!id) {
       if (this.g.creation !== null && Math.abs(this.d.horloge() - this.g.creation) < CREATION_MS) throw new ErreurGoogle('passagere', 0, 'Google n\'a pas encore confirmé la création de l\'agenda.');
-      if (!creer) { Object.assign(this.g, { agenda: null, creation: null }); this.envoyes.clear(); return null; }
+      if (!creer) { Object.assign(this.g, { agenda: null, creation: null }); this.perdre(); return null; }
       id = await this.creer(compte);
-    } else if (id !== avant) this.envoyes.clear();
+    } else if (id !== avant) this.perdre();
     if (this.d.compte() !== compte) throw new Interrompu();
     Object.assign(this.g, { agenda: id, creation: null });
     this.verifie = { id, autres, compte };
     return id !== avant;
   }
+  // Plus rien de connu dans l'agenda : seules les heures des J faits servent encore (`garderHeures`).
+  private perdre(): void { for (const [objet, e] of this.envoyes) this.envoyes.set(objet, { ...e, perdu: true }); }
   private async creer(compte: string | null): Promise<string> {
     const avant = this.g.agenda !== null, auj = this.aujourdhui();
     this.g.creation = this.d.horloge();
@@ -239,13 +243,13 @@ export class EnvoiAgenda {
       throw e;
     }
     if (typeof r?.id !== 'string' || !r.id) throw new ErreurGoogle('passagere', 200, 'Réponse inattendue de Google Agenda.');
-    this.envoyes.clear();
+    this.perdre();
     Object.assign(this.g, { depuis: auj, recree: avant ? auj : null });
     return r.id;
   }
   // Tout ce que l'agenda contient, comparé à ce qu'il doit montrer : ce qui a été effacé ou déplacé à la main est remis, les doubles partent.
   private async controler(voulus: Voulu[], auj: number): Promise<void> {
-    const neuf = this.g.depuis === auj && !this.envoyes.size;
+    const neuf = this.g.depuis === auj && ![...this.envoyes.values()].some((e) => !e.perdu);
     const { id: agenda, autres } = this.verifie!;
     let lus: Envoye[];
     try { lus = await this.contenu(agenda); } catch (e) { throw estParti(e) ? new AgendaParti() : e; }

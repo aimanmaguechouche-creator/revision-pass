@@ -76,6 +76,8 @@ test('J envoyés dans « Révisions (TEST) », « ✓ », app fermée en plein e
   await page.locator('[data-ressenti] button').first().click();
   await revenir(page); // retour dans l'app : l'envoi part presque tout de suite, au lieu d'une minute
   await expect.poll(() => g.visibles().find((e) => e.id === id)?.summary, ATTENTE).toBe('✓ J0 · Sujet fictif a');
+  const fait = (): string => { const e = g.visibles().find((x) => objetDe(x) === 'a:0')!; return `${e.colorId} ${texte(e)}`; };
+  expect(fait()).toBe('8 2027-01-12 16:00-17:30 ✓ J0 · Sujet fictif a'); // en gris, à son horaire
   // Effacé dans Google, puis « Tout vérifier ».
   await expect(etat(page)).toHaveAttribute('data-envoi', 'a-jour', ATTENTE);
   const l = g.contenu[g.site[0]!.id!]!, k = l.findIndex((e) => objetDe(e) === 'b:3');
@@ -89,6 +91,7 @@ test('J envoyés dans « Révisions (TEST) », « ✓ », app fermée en plein e
   await expect(page.locator('[data-envoi-alerte]')).toContainText('le site l\'a recréé', ATTENTE);
   await expect(etat(page)).toHaveAttribute('data-envoi', 'a-jour', ATTENTE);
   expect([g.site.length, new Set(g.visibles().map(objetDe)).size]).toEqual([1, g.visibles().length]);
+  expect(fait()).toBe('8 2027-01-12 16:00-17:30 ✓ J0 · Sujet fictif a'); // même après une fermeture, un contrôle et un agenda recréé
   expect(g.contenu.primary).toEqual(perso); // mes événements : jamais touchés
   expect(g.ecritures.every((x) => /\/calendars$|\/calendars\/site\d/.test(x))).toBe(true);
   // Rien de Google dans ce qui est sauvegardé, aucun cours au journal.

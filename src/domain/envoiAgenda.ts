@@ -29,6 +29,8 @@ export interface Voulu {
   titre: string;
   couleur: string;
   fait?: true;
+  siDeja?: true; // plus de place aujourd'hui : gardé seulement s'il y avait déjà un créneau
+  commence?: true; // séance en cours : pendant qu'elle dure, le plan déplace ce qui reste à faire, l'événement garde son créneau
   sansHeure?: true; // fait, mais le site n'en connaît pas l'heure : celles d'un événement déjà « ✓ » ce jour-là restent
 }
 export const idEclair = (jour: number): string => `eclair:${isoDe(jour)}`;
@@ -43,11 +45,15 @@ export const COULEURS: Record<IdMatiere, string> = {
   'anat-tronc': '6', // Mandarine
   'anat-tete': '2', // Sauge
 };
+export const FAIT_GRIS = '8'; // Graphite : ce qui est fait, quelle que soit la matière
 export const SANS_MATIERE = '8'; // Graphite : le J éclair de demain, quand sa matière dépend de celui d'aujourd'hui
 const FAIT = '✓ ';
-export function titreEnvoi(x: { type: TypeEnvoi; r?: number; regroupes?: readonly number[]; nom: string | null; fait: boolean }): string {
+const TITRE_MAX = 200;
+// `pages` : celles de la ligne, écrites comme dans l'onglet Planning. Titre trop long : c'est le nom du chapitre qui est coupé, jamais les pages.
+export function titreEnvoi(x: { type: TypeEnvoi; r?: number; regroupes?: readonly number[]; nom: string | null; pages?: string; fait: boolean }): string {
   const quoi = x.type === 'eclair' ? 'J éclair' : `${x.type === 'renfort' ? 'Renfort ' : ''}J${x.r}${x.regroupes?.length ? ` (+ ${x.regroupes.map((r) => `J${r}`).join(', ')})` : ''}`;
-  return `${x.fait ? FAIT : ''}${quoi}${x.nom ? ` · ${x.nom.replace(/\s+/g, ' ').trim()}` : ''}`.slice(0, 200).trim();
+  const debut = `${x.fait ? FAIT : ''}${quoi}${x.nom ? ' · ' : ''}`, fin = x.pages ? ` (${x.pages})` : '';
+  return `${debut}${(x.nom ?? '').replace(/\s+/g, ' ').trim().slice(0, Math.max(0, TITRE_MAX - debut.length - fin.length)).trim()}${fin}`.trim();
 }
 
 // ---- identifiant calculé --------------------------------------------------------------------------------------------------------------------------------
@@ -71,15 +77,25 @@ const instant = (jour: number, minute: number): { dateTime: string; timeZone: st
   const m = Math.round(minute), dans = m % MINUIT;
   return { dateTime: `${isoDe(jour + Math.floor(m / MINUIT))}T${String(Math.floor(dans / 60)).padStart(2, '0')}:${String(dans % 60).padStart(2, '0')}:00`, timeZone: 'Europe/Paris' };
 };
+// Les heures envoyées, notées aussi dans l'étiquette privée de l'événement : déplacé à la main, ou relu par un autre appareil, on sait encore où le site l'avait mis.
+type Place = Pick<Voulu, 'jour' | 'heures'>;
+const HEURES = 'passHeures';
+const ecrirePlace = (v: Voulu): Record<string, string> => ({ [HEURES]: `${isoDe(v.jour)} ${v.heures ? `${Math.round(v.heures.debut)}-${Math.round(v.heures.fin)}` : 'journee'}` });
+function lirePlace(t: string | undefined): Place | null {
+  const m = /^(\d{4}-\d\d-\d\d) (?:(\d{1,4})-(\d{1,4})|journee)$/.exec(t ?? ''), jour = m && jourDe(m[1]!);
+  return m && jour ? { jour, heures: m[2] ? { debut: Number(m[2]), fin: Number(m[3]) } : null } : null;
+}
 // L'événement complet, jamais un morceau : passer de « toute la journée » à une heure ne laisse rien d'avant. Ni lien, ni rappel, ni créneau bloqué.
 export function corps(v: Voulu, version: Edition): Record<string, unknown> {
   return {
     status: 'confirmed', summary: v.titre, colorId: v.couleur, transparency: 'transparent', reminders: { useDefault: false, overrides: [] },
     start: v.heures ? instant(v.jour, v.heures.debut) : { date: isoDe(v.jour) }, end: v.heures ? instant(v.jour, v.heures.fin) : { date: isoDe(v.jour + 1) },
-    extendedProperties: { private: { [ETIQUETTE.version]: version, [ETIQUETTE.type]: v.type, [ETIQUETTE.objet]: v.objet } },
+    extendedProperties: { private: { [ETIQUETTE.version]: version, [ETIQUETTE.type]: v.type, [ETIQUETTE.objet]: v.objet, ...ecrirePlace(v) } },
   };
 }
-export interface Envoye { id: string; v: Voulu; abime?: true } // ce que Google montre ; `abime` : changé à la main, à remettre en place
+// Ce que Google montre. `abime` : changé à la main, à remettre en place ; `perdu` : n'y est plus (effacé, agenda supprimé), gardé pour ses heures ; `place` : les
+// dernières heures envoyées par le site, lues dans l'étiquette.
+export interface Envoye { id: string; v: Voulu; abime?: true; perdu?: true; place?: Place }
 // Un événement lu dans l'agenda du site. `null` : pas à nous (pas notre étiquette, ou d'un type que cette étape n'écrit pas) : jamais touché.
 export function lireEnvoye(b: EvenementSite, version: Edition): Envoye | null {
   const p = b.extendedProperties?.private, type = p?.[ETIQUETTE.type] ?? '', objet = p?.[ETIQUETTE.objet];
@@ -89,7 +105,8 @@ export function lireEnvoye(b: EvenementSite, version: Edition): Envoye | null {
   const jour = de ?? (Number.isNaN(debut) ? 0 : jourRevision(debut));
   const heures = de !== null || Number.isNaN(debut) || Number.isNaN(fin) ? null : { debut: minuteDuJour(debut), fin: minuteDuJour(debut) + Math.round((fin - debut) / 60_000) };
   const intact = (de !== null ? a === de + 1 : heures !== null) && b.transparency === 'transparent' && b.reminders?.useDefault === false && !b.reminders.overrides?.length && !b.recurrence?.length && !b.recurringEventId;
-  return { id: b.id, v: { objet, type: type as TypeEnvoi, jour, heures, titre, couleur: b.colorId ?? '', ...(titre.startsWith(FAIT) ? { fait: true } : {}) }, ...(intact ? {} : { abime: true }) };
+  const place = lirePlace(p[HEURES]);
+  return { id: b.id, ...(place ? { place } : {}), v: { objet, type: type as TypeEnvoi, jour, heures, titre, couleur: b.colorId ?? '', ...(titre.startsWith(FAIT) ? { fait: true } : {}) }, ...(intact ? {} : { abime: true }) };
 }
 
 // ---- les différences -----------------------------------------------------------------------------------------------------------------------------------------
@@ -99,6 +116,16 @@ export function pareil(e: Envoye, v: Voulu): boolean {
   if (v.sansHeure && x.fait) return true;
   return x.heures === null || v.heures === null ? x.heures === v.heures : x.heures.debut === Math.round(v.heures.debut) && x.heures.fin === Math.round(v.heures.fin);
 }
+// Un J fait le jour où son événement était placé garde les dernières heures envoyées, à la main comme dans le site : son créneau ne bouge plus. Seule exception :
+// séance finie avant ce créneau, elle va à l'heure réelle (un autre J peut prendre la place libérée). Pendant sa séance non plus il ne bouge pas : sinon ses
+// « dernières heures » seraient celles de ce qui restait à faire. Lu dans ce qui a été envoyé, jamais écrit dans mes données.
+export const garderHeures = (voulus: Voulu[], envoyes: ReadonlyMap<string, Envoye>): Voulu[] => voulus.flatMap((v) => {
+  const e = (v.fait || v.commence) && envoyes.get(v.objet), place = e ? e.place ?? e.v : null;
+  if (v.siDeja && !(place?.heures && place.jour === v.jour)) return [];
+  if (!place?.heures || place.jour !== v.jour || (v.fait && v.heures && v.heures.fin < place.heures.debut)) return v;
+  const { sansHeure: _, ...reste } = v;
+  return { ...reste, heures: place.heures };
+});
 export type Envoi = { quoi: 'retirer'; objet: string; id: string } | { quoi: 'poser'; v: Voulu; id: string | null };
 // Ce qui n'a plus lieu d'être part d'abord, puis aujourd'hui, les jours suivants, et le passé. `depuis` : jour de création de l'agenda ; ce qui a été fait
 // avant n'y est pas ajouté (agenda recréé : aujourd'hui et la suite seulement), mais ce qui y est déjà est suivi.
@@ -106,9 +133,9 @@ export function differences(voulus: Voulu[], envoyes: ReadonlyMap<string, Envoye
   const la = new Set(voulus.map((v) => v.objet));
   const loin = (v: Voulu): number => (v.jour >= auj ? v.jour - auj : DERNIER_TOUR + auj - v.jour);
   return [
-    ...[...envoyes].filter(([objet]) => !la.has(objet)).map(([objet, e]): Envoi => ({ quoi: 'retirer', objet, id: e.id })),
-    ...voulus.filter((v) => { const e = envoyes.get(v.objet); return e ? !pareil(e, v) : v.jour >= Math.min(auj, depuis); }).sort((a, b) => loin(a) - loin(b) || (a.heures?.debut ?? 0) - (b.heures?.debut ?? 0))
-      .map((v): Envoi => ({ quoi: 'poser', v, id: envoyes.get(v.objet)?.id ?? null })),
+    ...[...envoyes].filter(([objet, e]) => !la.has(objet) && !e.perdu).map(([objet, e]): Envoi => ({ quoi: 'retirer', objet, id: e.id })),
+    ...voulus.filter((v) => { const e = envoyes.get(v.objet); return e && !e.perdu ? !pareil(e, v) : v.jour >= Math.min(auj, depuis); }).sort((a, b) => loin(a) - loin(b) || (a.heures?.debut ?? 0) - (b.heures?.debut ?? 0))
+      .map((v): Envoi => ({ quoi: 'poser', v, id: envoyes.get(v.objet)?.perdu ? null : envoyes.get(v.objet)?.id ?? null })),
   ];
 }
 // Le contrôle complet : ce que l'agenda contient vraiment. `connus` : ce que je croyais y avoir mis. Un double part ; un événement « ✓ » d'un jour passé que
@@ -119,7 +146,8 @@ export function comparer(lus: Envoye[], voulus: Voulu[], connus: ReadonlyMap<str
   for (const e of [...lus].sort((a, b) => rang(a) - rang(b) || a.id.localeCompare(b.id))) {
     const { objet, fait, jour } = e.v;
     if (envoyes.has(objet)) doubles.push(e.id);
-    else if (la.has(objet) || !fait || jour >= auj || connus.has(objet)) envoyes.set(objet, e);
+    else if (la.has(objet) || !fait || jour >= auj || (connus.has(objet) && !connus.get(objet)!.perdu)) envoyes.set(objet, e);
   }
+  for (const [objet, c] of connus) if (la.has(objet) && !envoyes.has(objet)) envoyes.set(objet, { ...c, perdu: true });
   return { envoyes, doubles, premier: Math.min(auj, ...lus.map((e) => e.v.jour)) };
 }

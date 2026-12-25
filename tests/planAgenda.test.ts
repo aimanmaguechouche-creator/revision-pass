@@ -1,6 +1,6 @@
 // Étape 13, livraison 3 : ce que l'agenda « Révisions » montre, avec le vrai tableau, la vraie base et un faux Google. Horaires et cours inventés.
 import { describe, expect, it } from 'vitest';
-import type { Voulu } from '../src/domain/envoiAgenda';
+import { COULEURS, FAIT_GRIS, type Voulu } from '../src/domain/envoiAgenda';
 import { matiere, type IdMatiere } from '../src/domain/matieres';
 import { copieJour, journeeVide, type ReglagesPlages } from '../src/domain/plages';
 import { jourDe, jourRevision } from '../src/domain/revision';
@@ -55,14 +55,31 @@ describe('du plan à l\'agenda', () => {
     expect(l.map((t) => /J\d+/.exec(t)![0])).toEqual(['J0', 'J1', 'J3', 'J7', 'J14', 'J30', ...(l.length > 6 ? [expect.any(String)] : [])]);
     const id = g.faux.visibles().find((e) => objetDe(e) === 'x:3')!.id;
     await s.tableau.fait('x', 0, 67);
-    expect((await envoyer())[0]).toBe('2027-01-11 journée ✓ J0 · Sujet x'); // noté à la main : le site n'en connaît pas l'heure
+    expect((await envoyer())[0]).toBe('2027-01-11 14:00-14:54 ✓ J0 · Sujet x'); // noté à la main : il garde son horaire
     a(s, LUNDI + 1, 15); await s.tableau.fait('x', 1, 67);
     await envoyer();
     a(s, LUNDI + 3, 15);
     expect((await envoyer())[2]).toMatch(/^2027-01-14 15:00-.* J3 · Sujet x$/);
     await s.tableau.fait('x', 3, 67);
-    expect((await envoyer()).slice(0, 3)).toEqual(['2027-01-11 journée ✓ J0 · Sujet x', '2027-01-12 journée ✓ J1 · Sujet x', '2027-01-14 journée ✓ J3 · Sujet x']);
+    expect((await envoyer()).slice(0, 3)).toEqual(['2027-01-11 14:00-14:54 ✓ J0 · Sujet x', expect.stringMatching(/^2027-01-12 14:00-.* ✓ J1 · Sujet x$/), expect.stringMatching(/^2027-01-14 15:00-.* ✓ J3 · Sujet x$/)]);
     expect(g.faux.visibles().find((e) => objetDe(e) === 'x:3')!.id).toBe(id);
+  });
+  it('fait puis annulé : gris avec « ✓ », puis la couleur de sa matière ; fait un autre jour que prévu : « toute la journée »', async () => {
+    const { s, g, envoyer } = await ouvrir();
+    await ajouter(s, 'x', LUNDI);
+    const voir = (o: string): string => { const e = g.faux.visibles().find((y) => objetDe(y) === o)!; return `${e.colorId} ${texte(e)}`; };
+    await envoyer();
+    expect(voir('x:0')).toBe(`${COULEURS.bca} 2027-01-11 14:00-14:54 J0 · Sujet x`);
+    await s.tableau.fait('x', 0, 67);
+    await envoyer();
+    expect(voir('x:0')).toBe(`${FAIT_GRIS} 2027-01-11 14:00-14:54 ✓ J0 · Sujet x`);
+    await s.tableau.annuler('x', 'x:0');
+    await envoyer();
+    expect(voir('x:0')).toBe(`${COULEURS.bca} 2027-01-11 14:00-14:54 J0 · Sujet x`);
+    a(s, LUNDI + 1, 13);
+    await s.tableau.fait('x', 0, 67); // son événement était encore à la veille
+    await envoyer();
+    expect(voir('x:0')).toBe(`${FAIT_GRIS} 2027-01-12 journée ✓ J0 · Sujet x`);
   });
   it('5 jours sans rien faire : rien ne s\'empile, aucun J pas fait dans le passé ; regroupé : un seul événement, « J3 (+ J1) »', async () => {
     const { s, envoyer } = await ouvrir();
@@ -115,6 +132,13 @@ describe('du plan à l\'agenda', () => {
     expect(l()).toEqual(['0 1140 J éclair · Biostatistiques', '1 1140 J éclair']);
     fait = true;
     expect(l()).toEqual(['0 1100 ✓ J éclair · Biostatistiques', '1 1140 J éclair · Biostatistiques']);
+    const vus = (x: Partial<SourcesPlan>) => evenementsVoulus(sources(tableau, { eclair: () => 'biostat', ...x })).map((v) => [v.couleur, v.commence ?? false]);
+    expect(vus({ eclairsFaits: () => [{ jour: LUNDI, m: 'biostat', heures: null }] })).toEqual([[FAIT_GRIS, false], [COULEURS.biostat, false]]);
+    fait = false;
+    expect(vus({ enSeance: (o) => o === 'eclair:2027-01-11' })).toEqual([[COULEURS.biostat, true], [expect.any(String), false]]);
+    fait = true; // plus de place dans le plan, mais en pleine séance : l'événement reste, s'il y en avait un
+    expect(evenementsVoulus(sources(tableau, { eclair: () => 'biostat', enSeance: () => true }))[0]).toMatchObject({ commence: true, siDeja: true, heures: null });
+    expect(evenementsVoulus(sources(tableau, { eclair: () => 'biostat' })).map((v) => v.jour)).toEqual([LUNDI + 1]);
     expect(s.tableau.toutes()).toEqual([]);
   });
 });

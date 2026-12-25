@@ -40,8 +40,27 @@ describe('faire un J', () => {
     await ajouter(s, 'l2', 0, null);
     await s.tableau.fait('l2', 0, 67);
     const v = evenementsVoulus({ tableau: s.tableau, heuresDuJ: s.revision.heuresDuJ, eclairsFaits: s.revision.eclairsFaits, eclair: () => null, nomMatiere: (m) => m });
-    expect(v.filter((x) => x.fait && x.jour === AUJ).map((x) => [x.objet, x.heures, x.sansHeure ?? false, x.titre])).toEqual([['l1:1', { debut: 19 * 60, fin: 19 * 60 + 20 }, false, '✓ J1 · Lois fictives'], ['l2:0', null, true, '✓ J0 · Cours sans fiche']]);
+    expect(v.filter((x) => x.fait && x.jour === AUJ).map((x) => [x.objet, x.heures, x.sansHeure ?? false, x.titre])).toEqual([['l1:1', { debut: 19 * 60, fin: 19 * 60 + 20 }, false, '✓ J1 · Lois fictives (p. 2 et 3)'], ['l2:0', null, true, '✓ J0 · Cours sans fiche']]);
     expect([s.revision.heuresDuJ('l1:1', AUJ + 1), s.revision.heuresDuJ('l2:0', AUJ)]).toEqual([null, null]);
+  });
+  it('Google Agenda : deux lignes du même chapitre ont chacune leurs pages dans le titre, à faire, faites, ou en renfort', async () => {
+    const s = await ouvrir();
+    await ajouter(s, 'l1', 1, [0, 1], { 0: 67 });
+    await ajouter(s, 'l2', 0, [2, 3]);
+    const titres = (): string[] => evenementsVoulus({ tableau: s.tableau, heuresDuJ: s.revision.heuresDuJ, eclairsFaits: s.revision.eclairsFaits, eclair: () => null, nomMatiere: (m) => m }).map((x) => `${x.objet} ${x.titre}`);
+    expect(titres()).toEqual(expect.arrayContaining(['l1:0 ✓ J0 · Lois fictives (p. 2 et 3)', 'l1:1 J1 · Lois fictives (p. 2 et 3)', 'l2:0 J0 · Lois fictives (p. 4 et 5)', 'l2:1 J1 · Lois fictives (p. 4 et 5)']));
+    await s.tableau.fait('l1', 1, 67);
+    s.e.t += 6 * 24 * 60 * MIN;
+    const seance = await commencer(s, 'l1:7');
+    const v = () => evenementsVoulus({ tableau: s.tableau, heuresDuJ: s.revision.heuresDuJ, eclairsFaits: s.revision.eclairsFaits, eclair: () => null, enSeance: s.revision.enSeance, nomMatiere: (m) => m }).find((x) => x.objet === 'l1:7')!;
+    expect([seance.j, v().commence]).toEqual(['l1:7', true]);
+    s.e.t += 119 * MIN;
+    expect(v().commence).toBe(true);
+    s.e.t += MIN; // quittée depuis 2 h : l'événement suit de nouveau le plan
+    expect(v().commence).toBeUndefined();
+    await s.tableau.fait('l1', 7, 0); // mal passé : un renfort suit
+    expect([v().commence, v().couleur]).toEqual([undefined, '8']);
+    expect(titres()).toEqual(expect.arrayContaining(['l1:7 ✓ J7 (+ J3) · Lois fictives (p. 2 et 3)', 'l1:R7 Renfort J7 · Lois fictives (p. 2 et 3)']));
   });
   it('J1 : ses cartes par tours, coché tout seul à la dernière carte réussie, puis ressenti ; tout est dans la base', async () => {
     const s = await ouvrir();

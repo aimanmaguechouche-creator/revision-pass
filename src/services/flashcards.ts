@@ -219,7 +219,7 @@ export const envoi = new EnvoiAgenda({
   garder: (l) => { if (!base.lectureSeule) void base.ecrire([{ store: 'placements', put: l }]).catch((e) => consigner('envoi agenda', e)); },
   pret: () => pretAGenerer() && !sauvegarde.occupee && tableau.charge && ['a-jour', 'echec'].includes(agenda.etat),
   arret: () => !charge || base.lectureSeule !== null,
-  voulus: () => evenementsVoulus({ tableau, heuresDuJ: revision.heuresDuJ, eclairsFaits: revision.eclairsFaits, eclair: (jour) => { const x = revision.eclair(jour); return 'm' in x ? x.m : null; }, nomMatiere: (m) => matiere(m)!.nom }),
+  voulus: () => evenementsVoulus({ tableau, heuresDuJ: revision.heuresDuJ, eclairsFaits: revision.eclairsFaits, eclair: (jour) => { const x = revision.eclair(jour); return 'm' in x ? x.m : null; }, enSeance: revision.enSeance, nomMatiere: (m) => matiere(m)!.nom }),
   attendreSession: (tache) => mettreEnFile('agenda-envoi', tache),
   sessionExpiree: signalerSessionExpiree,
   horloge: () => Date.now(),
