@@ -10,6 +10,10 @@ import {
 import { modelesPourCartes, type ModeleDispo, type ReglagesGemini } from '../domain/modeles';
 
 export const API_GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
+// Avec certains VPN, Google répond 400 FAILED_PRECONDITION « User location is not supported for the API use. » : la clé n'y est pour rien.
+// Reconnu à son texte : une vraie mauvaise clé répond 400 aussi.
+const LIEU_REFUSE = /user location is not supported/i;
+const CONNEXION_REFUSEE = 'Gemini refuse ta connexion. Si un VPN est allumé, coupe-le et réessaie. Ta clé n\'est pas en cause.';
 export type CodeErreurGemini = 'sans-cle' | 'sans-modele' | 'attente' | 'refus' | 'invalide' | 'tronquee' | 'hors-ligne' | 'interrompue' | 'plafond' | 'sans-principal' | RaisonPanne;
 export class ErreurGemini extends Error {
   inutilisables?: string[]; // demande `autreModele` : les modèles dont la réponse n'a pas servi, à redonner à la demande suivante
@@ -112,6 +116,7 @@ export class ClientGemini {
       } catch {
         throw new ErreurGemini('reseau', 'Gemini ne répond pas (réseau ?). Réessaie dans un instant.');
       }
+      if (r.status === 400 && LIEU_REFUSE.test(await r.text().catch(() => ''))) throw new ErreurGemini('refus', CONNEXION_REFUSEE);
       if (!r.ok) throw new ErreurGemini(r.status === 400 || r.status === 401 || r.status === 403 ? 'refus' : 'reseau', r.status === 400 || r.status === 401 || r.status === 403 ? 'Clé Gemini refusée par Google : vérifie-la (elle commence par « AIza »).' : `Gemini ne répond pas pour l'instant (code ${r.status}).`);
       const o = (await r.json()) as { models?: { name: string; displayName?: string; supportedGenerationMethods?: string[] }[]; nextPageToken?: string };
       for (const m of o.models ?? []) tous.push({ id: m.name.replace(/^models\//, ''), nom: m.displayName ?? m.name, methodes: m.supportedGenerationMethods ?? [] });
@@ -416,6 +421,7 @@ export class ClientGemini {
     }
   }
   private refus(modele: string, p: Panne): ErreurGemini {
+    if (p.http === 400 && LIEU_REFUSE.test(p.corps)) return new ErreurGemini('refus', CONNEXION_REFUSEE);
     if (p.http === 404) return new ErreurGemini('refus', `Le modèle « ${this.nom(modele)} » n'existe plus chez Google : choisis-en un autre dans Réglages > Compte et Gemini.`);
     if ((p.http === 400 && /api key|api_key/i.test(p.corps)) || p.http === 401 || p.http === 403) return new ErreurGemini('refus', 'Clé Gemini refusée par Google : vérifie-la dans Réglages > Compte et Gemini.');
     return new ErreurGemini('refus', `Gemini a refusé la demande (code ${p.http}).`);
