@@ -1,43 +1,27 @@
 // Petite fenêtre ouverte par un bouton : fermée par la croix, un appui à côté ou Échap. Fermée, elle n'est pas affichée (`hidden`) : elle ne prend
 // aucun appui. Son contenu reste dans la page, prêt avant l'ouverture (les PDF à partager doivent partir dans le geste).
+// Sa place est donnée par le CSS seulement (`.fenetre`, src/styles.css) : calculée ici, elle restait fausse au retour d'une autre app (26/12/2026).
 import { h } from './dom';
 import { icone } from './icones';
 
 export interface Fenetre { element: HTMLElement; ouvrir: () => void; fermer: () => void; nettoyer: () => void }
-const MARGE = 12;
 
-export function fenetre(declencheur: HTMLElement, titre: string, id: string, contenu: Node[], surChangement: (ouverte: boolean) => void = () => undefined): Fenetre {
+// `sousLeBouton` : en haut à droite, sous le bouton de l'en-tête (« Options ») ; sinon au milieu de l'écran.
+export function fenetre(declencheur: HTMLElement, titre: string, id: string, contenu: Node[], surChangement: (ouverte: boolean) => void = () => undefined, sousLeBouton = false): Fenetre {
   const croix = h('button', { class: 'bouton icone', type: 'button', 'aria-label': 'Fermer', 'data-fermer-fenetre': '' }, icone('X', 20));
-  const boite = h('div', { class: 'fenetre', role: 'dialog', 'aria-label': titre, 'data-fenetre': id }, h('div', { class: 'fenetre-haut' }, h('h2', {}, titre), croix), ...contenu);
+  const boite = h('div', { class: `fenetre${sousLeBouton ? ' sous-bouton' : ''}`, role: 'dialog', 'aria-label': titre, 'data-fenetre': id },
+    h('div', { class: 'fenetre-haut' }, h('h2', {}, titre), croix), h('div', { class: 'fenetre-corps' }, ...contenu));
   const voile = h('div', { class: 'voile', 'data-voile': '' });
   const element = h('div', { hidden: true }, voile, boite);
-  // Sous le bouton, ou au-dessus s'il y a plus de place ; toujours entière à l'écran au-dessus de la barre du bas (elle défile si besoin), même si le
-  // bouton est sorti de l'écran, par exemple quand je tourne l'iPad.
-  const placer = (): void => {
-    if (element.hidden) return;
-    const b = declencheur.getBoundingClientRect();
-    const zone = document.querySelector('.centre')?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
-    const [min, max] = [zone.top + MARGE, zone.bottom - MARGE];
-    const [debut, fin] = [b.top, b.bottom].map((y) => Math.max(zone.top, Math.min(y, zone.bottom))) as [number, number];
-    const dessous = max - fin - 8, dessus = debut - 8 - min;
-    const bas = dessous >= 280 || dessous >= dessus;
-    const l = boite.offsetWidth;
-    boite.style.left = `${Math.max(MARGE, Math.min(b.right - l, innerWidth - l - MARGE))}px`;
-    boite.style.maxHeight = `${Math.min(Math.max(200, bas ? dessous : dessus), max - min)}px`;
-    const haut = boite.offsetHeight;
-    boite.style.top = `${Math.max(min, Math.min(bas ? fin + 8 : debut - 8 - haut, max - haut))}px`;
-  };
   const touche = (e: KeyboardEvent): void => { if (e.key === 'Escape') fermer(); };
   const ouvrir = (): void => {
     if (!element.hidden) return;
     element.hidden = false;
     declencheur.setAttribute('aria-expanded', 'true');
-    placer();
-    window.addEventListener('resize', placer);
     window.addEventListener('keydown', touche);
     surChangement(true);
   };
-  const ranger = (): void => { window.removeEventListener('resize', placer); window.removeEventListener('keydown', touche); };
+  const ranger = (): void => window.removeEventListener('keydown', touche);
   const fermer = (): void => {
     if (element.hidden) return;
     element.hidden = true;

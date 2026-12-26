@@ -49,7 +49,7 @@ export const REGLAGES: Reglage[] = [
     id: 'detail-matieres',
     rubrique: 'flashcards',
     nom: 'Niveau de détail par matière',
-    explication: 'Remplace le réglage général pour une matière. Le curseur de la page d\'un chapitre l\'emporte sur les deux.',
+    explication: 'Remplace le réglage général pour une matière. Le niveau choisi dans « Options », sur la page d\'un chapitre, l\'emporte sur les deux.',
     mots: ['curseur', 'cran', 'matière', 'anatomie'],
   },
   {

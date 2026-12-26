@@ -1,19 +1,24 @@
 // Zones de toucher : le bouton que je vois est celui qui reçoit l'appui (docs/style.md). Réutilisable pour tout écran du site : amener la page
-// dans l'état voulu, puis `await verifierZones(page, 'nom de l'état')`. Vérifié en paysage, en portrait et en fenêtre étroite, avec et sans défilement.
+// dans l'état voulu, puis `await verifierZones(page, 'nom de l'état')`. Vérifié en paysage, en portrait, en fenêtre étroite et au format « vrai iPad »
+// (marges de sécurité et bande de la version de test), avec et sans défilement ; pendant une séance, barre du bas cachée puis visible.
 // CAPTURES=<dossier> : garde aussi une capture de chaque état.
 import { expect, type Page } from '@playwright/test';
 
-export const TAILLES = { paysage: { width: 1210, height: 834 }, portrait: { width: 834, height: 1210 }, etroit: { width: 600, height: 834 } } as const;
+export const TAILLES = { paysage: { width: 1210, height: 834 }, portrait: { width: 834, height: 1210 }, etroit: { width: 600, height: 834 }, ipad: { width: 1210, height: 834 } } as const;
+export const MARGES_IPAD = { haut: 24, bas: 20 };
 type Taille = keyof typeof TAILLES;
 
 // Tout se passe dans la page. Renvoie la liste des défauts, en clair ; vide : tout va bien. `sans` : écrans dont la mise en page n'est pas encore refaite,
 // seule la barre du bas est vérifiée.
-export function defautsDeZones(o: { barreSeule: boolean }): { defauts: string[]; vus: number } {
+export function defautsDeZones(o: { barreSeule: boolean; margeHaut: number; margeBas: number }): { defauts: string[]; vus: number } {
   const TOUCHABLE = 'a[href], button, input, select, textarea, summary, label, [role="button"], [data-carte-seance][data-cote="recto"]';
   const defauts: string[] = [];
   const centre = document.querySelector<HTMLElement>('.centre')!;
   const nav = document.querySelector<HTMLElement>('.nav')!;
   const fenetre = [...document.querySelectorAll<HTMLElement>('.fenetre')].find((f) => f.getClientRects().length > 0) ?? null;
+  const cadre = fenetre?.querySelector<HTMLElement>('.fenetre-corps') ?? centre; // ce qui défile
+  const barreCachee = nav.getClientRects().length === 0;
+  const basLibre = barreCachee ? innerHeight - o.margeBas : nav.getBoundingClientRect().top;
   const nom = (e: Element): string => {
     const d = [...e.attributes].filter((a) => a.name.startsWith('data-') && a.name !== 'data-geste').map((a) => (a.value ? `${a.name}=${a.value}` : a.name)).join(' ');
     return `« ${(e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 40)} » [${d || e.className}]`;
@@ -56,7 +61,7 @@ export function defautsDeZones(o: { barreSeule: boolean }): { defauts: string[];
     taille(e);
     if (!fenetre) examiner(e, 'barre', null);
     const r = e.getBoundingClientRect();
-    if (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight) defauts.push(`hors de l'écran : ${nom(e)}`);
+    if (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight - o.margeBas) defauts.push(`hors de l'écran : ${nom(e)}`);
   }
   chevauchements(barre);
   for (const e of contenu) taille(e);
@@ -64,39 +69,71 @@ export function defautsDeZones(o: { barreSeule: boolean }): { defauts: string[];
   if (!o.barreSeule && document.documentElement.scrollWidth > innerWidth + 1) defauts.push('la page déborde en largeur');
   if (!o.barreSeule && centre.scrollWidth > centre.clientWidth + 1) defauts.push('le contenu déborde en largeur');
   // Sans défilement, puis tout en bas : ce qui est visible répond sous le doigt.
-  const cadre = fenetre ?? centre;
   const depart = cadre.scrollTop;
-  const fixes = contenu.filter((e) => !centre.contains(e)); // bandeaux du haut
+  const fixes = contenu.filter((e) => !cadre.contains(e)); // bandeaux du haut, croix d'une petite fenêtre : toujours entiers
   const cadreDe = (e: Element): DOMRect | null => (fixes.includes(e) ? null : cadre.getBoundingClientRect());
   for (const [quand, y] of [['sans défilement', 0], ['défilé en bas', cadre.scrollHeight]] as const) { cadre.scrollTop = y; for (const e of contenu) examiner(e, quand, cadreDe(e)); }
   // Chacun, amené à l'écran : il doit pouvoir y être entier, au-dessus de la barre du bas.
   for (const e of contenu) {
     e.scrollIntoView({ block: 'center', inline: 'nearest' });
-    const r = e.getBoundingClientRect(), c = cadre.getBoundingClientRect(), n = nav.getBoundingClientRect();
+    const r = e.getBoundingClientRect(), c = cadre.getBoundingClientRect();
     if (r.left < 0 || r.right > innerWidth + 0.5) defauts.push(`hors de l'écran : ${nom(e)}`);
-    if (!fixes.includes(e) && r.height <= c.height && (r.top < c.top - 0.5 || r.bottom > Math.min(c.bottom, fenetre ? innerHeight : n.top) + 0.5)) defauts.push(`pas entier à l'écran, même en défilant : ${nom(e)}`);
+    if (!fixes.includes(e) && r.height <= c.height && (r.top < c.top - 0.5 || r.bottom > Math.min(c.bottom, fenetre ? innerHeight - o.margeBas : basLibre) + 0.5)) defauts.push(`pas entier à l'écran, même en défilant : ${nom(e)}`);
     examiner(e, 'défilé jusqu\'à lui', r.height > c.height && !fixes.includes(e) ? c : null);
+  }
+  for (const e of [...fixes, ...(fenetre ? [fenetre, fenetre.querySelector('h2')!] : [])]) {
+    const r = e.getBoundingClientRect();
+    if (r.top < o.margeHaut || r.bottom > innerHeight - o.margeBas || r.left < 0 || r.right > innerWidth) defauts.push(`pas entier dans l'écran : ${nom(e)}`);
+  }
+  // Une carte de séance : en paysage, l'écran ne défile jamais, et le titre est entier sous les bandeaux.
+  if (!o.barreSeule && document.querySelector('.carte-seance') && innerWidth > innerHeight) {
+    if (centre.scrollHeight > centre.clientHeight) defauts.push(`l'écran de la carte défile de ${centre.scrollHeight - centre.clientHeight} px`);
+    if (document.querySelector('h1')!.getBoundingClientRect().top < centre.getBoundingClientRect().top) defauts.push('titre de la séance coupé en haut');
   }
   cadre.scrollTop = depart;
   return { defauts, vus: barre.length + contenu.length };
 }
 
-// Nouvelle taille prise en compte par la page : WebKit n'envoie « resize » qu'environ 0,1 s après, et une fenêtre ouverte ne se replace qu'alors.
+// Le vrai iPad : barre d'état en haut, trait d'accueil en bas, et la bande « VERSION DE TEST » (ajoutée si la page testée est la version stable).
+export async function vraiIpad(page: Page, oui: boolean): Promise<void> {
+  await page.evaluate(([v, m]) => {
+    const r = document.documentElement.style;
+    for (const [k, x] of [['--marge-haut', m.haut], ['--marge-bas', m.bas]] as const) if (v) r.setProperty(k, `${x}px`); else r.removeProperty(k);
+    document.querySelector('[data-bande-essai]')?.remove();
+    if (v && !document.querySelector('.bandeau-test')) {
+      const b = document.createElement('div');
+      b.className = 'bandeau-test'; b.dataset.bandeEssai = ''; b.textContent = 'VERSION DE TEST';
+      document.querySelector('.coque')!.prepend(b);
+    }
+  }, [oui, MARGES_IPAD] as const);
+}
+// Nouvelle taille prise en compte par la page : WebKit n'envoie « resize » qu'environ 0,1 s après.
 async function redessinee(page: Page, largeur: number): Promise<void> {
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(largeur);
   await page.waitForTimeout(300);
 }
 
 export async function verifierZones(page: Page, etat: string, o: { tailles?: Taille[]; barreSeule?: boolean } = {}): Promise<void> {
+  await expect(page.locator('.barre-revient')).toHaveCount(0); // un tiers de seconde après une séance, la barre ignore exprès les appuis
   const avant = page.viewportSize()!;
   const tout: string[] = [];
-  for (const t of o.tailles ?? (['paysage', 'portrait', 'etroit'] as Taille[])) {
-    if (o.tailles?.length !== 1) { await page.setViewportSize(TAILLES[t]); await redessinee(page, TAILLES[t].width); }
-    const r = await page.evaluate(defautsDeZones, { barreSeule: o.barreSeule ?? false });
-    expect(r.vus, `${etat} (${t}) : des éléments à toucher`).toBeGreaterThan(9);
-    tout.push(...r.defauts.map((d) => `${etat} (${t}) : ${d}`));
-    if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/${etat.replace(/[^\p{L}\d]+/gu, '-')}--${t}.png` });
+  const uneSeule = o.tailles?.length === 1;
+  const bascule = page.locator('[data-plein-ecran]:visible');
+  const seance = !o.barreSeule && (await page.locator('.fenetre:visible').count()) === 0 && (await bascule.count()) > 0;
+  for (const t of o.tailles ?? (['paysage', 'portrait', 'etroit', 'ipad'] as Taille[])) {
+    if (!uneSeule) { await page.setViewportSize(TAILLES[t]); await redessinee(page, TAILLES[t].width); }
+    if (t === 'ipad') await vraiIpad(page, true);
+    for (const barre of seance ? ['', ', autre barre'] : ['']) {
+      if (barre) await bascule.click();
+      const marges = t === 'ipad' ? MARGES_IPAD : { haut: 0, bas: 0 };
+      const r = await page.evaluate(defautsDeZones, { barreSeule: o.barreSeule ?? false, margeHaut: marges.haut, margeBas: marges.bas });
+      expect(r.vus, `${etat} (${t}${barre}) : des éléments à toucher`).toBeGreaterThan(seance ? 2 : 9); // barre cachée : seulement ceux de l'écran
+      tout.push(...r.defauts.map((d) => `${etat} (${t}${barre}) : ${d}`));
+      if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/${etat.replace(/[^\p{L}\d]+/gu, '-')}--${t}${barre ? '-barre' : ''}.png` });
+      if (barre) await bascule.click();
+    }
+    if (t === 'ipad') await vraiIpad(page, false);
   }
-  if (o.tailles?.length !== 1) { await page.setViewportSize(avant); await redessinee(page, avant.width); }
+  if (!uneSeule) { await page.setViewportSize(avant); await redessinee(page, avant.width); }
   expect.soft(tout, `zones de toucher, ${etat}`).toEqual([]); // la suite du test continue : tous les défauts en une fois
 }

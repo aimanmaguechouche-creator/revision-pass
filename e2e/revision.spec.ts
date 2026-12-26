@@ -747,7 +747,13 @@ test('carte très longue : la page ne bouge pas, la carte défile, les niveaux r
   await expect(page.locator('.carte-tournante.posee')).toBeVisible();
   const n = (await page.locator('[data-niveau="4"]').boundingBox())!;
   expect(Math.abs(n.y - y)).toBeLessThan(2);
-  expect(n.y + n.height).toBeLessThan(834 - 72);
+  const bas = (): Promise<number> => page.locator('.centre').evaluate((e) => e.getBoundingClientRect().bottom); // au-dessus de la barre, si elle est là
+  expect(n.y + n.height).toBeLessThan(await bas());
+  await page.locator('[data-plein-ecran]').click();
+  const avecBarre = (await page.locator('[data-niveau="4"]').boundingBox())!;
+  expect(avecBarre.y + avecBarre.height).toBeLessThan(await bas());
+  expect(await bas()).toBe(834 - 52);
+  await page.locator('[data-plein-ecran]').click();
   expect(await page.locator('.face-centre').evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
   await page.locator('.face-centre').evaluate((e) => { e.scrollTop = 0; });
   await expect(page.locator('.seance-recto')).toBeInViewport(); // le haut d'une carte longue n'est pas coupé
@@ -805,6 +811,7 @@ test('J éclair : proposé, terminé, « fait aujourd\'hui », désactivable', a
   await expect(eclair).toContainText('Biologie cellulaire : 2 cartes mal maîtrisées, 20 minutes au plus.');
   await page.locator('[data-reviser-eclair]').click();
   await expect(page.locator('h1')).toHaveText('J éclair');
+  await expect(page.locator('.nav')).toBeHidden(); // plein écran
   await expect(page.locator('[data-seance-infos]')).toHaveText('encore 20 min');
   await repondre(page, 3);
   await aller(page, '#/flashcards');
@@ -820,6 +827,7 @@ test('J éclair : proposé, terminé, « fait aujourd\'hui », désactivable', a
   await refaire(page, 'Refaire la carte');
   await repondre(page, 3);
   await expect(page.locator('[data-fin-seance="2"]')).toBeVisible();
+  await expect(page.locator('.nav')).toBeVisible();
   await page.locator('[data-fini]').click();
   await expect(eclair).toHaveAttribute('data-eclair', 'fait');
   await expect(eclair).toContainText('Biologie cellulaire : fait aujourd\'hui.');

@@ -217,7 +217,7 @@ test('onglet Cours : matières, chapitres, lecteur (pages à la demande, texte, 
   // 5. Chapitre en deux parties : sa page, le sommaire, une partie ouvre le lecteur à sa première page.
   await aller(page, '#/cours/bca');
   await page.locator('[data-chapitre-cours="3"]').click();
-  await expect(page.locator('[data-sommaire-cours]')).toHaveAttribute('data-sommaire-cours', 'Partie 1 : p. 2-6 · Partie 2 : p. 7-10');
+  await expect(page.locator('[data-sommaire-cours]')).toHaveAttribute('data-sommaire-cours', 'Partie 1 : p. 2 à 6 · Partie 2 : p. 7 à 10');
   await expect(page.locator('[data-partie]')).toHaveCount(2);
   await expect(page.locator('[data-resultats]')).toHaveCount(0); // ni carte ni score : pas de rond
   const raccourcis = page.locator('[data-raccourcis] a');

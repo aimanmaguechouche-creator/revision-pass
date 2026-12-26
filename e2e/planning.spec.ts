@@ -265,6 +265,7 @@ test('faire un J : cartes par tours, app rouverte au milieu, « Terminer » dema
   expect(await jours(page)).toEqual(['0 fait']);
   await noterCarte(page, 3);
   await expect(page.locator('[data-j-fait="l1:1"]')).toContainText('J1 fait');
+  await expect(page.locator('.nav')).toBeVisible();
   expect(await jours(page)).toEqual(['0 fait', '1 fait']);
   // App fermée avant le ressenti : redemandé dans le Planning, puis sur l'écran du J.
   await aller(page, '#/planning');
@@ -273,11 +274,15 @@ test('faire un J : cartes par tours, app rouverte au milieu, « Terminer » dema
   await page.waitForTimeout(400);
   await page.locator('[data-ressenti-valeur="67"]').click();
   await expect(page.locator('[data-score-j]')).toContainText('Score : 47 sur 100 · travaillé aujourd\'hui'); // 0,6 × 33,3 + 0,4 × 67
+  // De 5 en 5, sur des multiples de 5, jamais moins de 5 ; le temps mesuré (ici 0) reste exact tant que je n'y touche pas.
+  await expect(page.locator('[data-temps-reel="0"]')).toBeVisible();
+  await expect(page.getByLabel('Moins de temps')).toBeDisabled();
   await page.getByLabel('Plus de temps').click();
-  await expect(page.locator('[data-temps-reel="1"]')).toBeVisible();
+  await expect(page.locator('[data-temps-reel="5"]')).toBeVisible();
+  await expect(page.getByLabel('Moins de temps')).toBeDisabled();
   await page.getByLabel('Plus de temps').click();
-  await expect(page.locator('[data-temps-reel="2"]')).toBeVisible();
-  expect((await lireBase(page, 'jours')).find((j) => j.id === 'l1:1')).toMatchObject({ s: 67, ms: 120_000, t: 2, f: [1, 3], q: false });
+  await expect(page.locator('[data-temps-reel="10"]')).toBeVisible();
+  expect((await lireBase(page, 'jours')).find((j) => j.id === 'l1:1')).toMatchObject({ s: 67, ms: 600_000, t: 2, f: [1, 3], q: false });
   await page.screenshot({ path: info.outputPath('j-fait.png') });
   await verifierZones(page, 'séance J fait');
   // Annuler la dernière réponse : le J redevient à faire, à la même carte.
@@ -294,12 +299,14 @@ test('J complet : relecture chronométrée même app quittée, retour depuis la 
   await expect(page.locator('[data-entree="l1:3"] [data-duree="56"]')).toHaveText('56 min (durée de départ)');
   await page.locator('[data-commencer-j="l1:3"]').click();
   await expect(page.locator('[data-relecture="a-faire"]')).toContainText('p. 2 à 4');
+  await expect(page.locator('.nav')).toBeHidden(); // un J aussi s'ouvre en plein écran
   await page.screenshot({ path: info.outputPath('relecture.png') });
   await verifierZones(page, 'séance J relecture');
   await page.waitForTimeout(400);
   await page.locator('[data-relire]').click();
   await expect(page).toHaveURL(/#\/cours\/bca\/3\/lire\/p1\/2$/);
   await expect(page.locator('[data-retour-seance]')).toBeVisible();
+  await expect(page.locator('.nav')).toBeVisible(); // « Voir la fiche » la remet
   await page.clock.setFixedTime(new Date(Date.parse(LUNDI) + 25 * 60_000));
   await page.reload(); // app fermée pendant la lecture
   await aller(page, '#/planning');
@@ -437,6 +444,7 @@ test('15 min d\'anatomie : commencer, app rouverte, annuler, fin au chronomètre
   await page.locator('[data-commencer-anatomie]').click();
   await expect(page.locator('[data-ecran="seance"] h1')).toHaveText('15 min d\'anatomie');
   await expect(page.locator('[data-carte-seance="b1"]')).toBeVisible();
+  await expect(page.locator('.nav')).toBeHidden(); // plein écran
   await expect(page.locator('[data-seance-infos]')).toHaveText('encore 15 min');
   await verifierZones(page, 'séance anatomie');
   await expect(page.locator('[data-terminer]')).toHaveCount(0);

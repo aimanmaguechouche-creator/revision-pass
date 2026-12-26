@@ -64,6 +64,22 @@ describe('cartes à revoir aujourd\'hui, pour la page du chapitre', () => {
     expect(compte()).toEqual([0, 0, 0, 0, 0]);
     expect(await m.lignes()).toEqual(avant);
   });
+  it('cartes jamais vues, par chapitre et par partie : au niveau affiché, éveillées ; une carte notée n\'est plus nouvelle ; rien n\'est écrit', async () => {
+    const m = await monde([carteDe('c1'), carteDe('c2', { detail: 2 }), carteDe('c3', { partie: 2 }), carteDe('c4', { partie: 2 }), carteDe('d1', { chapitre: 2 })]);
+    const compte = (): number[] => [m.r.nouvellesChapitre('bca', 1), m.r.nouvellesChapitre('bca', 1, 1), m.r.nouvellesChapitre('bca', 1, 2), m.r.nouvellesChapitre('bca', 2), m.r.nouvellesChapitre('bca', 9)];
+    expect(compte()).toEqual([4, 2, 2, 1, 0]);
+    await m.commencer();
+    await m.repondre(1); // c1
+    const avant = await m.lignes();
+    expect(compte()).toEqual([3, 1, 2, 1, 0]);
+    m.e.t += JOUR;
+    expect(compte()).toEqual([3, 1, 2, 1, 0]); // à revoir n'est pas nouvelle
+    m.e.detail = 1;
+    expect(compte()).toEqual([2, 0, 2, 1, 0]);
+    m.e.dort = [1];
+    expect(compte()[0]).toBe(0);
+    expect(await m.lignes()).toEqual(avant);
+  });
 });
 describe('une réponse', () => {
   it('critère de l\'étape : notée 1, la carte revient le lendemain ; notée 4, dans 7 jours', async () => {

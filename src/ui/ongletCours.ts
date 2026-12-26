@@ -182,8 +182,8 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
 
   // ---- 4. page d'un chapitre ----------------------------------------------------------------------------------------------
   // Une petite fenêtre ouverte le reste quand la page se redessine (fiche arrivée, vidéo renommée).
-  function petiteFenetre(declencheur: HTMLElement, titre: string, id: string, contenu: Node[]): Fenetre {
-    const f = fenetre(declencheur, titre, id, contenu, (ouverte) => { fenetreOuverte = ouverte ? id : null; });
+  function petiteFenetre(declencheur: HTMLElement, titre: string, id: string, contenu: Node[], sousLeBouton = false): Fenetre {
+    const f = fenetre(declencheur, titre, id, contenu, (ouverte) => { fenetreOuverte = ouverte ? id : null; }, sousLeBouton);
     arretsObservateurs.push(f.nettoyer);
     fenetres.set(id, f);
     return f;
@@ -270,7 +270,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     if (reunir && reunirAttend) ecran.append(reunir.element);
 
     const zoneOptions = h('div', { class: 'options-contenu' });
-    const wOptions = petiteFenetre(options, 'Options', 'options', [zoneOptions]);
+    const wOptions = petiteFenetre(options, 'Options', 'options', [zoneOptions], true);
     const flashcards = blocFlashcards(c, wOptions.fermer);
     arretsObservateurs.push(flashcards.nettoyer);
     for (const x of [

@@ -102,7 +102,12 @@ describe('temps réel', () => {
     expect(prevision([...l, ...[4, 5, 6].map((n) => mesure(n, 40, { q: true }))], { ...x, q: true })).toBe(40);
   });
   it('« − » et « + »', () => {
-    expect([corrigerMinutes(1, -1), corrigerMinutes(16, 1), corrigerMinutes(20, 1), corrigerMinutes(25, -1), corrigerMinutes(20, -1), corrigerMinutes(480, -1), corrigerMinutes(600, 1)]).toEqual([1, 17, 25, 20, 19, 450, 600]);
+    const plus = (...l: number[]): number[] => l.map((x) => corrigerMinutes(x, 1)), moins = (...l: number[]): number[] => l.map((x) => corrigerMinutes(x, -1));
+    expect([plus(22, 20, 0, 1, 4, 5, 16), moins(22, 25, 20, 16, 7)]).toEqual([[25, 25, 5, 5, 5, 10, 20], [20, 20, 15, 15, 5]]); // toujours un multiple de 5
+    expect(moins(5, 3, 0)).toEqual([5, 5, 5]); // jamais moins de 5
+    expect([plus(117, 119, 120, 123, 150, 480), moins(120, 121, 123, 150, 160, 480)]).toEqual([[120, 120, 150, 150, 180, 510], [115, 120, 120, 120, 150, 450]]); // de 30 en 30 au-delà de 2 h
+    expect(plus(590, 600)).toEqual([600, 600]);
+    for (let n = 0; n <= 600; n++) for (const sens of [1, -1] as const) expect(corrigerMinutes(n, sens) % 5).toBe(0);
   });
 });
 

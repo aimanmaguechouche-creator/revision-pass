@@ -77,7 +77,7 @@ test('« Actualiser » : fiches lues par pdf.js et rangées ; la partie 2 ne com
   // Partie 2 : un seul document, la partie 2 n'apporte que ses 4 pages nouvelles.
   pdfDe('FC actu 3 - Chapitre fictif 2sur2.pdf', bca, pdf(fichier(3, 9, '2sur2')));
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
-  await expect(chapitres.filter({ hasText: 'Fiche 3' }).locator('[data-sommaire]')).toHaveText('Partie 1 : p. 2-6 · Partie 2 : p. 7-10', { timeout: 30_000 });
+  await expect(chapitres.filter({ hasText: 'Fiche 3' }).locator('[data-sommaire]')).toHaveText('Partie 1 : p. 2 à 6 · Partie 2 : p. 7 à 10', { timeout: 30_000 });
   await expect(chapitres).toHaveCount(2);
   await expect(page.locator('[data-attente]')).toHaveCount(0);
 
@@ -259,7 +259,7 @@ test('première page illisible : deux modèles, proposition tirée du nom, « R�
   await expect(page.locator('[data-etat-verif]')).toContainText('Dernière vérification', { timeout: 60_000 });
 
   // Partie 2 sur 2, parties annoncées par « jusqu'à » : rangée sans question, chaque page une seule fois.
-  await expect(page.locator('[data-chapitre="biostat:202403"] [data-sommaire]')).toHaveText('Partie 1 : p. 2-5 · Partie 2 : p. 6-9');
+  await expect(page.locator('[data-chapitre="biostat:202403"] [data-sommaire]')).toHaveText('Partie 1 : p. 2 à 5 · Partie 2 : p. 6 à 9');
   // L'autre : deux modèles différents, puis une proposition à confirmer.
   expect(appels).toHaveLength(2);
   expect(new Set(appels).size).toBe(2);

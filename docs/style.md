@@ -59,11 +59,20 @@ Outils : fiche #8fdcff, cartes #ff9cc9, QCM #5fd6c4, annales #e9c06a, carnet #ff
 - Exceptions gardées (4.1) : import confirmé en vert, « tout effacer » en rouge foncé.
 
 ## Barre du bas
-72 px plus la marge de l'iPad (`--hauteur-nav`, dont tout le reste dépend) ; onglet 104 × 58, icône 22 au-dessus du nom en 13 px, coins 14 ; choisi : fond #1c3148, texte #8fdcff. Onglets de 88 px sous 1130 px de large, sans noms sous 1000 px.
+`calc(52px + marge du bas de l'iPad)`, soit 72 px environ au total sur l'iPad (`--hauteur-nav`, dont tout le reste dépend) ; onglet 104 × 46, icône 20 au-dessus du nom en 12 px, coins 14 ; choisi : fond #1c3148, texte #8fdcff. Onglets de 88 px sous 1130 px de large, sans noms sous 1000 px.
+
+## Marges de l'iPad
+Toujours `--marge-haut`, `--marge-bas`, `--marge-gauche`, `--marge-droite`, jamais `env(safe-area-inset-…)` directement : les tests leur donnent les valeurs d'un vrai iPad. Une hauteur qui doit remplir l'écran vient de la mise en page (flex), jamais d'un nombre retiré de `100dvh`.
+
+## Plein écran d'une activité
+`pleinEcran` (`src/ui/pleinEcran.ts`, mode d'emploi en tête du fichier) : séance de flashcards aujourd'hui, QCM plus tard. La barre du bas disparaît dès l'ouverture ; à côté de la flèche de retour, un bouton (Maximize, Minimize) la fait revenir ou repartir ; sauvegarde bloquée : un petit nuage rouge à côté. Rien n'est retenu, et quitter remet toujours la barre.
+
+## Parties d'un chapitre
+Un bloc par partie : numéro, « Partie 1 », nombre de cartes, étiquette à droite (« 3 à revoir », sinon « 14 nouvelles », sinon « À jour »). Puis un bouton par morceau de pages (icône #8fdcff, « p. 2 à 7 »), et tout en bas « Réviser », « Reprendre » ou « Créer », seul sur sa ligne (icône #ff9cc9). Jamais de lettre (« 1a ») à l'écran.
 
 ## Zones de toucher
 - L'élément qui porte le fond et le bord est celui qui reçoit l'appui. Jamais un grand bloc coloré avec un petit lien dedans, jamais un appui porté par une icône redessinée.
 - Au moins 44 × 44, sauf un lien au milieu d'une phrase. Aucun décor, ombre, fenêtre fermée ou face cachée ne prend l'appui.
 - Coins de 14 px ou plus : la zone touchée reste un rectangle entier (`::after` dans `src/styles.css`).
-- Tout nouvel écran, dans chacun de ses états : `await verifierZones(page, 'nom de l\'état')` (`tests/aides/zones.ts`, exemples dans `e2e/zonesToucher.spec.ts`). `CAPTURES=<dossier>` garde une capture de chaque état, en paysage, en portrait et en fenêtre étroite.
-- Petite fenêtre : `fenetre` (`src/ui/fenetre.ts`), fermée par la croix ou un appui à côté ; son contenu existe avant l'ouverture (un PDF à partager doit partir dans le geste).
+- Tout nouvel écran, dans chacun de ses états : `await verifierZones(page, 'nom de l\'état')` (`tests/aides/zones.ts`, exemples dans `e2e/zonesToucher.spec.ts`). `CAPTURES=<dossier>` garde une capture de chaque état, en paysage, en portrait, en fenêtre étroite et au format « vrai iPad » (1210 × 834, 24 px en haut, 20 px en bas, bande de test). Pendant une séance, barre cachée puis visible.
+- Petite fenêtre : `fenetre` (`src/ui/fenetre.ts`), fermée par la croix ou un appui à côté (voile #060913c7) ; placée par le CSS seulement, jamais par un calcul en JavaScript : « Options » sous son bouton, les autres au milieu ; titre et croix fixes, le contenu défile ; son contenu existe avant l'ouverture (un PDF à partager doit partir dans le geste).

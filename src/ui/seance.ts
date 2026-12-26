@@ -6,7 +6,7 @@ import { matiere, type IdMatiere } from '../domain/matieres';
 import { COURTS_MAITRISE, joursAvantRetour, MAITRISES, NOMS_MAITRISE, texteRetour, type Maitrise } from '../domain/revision';
 import { ancreCours, ancreSeance, type RouteSeance } from '../domain/routes';
 import { aRelire, chronoMs, CIBLE_ANATOMIE, entamee, nbTours, toutVu, type Cible, type Place, type Seance } from '../domain/seance';
-import { corrigerMinutes, lireIdJ, texteFraicheur } from '../domain/faireJ';
+import { corrigerMinutes, lireIdJ, TEMPS_MIN, texteFraicheur } from '../domain/faireJ';
 import { dernierFait, idJ, idRenfort, RESSENTIS, type JourJ, type Ligne } from '../domain/methodeJ';
 import { textePages } from '../domain/pagesLigne';
 import { nomEntree, texteDuree } from '../domain/tableau';
@@ -23,6 +23,7 @@ import { bouton } from './bouton';
 import { h } from './dom';
 import { editeurCarte } from './editeurCarte';
 import { icone } from './icones';
+import { pleinEcran } from './pleinEcran';
 import { redessinPrudent } from './redessin';
 import { texteCarte } from './texteCarte';
 import { tuileMatiere, tuileOutil } from './tuile';
@@ -89,6 +90,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   let premier = true;
   let fermee: string | null = null;
   let debloquer: (() => void) | null = null;
+  const plein = pleinEcran();
   venuDe = null;
 
   // Temps actif : en pause quand l'app est en arrière-plan. Écrit avec chaque réponse.
@@ -165,7 +167,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   const sousTitre = (s: Cible): string => (s.g === 'anatomie' ? 'Cartes à revoir des 3 anatomies' : s.g === 'j' ? `${nomJ(s.j!)} · ${matiere(s.m)!.court}` : '') || `Flashcards · ${matiere(s.m)!.court}${s.g === 'matiere' ? ' · cartes à revoir aujourd\'hui' : s.g === 'eclair' ? ' · 20 minutes au plus' : ''}`;
   const titre = (s: Cible & { max?: number }): string => (s.g === 'anatomie' ? `${texteDuree(s.max ?? tableau.anatomie()?.min ?? lesReglagesTableau().anatomie)} d'anatomie` : s.g === 'j' ? titreLigne(tableau.ligne(s.l!)) : s.g === 'eclair' ? 'J éclair' : s.g === 'matiere' ? 'Paquet par matière' : `${numeroFiche(s.m, s.c!)}. ${titreChapitre(s.m, s.c!)}${s.p !== null ? `, partie ${s.p}` : ''}`);
   const entete = (s: Cible | null, ...droite: (Node | null)[]): HTMLElement => h('header', { class: 'entete-seance' },
-    lienRetour(), s ? tuileMatiere(s.m, 48) : tuileOutil('cartes', 'Layers', 48),
+    lienRetour(), plein.outils, s ? tuileMatiere(s.m, 48) : tuileOutil('cartes', 'Layers', 48),
     h('div', { class: 'entete-textes' }, h('h1', {}, s ? titre(s) : route.g === 'j' ? nomJ(route.j) : 'J éclair'), s ? h('p', { class: 'detail' }, sousTitre(s)) : null),
     h('div', { class: 'seance-droite' }, ...droite));
   // Toujours à la même place ; grisé quand il n'y a rien à annuler ici.
@@ -360,7 +362,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     const annulable = annulation(der && revision.seance(der.seance)?.j === j.id ? { id: der.seance } : null);
     const suivante = tableau.liste().aujourdhui[0];
     const manque = !renfort && (j.s ?? null) === null;
-    const temps = (sens: 1 | -1, texte: string, nom: string): HTMLElement => bouton(texte, () => agir(() => tableau.corrigerTemps(j.id, corrigerMinutes(min!, sens)), () => { changeeA = -Infinity; }), 'pas', { 'aria-label': nom, ...verrou() });
+    const temps = (sens: 1 | -1, texte: string, nom: string): HTMLElement => bouton(texte, () => agir(() => tableau.corrigerTemps(j.id, corrigerMinutes(min!, sens)), () => { changeeA = -Infinity; }), 'pas', { 'aria-label': nom, disabled: base.lectureSeule !== null || (sens < 0 && min! <= TEMPS_MIN) });
     ecran.append(entete(cible(), annulable), h('div', { class: 'seance-fin', 'data-j-fait': j.id }, h('h2', {}, `${nomJ(j.id)} fait`),
       j.f ? h('p', { 'data-j-cartes': '' }, `${j.f[0]} ${j.f[0] > 1 ? 'cartes maîtrisées' : 'carte maîtrisée'} sur ${j.f[1]}${j.t ? ` · ${pluriel(j.t, 'tour')}` : ''}`) : null,
       min !== null ? h('div', { class: 'champ-ligne', 'data-temps-reel': String(min) }, h('span', { class: 'champ-nom' }, 'Temps réel'), h('span', { class: 'champ-valeur' }, temps(-1, '−', 'Moins de temps'), h('strong', {}, min < 1 ? 'moins d\'une minute' : texteDuree(min)), temps(1, '+', 'Plus de temps'), j.prev ? h('span', { class: 'detail' }, `durée de départ : ${texteDuree(j.prev)}`) : null)) : null,
@@ -447,6 +449,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     ecran.classList.toggle('avec-carte', !!carte);
     const ouverte = !!c || (s?.g === 'j' && s.fin === null);
     if (ouverte) { vue = s!.id; debloquer ??= bloquerMiseAJour('séance'); } else { debloquer?.(); debloquer = null; }
+    if (ouverte) plein.ouvrir(s!.id); else plein.fermer();
     sauvegarde.seance(ouverte); // fin de séance : l'envoi part tout de suite
     if (!etatFlashcards().charge) ecran.append(h('p', { class: 'vide' }, 'Chargement…'));
     else if (sommeil) vueSommeil();
@@ -464,6 +467,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     nettoyer: () => {
       vivant = false;
       arrets.forEach((f) => f());
+      plein.nettoyer();
       document.removeEventListener('visibilitychange', surVisibilite);
       debloquer?.();
       const s = vue ? revision.seance(vue) : undefined;

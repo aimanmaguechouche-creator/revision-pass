@@ -4,7 +4,7 @@ import { calme } from '../tests/aides/calme';
 import { FauxDrive } from '../tests/aides/fauxDrive';
 import { fichier } from '../tests/aides/fiches';
 import { creerPdf } from '../tests/aides/pdf';
-import { dansOptions, fermerFenetre, options, voirBilan } from '../tests/aides/chapitre';
+import { bilanGarde, dansOptions, fermerFenetre, options, voirBilan } from '../tests/aides/chapitre';
 import { verifierZones } from '../tests/aides/zones';
 
 // Étape 9 : génération des flashcards, dans le vrai navigateur. Google, le Drive et Gemini sont simulés ; fiches fictives.
@@ -141,14 +141,16 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
   await verifierZones(page, 'chapitre prêt à créer');
   await page.getByRole('button', { name: 'Créer les flashcards' }).click();
   await voirBilan(page, { timeout: 30_000 });
-  await expect(page.locator('[data-bilan]')).toContainText('3 appels à Gemini réussis (3 Gemini Helium), aucun raté.');
+  await expect(page.locator('[data-bilan]')).toHaveText('Cartes écrites par Gemini Helium');
+  expect(await bilanGarde(page)).toMatchObject({ texte: '3 appels à Gemini réussis (3 Gemini Helium), aucun raté', cartes: 5 });
   expect(g.appels.map((a) => a.genre)).toEqual(['cartes', 'ciblee', 'relecture']); // la notion oubliée a été redemandée seule
   const notions = [...g.appels[0]!.texte.matchAll(/⟦N\d+ (✪+)⟧/g)].map((x) => x[1]!.length);
   expect(notions).toEqual([2, 3, 1, 3]); // les pages 2, 3, 4 et 6 du PDF
   await expect(page.locator('[data-manquantes]')).toHaveCount(0);
   await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', '5'); // 4 notions et 1 détail, sans le doublon
   await options(page);
-  await expect(page.locator('[data-tout-genere]')).toBeVisible();
+  await expect(page.locator('[data-tout-genere]')).toHaveCount(0); // des cartes : plus la peine de le dire
+  await expect(page.locator('[data-detail-cartes]')).toHaveText('4 affichées sur 5, dont 4 à étoiles');
   await fermerFenetre(page);
   await expect(page.locator('[data-resultats]')).toHaveAttribute('aria-label', 'Pas encore de score pour ce chapitre'); // rond vide
 
@@ -191,12 +193,12 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
   // Curseur du chapitre, gardé après un rechargement ; la source ouvre le PDF à la bonne page.
   await aller(page, '#/cours/bca/3');
   await dansOptions(page, '[data-cran="3"]');
-  await expect(page.locator('[data-detail-cartes]')).toContainText('dont 5 affichées');
+  await expect(page.locator('[data-detail-cartes]')).toHaveText(/^5 cartes, dont \d à étoiles$/);
   await recharger(page);
-  await expect(page.locator('[data-detail-cartes]')).toContainText('dont 5 affichées');
+  await expect(page.locator('[data-detail-cartes]')).toHaveText(/^5 cartes, dont \d à étoiles$/);
   await options(page);
   await page.getByRole('button', { name: 'Comme la matière' }).click();
-  await expect(page.locator('[data-detail-cartes]')).toContainText('dont 4 affichées');
+  await expect(page.locator('[data-detail-cartes]')).toHaveText(/^4 affichées sur 5, dont \d à étoiles$/);
   await aller(page, '#/flashcards/bca/3');
   await expect(page.locator('[data-carte]')).toHaveCount(4);
   const lien = page.locator('[data-carte]', { hasText: 'Réponse revue par moi' }).locator('[data-voir-cours]');
@@ -453,7 +455,8 @@ test('« Refaire les cartes » : confirmation, anciennes cartes en place jusqu\'
 
   // Abandonner rend la page comme avant ; puis on recommence, jusqu'au bout.
   await page.getByRole('button', { name: 'Garder les cartes actuelles' }).click();
-  await expect(page.locator('[data-bilan]')).toContainText('3 appels à Gemini');
+  await expect(page.locator('[data-bilan]')).toHaveText('Cartes écrites par Gemini Helium');
+  expect((await bilanGarde(page)).texte).toContain('3 appels à Gemini');
   await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', '5');
   await dansOptions(page, '[data-refaire]');
   await page.locator('[data-refaire-oui]').click();
@@ -461,7 +464,8 @@ test('« Refaire les cartes » : confirmation, anciennes cartes en place jusqu\'
 
   g.mode = 'normal';
   await page.getByRole('button', { name: 'Réessayer' }).click();
-  await expect(page.locator('[data-bilan]')).toContainText('4 anciennes cartes sont dans la corbeille', { timeout: 30_000 });
+  await expect(page.locator('[data-bilan]')).toBeAttached({ timeout: 30_000 });
+  expect((await bilanGarde(page)).remplacees).toBe(4);
   await aller(page, '#/flashcards/bca/3');
   await expect(page.locator('[data-carte]', { hasText: 'Réponse revue par moi' })).toHaveCount(1);
   await aller(page, '#/reglages/sauvegardes');
@@ -635,7 +639,7 @@ test('flashcards : quota du jour de Helium, puis surcharge de tous les modèles 
   await page.getByRole('button', { name: 'Créer les flashcards' }).click();
   await expect(page.locator('[data-relais]')).toHaveText('Gemini Helium : quota du jour atteint. Gemini 4 Hydrogen prend le relais.');
   await voirBilan(page, { timeout: 30_000 });
-  await expect(page.locator('[data-detail-cartes]')).toContainText(/et \d+ à étoiles/);
+  await expect(page.locator('[data-detail-cartes]')).toContainText(/, dont \d+ à étoiles$/);
 
   g.mode = 'surcharge';
   await dansOptions(page, '[data-refaire]');
@@ -659,7 +663,8 @@ test('flashcards : quota du jour de Helium, puis surcharge de tous les modèles 
   g.mode = 'normal';
   await aller(page, '#/cours/bca/3');
   await page.getByRole('button', { name: 'Réessayer' }).click(); // sans attendre l'heure
-  await expect(page.locator('[data-bilan]')).toContainText('dans la corbeille', { timeout: 30_000 });
+  await expect(page.locator('[data-bilan]')).toBeAttached({ timeout: 30_000 });
+  expect((await bilanGarde(page)).remplacees).toBeGreaterThan(0);
   expect(erreurs).toEqual([]);
 });
 
@@ -705,7 +710,8 @@ test('meilleurs modèles épuisés : « Attendre » par défaut, « Continuer av
   expect(g.modeles).toEqual(['gemini-helium', 'gemini-4-hydrogen']);
 
   await choix.getByRole('button', { name: 'Continuer avec un modèle moins bon' }).click();
-  await expect(page.locator('[data-bilan]')).toContainText('3 appels à Gemini réussis (3 Gemini 3.8 Flash) et 2 ratés (1 Gemini Helium, 1 Gemini 4 Hydrogen).', { timeout: 30_000 });
+  await expect(page.locator('[data-bilan]')).toHaveText('Cartes écrites par Gemini 3.8 Flash', { timeout: 30_000 });
+  expect((await bilanGarde(page)).texte).toBe('3 appels à Gemini réussis (3 Gemini 3.8 Flash) et 2 ratés (1 Gemini Helium, 1 Gemini 4 Hydrogen)');
   expect(g.modeles!.filter((m) => m.includes('lite'))).toEqual([]);
   await dansOptions(page, '[data-gerer-cartes]');
   await expect(page.locator('[data-modele-carte]').first()).toHaveText('· écrite par Gemini 3.8 Flash');
@@ -733,7 +739,8 @@ test('relecture impossible : « Voir les cartes sans relecture », marquées « 
   await fermerPanneau(page);
   await verifierZones(page, 'chapitre sans relecture');
   await bloc.getByRole('button', { name: 'Voir les cartes sans relecture' }).click();
-  await expect(page.locator('[data-bilan]')).toContainText('2 appels à Gemini réussis (2 Gemini Helium) et 1 raté (1 Gemini Helium).');
+  await expect(page.locator('[data-bilan]')).toHaveText('Cartes écrites par Gemini Helium');
+  expect((await bilanGarde(page)).texte).toBe('2 appels à Gemini réussis (2 Gemini Helium) et 1 raté (1 Gemini Helium)');
   await expect(page.locator('[data-erreur-generation]')).toHaveCount(0);
   await dansOptions(page, '[data-gerer-cartes]');
   await expect(page.locator('[data-signe="a-verifier"]')).toHaveCount(4);

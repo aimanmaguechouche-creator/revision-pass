@@ -1590,9 +1590,11 @@ Corrigé le 24/12/2026 (préparation de l'étape 13). Livraison 1 : placement da
 - Le J éclair de la veille porte sur ces mêmes chapitres (section 9.7).
 
 ### 10.6 quinquies Mode concentration
-- Quand je lance un J avec « Commencer », la barre de navigation se masque et un **minuteur discret** s'affiche (temps écoulé, durée prévue du J).
+- **Plein écran (fait, 26/12/2026)** : dès qu'une séance s'ouvre (flashcards, J, J éclair, anatomie, renfort), la barre du bas disparaît toute seule et la carte prend sa place. Un petit bouton en haut à gauche, à côté de la flèche de retour, la fait revenir, puis la cache de nouveau. Rien n'est retenu : chaque nouvelle séance commence en plein écran. Quitter ou finir la séance remet toujours la barre, quel que soit le chemin.
+- Sauvegarde bloquée pendant que la barre est cachée : un petit nuage rouge apparaît dans l'en-tête ; un appui fait revenir la barre.
+- **La même chose pour les QCM** : réutiliser `src/ui/pleinEcran.ts`.
+- À coder (étape 15) : quand je lance un J avec « Commencer », un **minuteur discret** s'affiche (temps écoulé, durée prévue du J).
 - Après **1 h 30** de travail continu, un rappel discret propose la **pause de 15 minutes** (avec un minuteur de pause).
-- Un bouton permet de quitter le mode à tout moment.
 - Le temps réellement passé sert à ajuster l'estimation de durée des J (section 10.5).
 
 ### 10.7 Bilan de colle
@@ -1823,7 +1825,7 @@ Un interrupteur par petite fonction, pour alléger le site à ma guise, **rangé
 
 | Fonction | Section | Gemini | Quand elle est désactivée |
 |---|---|---|---|
-| Mode concentration | 10.6 quinquies | — | « Commencer » ouvre la tâche sans masquer la barre ni afficher le minuteur |
+| Mode concentration | 10.6 quinquies | — | « Commencer » ouvre la tâche sans afficher le minuteur (le plein écran des séances reste) |
 | Temps disponible du jour | 10.5 ter | — | Bouton masqué |
 | Rattrapage prioritaire | 10.5 quater | — | Plus de suggestion |
 | Relecture du carnet au début des J | 10.3 | — | Les J n'incluent plus cette relecture |

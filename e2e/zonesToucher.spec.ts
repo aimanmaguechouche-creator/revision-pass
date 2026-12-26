@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { carteDe } from '../tests/aides/cartes';
-import { TAILLES, verifierZones } from '../tests/aides/zones';
+import { TAILLES, verifierZones, vraiIpad } from '../tests/aides/zones';
 import type { Carte } from '../src/domain/flashcards';
 
 // Zones de toucher (refonte du style, 26/12/2026) : le bouton que je vois est celui qui reçoit l'appui, dans chaque état de la page d'un chapitre et
@@ -67,8 +67,8 @@ test('zones de toucher : chapitre à plusieurs parties, « Options », télécha
   await aller(page, '#/cours/bca/1');
   await expect(page.locator('[data-reviser]')).toHaveText('Réviser');
   await expect(page.locator('[data-bloc-partie]')).toHaveCount(5);
-  await expect(page.locator('[data-dues-partie]')).toHaveText(['2 à revoir', 'À jour', 'À jour']);
-  await expect(page.locator('[data-a-revoir]')).toHaveText('2 à revoir aujourd\'hui');
+  await expect(page.locator('[data-dues-partie]')).toHaveText(['2 à revoir', '2 nouvelles', '3 nouvelles']);
+  await expect(page.locator('[data-a-revoir]')).toHaveText('2 à revoir aujourd\'hui, 6 nouvelles');
   await expect(page.locator('[data-resultats]')).toContainText('moyenne de 2 cours');
   await verifierZones(page, 'chapitre');
   await bandeauMaj(page, true);
@@ -172,6 +172,63 @@ test('zones de toucher : sans carte, une seule partie, fonds de schéma, génér
   await verifierZones(page, 'chapitre absent', { barreSeule: true });
 });
 
+// Une partie est un PDF ; ses morceaux n'ont jamais de lettre, seulement leurs pages (demande du 26/12/2026).
+test('parties : un bouton par morceau de pages, aucune lettre, blocs de même hauteur, dernier bouton en bas', async ({ page }) => {
+  test.setTimeout(60_000);
+  const debut = fiche('bca', 1, 1, 2, 'Tissus inventés'), cumul = fiche('bca', 1, 1, 2, 'Tissus inventés', { suffixe: 'b', ajoute: 2, modifie: '2027-01-04T08:00:00.000Z' });
+  const suite = fiche('x', 1, 9, 9, '').pages.slice(1, 6).map((p, i) => ({ ...p, numero: 7 + i }));
+  const vieux = (n: number) => fiche('bca', 2, n, 2, 'Cellules inventées', { annee: 'precedente', suffixe: 'v' }, { edition: '2025-2026' });
+  await preparer(page, {
+    'fichiers-drive': [debut, { ...cumul, pages: [...debut.pages, ...suite] }, fiche('bca', 1, 2, 2, 'Tissus inventés'), fiche('bca', 2, 1, 2, 'Cellules inventées'), vieux(1), vieux(2)],
+    flashcards: [1, 2, 3].map((i) => carte(`c${i}`, 'bca', 1)) as never,
+  });
+  await aller(page, '#/cours/bca/1');
+  const lire = page.locator('[data-partie]');
+  await expect(lire).toHaveText(['p. 2 à 7', 'p. 8 à 12', 'p. 2 à 7']);
+  expect(await lire.evaluateAll((l) => l.map((x) => x.getAttribute('aria-label')))).toEqual(['Lire la partie 1, pages 2 à 7', 'Lire la partie 1, pages 8 à 12', 'Lire la partie 2, pages 2 à 7']);
+  await expect(lire.nth(1)).toHaveAttribute('href', /\/8$/);
+  await expect(page.locator('[data-bloc-partie] strong')).toHaveText(['Partie 1', 'Partie 2']);
+  await expect(page.locator('[data-dues-partie]')).toHaveText(['3 nouvelles']);
+  await expect(page.locator('[data-a-revoir]')).toHaveText('3 nouvelles');
+  const couleur = (sel: string): Promise<string> => page.locator(sel).first().evaluate((e) => getComputedStyle(e).color);
+  expect([await couleur('[data-partie] svg'), await couleur('[data-reviser-partie] svg')]).toEqual(['rgb(143, 220, 255)', 'rgb(255, 156, 201)']);
+  await expect(page.locator('[data-reviser] svg')).toHaveCount(1); // triangle de lecture
+  const blocs = (await page.locator('[data-bloc-partie]').evaluateAll((l) => l.map((x) => { const r = x.getBoundingClientRect(), d = [...x.querySelectorAll('.bouton')].at(-1)!.getBoundingClientRect(); return { haut: r.top, hauteur: r.height, bas: r.bottom, dernier: d.bottom, seul: d.width > r.width - 40 }; })));
+  expect([blocs[0]!.haut, blocs[0]!.hauteur]).toEqual([blocs[1]!.haut, blocs[1]!.hauteur]);
+  expect(blocs[0]!.seul).toBe(true); // « Réviser » prend toute sa ligne
+  expect(blocs.map((b) => Math.round(b.bas - b.dernier))[0]).toBe(15); // 14 px et le bord
+  await verifierZones(page, 'chapitre parties en morceaux');
+  await aller(page, '#/cours/bca/2'); // la partie 2 n'est pas encore arrivée cette année
+  await expect(lire).toHaveText(['p. 2 à 7', 'p. 2 à 72025-2026']);
+  await expect(lire.nth(1)).toHaveAttribute('aria-label', 'Lire la partie 2, pages 2 à 7, fiche 2025-2026');
+  await verifierZones(page, 'chapitre partie de l\'an dernier');
+});
+
+// Bug vu sur l'iPad (26/12/2026) : « Télécharger » ouvert, une autre app, retour, et la fenêtre était en bas, en partie dehors. En arrière-plan, iPadOS
+// change la taille de la page (il prend ses photos dans les deux sens), et la page n'est pas toujours prévenue du dernier changement.
+test('fenêtre ouverte, app quittée puis reprise : elle est restée à sa place, entière', async ({ page }) => {
+  const fiches = [1, 2, 3, 4, 5, 6].map((p) => fiche('bca', 1, p, 6, LONG));
+  await preparer(page, { 'fichiers-drive': fiches });
+  await aller(page, '#/cours/bca/1');
+  for (const [bouton, id] of [['[data-telecharger]', 'telecharger'], ['[data-options]', 'options']] as const) {
+    await page.locator('.centre').evaluate((e) => { e.scrollTop = 0; });
+    await page.locator(bouton).click();
+    const boite = page.locator(`[data-fenetre="${id}"]`);
+    const place = await boite.boundingBox();
+    const avant = page.viewportSize()!;
+    await page.evaluate(() => { (window as never as { muet: boolean }).muet = false; window.addEventListener('resize', (e) => { if ((window as never as { muet: boolean }).muet) e.stopImmediatePropagation(); }, true); });
+    await page.setViewportSize({ width: 834, height: 1210 });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => { (window as never as { muet: boolean }).muet = true; });
+    await page.setViewportSize(avant);
+    await page.waitForTimeout(300);
+    expect(await boite.boundingBox(), id).toEqual(place);
+    const r = (await boite.boundingBox())!;
+    expect(r.y >= 0 && r.y + r.height <= avant.height && r.x >= 0 && r.x + r.width <= avant.width, `${id} entière`).toBe(true);
+    await page.locator(`[data-fenetre="${id}"] [data-fermer-fenetre]`).click();
+  }
+});
+
 // ---- séance ----------------------------------------------------------------------------------------------------------------------
 const VARIEES = [
   carte('s1', 'biophysique', 1, { recto: 'Quelle est la formule inventée ?', verso: '$\\frac{a \\times b}{c^2}$', etoiles: 3, paquet: 'formules' }),
@@ -235,6 +292,7 @@ test('zones de toucher : séance, carte courte, formule, très longue, juste apr
 test('de vrais appuis, au centre et près d\'un bord : une seule action à chaque fois', async ({ page }) => {
   await preparer(page, { 'fichiers-drive': [fiche('biophysique', 1, 1, 1, 'Ondes imaginaires')], flashcards: VARIEES.slice(0, 3) as never });
   const taper = async (sel: string, ou: 'centre' | 'bord'): Promise<void> => {
+    await expect(page.locator(sel)).toBeVisible();
     const r = (await page.locator(sel).boundingBox())!;
     await page.touchscreen.tap(ou === 'centre' ? r.x + r.width / 2 : r.x + r.width - 5, ou === 'centre' ? r.y + r.height / 2 : r.y + r.height - 5);
   };
@@ -279,15 +337,25 @@ test('de vrais appuis, au centre et près d\'un bord : une seule action à chaqu
   await calme(page);
   await taper('[data-carte-seance]', 'bord');
   await expect(page.locator('[data-cote="verso"]')).toBeVisible();
+  await expect(page.locator('[data-nav="qcm"]')).toBeHidden(); // plein écran
+  await taper('[data-plein-ecran]', 'bord');
   await taper('[data-nav="qcm"]', 'bord');
   await expect(page).toHaveURL(/#\/qcm$/);
 });
 
-test('barre du bas : sur tous les écrans, dans les trois tailles', async ({ page }) => {
+test('barre du bas : sur tous les écrans, dans toutes les tailles', async ({ page }) => {
+  test.setTimeout(90_000);
   await preparer(page, { 'fichiers-drive': [fiche('bca', 1, 1, 1, 'Cellules inventées')], flashcards: [carte('c1', 'bca', 1)] as never });
   for (const e of ['accueil', 'planning', 'agenda', 'cours', 'cours/bca', 'flashcards', 'flashcards/bca/1', 'qcm', 'carnet', 'moyennes', 'reglages/cours', 'reglages/planning', 'reglages/flashcards', 'reglages/sauvegardes']) {
     await aller(page, `#/${e}`);
     await verifierZones(page, `écran ${e}`, { barreSeule: true });
+    if (e === 'accueil') { // 52 px plus la marge de l'iPad ; onglets de 104 × 46
+      const mesures = () => page.evaluate(() => { const n = document.querySelector('.nav')!.getBoundingClientRect(), o = document.querySelector('[data-nav="cours"]')!.getBoundingClientRect(); return [n.height, o.width, o.height, document.querySelector('.milieu')!.getBoundingClientRect().bottom === n.top]; });
+      expect(await mesures()).toEqual([52, 104, 46, true]);
+      await vraiIpad(page, true);
+      expect(await mesures()).toEqual([72, 104, 46, true]);
+      await vraiIpad(page, false);
+    }
   }
   // Largeurs entre les deux : onglets jamais sous le nuage ni l'engrenage.
   for (const width of [1366, 1180, 1133, 1024, 1001, 1000, 834, 761, 760, 700]) {

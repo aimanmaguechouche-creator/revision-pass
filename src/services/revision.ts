@@ -147,6 +147,8 @@ export class Revision {
   chapitre = (m: IdMatiere, c: number, p: number | null = null): Carte[] => duChapitre(this.etat(), m, c, p);
   // Combien de cartes à revoir aujourd'hui dans un chapitre, ou une partie (page du chapitre) : au niveau affiché, celles jamais vues à part. Lecture seule.
   duesChapitre = (m: IdMatiere, c: number, p: number | null = null, jour = this.aujourdhui()): number => cartesDues(this.etat(), this.chapitre(m, c, p), jour).length;
+  // Et combien de cartes jamais vues, au même endroit. Lecture seule.
+  nouvellesChapitre = (m: IdMatiere, c: number, p: number | null = null): number => this.chapitre(m, c, p).filter((x) => !this.revisee(x.id)).length;
   matiere = (m: IdMatiere, jour = this.aujourdhui()): PaquetMatiere => paquetMatiere(this.etat(), m, jour);
   eclair(jour = this.aujourdhui()): EtatEclair | { etat: 'desactive' | 'repos' } | { etat: 'encours'; m: IdMatiere; vue: EnCours } {
     if (!this.d.eclair()) return { etat: 'desactive' };
