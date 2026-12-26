@@ -35,6 +35,8 @@ const MESSAGES: Record<CodeLecture, string> = {
   incomplet: 'Le téléchargement de la fiche est incomplet. Touche « Réessayer ».',
   reseau: 'Google ne répond pas pour l\'instant. Touche « Réessayer » dans un moment.',
 };
+// Encore la mauvaise taille au deuxième essai : ce n'est sans doute pas une coupure, la taille connue est celle de l'ancien fichier.
+const CHANGEE = 'La fiche reçue n\'a toujours pas la bonne taille : elle a sans doute été remplacée sur le Drive. Touche « Actualiser » dans Réglages > Mes cours et le Drive.';
 const REMPLACEE = 'Une nouvelle version de cette fiche est sur le Drive, mais le site n\'a pas encore pu la lire, et l\'ancienne n\'est plus gardée sur l\'iPad. Ouvre-la dans le Drive, ou touche « Actualiser » dans Réglages > Mes cours et le Drive.';
 
 // Le cache vaut pour la version actuelle du fichier : même empreinte, sinon même date de modification.
@@ -46,6 +48,7 @@ export function cacheValable(e: EntreeCachePdf | undefined, f: Pick<FichierSuivi
 
 export class LecturePdf {
   private enCours = new Map<string, Promise<PdfObtenu>>();
+  private mauvaiseTaille = new Set<string>(); // « fichier taille » : déjà reçu une fois avec une autre taille
   constructor(private d: DepsLecture) {}
 
   // Plusieurs écrans qui demandent la même fiche en même temps ne la téléchargent qu'une fois.
@@ -90,9 +93,12 @@ export class LecturePdf {
         const octets = await this.d.telecharger(s.id);
         // Un fichier plus petit ou plus grand que celui annoncé par le Drive : coupure en route, jamais gardé.
         if (octets.length === 0 || (f.taille !== null && s.source === 'drive' && octets.length !== f.taille)) {
-          derniere = new ErreurLecture('incomplet', MESSAGES.incomplet);
+          const cle = `${f.id} ${f.taille}`;
+          derniere = new ErreurLecture('incomplet', this.mauvaiseTaille.has(cle) ? CHANGEE : MESSAGES.incomplet);
+          this.mauvaiseTaille.add(cle);
           continue;
         }
+        this.mauvaiseTaille.delete(`${f.id} ${f.taille}`);
         try {
           await this.d.ecrireCache({ id: f.id, md5: f.md5, modifie: f.modifie, taille: octets.length, octets, date: this.d.horloge() });
         } catch (e) {
