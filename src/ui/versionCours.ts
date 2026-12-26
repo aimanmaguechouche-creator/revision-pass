@@ -12,6 +12,7 @@ import { cartesDe, cartesSous, cocherPrincipale, generationDe, surChangementFlas
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement, messageAnnulable, messageDiscret } from './enregistre';
+import { enSavoirPlus } from './savoirPlus';
 
 // « Fiche 2026-2027 arrivée : elle remplace 2025-2026 » : dit une fois, sans rien demander.
 export const annoncerArrivees = (): void => surArriveeFiche((l) => messageDiscret(texteArrivees(l)));
@@ -60,15 +61,16 @@ const generationsEnPause = (c: Chapitre, numero: number, reprise: string): HTMLE
 // ---- page du chapitre ------------------------------------------------------------------------------------------------------------
 // Les phrases sur les cartes et les générations arrivent après la page (app rouverte ici) et changent avec elles : le reste n'est pas redessiné.
 export function blocVersion(c: Chapitre): { element: HTMLElement; nettoyer: () => void } | null {
-  const element = contenu(c);
+  const plus = { ouvert: false };
+  const element = contenu(c, plus);
   if (!element) return null;
   const zone = h('div', {}, element);
   return { element: zone, nettoyer: surChangementFlashcards(() => {
-    const neuf = contenu(c)!;
+    const neuf = contenu(c, plus)!;
     if (neuf.textContent !== zone.textContent) zone.replaceChildren(neuf);
   }) };
 }
-function contenu(c: Chapitre): HTMLElement | null {
+function contenu(c: Chapitre, plus: { ouvert: boolean }): HTMLElement | null {
   const x = c.choix;
   if (!x) return null;
   if (fichePrincipale(c)) { // rien à cocher : l'année est à côté du titre, et l'arrivée de 2026-2027 est rappelée quelques jours
@@ -79,14 +81,15 @@ function contenu(c: Chapitre): HTMLElement | null {
   box.addEventListener('change', () => { box.blur(); void cocherFiche(c, c.version!).then((ok) => { if (!ok) box.checked = false; }); }); // lâchée tout de suite : la page peut se redessiner
   return h('section', { class: 'bloc-version', 'data-version-cours': c.version },
     x.absente ? h('p', { class: 'message alerte-texte', 'data-version-absente': '' }, `Ta fiche principale (${x.absente}) n'est plus dans le site. Ses cartes sont gardées. En attendant, tu peux lire ${x.versions.length > 1 ? 'les autres années' : `la fiche ${c.version}`}.`) : null,
+    x.versions.length > 1 ? h('p', {}, h('strong', {}, 'Quelle fiche le prof reprend-il ?')) : null,
     h('div', { class: 'actions', role: 'group', 'aria-label': 'Année de la fiche' },
       ...(x.versions.length > 1 ? x.versions.map((v) => h('a', { class: 'bouton version', href: ancreCours(routeChapitre(chapitreRegarde(c.matiere, v.numero, v.version)!)), 'data-version': v.version, 'aria-current': v.version === c.version ? 'true' : undefined }, v.version)) : []),
-      h('label', { class: 'case-ligne' }, box, 'Fiche principale')),
-    h('p', { class: 'detail' }, x.versions.length > 1
-      ? 'Tu peux tout lire, rien n\'est encore choisi. Quand tu sais quelle fiche le prof reprend, affiche-la et coche la case : l\'autre ne sera plus montrée ici.'
-      : 'Coche la case pour travailler avec cette fiche.'),
+      h('label', { class: 'bouton case-ligne' }, box, 'Fiche principale')),
     ...sommeils(c, { version: c.version!, numero: c.numero }, 'Si tu coches'),
-    ...generationsEnPause(c, c.numero, 'elle reprend si tu coches cette fiche'));
+    ...generationsEnPause(c, c.numero, 'elle reprend si tu coches cette fiche'),
+    enSavoirPlus(plus, x.versions.length > 1
+      ? 'Tu peux tout lire, rien n\'est encore choisi. Quand tu sais quelle fiche le prof reprend, affiche-la et coche la case : l\'autre ne sera plus montrée ici.'
+      : 'Coche la case pour travailler avec cette fiche.'));
 }
 
 // ---- Réglages > « Mes cours et le Drive » : la liste « Fiches principales » -----------------------------------------------------------

@@ -1,9 +1,9 @@
-// Fabrique les icônes de l'app (stable : fond sombre, « P » orange ; test : fond orange, « T » sombre).
+// Fabrique les icônes de l'app (stable : fond sombre, « P » bleu clair ; test : fond bleu clair, « T » sombre).
 // À relancer seulement pour changer le dessin : node scripts/icones.mjs
 import { chromium } from 'playwright';
 const modeles = {
-  stable: { fond: '#1B1E23', trait: '#F28C28', lettre: 'P', couleur: '#F28C28' },
-  preview: { fond: '#F28C28', trait: '#1A1206', lettre: 'T', couleur: '#1A1206' },
+  stable: { fond: '#0b0f1c', trait: '#8fdcff', lettre: 'P', couleur: '#8fdcff' },
+  preview: { fond: '#8fdcff', trait: '#0b0f1c', lettre: 'T', couleur: '#0b0f1c' },
 };
 const navigateur = await chromium.launch();
 const page = await navigateur.newPage();
