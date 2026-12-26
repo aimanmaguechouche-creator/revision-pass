@@ -61,13 +61,13 @@ describe('calculs', () => {
     expect([t({}), t({ regroupes: [3] }), t({ type: 'renfort' }), t({ type: 'eclair', nom: 'Matière' }), t({ type: 'eclair', nom: null }), t({ fait: true })]).toEqual(['J7 · Sujet fictif', 'J7 (+ J3) · Sujet fictif', 'Renfort J7 · Sujet fictif', 'J éclair · Matière', 'J éclair', '✓ J7 · Sujet fictif']);
     expect(new Set(MATIERES.map((m) => COULEURS[m.id])).size).toBe(MATIERES.length);
   });
-  it('pages à la fin du titre ; trop long : le nom du chapitre est coupé, jamais les pages', () => {
-    const t = (x: Partial<Parameters<typeof titreEnvoi>[0]>): string => titreEnvoi({ type: 'j', r: 1, nom: 'Sujet fictif', fait: false, pages: 'p. 2 à 7', ...x });
-    expect([t({}), t({ pages: 'p. 8 à 14' }), t({ type: 'renfort', fait: true }), t({ regroupes: [0], pages: '' })]).toEqual(['J1 · Sujet fictif (p. 2 à 7)', 'J1 · Sujet fictif (p. 8 à 14)', '✓ Renfort J1 · Sujet fictif (p. 2 à 7)', 'J1 (+ J0) · Sujet fictif']);
-    const long = t({ nom: 'mot '.repeat(90), fait: true });
-    expect(long).toMatch(/^✓ J1 · mot mot .*mot? \(p\. 2 à 7\)$/);
+  it('« partie N » à la fin du titre ; trop long : le nom du chapitre est coupé, jamais « partie N »', () => {
+    const t = (x: Partial<Parameters<typeof titreEnvoi>[0]>): string => titreEnvoi({ type: 'j', r: 1, nom: 'Sujet fictif', fait: false, partie: 1, ...x });
+    expect([t({}), t({ partie: 2 }), t({ type: 'renfort', fait: true }), t({ regroupes: [0], partie: undefined })]).toEqual(['J1 · Sujet fictif, partie 1', 'J1 · Sujet fictif, partie 2', '✓ Renfort J1 · Sujet fictif, partie 1', 'J1 (+ J0) · Sujet fictif']);
+    const long = t({ nom: 'mot '.repeat(90), fait: true, partie: 12 });
+    expect(long).toMatch(/^✓ J1 · mot mot .*mot?, partie 12$/);
     expect(long.length).toBeLessThanOrEqual(200);
-    expect(t({ nom: 'x'.repeat(300), pages: '' })).toHaveLength(200);
+    expect(t({ nom: 'x'.repeat(300), partie: undefined })).toHaveLength(200);
   });
   it('l\'agenda du site : sa marque, sa version, à moi, jamais le principal ; deux agendas marqués : toujours le même', () => {
     const d = marqueAgenda('test'), a = (id: string, x = {}) => ({ id, description: d, accessRole: 'owner', ...x });

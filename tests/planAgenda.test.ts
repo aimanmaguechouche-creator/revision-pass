@@ -250,3 +250,50 @@ describe('séance en cours qui déborde : l\'événement garde son jour et ses h
     expect(await x.envoyer('x:R7')).toEqual(prevu);
   });
 });
+
+describe('titres : « partie 1 », « partie 2 » entre les lignes d\'un même chapitre', () => {
+  async function chapitre() {
+    const G = { v1: ['va', 'vb', 'vc', 'vd', 've', 'vf'] };
+    const s = await site({ fichiers: [fiche('v1', 'precedente', 3, 'Lois fictives', { matiere: 'bca', partie: 'Partie 1', pages: G.v1 })], graines: G, tableau: true });
+    s.e.travaille = false; s.e.plages = plages; s.e.vacances = []; s.e.anatomie = 0; a(s, LUNDI, 13);
+    const g = await google(() => evenementsVoulus(sources(s.tableau)), () => s.e.t);
+    const ligne = (id: string, j0: number, plage: [number, number] | null) => s.tableau.ajouter({ id, m: 'bca', chapitre: s.chapitre('bca', 3)!, titre: '', j0, plage, dif: 'moyen', long: 'courte' } as never);
+    // Le titre du J1 (ou du premier J) de chaque ligne, sans « J1 · ».
+    const noms = (): Record<string, string> => Object.fromEntries(evenementsVoulus(sources(s.tableau)).filter((v) => v.objet.endsWith(':1')).map((v) => [v.objet.split(':')[0]!, v.titre.replace(/^J1 · /, '')]));
+    return { s, g, ligne, noms };
+  }
+  it('une seule ligne : rien ; plusieurs : dans l\'ordre des pages, pas des dates ; l\'onglet garde les pages', async () => {
+    const { s, ligne, noms } = await chapitre();
+    await ligne('b', LUNDI - 1, [2, 3]);
+    expect(noms()).toEqual({ b: 'Lois fictives' });
+    await ligne('a', LUNDI, [0, 1]);
+    expect(noms()).toEqual({ a: 'Lois fictives, partie 1', b: 'Lois fictives, partie 2' });
+    await ligne('c', LUNDI, [4, 5]);
+    expect(noms()).toEqual({ a: 'Lois fictives, partie 1', b: 'Lois fictives, partie 2', c: 'Lois fictives, partie 3' });
+    expect(s.tableau.pages(s.tableau.toutes().find((l) => l.id === 'a')!).pages).toHaveLength(1);
+  });
+  it('pages inconnues : ordre des dates de J0 ; même règle pour les cours sans fiche', async () => {
+    const { s, ligne, noms } = await chapitre();
+    await ligne('tard', LUNDI, [0, 1]);
+    await ligne('tot', LUNDI - 1, null);
+    expect(noms()).toEqual({ tot: 'Lois fictives, partie 1', tard: 'Lois fictives, partie 2' });
+    for (const [id, j0] of [['y', LUNDI], ['x', LUNDI - 1]] as const) await s.tableau.ajouter({ id, m: 'bca', chapitre: null, titre: 'Cours sans fiche', j0, plage: null, dif: 'moyen', long: 'courte' } as never);
+    expect(noms()).toMatchObject({ x: 'Cours sans fiche, partie 1', y: 'Cours sans fiche, partie 2' });
+  });
+  it('ligne ajoutée puis supprimée : les événements sont renommés, jamais recréés ni doublés', async () => {
+    const { s, g, ligne } = await chapitre();
+    await ligne('a', LUNDI, [0, 1]);
+    const lire = () => g.faux.visibles().filter((e) => objetDe(e).startsWith('a:')).map((e) => [e.id, e.summary]);
+    await g.envoi.envoyer();
+    const avant = lire();
+    expect(avant.length).toBeGreaterThan(3);
+    await ligne('b', LUNDI, [2, 3]);
+    await g.envoi.envoyer();
+    expect(lire()).toEqual(avant.map(([id, t]) => [id, `${t}, partie 1`]));
+    await s.tableau.supprimer('b');
+    await g.envoi.envoyer();
+    expect(g.envoi.etat).toBe('a-jour');
+    expect(lire()).toEqual(avant);
+    expect(g.faux.visibles().filter((e) => objetDe(e).startsWith('b:'))).toEqual([]);
+  });
+});
