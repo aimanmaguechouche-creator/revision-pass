@@ -75,9 +75,9 @@ export class FauxDrive {
 
   fetch = async (entree: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
     if (String(entree).includes('/calendar/v3/')) {
-      const r = this.agenda.repondre(String(entree), init.method ?? 'GET');
+      const r = this.agenda.repondre(String(entree), init.method ?? 'GET', init.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : init.body as string | undefined);
       if (!r) throw new TypeError('réseau coupé');
-      return new Response(r.body, { status: r.status, headers: { 'content-type': 'application/json' } });
+      return new Response(r.status === 204 ? null : r.body, { status: r.status, headers: { 'content-type': 'application/json' } });
     }
     const url = new URL(typeof entree === 'string' ? entree : entree instanceof URL ? entree.href : entree.url);
     const entetes = Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));

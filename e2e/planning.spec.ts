@@ -719,7 +719,7 @@ async function avecAgenda(page: Page, quand: string, faux: FauxAgenda, lignes: L
     localStorage.setItem('preview.pass.google.jeton', JSON.stringify({ jeton: 'tok', expiration: (t as number) + 3_000_000, permissionId: 'P1', clientId: 'c.apps.googleusercontent.com' }));
   }, [Date.parse(quand)]);
   await preparer(page, quand, {});
-  await page.route('https://www.googleapis.com/calendar/v3/**', (r) => { const x = faux.repondre(r.request().url(), r.request().method()); return x ? r.fulfill({ status: x.status, contentType: 'application/json', body: x.body }) : r.abort(); });
+  await page.route('https://www.googleapis.com/calendar/v3/**', (r) => { const x = faux.repondre(r.request().url(), r.request().method(), r.request().postData()); return x ? r.fulfill({ status: x.status, contentType: 'application/json', body: x.body }) : r.abort(); });
   await ecrireBase(page, { ...lignes, reglages: [...(lignes.reglages ?? []), ...(vu ? [{ id: 'agenda', valeur: { coches: ['primary'], ignores: [], vu: true } }] : [])] });
   await page.reload();
   await expect(page.locator('[data-ajouter-cours]')).toBeEnabled();

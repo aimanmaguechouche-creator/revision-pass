@@ -94,6 +94,7 @@ export class Sauvegarde {
   private minuteur: ReturnType<typeof setTimeout> | null = null;
   private relance: ReturnType<typeof setTimeout> | null = null;
   private enCours: Promise<unknown> | null = null;
+  get occupee(): boolean { return this.enCours !== null; } // en train de relire le Drive ou d'y envoyer
   private encore = false;
   private forcerGarde = false;
   private enOuverture = false;

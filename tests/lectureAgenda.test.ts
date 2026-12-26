@@ -215,9 +215,9 @@ describe('compte, agendas cochés', () => {
   });
 });
 
-it('Google Agenda n\'est appelé que par un seul fichier, qui ne sait que lire', () => {
+it('Google Agenda n\'est appelé que par deux fichiers : celui de la lecture, qui ne sait que lire, et celui de l\'envoi (étape 13, livraison 3)', () => {
   const sources = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? sources(join(d, n)) : n.endsWith('.ts') ? [join(d, n)] : []));
   const appelants = sources('src').filter((f) => readFileSync(f, 'utf8').includes('googleapis.com/calendar'));
-  expect(appelants.sort()).toEqual([join('src', 'services', 'adresses.ts'), join('src', 'services', 'agenda.ts')]);
+  expect(appelants.sort()).toEqual(['adresses.ts', 'agenda.ts', 'envoiAgenda.ts'].map((f) => join('src', 'services', f)));
   expect(readFileSync('src/services/agenda.ts', 'utf8')).not.toMatch(/\bmethod\b|POST|PUT|PATCH|DELETE|\bfetch\(/);
 });

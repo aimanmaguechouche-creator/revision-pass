@@ -1,0 +1,167 @@
+// Étape 13, livraison 3 : ce que l'agenda « Révisions » montre, avec le vrai tableau, la vraie base et un faux Google. Horaires et cours inventés.
+import { describe, expect, it } from 'vitest';
+import { COULEURS, FAIT_GRIS, type Voulu } from '../src/domain/envoiAgenda';
+import { matiere, type IdMatiere } from '../src/domain/matieres';
+import { copieJour, journeeVide, type ReglagesPlages } from '../src/domain/plages';
+import { jourDe, jourRevision } from '../src/domain/revision';
+import { EnvoiAgenda } from '../src/services/envoiAgenda';
+import { evenementsVoulus, type SourcesPlan } from '../src/services/planAgenda';
+import type { Tableau } from '../src/services/tableau';
+import { FauxAgenda, objetDe, texte } from './aides/fauxAgenda';
+import { h } from './aides/plan';
+import { semestre } from './aides/semestre';
+import { site } from './aides/site';
+
+const J = (iso: string): number => jourDe(iso)!;
+const LUNDI = J('2027-01-11');
+const plages: ReglagesPlages = { periodes: [{ des: '2026-12-14', jours: Array.from({ length: 7 }, (_, k) => copieJour({ plages: k < 5 ? [h(14, 20)] : [h(10, 13)] })) }], cours: [true, true, true, true, false, false, false] };
+type Site = Awaited<ReturnType<typeof site>>;
+const a = (s: Site, jour: number, heure: number): void => { s.e.t = (jour * 1440 + Math.round(heure * 60) - 60) * 60_000; };
+const ajouter = (s: Site, id: string, j0: number, long: 'courte' | 'moyenne' = 'courte', m: IdMatiere = 'bca') => s.tableau.ajouter({ id, m, chapitre: null, titre: `Sujet ${id}`, j0, plage: null, dif: 'moyen', long } as never);
+const sources = (tableau: Tableau, x: Partial<SourcesPlan> = {}): SourcesPlan => ({ tableau, heuresDuJ: () => null, eclairsFaits: () => [], eclair: () => null, nomMatiere: (m) => matiere(m)!.nom, ...x });
+// Le service d'envoi branché sur un tableau, avec son faux Google.
+async function google(voulus: () => Voulu[], horloge: () => number) {
+  const faux = new FauxAgenda();
+  let magasin: Record<string, unknown>[] = [];
+  const envoi = new EnvoiAgenda({
+    google: { jeton: () => 'j', fetch: (async (u: string, o?: RequestInit) => { const r = faux.repondre(u, o?.method ?? 'GET', o?.body as string)!; return new Response(r.status === 204 ? null : r.body, { status: r.status }); }) as typeof fetch, dormir: async () => undefined },
+    version: 'test', compte: () => 'P1', lire: async () => magasin, garder: (l) => { magasin = [l]; }, pret: () => true, arret: () => false, voulus, attendreSession: () => undefined, sessionExpiree: () => undefined, horloge, minuteur: () => () => undefined, journal: (_q, e) => { throw e; },
+  });
+  await envoi.charger();
+  return { faux, envoi, vus: () => faux.visibles().map(texte).sort() };
+}
+async function ouvrir(x: Partial<SourcesPlan> = {}) {
+  const s = await site({ fichiers: [], tableau: true });
+  s.e.plages = plages; s.e.vacances = []; s.e.anatomie = 0; a(s, LUNDI, 13);
+  const g = await google(() => evenementsVoulus(sources(s.tableau, x)), () => s.e.t);
+  // Règles jamais cassées : un J une seule fois, et aucun J pas fait dans un jour passé.
+  const envoyer = async (): Promise<string[]> => {
+    await g.envoi.envoyer();
+    expect(g.envoi.etat).toBe('a-jour');
+    const l = g.faux.visibles();
+    expect(new Set(l.map(objetDe)).size).toBe(l.length);
+    for (const e of l) if (!e.summary!.startsWith('✓')) expect(jourDe((e.start!.date ?? e.start!.dateTime!).slice(0, 10))!, e.summary).toBeGreaterThanOrEqual(jourRevision(s.e.t));
+    return g.vus();
+  };
+  return { s, g, envoyer };
+}
+
+describe('du plan à l\'agenda', () => {
+  it('un J indicatif, puis précis, puis fait : toujours le même événement', async () => {
+    const { s, g, envoyer } = await ouvrir();
+    await ajouter(s, 'x', LUNDI);
+    const l = await envoyer();
+    expect(l.slice(0, 2)).toEqual(['2027-01-11 14:00-14:54 J0 · Sujet x', expect.stringMatching(/^2027-01-12 14:00-.* J1 · Sujet x$/)]);
+    expect(l.map((t) => /J\d+/.exec(t)![0])).toEqual(['J0', 'J1', 'J3', 'J7', 'J14', 'J30', ...(l.length > 6 ? [expect.any(String)] : [])]);
+    const id = g.faux.visibles().find((e) => objetDe(e) === 'x:3')!.id;
+    await s.tableau.fait('x', 0, 67);
+    expect((await envoyer())[0]).toBe('2027-01-11 14:00-14:54 ✓ J0 · Sujet x'); // noté à la main : il garde son horaire
+    a(s, LUNDI + 1, 15); await s.tableau.fait('x', 1, 67);
+    await envoyer();
+    a(s, LUNDI + 3, 15);
+    expect((await envoyer())[2]).toMatch(/^2027-01-14 15:00-.* J3 · Sujet x$/);
+    await s.tableau.fait('x', 3, 67);
+    expect((await envoyer()).slice(0, 3)).toEqual(['2027-01-11 14:00-14:54 ✓ J0 · Sujet x', expect.stringMatching(/^2027-01-12 14:00-.* ✓ J1 · Sujet x$/), expect.stringMatching(/^2027-01-14 15:00-.* ✓ J3 · Sujet x$/)]);
+    expect(g.faux.visibles().find((e) => objetDe(e) === 'x:3')!.id).toBe(id);
+  });
+  it('fait puis annulé : gris avec « ✓ », puis la couleur de sa matière ; fait un autre jour que prévu : « toute la journée »', async () => {
+    const { s, g, envoyer } = await ouvrir();
+    await ajouter(s, 'x', LUNDI);
+    const voir = (o: string): string => { const e = g.faux.visibles().find((y) => objetDe(y) === o)!; return `${e.colorId} ${texte(e)}`; };
+    await envoyer();
+    expect(voir('x:0')).toBe(`${COULEURS.bca} 2027-01-11 14:00-14:54 J0 · Sujet x`);
+    await s.tableau.fait('x', 0, 67);
+    await envoyer();
+    expect(voir('x:0')).toBe(`${FAIT_GRIS} 2027-01-11 14:00-14:54 ✓ J0 · Sujet x`);
+    await s.tableau.annuler('x', 'x:0');
+    await envoyer();
+    expect(voir('x:0')).toBe(`${COULEURS.bca} 2027-01-11 14:00-14:54 J0 · Sujet x`);
+    a(s, LUNDI + 1, 13);
+    await s.tableau.fait('x', 0, 67); // son événement était encore à la veille
+    await envoyer();
+    expect(voir('x:0')).toBe(`${FAIT_GRIS} 2027-01-12 journée ✓ J0 · Sujet x`);
+  });
+  it('5 jours sans rien faire : rien ne s\'empile, aucun J pas fait dans le passé ; regroupé : un seul événement, « J3 (+ J1) »', async () => {
+    const { s, envoyer } = await ouvrir();
+    await ajouter(s, 'x', LUNDI);
+    await s.tableau.fait('x', 0, 67);
+    await ajouter(s, 'y', LUNDI);
+    await envoyer();
+    for (let k = 1; k <= 5; k++) { a(s, LUNDI + k, 13); await envoyer(); }
+    const l = await envoyer();
+    expect(l.filter((t) => t.includes('Sujet x')).map((t) => /J\d+( \(.*\))?/.exec(t)![0]).slice(0, 2)).toEqual(['J0', 'J3 (+ J1)']);
+    expect(l.filter((t) => t.includes('J0 · Sujet y'))).toEqual([expect.stringMatching(/^2027-01-17 10:/)]); // samedi 13 h, plages finies : dimanche
+  });
+  it('jour de repos et vacances : aucun J ces jours-là ; ce qui est fait quand même y est, avec « ✓ »', async () => {
+    const { s, envoyer } = await ouvrir();
+    await ajouter(s, 'x', LUNDI - 1);
+    await s.tableau.fait('x', 0, 67);
+    s.e.journees.set(LUNDI + 2, { ...journeeVide(), repos: true });
+    for (const k of [0, 1, 2]) {
+      a(s, LUNDI + k, 13);
+      expect((await envoyer()).filter((t) => t.startsWith('2027-01-13'))).toEqual([]);
+      if (k < 2) await s.tableau.fait('x', k ? 1 : 0, 67).catch(() => null);
+    }
+    await ajouter(s, 'z', LUNDI + 2);
+    await envoyer();
+    await s.tableau.fait('z', 0, 67);
+    expect((await envoyer()).filter((t) => t.startsWith('2027-01-13'))).toEqual(['2027-01-13 journée ✓ J0 · Sujet z']);
+    s.e.vacances = [[LUNDI + 2, LUNDI + 9]];
+    a(s, LUNDI + 3, 13);
+    expect((await envoyer()).filter((t) => t > '2027-01-14' && t < '2027-01-21')).toEqual([]);
+  });
+  it('sans place : « toute la journée » à sa date, puis plus rien une fois en retard ; une place revient : la même ligne reprend une heure', async () => {
+    const { s, envoyer } = await ouvrir();
+    await ajouter(s, 'x', LUNDI);
+    for (const k of [0, 1]) s.e.journees.set(LUNDI + k, { ...journeeVide(), occupes: [{ id: `o${k}`, debut: 14 * 60, fin: 20 * 60, type: 'cours' }] });
+    expect((await envoyer())[0]).toBe('2027-01-11 journée J0 · Sujet x');
+    s.e.journees.delete(LUNDI + 1);
+    expect((await envoyer())[0]).toBe('2027-01-12 14:00-14:54 J0 · Sujet x'); // il a une place demain
+    s.e.journees.delete(LUNDI);
+    expect((await envoyer())[0]).toBe('2027-01-11 14:00-14:54 J0 · Sujet x');
+    for (const k of [1, 2]) s.e.journees.set(LUNDI + k, { ...journeeVide(), occupes: [{ id: `o${k}`, debut: 14 * 60, fin: 20 * 60, type: 'cours' }] });
+    a(s, LUNDI + 1, 13);
+    expect((await envoyer()).filter((t) => t.includes('J0 '))).toEqual([]); // il reste dans le site, avec ce qui attend
+  });
+  it('J éclair : fait à son heure, celui de demain sans matière tant que celui d\'aujourd\'hui n\'est pas fait', async () => {
+    let fait = false;
+    const { s } = await ouvrir();
+    const p = { genre: 'eclair' as const, debut: 19 * 60, fin: 19 * 60 + 20 }, vide = { aujourdhui: [], sansPlace: [], repousses: [] };
+    const tableau = { aujourdhui: () => LUNDI, toutes: () => [], joursDe: () => [], chapitreDe: () => null, liste: () => ({ ...vide, places: fait ? [] : [p] }), demain: () => ({ ...vide, places: [p] }), aVenir: () => ({ places: [], journee: [] }) } as unknown as Tableau;
+    const l = (): string[] => evenementsVoulus(sources(tableau, { eclair: () => 'biostat', eclairsFaits: () => (fait ? [{ jour: LUNDI, m: 'biostat', heures: { debut: 1100, fin: 1120 } }] : []) })).map((v) => `${v.jour - LUNDI} ${v.heures!.debut} ${v.titre}`);
+    expect(l()).toEqual(['0 1140 J éclair · Biostatistiques', '1 1140 J éclair']);
+    fait = true;
+    expect(l()).toEqual(['0 1100 ✓ J éclair · Biostatistiques', '1 1140 J éclair · Biostatistiques']);
+    const vus = (x: Partial<SourcesPlan>) => evenementsVoulus(sources(tableau, { eclair: () => 'biostat', ...x })).map((v) => [v.couleur, v.commence ?? false]);
+    expect(vus({ eclairsFaits: () => [{ jour: LUNDI, m: 'biostat', heures: null }] })).toEqual([[FAIT_GRIS, false], [COULEURS.biostat, false]]);
+    fait = false;
+    expect(vus({ enSeance: (o) => o === 'eclair:2027-01-11' })).toEqual([[COULEURS.biostat, true], [expect.any(String), false]]);
+    fait = true; // plus de place dans le plan, mais en pleine séance : l'événement reste, s'il y en avait un
+    expect(evenementsVoulus(sources(tableau, { eclair: () => 'biostat', enSeance: () => true }))[0]).toMatchObject({ commence: true, siDeja: true, heures: null });
+    expect(evenementsVoulus(sources(tableau, { eclair: () => 'biostat' })).map((v) => v.jour)).toEqual([LUNDI + 1]);
+    expect(s.tableau.toutes()).toEqual([]);
+  });
+});
+
+it('un semestre entier : chaque J une seule fois, nombre d\'écritures raisonnable, calcul rapide', async () => {
+  let t = 0, tableau: Tableau | null = null, eclair = true, calcul = 0, calculs = 0, futurs = 0;
+  const parJour = new Map<number, number>();
+  const g = await google(() => { const d = performance.now(); const v = evenementsVoulus(sources(tableau!, { eclairsFaits: () => (eclair ? [] : [{ jour: jourRevision(t), m: 'bca' as const, heures: null }]) })); calcul += performance.now() - d; calculs++; return v; }, () => t);
+  let plusGros = 0;
+  await semestre(2, { mars: 5, semaine: 'reguliere', observer: async (x, quand, e) => {
+    [tableau, t, eclair] = [x, quand, e];
+    const n = g.faux.ecritures.length;
+    await g.envoi.envoyer();
+    expect(g.envoi.etat).toBe('a-jour');
+    const plus = g.faux.ecritures.length - n, jour = jourRevision(t), l = g.faux.visibles();
+    parJour.set(jour, (parJour.get(jour) ?? 0) + plus);
+    plusGros = Math.max(plusGros, plus);
+    futurs = Math.max(futurs, l.filter((y) => !y.summary!.startsWith('✓')).length);
+    expect(new Set(l.map(objetDe)).size).toBe(l.length);
+    for (const y of l) if (!y.summary!.startsWith('✓') && jourDe((y.start!.date ?? y.start!.dateTime!).slice(0, 10))! < jour) throw new Error(`dans le passé : ${texte(y)}`);
+  } });
+  const l = [...parJour.values()], moyenne = l.reduce((x, y) => x + y, 0) / l.length;
+  if (process.env.MESURE) process.stderr.write(`${JSON.stringify({ moyenne, pire: Math.max(...l), plusGros, futurs, msParCalcul: calcul / calculs, calculs })}\n`);
+  expect(moyenne).toBeLessThan(60);
+  expect(Math.max(...l)).toBeLessThan(150);
+}, 120_000);

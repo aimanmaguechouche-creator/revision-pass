@@ -2,11 +2,12 @@
 // Fermer l'app à n'importe quel moment ne perd donc rien : ou la réponse est écrite avec la place, ou elle ne l'est pas du tout.
 // Toutes les dépendances sont passées : testé sans navigateur.
 import type { Carte, Paquet } from '../domain/flashcards';
+import { idEclair } from '../domain/envoiAgenda';
 import type { IdMatiere } from '../domain/matieres';
 import { jourRevision, noter, vacancesLe, type Entree, type Intervalles, type Maitrise, type Plage, type Regles, type Suivi } from '../domain/revision';
 import {
-  apresReponse, aRefaire, clePartie, duChapitre, eclairDuJour, jourDeSeance, memeCible, moderne, paquetMatiere, partiesCommencees, place, restantes, terminee, tourSuivant, travailFini,
-  aRelire, duesAnatomie, duJ, entamee, relectureCommencee, relectureFinie, toutVu, type DonneesJ, type Cible, type Derniere, type Etat, type EtatEclair, type PaquetMatiere, type Place, type Seance,
+  apresReponse, aRefaire, clePartie, duChapitre, eclairDuJour, heuresDe, jourDeSeance, memeCible, moderne, paquetMatiere, partiesCommencees, place, restantes, terminee, tourSuivant, travailFini,
+  aRelire, duesAnatomie, duJ, entamee, PAUSE_MAX_MS, relectureCommencee, relectureFinie, toutVu, type DonneesJ, type Cible, type Derniere, type Etat, type EtatEclair, type Heures, type PaquetMatiere, type Place, type Seance,
 } from '../domain/seance';
 import { ErreurBase, type Op } from './base';
 
@@ -44,6 +45,7 @@ export interface DepsRevision {
   notifier: () => void;
 }
 const lisible = (l: Record<string, unknown>): boolean => Array.isArray(l.h) && (l.h as unknown[]).every((e) => Array.isArray(e) && e.length >= 3 && e.every((x) => typeof x === 'number'));
+const HEURE_MIN = 5; // minutes : un J très court reste visible dans Google Agenda
 // `reste` : cartes encore à voir dans ce tour ; `revoir` : celles du tour suivant. `reste` vide et pas `revoir` : fin d'un tour.
 export interface EnCours { seance: Seance; reste: string[]; revoir: string[]; place: Place; jour: number; j?: 'a-faire' | 'passe' | 'supprime' } // j : séance d'un J
 export const CHANGE_AILLEURS = 'Tes données ont changé entre-temps : cette action n\'a pas été enregistrée. Vérifie la carte, puis recommence.';
@@ -126,6 +128,12 @@ export class Revision {
   private perimee(x: EnCours): boolean { return x.seance.g === 'anatomie' && x.seance.jour !== this.aujourdhui() ? true : x.seance.g === 'j' ? x.j === 'passe' || (x.j === 'supprime' && this.d.horloge() - x.seance.dernier > 31 * 86_400_000) : (!x.reste.length && !x.revoir.length) || (x.seance.g !== 'chapitre' && x.jour !== x.seance.jour); }
   ouverteJ = (j: string): boolean => [...this.seances.values()].some((s) => s.g === 'j' && s.fin === null && s.j === j); // sans demander au tableau, qui s'en sert
   travailFini = (): ReturnType<typeof travailFini> => travailFini([...this.seances.values()], this.aujourdhui());
+  // Pour Google Agenda : quand ce J a été fait dans le site, et les J éclair finis.
+  heuresDuJ = (j: string, jour: number): Heures | null => { const l = [...this.seances.values()].filter((s) => s.g === 'j' && s.j === j).map((s) => this.heures(s, jour)).filter((x) => x !== null); return l.sort((a, b) => b.fin - a.fin)[0] ?? null; };
+  // Séance en cours pour de vrai : ouverte, et ma dernière réponse a moins de 2 h. Quittée depuis plus longtemps, l'événement suit de nouveau le plan.
+  enSeance = (objet: string): boolean => [...this.seances.values()].some((s) => s.fin === null && this.d.horloge() - s.dernier < PAUSE_MAX_MS && (s.g === 'j' ? s.j === objet : s.g === 'eclair' && idEclair(s.jour) === objet));
+  eclairsFaits = (): { jour: number; m: IdMatiere; heures: Heures | null }[] => [...this.seances.values()].filter((s) => s.g === 'eclair' && s.fin !== null && !s.ab).map((s) => ({ jour: s.jour, m: s.m, heures: this.heures(s, s.jour) }));
+  private heures = (s: Seance, jour: number): Heures | null => { const x = heuresDe(s, jour); return x && { debut: Math.min(x.debut, x.fin - HEURE_MIN), fin: x.fin }; };
   duesAnatomie = (jour = this.aujourdhui()): Carte[] => duesAnatomie(this.etat(), jour);
   // Les 15 min d'anatomie d'aujourd'hui : finies, ou à reprendre. Plus aucune carte à y faire (vues ailleurs entre-temps) : finies aussi.
   seanceAnatomie(): Anatomie | null {

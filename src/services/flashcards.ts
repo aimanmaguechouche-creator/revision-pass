@@ -23,6 +23,9 @@ import { idJournee, journeeVide, lireJournee, lireReglagesPlages, plagesParDefau
 import { ouverture } from '../domain/seance';
 import { lireReglagesAgenda, REGLAGE_AGENDA, type ReglagesAgenda } from '../domain/agenda';
 import { LecteurAgenda } from './agenda';
+import { EnvoiAgenda } from './envoiAgenda';
+import { evenementsVoulus } from './planAgenda';
+import { EDITION } from './espace';
 import { Revision } from './revision';
 import { Tableau } from './tableau';
 import { lireReglagesTableau, reglagesTableauParDefaut, type ReglagesTableau } from '../domain/tableau';
@@ -59,6 +62,7 @@ export const cartesSous = (m: IdMatiere, numeros: readonly number[]): number => 
 export const pretAGenerer = (): boolean => charge && etatCours().charge && !base.lectureSeule && sauvegarde.phase === 'pret';
 
 interface Fonctions { relectureCartes?: boolean; jEclair?: boolean }
+let remplacees = false; // données remplacées depuis la dernière lecture
 const poserVacances = (l: Periode[]): void => { vacances = l; sansJ = plages(l); };
 const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   const valeur = async (id: string): Promise<unknown> => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur;
@@ -77,6 +81,8 @@ const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   journees = new Map((await base.lireTout('reglages')).flatMap((r) => { const jour = String(r.id).startsWith(REGLAGE_JOURNEE) ? jourDe(String(r.id).slice(REGLAGE_JOURNEE.length)) : null; return jour === null ? [] : [[jour, lireJournee(r.valeur)] as const]; }));
   reglagesAgenda = lireReglagesAgenda(await valeur(REGLAGE_AGENDA));
   await agenda.charger(); // avant le premier plan
+  await envoi.charger(remplacees);
+  remplacees = false;
   await revision.recharger();
   await tableau.recharger();
   charge = true;
@@ -186,8 +192,8 @@ export const tableau = new Tableau({
   plages: () => reglagesPlages,
   journee: laJournee,
   agenda: (jour) => agenda.bloque(jour),
-  // Le plan du jour et rien d'autre dans ce magasin : ceux des jours passés s'en vont. Une panne n'empêche rien, il se recalcule.
-  garder: (p) => { if (!base.lectureSeule) void base.ecrire([{ store: 'placements', vider: true }, { store: 'placements', put: p as unknown as Record<string, unknown> }]).catch((e) => consigner('placement', e)); },
+  // Dans ce magasin : le plan du jour (ceux des jours passés s'en vont) et ce qui a été envoyé à Google Agenda. Une panne n'empêche rien, il se recalcule.
+  garder: (p) => { const envoye = envoi.ligne(); if (!base.lectureSeule) void base.ecrire([{ store: 'placements', vider: true }, ...[p as unknown as Record<string, unknown>, ...(envoye ? [envoye] : [])].map((put) => ({ store: 'placements' as const, put }))]).catch((e) => consigner('placement', e)); envoi.prevoir(); },
   pret: () => charge && etatCours().charge,
   limite: () => reglagesTableau.limite,
   regles: () => reglagesTableau.j,
@@ -203,6 +209,22 @@ export const tableau = new Tableau({
   peutEcrire: () => charge && !base.lectureSeule,
   horloge: () => Date.now(),
   notifier,
+});
+// Écriture dans l'agenda « Révisions » (étape 13, livraison 3).
+export const envoi = new EnvoiAgenda({
+  google: { ...depsDrive(), fetch: (u, o) => fetch(u, { ...o, signal: AbortSignal.timeout(DELAI_AGENDA_MS) }) },
+  version: EDITION,
+  compte: () => lireEtatGoogle().compte?.permissionId ?? null,
+  lire: () => base.lireTout('placements'),
+  garder: (l) => { if (!base.lectureSeule) void base.ecrire([{ store: 'placements', put: l }]).catch((e) => consigner('envoi agenda', e)); },
+  pret: () => pretAGenerer() && !sauvegarde.occupee && tableau.charge && ['a-jour', 'echec'].includes(agenda.etat),
+  arret: () => !charge || base.lectureSeule !== null,
+  voulus: () => evenementsVoulus({ tableau, heuresDuJ: revision.heuresDuJ, eclairsFaits: revision.eclairsFaits, eclair: (jour) => { const x = revision.eclair(jour); return 'm' in x ? x.m : null; }, enSeance: revision.enSeance, nomMatiere: (m) => matiere(m)!.nom }),
+  attendreSession: (tache) => mettreEnFile('agenda-envoi', tache),
+  sessionExpiree: signalerSessionExpiree,
+  horloge: () => Date.now(),
+  minuteur: (f, ms) => { const t = setTimeout(f, ms); return () => clearTimeout(t); },
+  journal: consigner,
 });
 
 // « Ne pas compter » : cette date, ou toute la série. Le site ne modifie jamais l'événement.
@@ -349,17 +371,20 @@ const reprendre = (): void => {
 };
 
 export async function demarrerFlashcards(): Promise<void> {
-  const lireAgenda = (): void => { if (charge) void agenda.siBesoin(); };
+  const lireAgenda = (): void => { if (charge) { void agenda.siBesoin(); envoi.prevoir(true); } };
+  // Tout changement (J fait, cours ajouté, carte révisée, réglage, agenda relu, titre d'un chapitre) peut déplacer des J.
+  for (const surveiller of [surChangementFlashcards, surChangementCours, agenda.surChangement]) surveiller(() => { if (charge) envoi.prevoir(); });
   const relire = (): Promise<void> => recharger().then(() => { suivreTravail(); reprendre(); lireAgenda(); }).catch((e) => { consigner('lecture des flashcards', e); relireBientot(e, () => { if (!charge) void relire(); }); });
   // Données remplacées (restauration, mise à jour depuis le Drive) : aucune génération ne repart avant de les avoir relues.
-  surRestauration(() => { charge = false; void relire(); });
+  surRestauration(() => { charge = false; remplacees = true; void relire(); });
   let pret = sauvegarde.phase === 'pret';
   sauvegarde.surChangement(() => {
     const p = sauvegarde.phase === 'pret';
+    if (envoi.manque && !sauvegarde.occupee) envoi.prevoir(); // le Drive est relu : ce qui attendait part
     if (p === pret) return;
     pret = p;
     notifier(); // le bouton « Générer » dépend de cet état
-    if (p) reprendre();
+    if (p) { reprendre(); envoi.prevoir(true); }
   });
   const gemini = (): string => `${JSON.stringify([etatCours().choixVersions, etatCours().mesLiens])} ${etatCours().charge} ${etatCours().aCle} ${modelesPourCartes(etatCours().reglagesGemini).length > 0} ${modelesPourCartes(etatCours().reglagesGemini, true).length > 0}`;
   let avant = gemini();
