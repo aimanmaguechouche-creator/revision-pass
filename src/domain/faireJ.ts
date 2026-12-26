@@ -44,11 +44,12 @@ export function prevision(jours: JourMesure[], x: { m: IdMatiere; r: Rang; renfo
   }
   return null;
 }
-// « − » et « + » : une minute, puis 5 après 20 min et 30 après 2 h (app laissée ouverte).
+// « − » et « + » : au multiple de 5 min suivant ; après 2 h, au multiple de 30 (app laissée ouverte). 22 min donne 20 ou 25. Jamais moins de 5 min.
+export const TEMPS_MIN = 5;
 export const TEMPS_MAX = 600;
 export function corrigerMinutes(min: number, sens: 1 | -1): number {
-  const n = sens > 0 ? min : min - 1;
-  return Math.min(TEMPS_MAX, Math.max(1, min + sens * (n < 20 ? 1 : n < 120 ? 5 : 30)));
+  const pas = (sens > 0 ? min >= 120 : min > 120) ? 30 : 5;
+  return Math.min(TEMPS_MAX, Math.max(TEMPS_MIN, sens > 0 ? (Math.floor(min / pas) + 1) * pas : (Math.ceil(min / pas) - 1) * pas));
 }
 
 // ---- score et couleur ------------------------------------------------------------------------------------------------------------------------

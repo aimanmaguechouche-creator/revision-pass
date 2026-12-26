@@ -6,7 +6,7 @@ export const ONGLETS = [
   { id: 'accueil', titre: 'Accueil', icone: 'House' },
   { id: 'planning', titre: 'Planning', icone: 'AlignLeft' },
   { id: 'agenda', titre: 'Agenda', icone: 'Calendar' },
-  { id: 'cours', titre: 'Cours', icone: 'Square' },
+  { id: 'cours', titre: 'Cours', icone: 'BookOpen' },
   { id: 'flashcards', titre: 'Flashcards', icone: 'Layers' },
   { id: 'qcm', titre: 'QCM', icone: 'SquareCheck' },
   { id: 'carnet', titre: 'Carnet', icone: 'Pencil' },

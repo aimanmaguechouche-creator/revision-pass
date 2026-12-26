@@ -4,8 +4,9 @@ import { morceauxLatex } from '../domain/flashcards';
 import { consigner } from '../services/journal';
 import { h } from './dom';
 
-export function texteCarte(t: string, classe: string): HTMLElement {
-  const el = h('div', { class: classe });
+// `debut` : un texte simple devant, sur la même ligne.
+export function texteCarte(t: string, classe: string, debut = ''): HTMLElement {
+  const el = h('div', { class: classe }, debut);
   for (const m of morceauxLatex(t)) {
     if (!m.formule) { el.append(document.createTextNode(m.t)); continue; }
     const f = h('span', { class: 'formule', 'data-formule': '' }, m.t); // le LaTeX brut reste lisible si KaTeX ne se charge pas

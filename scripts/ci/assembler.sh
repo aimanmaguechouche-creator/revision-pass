@@ -12,7 +12,7 @@ construire() { # <dossier source> <stable|preview> <dossier de sortie>
   local src=$1 mode=$2 out=$3
   mkdir -p "$out"
   if [ ! -f "$src/package.json" ]; then
-    printf '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Révision PASS</title><body style="background:#121417;color:#d9dce1;font-family:sans-serif;padding:2rem"><p>Cette version n’est pas encore publiée.</p></body></html>' > "$out/index.html"
+    printf '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Révision PASS</title><body style="background:#0b0f1c;color:#e8ebf5;font-family:sans-serif;padding:2rem"><p>Cette version n’est pas encore publiée.</p></body></html>' > "$out/index.html"
     return
   fi
   (

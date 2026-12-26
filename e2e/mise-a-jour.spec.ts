@@ -180,6 +180,10 @@ test('flashcards en mode avion : la séance se reprend au même endroit, au mili
       await expect(page.locator('[data-niveau]')).toHaveCount(0);
     };
     await rouvrir();
+    // Serveur éteint : la police et les icônes viennent de l'app (refonte du style).
+    expect(await page.evaluate(async () => { const l = await Promise.all([400, 500, 600, 700].map((g) => document.fonts.load(`${g} 16px Inter`))); return l.map((x) => x.length > 0 && x.every((f) => f.status === 'loaded')); })).toEqual([true, true, true, true]);
+    expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(/^"?Inter/);
+    expect(await page.locator('nav a svg').evaluateAll((l) => l.length >= 8 && l.every((x) => x.childElementCount > 0 && x.getBoundingClientRect().width >= 20))).toBe(true);
     await page.locator('[data-commencer]').click();
     await repondre(1);
     await rouvrir();
@@ -187,7 +191,7 @@ test('flashcards en mode avion : la séance se reprend au même endroit, au mili
     await repondre(4);
     await repondre(2);
     await rouvrir();
-    await expect(page.locator('[data-reussies]')).toHaveText('1 réussie, 2 à revoir');
+    await expect(page.locator('[data-reussies]')).toHaveText('1 réussie, 2 à refaire');
     await page.waitForTimeout(420);
     await page.locator('[data-tour-suivant]').click();
     await repondre(3);

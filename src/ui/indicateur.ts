@@ -1,7 +1,7 @@
 // Indicateur de sauvegarde : petite icône de nuage à droite de la barre de navigation (section 2.3), et le panneau qui
 // s'ouvre au toucher : état, « Sauvegarder maintenant », questions du démarrage, conflit, alertes provisoires (12 bis).
 import { dateCourte, texteComptes } from '../domain/sauvegarde';
-import { sauvegarde } from '../services/donnees';
+import { sauvegarde, surChangementBase } from '../services/donnees';
 import { changerDeCompte } from '../services/google';
 import type { ApercuSauvegarde } from '../services/sauvegarde';
 import { h, vider } from './dom';
@@ -124,6 +124,7 @@ export function creerIndicateur(): { bouton: HTMLElement; panneau: HTMLElement }
   };
   nuage.addEventListener('click', () => basculer(!ouvert));
   sauvegarde.surChangement(rafraichir);
+  surChangementBase(rafraichir); // second onglet : la lecture seule n'est annoncée que par la base
   rafraichir();
   return { bouton: nuage, panneau };
 }

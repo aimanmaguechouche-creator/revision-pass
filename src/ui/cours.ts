@@ -1,7 +1,7 @@
 // Rubrique « Mes cours et le Drive » (suite de l'étape 2) : bouton « Actualiser », dossiers de matières, import de l'année
 // précédente, fiches rangées, fichiers en attente (à confirmer, signalés, Gemini), fichiers disparus, place de l'archive.
 // Tout texte venu du Drive ou de Gemini s'affiche comme du texte (textContent), jamais comme du HTML.
-import { ficheDe, nombreDeFichiers, nouvellePasLue, sommaire, type FichierSuivi } from '../domain/chapitres';
+import { ficheDe, nombreDeFichiers, nouvellePasLue, type FichierSuivi } from '../domain/chapitres';
 import { indicesDuNom } from '../domain/fiches';
 import { ANNEE_COURANTE, dossiersDe, EDITIONS, matiere, MATIERES, situer, type IdMatiere } from '../domain/matieres';
 import { etatAncienne, importDe, matiereDuDossier } from '../domain/rangement';
@@ -11,6 +11,7 @@ import { surChangementFlashcards } from '../services/flashcards';
 import { getReglagesGoogle, jetonActuel } from '../services/google';
 import { consigner } from '../services/journal';
 import { PAGE_ILLISIBLE } from '../services/rangement';
+import { sommairePages } from './parties';
 import { h, vider } from './dom';
 import { enregistrement } from './enregistre';
 import { redessinPrudent } from './redessin';
@@ -132,7 +133,7 @@ export function blocCours(): { element: HTMLElement; nettoyer: () => void } {
       return h('li', { 'data-chapitre': ch.cle },
         h('strong', {}, `${nomMatiere(ch.matiere)} · Fiche ${ficheDe(ch)} — ${ch.titre}`),
         h('span', { class: 'detail' }, ` ${ch.document.edition} · ${nombreDeFichiers(ch) > 1 ? `${nombreDeFichiers(ch)} fichiers (un par partie, pages comptées dans chacun)` : `${ch.document.pages} pages`}${doc?.lecture ? ` · ${LECTURE[doc.lecture]}` : ''}${ch.incomplete ? ' · incomplète' : ''}`),
-        ch.parties.length ? h('div', { class: 'detail', 'data-sommaire': '' }, sommaire(ch)) : null,
+        ch.parties.length ? h('div', { class: 'detail', 'data-sommaire': '' }, sommairePages(ch)) : null,
         ch.choix?.remplace ? h('div', { class: 'detail', 'data-remplace-annee': '' }, `Remplace la fiche ${ch.choix.remplace}.`) : null,
         ch.choix?.nouveaux.length && ch.choix.principale !== ANNEE_COURANTE ? h('div', { class: 'detail', 'data-annee-ecartee': '' }, `Fiche ${ANNEE_COURANTE} mise de côté : ta fiche principale est ${ch.choix.principale ?? ch.choix.choisie}.`) : null,
         ...ch.remplaces.map((id) => h('div', { class: 'detail', 'data-remplace': '' }, `Remplacé par une version plus récente : ${parId.get(id)?.nom ?? id}`)),

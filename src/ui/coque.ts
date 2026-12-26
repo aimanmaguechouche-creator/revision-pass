@@ -76,7 +76,7 @@ export function creerCoque(): Coque {
   surChangementBase(rafraichirBase);
   rafraichirBase();
 
-  const racine = h('div', { class: 'coque' }, test, bandeauMaj, google, base, centre, indicateur.panneau, nav);
+  const racine = h('div', { class: 'coque' }, test, bandeauMaj, google, base, h('div', { class: 'milieu' }, centre), indicateur.panneau, nav);
 
   const marquerActif = (page: string): void => {
     for (const a of racine.querySelectorAll<HTMLElement>('[data-nav]')) {
