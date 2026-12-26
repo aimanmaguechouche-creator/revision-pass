@@ -6,7 +6,7 @@ import { cartesDe, modifierCarte } from '../services/flashcards';
 import { bouton } from './bouton';
 import { h } from './dom';
 
-export function editeurCarte(c: Carte, o: { fin: (enregistree: boolean) => void; changee: () => void }): { noeuds: HTMLElement[]; focus: () => void } {
+export function editeurCarte(c: Carte, o: { principal?: boolean; fin: (enregistree: boolean) => void; changee: () => void }): { noeuds: HTMLElement[]; focus: () => void } {
   const brouillon = brouillons()[c.id];
   const recto = h('textarea', { class: 'champ zone-carte', rows: '2', 'aria-label': 'Question', 'data-champ-recto': '' });
   const verso = h('textarea', { class: 'champ zone-carte', rows: '4', 'aria-label': 'Réponse', 'data-champ-verso': '' });
@@ -29,6 +29,6 @@ export function editeurCarte(c: Carte, o: { fin: (enregistree: boolean) => void;
         if (actuelle && (actuelle.recto !== c.recto || actuelle.verso !== c.verso)) { o.changee(); return; }
         await modifierCarte(c.id, recto.value.trim(), verso.value.trim());
         fin(true);
-      }, 'accent petit', { 'data-enregistrer-carte': '' }), bouton('Annuler', () => fin(false), 'petit', { 'data-annuler-carte': '' }))],
+      }, o.principal ? 'principal' : 'accent petit', { 'data-enregistrer-carte': '' }), bouton('Annuler', () => fin(false), o.principal ? '' : 'petit', { 'data-annuler-carte': '' }))],
   };
 }

@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { FauxDrive } from '../tests/aides/fauxDrive';
 import { creerPdf } from '../tests/aides/pdf';
 import { fichier } from '../tests/aides/fiches';
+import { fermerFenetre } from '../tests/aides/chapitre';
 
 // Étape 5 : onglet Cours (matières, chapitres, lecteur pdf.js, téléchargement, vidéos, fonds de schéma), dans le vrai navigateur
 // (WebKit au format iPad). Version de test (port 4174). Google et le Drive sont simulés ; PDF fictifs, aucun contenu de cours.
@@ -218,14 +219,16 @@ test('onglet Cours : matières, chapitres, lecteur (pages à la demande, texte, 
   await page.locator('[data-chapitre-cours="3"]').click();
   await expect(page.locator('[data-sommaire-cours]')).toHaveAttribute('data-sommaire-cours', 'Partie 1 : p. 2-6 · Partie 2 : p. 7-10');
   await expect(page.locator('[data-partie]')).toHaveCount(2);
-  await expect(page.locator('[data-resultats]')).toBeVisible();
+  await expect(page.locator('[data-resultats]')).toHaveCount(0); // ni carte ni score : pas de rond
   const raccourcis = page.locator('[data-raccourcis] a');
-  await expect(raccourcis).toHaveCount(4);
-  await expect(raccourcis.first()).toHaveAttribute('href', '#/flashcards'); // l'onglet des séances, jamais la liste des cartes
+  await expect(raccourcis).toHaveText(['QCM', 'Annales', 'Carnet']); // « Flashcards » : l'onglet est juste en dessous
   await expect(page.locator('[data-raccourcis] a[href="#/carnet/bca/3"]')).toBeVisible();
-  // Fichiers d'origine : chacun est préparé puis téléchargeable un par un.
+  // Fichiers d'origine : chacun est préparé dès l'ouverture de la page, « Télécharger » encore fermé, puis téléchargeable un par un.
   await expect(page.locator('[data-fichiers-origine] button').first()).toBeEnabled({ timeout: 20_000 });
   await expect(page.locator('[data-fichiers-origine] button').nth(1)).toBeEnabled({ timeout: 20_000 });
+  await expect(page.locator('[data-fichiers-origine]')).toBeHidden();
+  await expect(page.locator('[data-telecharger]')).toHaveText('Télécharger, 2 PDF');
+  await page.locator('[data-telecharger]').click();
   await expect(page.locator('[data-ouvrir-drive-fichier]')).toHaveCount(await page.locator('[data-fichiers-origine] li').count());
   await expect(page.locator('[data-ouvrir-drive-fichier]').first()).toHaveAttribute('href', /^https:\/\/drive\.google\.com\/file\/d\/[^/]+\/view$/);
   await page.locator('[data-fichiers-origine] button').nth(1).click();
@@ -238,6 +241,7 @@ test('onglet Cours : matières, chapitres, lecteur (pages à la demande, texte, 
   const p3 = (await partages(page)).at(-1)!;
   expect(p3.nom).toBe('FC actu 3 - Chapitre fictif 1sur2.pdf');
   expect(p3.sha).toBe(shaDrive(drive, 'FC actu 3 - Chapitre fictif 1sur2.pdf'));
+  await fermerFenetre(page);
   await page.locator('[data-partie="2"]').click();
   await expect(page.locator('[data-total-pages]')).toHaveText('/ 10', { timeout: 20_000 });
   await expect(page.locator('[data-numero-page]')).toHaveValue('7');
@@ -301,7 +305,14 @@ test('vidéos : nom lisible, rattachement à un chapitre, lien Drive ; tout est 
   await aller(page, '#/cours/bca/4');
   await expect(page.locator('[data-videos-chapitre]')).toContainText('Cours de Mme X, chapitre 4');
 
-  // Remettre dans la matière.
+  // « … » : renommer depuis la page du chapitre aussi, puis remettre dans la matière.
+  await page.locator('[data-plus-video]').click();
+  await page.locator('[data-renommer]:visible').click();
+  await page.locator('[data-champ-nom]').fill('Cours de Mme Y');
+  await page.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(page.locator('[data-videos-chapitre] [data-video]')).toContainText('Cours de Mme Y');
+  await expect(page.locator('[data-videos-chapitre] [data-ouvrir-drive]')).toHaveAttribute('href', /^https:\/\/drive\.google\.com\/file\/d\/.+\/view$/);
+  await page.locator('[data-plus-video]').click();
   await page.locator('[data-detacher]').click();
   await expect(page.locator('[data-videos-chapitre] [data-video]')).toHaveCount(0);
   await aller(page, '#/cours/bca');

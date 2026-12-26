@@ -7,7 +7,7 @@ import type { IdMatiere } from '../domain/matieres';
 import { jourRevision, noter, vacancesLe, type Entree, type Intervalles, type Maitrise, type Plage, type Regles, type Suivi } from '../domain/revision';
 import {
   apresReponse, aRefaire, clePartie, duChapitre, eclairDuJour, heuresDe, jourDeSeance, memeCible, moderne, paquetMatiere, partiesCommencees, place, restantes, terminee, tourSuivant, travailFini,
-  aRelire, duesAnatomie, duJ, entamee, PAUSE_MAX_MS, relectureCommencee, relectureFinie, toutVu, type DonneesJ, type Cible, type Derniere, type Etat, type EtatEclair, type Heures, type PaquetMatiere, type Place, type Seance,
+  aRelire, cartesDues, duesAnatomie, duJ, entamee, PAUSE_MAX_MS, relectureCommencee, relectureFinie, toutVu, type DonneesJ, type Cible, type Derniere, type Etat, type EtatEclair, type Heures, type PaquetMatiere, type Place, type Seance,
 } from '../domain/seance';
 import { ErreurBase, type Op } from './base';
 
@@ -145,6 +145,8 @@ export class Revision {
     return l.find((x) => x.etat === 'fait') ?? l.find((x) => x.etat === 'encours') ?? null;
   }
   chapitre = (m: IdMatiere, c: number, p: number | null = null): Carte[] => duChapitre(this.etat(), m, c, p);
+  // Combien de cartes à revoir aujourd'hui dans un chapitre, ou une partie (page du chapitre) : au niveau affiché, celles jamais vues à part. Lecture seule.
+  duesChapitre = (m: IdMatiere, c: number, p: number | null = null, jour = this.aujourdhui()): number => cartesDues(this.etat(), this.chapitre(m, c, p), jour).length;
   matiere = (m: IdMatiere, jour = this.aujourdhui()): PaquetMatiere => paquetMatiere(this.etat(), m, jour);
   eclair(jour = this.aujourdhui()): EtatEclair | { etat: 'desactive' | 'repos' } | { etat: 'encours'; m: IdMatiere; vue: EnCours } {
     if (!this.d.eclair()) return { etat: 'desactive' };

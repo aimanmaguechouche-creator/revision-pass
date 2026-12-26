@@ -1,6 +1,6 @@
 // Flashcards : bloc de la page chapitre (génération, avancement, curseur), onglet Flashcards (lancer ou reprendre une séance), « Gérer les
 // cartes » (liste d'un chapitre, « Modifier / Supprimer »), réglages et corbeille. Tout texte venu de Gemini s'affiche avec textContent (section 2.4).
-import { fichePrincipale, nomDuChapitre, rangDe, trouverChapitre, type Chapitre } from '../domain/chapitres';
+import { fichePrincipale, nomDuChapitre, rangDe, sommaire, trouverChapitre, type Chapitre } from '../domain/chapitres';
 import {
   cleChapitre, detailAffiche, estPassagere, estVisible, etatParties, modelesIndisponibles, lieuDeLaSource, nbEtoilees, NOMS_DETAILS, NOMS_PAQUETS, paquetsDe, profilDe, reglagesFlashcardsParDefaut, texteAppelsBilan, texteReprise, trierCartes, totalAppels,
   type Carte, type Detail, type Generation, type Paquet,
@@ -10,6 +10,7 @@ import { heureParis } from '../domain/gemini';
 import { estLeger, modelesPourCartes, nomModele } from '../domain/modeles';
 import { ANNEE_ANCIENNE, ANNEE_COURANTE, MATIERES, matiere, type IdMatiere } from '../domain/matieres';
 import { nomChapitre, rangNumero } from '../domain/versions';
+import { pageDePartie, premierePage } from '../domain/cours';
 import { ANCRE_GERER, ancreCours, ancreFiltre, ancreSeance, type FiltreChapitre, type RouteSeance } from '../domain/routes';
 import { COURTS_MAITRISE, dateLisible, retour } from '../domain/revision';
 import type { PaquetMatiere } from '../domain/seance';
@@ -28,6 +29,7 @@ import { redessinPrudent } from './redessin';
 import { remettreRevisionParDefaut } from './reglagesRevision';
 import { cibleDe, lancerSeance, texteReprendre } from './seance';
 import { ligneReglage } from './sauvegardes';
+import { tuileNumero } from './tuile';
 import { enregistrement } from './enregistre';
 import { texteCarte } from './texteCarte';
 import { cocherFiche } from './versionCours';
@@ -43,8 +45,8 @@ function manqueGemini(): HTMLElement | null {
   const c = etatCours();
   if (!c.charge) return null;
   if (!c.aCle) return h('p', { class: 'message', 'data-manque-gemini': 'cle' }, 'Il faut d\'abord ta clé Gemini : ', lienGemini(), '.');
-  if (!c.reglagesGemini.classement.length) return h('p', { class: 'message alerte-texte', 'data-manque-gemini': 'modele' }, 'Aucun modèle Gemini n\'est choisi : la génération ne peut pas partir. Choisis-en un dans ', lienGemini(), '.');
-  if (!modelesPourCartes(c.reglagesGemini).length) return h('p', { class: 'message alerte-texte', 'data-manque-gemini': 'modele' }, 'Seuls des modèles Flash-Lite sont choisis, et ils n\'écrivent jamais tes cartes. Ajoute un meilleur modèle dans ', lienGemini(), '.');
+  if (!c.reglagesGemini.classement.length) return h('p', { class: 'message alerte-texte', 'data-manque-gemini': 'modele' }, 'Aucun modèle Gemini n\'est choisi. Choisis-en un dans ', lienGemini(), '.');
+  if (!modelesPourCartes(c.reglagesGemini).length) return h('p', { class: 'message alerte-texte', 'data-manque-gemini': 'modele' }, 'Les modèles Flash-Lite n\'écrivent jamais tes cartes. Ajoute un meilleur modèle dans ', lienGemini(), '.');
   return null;
 }
 // Curseur à 3 crans (section 9.1).
@@ -70,14 +72,38 @@ function choixPartie(visibles: Carte[], route: (p: number) => RouteSeance): HTML
     ...parties.map((p) => boutonSeance(route(p), `Partie ${p} (${pluriel(visibles.filter((x) => x.partie === p).length, 'carte')})`, `la partie ${p}`, 'petit', { 'data-reviser-partie': String(p) })));
 }
 
-// ---- page chapitre : génération et curseur --------------------------------------------------------------------------------------
+// ---- page chapitre : le grand bloc, les parties, et les réglages d'« Options » --------------------------------------------------------------------------------------
 // Cartes d'un cours supprimé du tableau de suivi (étape 12) : jamais effacées, dites en une phrase.
 const dormantes = (n: number): HTMLElement | null => (n ? h('p', { class: 'detail', 'data-cartes-dormantes': String(n) }, `${n > 1 ? `${n} cartes sont` : '1 carte est'} en sommeil : ${n > 1 ? 'leur' : 'son'} cours a été supprimé du tableau de suivi. ${n > 1 ? 'Elles reviennent' : 'Elle revient'} si tu le restaures (Réglages > Sauvegardes et données) ou si tu le rajoutes.`) : null);
-export function blocFlashcards(c: Chapitre): Bloc {
-  const zone = h('section', { class: 'bloc-flashcards', 'data-flashcards-chapitre': '' });
+const lireFiche = (c: Chapitre): HTMLElement => h('a', { class: 'bouton grand', href: ancreCours(premierePage(c)), 'data-lire': '' }, icone('FileText', 20), 'Lire la fiche');
+const suitePages = (de: number, a: number): string => (de === a ? String(de) : `${de} à ${a}`);
+const lettre = (etape: number | null): string => (etape ? 'abcdefghijklmnopqrstuvwxyz'[etape - 1] ?? `.${etape}` : '');
+// Rond du score (tableau de suivi) : le trait fait le tour à 100. Sans score, il reste vide.
+function rondScore(c: Chapitre): HTMLElement {
+  const x = tableau.scoreDuChapitre(c);
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 116 116');
+  svg.setAttribute('aria-hidden', 'true');
+  const TOUR = 2 * Math.PI * 53;
+  for (const classe of ['rond-fond', ...(x && x.score > 0 ? ['rond-trait'] : [])]) {
+    const r = document.createElementNS(NS, 'circle');
+    for (const [k, v] of Object.entries({ class: classe, cx: '58', cy: '58', r: '53', ...(classe === 'rond-trait' ? { 'stroke-dasharray': `${(TOUR * Math.min(100, x!.score)) / 100} ${TOUR}` } : {}) })) r.setAttribute(k, v);
+    svg.append(r);
+  }
+  const moyenne = x && x.cours > 1 ? `moyenne de ${x.cours} cours` : '';
+  return h('div', { class: `rond${x ? ` score-${x.score < 40 ? 1 : x.score < 60 ? 2 : x.score < 80 ? 3 : 4}` : ''}`, role: 'img', 'data-resultats': x ? String(x.score) : '', 'aria-label': x ? `Score du chapitre : ${x.score} sur 100${moyenne ? `, ${moyenne}` : ''}` : 'Pas encore de score pour ce chapitre' },
+    h('div', { class: 'rond-dessin' }, svg, x ? h('strong', {}, String(x.score)) : null), h('span', {}, x ? 'Score sur 100' : 'Pas encore de score'), moyenne ? h('span', {}, moyenne) : null);
+}
+
+export interface BlocChapitre extends Bloc { parties: HTMLElement; options: HTMLElement }
+export function blocFlashcards(c: Chapitre, fermerOptions: () => void = () => undefined): BlocChapitre {
+  const zone = h('section', { class: 'grand-bloc bloc-flashcards', 'data-flashcards-chapitre': '' });
+  const zoneParties = h('section', { class: 'grand-bloc', 'data-parties-chapitre': '' });
+  const zoneOptions = h('div', { class: 'options', 'data-options-cartes': '' });
   let avant = '';
   let minuteur: ReturnType<typeof setInterval> | null = null;
-  let confirmer = false; // « Refaire les flashcards » demande une confirmation
+  let confirmer = false; // « Refaire les cartes » demande une confirmation
   let question: ((version: string) => Promise<unknown>) | null = null; // plusieurs années, aucune fiche principale : je choisis avant tout appel à Gemini
   let attendre = false; // « Attendre » touché : confirmé à l'écran (c'est déjà ce qui se passe si je ne touche rien)
 
@@ -157,15 +183,15 @@ export function blocFlashcards(c: Chapitre): Bloc {
   }
   function refaire(possible: boolean): Node[] {
     if (!generateur.lotsRefaire(c).length) return []; // fiche pas encore lue, ou absente
-    if (!confirmer) return [h('div', { class: 'actions' }, bouton('Refaire les flashcards', () => { confirmer = true; dessiner(); }, '', { 'data-refaire': '', disabled: !possible }),
+    if (!confirmer) return [h('div', { class: 'actions' }, bouton('Refaire les cartes', () => { confirmer = true; dessiner(); }, '', { 'data-refaire': '', disabled: !possible }),
       possible ? null : manqueGemini() ?? h('span', { class: 'detail' }, 'Possible quand la sauvegarde sera prête (icône de nuage en bas à droite).'))];
     const fin = (): void => { confirmer = false; dessiner(); };
-    return [h('div', { class: 'encadre', role: 'group', 'aria-label': 'Refaire les flashcards', 'data-confirmer-refaire': '' },
+    return [h('div', { class: 'encadre', role: 'group', 'aria-label': 'Refaire les cartes', 'data-confirmer-refaire': '' },
       h('p', {}, h('strong', {}, c.choix ? `Refaire toutes les flashcards de ce chapitre, fiche ${c.version} ?` : 'Refaire toutes les flashcards de ce chapitre ?')),
       h('p', { class: 'detail' }, `Gemini réécrit les cartes à partir de la fiche (environ ${pluriel(generateur.appelsPrevus(c), 'appel')}, 1 ou 2 de plus si une notion à étoiles est oubliée). Tes cartes actuelles restent en place jusqu'à ce que les nouvelles soient prêtes, puis vont dans la corbeille pendant 30 jours. Les cartes que tu as créées ou modifiées sont gardées.`),
       h('p', { class: 'detail', 'data-avis-progression': '' }, 'Ta progression : une carte dont la question et la réponse restent presque les mêmes garde son niveau. Les autres repartent de zéro, et une séance en cours sur ce chapitre s\'arrête.'),
       c.memeCours ? h('p', { class: 'detail', 'data-avis-reunis-refaire': '' }, 'Tu as réuni deux fiches (« C\'est le même cours ») : les cartes des deux sont remplacées. Si tu annules la réunion plus tard, les anciennes ne reviennent pas toutes seules : il faudra les restaurer depuis la corbeille, ou générer à nouveau.') : null,
-      h('div', { class: 'actions' }, bouton('Confirmer', async () => { confirmer = false; await avecVersion(() => generateur.refaire(c.matiere, c.numero), true)(); }, 'accent', { 'data-refaire-oui': '', disabled: !possible }), bouton('Annuler', fin, '', { 'data-refaire-non': '' })))];
+      h('div', { class: 'actions' }, bouton('Confirmer', async () => { confirmer = false; await avecVersion(() => generateur.refaire(c.matiere, c.numero), true)(); fermerOptions(); }, 'accent', { 'data-refaire-oui': '', disabled: !possible }), bouton('Annuler', fin, '', { 'data-refaire-non': '' })))];
   }
   // Plusieurs années et aucune fiche principale : la question d'abord, et ma réponse coche la case. `memeFiche` : la demande ne vaut que pour la fiche
   // montrée (une partie, une notion) ; si je choisis une autre année, sa page s'affiche et rien ne part. Fiche 2024-2025 seule : la générer vaut choix.
@@ -190,6 +216,32 @@ export function blocFlashcards(c: Chapitre): Bloc {
     h('p', { class: 'detail' }, 'Ta réponse devient ta fiche principale, et les flashcards sont écrites d\'après elle. Rien n\'est envoyé à Gemini avant. Pour changer plus tard : Réglages > Mes cours et le Drive.'),
     h('div', { class: 'actions' }, ...c.choix!.versions.map((v) => bouton(v.version, () => (pause ? cocherFiche(c, v.version) : question?.(v.version)), '', { 'data-generer-version': v.version })),
       pause ? null : bouton('Annuler', () => { question = null; dessiner(); }, '', { 'data-choisir-version-non': '' })));
+  // Les parties : lire, réviser ou créer une seule partie. Une partie qui n'a plus que des cartes (plus dans la fiche) garde « Réviser ».
+  function dessinerParties(visibles: Carte[], creer: ((partie: number) => HTMLElement | null)): void {
+    const numeros = [...new Set([...c.parties.map((p) => p.n), ...visibles.map((x) => x.partie)])].sort((a, b) => a - b);
+    const seule = numeros.length < 2;
+    zoneParties.hidden = !c.parties.length && seule;
+    if (zoneParties.hidden) return zoneParties.replaceChildren();
+    const bloc = (n: number): HTMLElement => {
+      const morceaux = c.parties.filter((p) => p.n === n);
+      const siennes = visibles.filter((x) => x.partie === n).length;
+      const dues = revision.duesChapitre(c.matiere, c.numero, n);
+      const pages = (p: Chapitre['parties'][number]): string => `p. ${[p, ...(p.suite ?? [])].map((x) => suitePages(x.debut, x.fin)).join(' et ')}`;
+      const plusieurs = morceaux.length > 1;
+      return h('li', { class: 'bloc-interieur partie', 'data-bloc-partie': String(n) },
+        h('div', { class: 'partie-haut' }, tuileNumero(n, c.matiere),
+          h('div', { class: 'partie-nom' }, h('strong', {}, `Partie ${n}${plusieurs ? '' : lettre(morceaux[0]?.etape ?? null)}`),
+            ...morceaux.map((p) => h('span', { class: 'detail' }, `${plusieurs ? `${n}${lettre(p.etape)}, ` : ''}${pages(p)}`, p.edition !== c.document.edition ? h('span', { class: 'mention' }, p.edition) : null)),
+            morceaux.length ? null : h('span', { class: 'detail' }, 'plus dans la fiche'),
+            seule || !siennes ? null : h('span', { class: 'detail', 'data-cartes-partie': String(siennes) }, pluriel(siennes, 'carte'))),
+          seule || !siennes ? null : h('span', { class: `etiquette${dues ? ' a-revoir' : ''}`, 'data-dues-partie': String(dues) }, dues ? `${dues} à revoir` : 'À jour')),
+        h('div', { class: 'partie-actions' },
+          ...morceaux.map((p) => h('a', { class: 'bouton', href: ancreCours(pageDePartie(c, p.n, p.etape)), 'data-partie': String(p.n), 'aria-label': `Lire la partie ${p.n}${lettre(p.etape)}` }, plusieurs ? `Lire ${n}${lettre(p.etape)}` : 'Lire')),
+          seule || !siennes ? null : boutonSeance({ g: 'chapitre', m: c.matiere, c: c.numero, p: n }, 'Réviser', '', '', { 'data-reviser-partie': String(n) }),
+          creer(n)));
+    };
+    zoneParties.replaceChildren(h('h2', {}, seule ? 'La fiche' : `Les ${numeros.length} parties`), h('ul', { class: 'parties', 'data-sommaire-cours': sommaire(c) }, ...numeros.map(bloc)));
+  }
   function dessiner(): void {
     const g = generationDe(c.matiere, c.numero);
     const cartes = cartesDe(c.matiere, c.numero);
@@ -197,24 +249,39 @@ export function blocFlashcards(c: Chapitre): Bloc {
     const actives = toutes.filter((x) => !tableau.endormie(x));
     const { reglages } = etatFlashcards();
     const detail = detailAffiche(reglages, c.matiere, c.numero);
+    const visibles = actives.filter((x) => estVisible(x, detail));
     const fichiers = etatCours().fichiersSuivis;
     const parties = etatParties(c, fichiers, g, cartes);
     const aFaire = parties.reduce((s, p) => s + p.aFaire, 0);
-    const contenu: (Node | null)[] = [h('h2', { class: 'groupe' }, 'Flashcards')];
-    if (dort(c.matiere, c.numero)) { // ma version n'a plus sa fiche : celle-ci n'est montrée que pour la lire
-      contenu.push(h('p', { class: 'message', 'data-en-sommeil': '' }, 'Les flashcards de cette fiche sont en sommeil. Coche « Fiche principale » ci-dessus pour les réviser ou en générer.'));
-      return zone.replaceChildren(...contenu.filter((x): x is Node => !!x));
+    const enSommeil = dort(c.matiere, c.numero); // ma version n'a plus sa fiche : celle-ci n'est montrée que pour la lire
+    const score = tableau.scoreDuChapitre(c);
+    const pasLues = !parties.length || c.parties.every((p) => !fichiers.find((f) => f.id === p.document)?.pages);
+    const manque = manqueGemini();
+    const pret = pretAGenerer();
+    const aCreer = !enSommeil && etatFlashcards().charge && !g?.travail && !question && !pasLues && aFaire > 0;
+    const lancer = (partie: number | null) => avecVersion((n) => generateur.demander(c.matiere, n, partie), partie !== null);
+    const attente = parties.filter((p) => p.aFaire);
+    const boutonCreer = (classe: string): HTMLElement => bouton('Créer les flashcards', lancer(null), classe, { 'data-generer': '', disabled: !pret || !!manque });
+
+    // En haut : combien de cartes, « Réviser » et « Lire la fiche », le score. Un seul bouton principal : « Réviser », ou « Créer les flashcards » avant.
+    const seance = visibles.length && !enSommeil ? boutonSeance({ g: 'chapitre', m: c.matiere, c: c.numero, p: null }, 'Réviser', '', 'principal grand', { 'data-reviser': '' }) : null;
+    const dues = seance ? revision.duesChapitre(c.matiere, c.numero) : 0;
+    const haut = enSommeil ? ['Cartes en sommeil', h('p', { class: 'message', 'data-en-sommeil': '' }, 'Les flashcards de cette fiche sont en sommeil. Coche « Fiche principale » ci-dessus pour les réviser ou en créer.')] as const
+      : seance ? [pluriel(visibles.length, 'carte'), h('p', { class: 'a-revoir-jour', 'data-a-revoir': String(dues) }, dues ? `${dues} à revoir aujourd'hui` : 'À jour aujourd\'hui')] as const
+      : actives.length ? ['Aucune carte à ce niveau', h('p', { class: 'message' }, `${pluriel(actives.length, 'carte')} au total : choisis un autre niveau dans « Options ».`)] as const
+      : toutes.length ? ['Cartes en sommeil', dormantes(toutes.length)] as const
+      : ['Pas encore de cartes', aCreer ? h('p', { class: 'message', 'data-pages-a-creer': String(aFaire) }, `Gemini les écrit à partir de la fiche, ${pluriel(aFaire, 'page')}.`) : null] as const;
+    const contenu: (Node | null)[] = [h('div', { class: 'chapitre-haut' },
+      h('div', { class: 'chapitre-principal' },
+        h('p', { class: 'grand-nombre', ...(actives.length && !enSommeil ? { 'data-nb-cartes': String(actives.length), 'data-nb-visibles': String(visibles.length) } : {}) }, haut[0]), haut[1],
+        h('div', { class: 'grands-boutons' }, seance ?? (aCreer && !actives.length ? boutonCreer('principal grand') : null), lireFiche(c))),
+      (actives.length && !enSommeil) || score ? rondScore(c) : null)];
+
+    if (enSommeil) {
+      zone.replaceChildren(...contenu.filter((x): x is Node => !!x));
+      zoneOptions.replaceChildren();
+      return dessinerParties([], () => null);
     }
-
-    if (actives.length) {
-      const visibles = actives.filter((x) => estVisible(x, detail)).length;
-      contenu.push(h('p', { class: 'detail', 'data-nb-cartes': String(actives.length) }, `${pluriel(actives.length, 'carte')}, dont ${visibles} affichée${visibles > 1 ? 's' : ''} au niveau choisi et ${nbEtoilees(actives)} à étoiles.`),
-        h('div', { class: 'actions' },
-          visibles ? boutonSeance({ g: 'chapitre', m: c.matiere, c: c.numero, p: null }, 'Réviser les flashcards', 'la séance', 'accent grand', { 'data-reviser': '' }) : null));
-      contenu.push(choixPartie(actives.filter((x) => estVisible(x, detail)), (p) => ({ g: 'chapitre', m: c.matiere, c: c.numero, p })));
-    } else if (!g?.travail && !toutes.length) contenu.push(h('p', { class: 'detail' }, 'Pas encore de flashcards pour ce chapitre.'));
-    contenu.push(dormantes(toutes.length - actives.length));
-
     if (question && !g?.travail) contenu.push(quelleVersion());
     else if (g?.travail && c.choix && !fichePrincipale(c)) contenu.push(quelleVersion(true));
     else if (g?.travail && attendContinuer(g)) contenu.push(h('div', { class: 'encadre', role: 'group', 'aria-label': 'Continuer la génération', 'data-continuer-generation': '' },
@@ -223,63 +290,64 @@ export function blocFlashcards(c: Chapitre): Bloc {
       h('div', { class: 'actions' }, bouton('Continuer', () => generateur.continuer(g.id), 'accent', { 'data-continuer': '', disabled: !pretAGenerer() }))));
     else if (g?.travail) contenu.push(...avancement(g));
     else if (!etatFlashcards().charge) contenu.push(h('p', { class: 'message' }, 'Chargement…'));
-    else if (!parties.length || c.parties.every((p) => !fichiers.find((f) => f.id === p.document)?.pages)) contenu.push(h('p', { class: 'message' }, 'Les pages de cette fiche ne sont pas encore lues : touche « Actualiser » dans Réglages > Mes cours et le Drive.'));
-    else if (!aFaire) contenu.push(h('p', { class: 'message', 'data-tout-genere': '' }, 'Toutes les pages de ce chapitre ont été traitées. De nouvelles pages (partie suivante, fiche actualisée) pourront être générées à part.'));
-    else {
-      const pret = pretAGenerer();
-      const manque = manqueGemini();
-      const lancer = (partie: number | null) => avecVersion((n) => generateur.demander(c.matiere, n, partie), partie !== null);
-      const attente = parties.filter((p) => p.aFaire);
-      contenu.push(h('div', { class: 'actions' },
-        bouton('Générer les flashcards', lancer(null), actives.length ? '' : 'accent', { 'data-generer': '', disabled: !pret || !!manque }),
-        ...(attente.length > 1 ? attente.map((p) => bouton(`Partie ${p.n} seulement`, lancer(p.n), '', { 'data-generer-partie': String(p.n), disabled: !pret || !!manque })) : [])));
+    else if (pasLues) contenu.push(h('p', { class: 'message', 'data-pas-lue': '' }, 'Fiche pas encore lue : touche « Actualiser » dans ', h('a', { class: 'lien', href: '#/reglages/cours' }, 'Réglages > Mes cours et le Drive'), '.'));
+    else if (!aFaire) { if (!actives.length) contenu.push(toutTraite()); } else {
+      // Des pages sans carte à côté de cartes déjà faites (partie suivante, fiche actualisée) : un bouton simple, sous le principal.
+      if (actives.length) contenu.push(h('div', { class: 'actions pages-neuves' }, boutonCreer(''), h('span', { class: 'detail' }, `${pluriel(aFaire, 'page')} à traiter (les pages déjà traitées ne sont pas refaites).`)));
       if (manque) contenu.push(manque);
-      else if (!pret) contenu.push(h('p', { class: 'message' }, 'La génération sera possible quand la sauvegarde sera prête : touche l\'icône de nuage en bas à droite pour voir ce qui est attendu.'));
-      else contenu.push(h('p', { class: 'detail' }, `${pluriel(aFaire, 'page')} à traiter${actives.length ? ' (les pages déjà traitées ne sont pas refaites)' : ''}.`));
+      else if (!pret) contenu.push(h('p', { class: 'message', 'data-sauvegarde-attendue': '' }, 'Possible quand la sauvegarde sera prête : touche l\'icône de nuage en bas à droite.'));
     }
-
     if (g?.manquantes.length && !g.travail) {
       contenu.push(h('p', { class: 'message alerte-texte', 'data-manquantes': String(g.manquantes.length) }, g.manquantes.length > 1 ? `${g.manquantes.length} notions à étoiles n'ont pas encore de carte :` : '1 notion à étoiles n\'a pas encore de carte :'),
         h('ul', { class: 'liste-manquantes' }, ...g.manquantes.map((m) => h('li', {}, `${etoiles(m.etoiles)} ${m.texte} (page ${m.page})`))),
         h('div', { class: 'actions' }, bouton('Réessayer', avecVersion(() => generateur.demanderManquantes(g.id), true), '', { 'data-reessayer-manquantes': '' })));
     }
-    if (actives.length && !g?.travail && !question) contenu.push(...refaire(pretAGenerer() && !manqueGemini()));
-    const bilan = g?.bilans.at(-1);
-    if (bilan && !g?.travail) {
-      contenu.push(h('p', { class: 'detail', 'data-bilan': String(totalAppels(bilan.appels)) }, `Dernière génération : ${pluriel(bilan.cartes, 'carte')}, ${pluriel(bilan.pages, 'page')}, ${texteAppelsBilan(bilan, nomDuModele)}.${bilan.remplacees ? ` ${bilan.remplacees > 1 ? `Les ${bilan.remplacees} anciennes cartes sont` : 'L\'ancienne carte est'} dans la corbeille pendant 30 jours (Réglages > Sauvegardes et données).` : ''}${bilan.progression ? ` Progression gardée pour ${bilan.progression[0]} ${bilan.progression[1] > 1 ? `des ${bilan.progression[1]} cartes déjà révisées` : 'carte déjà révisée sur 1'}.` : ''}`));
-    }
+    zone.replaceChildren(...contenu.filter((x): x is Node => !!x));
 
-    // Curseur du chapitre : choisit seulement les cartes affichées.
+    dessinerParties(visibles, (n) => (aCreer && attente.length > 1 && attente.some((p) => p.n === n)
+      ? bouton(actives.some((x) => x.partie === n) ? 'Créer la suite' : 'Créer', lancer(n), '', { 'data-generer-partie': String(n), 'aria-label': `Créer les flashcards de la partie ${n} seulement`, disabled: !pret || !!manque }) : null));
+
+    // Options : niveau affiché, type de chapitre, gérer et refaire les cartes ; puis, en petit, ce que je n'ai pas à savoir à chaque fois.
     const cle = cleChapitre(c.matiere, c.numero);
-    contenu.push(h('div', { class: 'reglage' },
-      h('div', { class: 'reglage-texte' }, h('div', { class: 'reglage-nom' }, 'Niveau de détail affiché'), h('div', { class: 'reglage-explication' }, 'Choisit les cartes affichées pour ce chapitre. Les notions à étoiles le sont toujours, et rien n\'est supprimé.')),
-      h('div', { class: 'reglage-valeur' }, curseur(detail, 'Niveau de détail de ce chapitre', (d) => modifierReglagesFlashcards((r) => { r.chapitres[cle] = d; }), 'chapitre'),
-        reglages.chapitres[cle] ? bouton('Comme la matière', () => enregistrement(modifierReglagesFlashcards((r) => { delete r.chapitres[cle]; })), 'petit', { 'data-curseur-defaut': '' }) : null)));
+    const options: (Node | null)[] = [h('div', { class: 'option' }, h('h3', {}, 'Cartes affichées'),
+      h('div', { class: 'crans', role: 'group', 'aria-label': 'Niveau de détail de ce chapitre', 'data-curseur': 'chapitre', 'data-valeur': String(detail) }, ...([1, 2, 3] as Detail[]).map((d) => bouton(NOMS_DETAILS[d], () => (d === detail ? undefined : enregistrement(modifierReglagesFlashcards((r) => { r.chapitres[cle] = d; }), 'curseur')), d === detail ? 'choisi' : '', { 'data-cran': String(d), 'aria-pressed': String(d === detail) }))),
+      reglages.chapitres[cle] ? h('div', { class: 'actions' }, bouton('Comme la matière', () => enregistrement(modifierReglagesFlashcards((r) => { delete r.chapitres[cle]; })), 'petit', { 'data-curseur-defaut': '' })) : null,
+      h('p', { class: 'detail', 'data-detail-cartes': '' }, `${actives.length ? `${pluriel(actives.length, 'carte')} en tout, dont ${visibles.length} affichée${visibles.length > 1 ? 's' : ''} et ${nbEtoilees(actives)} à étoiles. ` : ''}Les notions à étoiles sont toujours affichées, et rien n'est supprimé.`))];
     if (c.matiere === 'biophysique') {
       const profil = profilDe(reglages, c.matiere, c.numero);
-      const sel = h('select', { class: 'champ petit', 'aria-label': 'Type de chapitre', 'data-profil': '', disabled: !!g?.travail },
+      const sel = h('select', { class: 'champ', 'aria-label': 'Type de chapitre', 'data-profil': '', disabled: !!g?.travail },
         h('option', { value: 'methode', selected: profil === 'methode' }, 'Méthode (formules et cours)'), h('option', { value: 'cours', selected: profil === 'cours' }, 'Physiologie (cours seulement)'));
       sel.addEventListener('change', () => { void enregistrement(modifierReglagesFlashcards((r) => { r.profils[cle] = sel.value === 'cours' ? 'cours' : 'methode'; }), 'type de chapitre'); });
-      contenu.push(h('div', { class: 'reglage' },
-        h('div', { class: 'reglage-texte' }, h('div', { class: 'reglage-nom' }, 'Type de chapitre'), h('div', { class: 'reglage-explication' }, 'À choisir avant de générer : un chapitre de méthode a un paquet « Formules » en plus. Ne change pas les cartes déjà créées.')),
-        h('div', { class: 'reglage-valeur' }, sel)));
+      options.push(h('div', { class: 'option' }, h('h3', {}, 'Type de chapitre'), sel, h('p', { class: 'detail' }, 'À choisir avant de créer les cartes : un chapitre de méthode a un paquet « Formules » en plus. Ne change pas les cartes déjà créées.')));
     }
-    if (actives.length) contenu.push(h('a', { class: 'lien-discret', href: ancreFiltre('flashcards', { matiere: c.matiere, chapitre: c.numero }), 'data-gerer-cartes': '' }, 'Gérer les cartes'));
-    zone.replaceChildren(...contenu.filter((x): x is Node => !!x));
+    if (actives.length) {
+      const suite = !g?.travail && !question ? refaire(pret && !manque) : [];
+      options.push(h('div', { class: 'option' }, h('a', { class: 'bouton', href: ancreFiltre('flashcards', { matiere: c.matiere, chapitre: c.numero }), 'data-gerer-cartes': '' }, icone('Layers', 18), 'Gérer les cartes'), ...suite.filter((x): x is Node => !!x)));
+    }
+    const bilan = g?.bilans.at(-1);
+    if (bilan && !g?.travail) {
+      options.push(h('p', { class: 'detail', 'data-bilan': String(totalAppels(bilan.appels)) }, `Dernière génération : ${pluriel(bilan.cartes, 'carte')}, ${pluriel(bilan.pages, 'page')}, ${texteAppelsBilan(bilan, nomDuModele)}.${bilan.remplacees ? ` ${bilan.remplacees > 1 ? `Les ${bilan.remplacees} anciennes cartes sont` : 'L\'ancienne carte est'} dans la corbeille pendant 30 jours (Réglages > Sauvegardes et données).` : ''}${bilan.progression ? ` Progression gardée pour ${bilan.progression[0]} ${bilan.progression[1] > 1 ? `des ${bilan.progression[1]} cartes déjà révisées` : 'carte déjà révisée sur 1'}.` : ''}`));
+    }
+    if (actives.length) {
+      options.push(dormantes(toutes.length - actives.length));
+      if (!g?.travail && etatFlashcards().charge && !pasLues && !aFaire) options.push(toutTraite());
+    }
+    zoneOptions.replaceChildren(...options.filter((x): x is Node => !!x));
   }
+  const toutTraite = (): HTMLElement => h('p', { class: 'detail', 'data-tout-genere': '' }, 'Toutes les pages de ce chapitre ont été traitées. De nouvelles pages (partie suivante, fiche actualisée) pourront être générées à part.');
   const cleAffichage = (): string => {
     const e = etatFlashcards();
     const g = generationDe(c.matiere, c.numero);
-    return JSON.stringify([e.charge, e.enCours, e.detail, e.relais, e.surcharge, e.reglages, g?.travail, g?.manquantes, g?.bilans.length, g?.faites.length, cartesDe(c.matiere, c.numero).map((x) => x.etat + x.detail + x.etoiles), etatCours().aCle, etatCours().charge, modelesPourCartes(etatCours().reglagesGemini), modelesPourCartes(etatCours().reglagesGemini, true).length, etatCours().modelesDispo.length, pretAGenerer(), base.lectureSeule, placesSeances(), tableau.version]);
+    return JSON.stringify([e.charge, e.enCours, e.detail, e.relais, e.surcharge, e.reglages, g?.travail, g?.manquantes, g?.bilans.length, g?.faites.length, cartesDe(c.matiere, c.numero).map((x) => x.etat + x.detail + x.etoiles), etatCours().aCle, etatCours().charge, modelesPourCartes(etatCours().reglagesGemini), modelesPourCartes(etatCours().reglagesGemini, true).length, etatCours().modelesDispo.length, pretAGenerer(), base.lectureSeule, placesSeances(), tableau.version, tableau.scoreDuChapitre(c), revision.duesChapitre(c.matiere, c.numero)]);
   };
   const placesSeances = (): unknown => [null, ...new Set(cartesDe(c.matiere, c.numero).map((x) => x.partie))].map((p) => revision.enCours({ g: 'chapitre', m: c.matiere, c: c.numero, p })?.place);
   avant = cleAffichage();
   dessiner();
-  const prudent = redessinPrudent(zone, dessiner); // jamais sous mon doigt (audit du 22/12/2026, n° 13)
+  const prudent = redessinPrudent(zone, dessiner, [zoneParties, zoneOptions]); // jamais sous mon doigt (audit du 22/12/2026, n° 13)
   const maj = (): void => { const k = cleAffichage(); if (k !== avant) { avant = k; prudent.redessiner(); } };
   const arrets = [surChangementFlashcards(maj), surChangementCours(maj), prudent.nettoyer];
   minuteur = setInterval(() => { if (generationDe(c.matiere, c.numero)?.travail) prudent.redessiner(); }, 30_000); // temps restant
-  return { element: zone, nettoyer: () => { arrets.forEach((f) => f()); if (minuteur) clearInterval(minuteur); } };
+  return { element: zone, parties: zoneParties, options: zoneOptions, nettoyer: () => { arrets.forEach((f) => f()); if (minuteur) clearInterval(minuteur); } };
 }
 
 // ---- onglet Flashcards ----------------------------------------------------------------------------------------------------------
@@ -318,7 +386,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
     if (!charge) { ecran.append(h('p', { class: 'vide' }, 'Chargement…')); return; }
     for (const [id, b] of Object.entries(brouillons())) if (!cartes.some((c) => c.id === id && c.etat === 'active')) ecran.append(vueOrpheline(id, b)); // son chapitre n'a peut-être plus aucune carte
     if (!actives.length) {
-      ecran.append(h('p', { class: 'vide', 'data-aucune-carte': '' }, 'Aucune flashcard pour l\'instant. Ouvre un chapitre dans l\'onglet Cours et touche « Générer les flashcards ».'), h('div', { class: 'actions' }, h('a', { class: 'bouton', href: '#/cours' }, 'Ouvrir l\'onglet Cours')));
+      ecran.append(h('p', { class: 'vide', 'data-aucune-carte': '' }, 'Aucune flashcard pour l\'instant. Ouvre un chapitre dans l\'onglet Cours et touche « Créer les flashcards ».'), h('div', { class: 'actions' }, h('a', { class: 'bouton', href: '#/cours' }, 'Ouvrir l\'onglet Cours')));
       return;
     }
     const liste = parMatiere(actives).map((x) => ({ ...x, paquet: revision.matiere(x.m) }));
@@ -424,7 +492,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
     if (ouvertes.has(c.id)) modifier(); else lire();
     return li;
   }
-  // Ma carte a été supprimée ou remplacée (« Refaire les flashcards », autre appareil) avant que j'enregistre : mon texte reste lisible.
+  // Ma carte a été supprimée ou remplacée (« Refaire les cartes », autre appareil) avant que j'enregistre : mon texte reste lisible.
   const vueOrpheline = (id: string, b: Brouillon): HTMLElement => h('div', { class: 'flashcard', 'data-brouillon-orphelin': '' },
     h('p', { class: 'message alerte-texte' }, 'Tu modifiais une carte qui a été supprimée ou remplacée depuis. Ton texte n\'est pas perdu : copie-le ici, ou restaure la carte dans Réglages > Sauvegardes et données.'),
     h('div', { class: 'flashcard-recto' }, b.recto), h('div', { class: 'flashcard-verso' }, b.verso),
@@ -449,7 +517,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
     for (const [id, b] of Object.entries(brouillons())) if (b.matiere === m && b.chapitre === n && !toutes.some((x) => x.id === id)) ecran.append(vueOrpheline(id, b));
     if (!actives.length && note) return;
     if (!actives.length) {
-      ecran.append(h('p', { class: 'vide', 'data-aucune-carte': '' }, generationDe(m, n)?.travail ? 'Les cartes de ce chapitre sont en préparation : elles apparaissent ici après leur relecture.' : 'Aucune flashcard pour ce chapitre. Ouvre la page du chapitre et touche « Générer les flashcards ».'));
+      ecran.append(h('p', { class: 'vide', 'data-aucune-carte': '' }, generationDe(m, n)?.travail ? 'Les cartes de ce chapitre sont en préparation : elles apparaissent ici après leur relecture.' : 'Aucune flashcard pour ce chapitre. Ouvre la page du chapitre et touche « Créer les flashcards ».'));
       return;
     }
     const cachees = actives.filter((x) => !estVisible(x, detail) && !ouvertes.has(x.id)).length;

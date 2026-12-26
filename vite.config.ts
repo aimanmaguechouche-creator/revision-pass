@@ -64,8 +64,8 @@ function pwa(): Plugin {
         scope: './',
         display: 'standalone',
         orientation: 'landscape',
-        background_color: '#121417',
-        theme_color: '#121417',
+        background_color: '#0b0f1c',
+        theme_color: '#0b0f1c',
         icons: [
           { src: `icones/${mode}-192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: `icones/${mode}-512.png`, sizes: '512x512', type: 'image/png', purpose: 'any' },

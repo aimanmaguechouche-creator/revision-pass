@@ -1,5 +1,5 @@
 // Icônes fines d'un seul jeu (Lucide, open source, intégré au projet).
-import { AlignLeft, Calendar, ChartNoAxesColumn, ChevronLeft, Cloud, CloudAlert, CloudCheck, CloudOff, CloudUpload, Download, ExternalLink, FileText, House, Layers, Minus, Pencil, Plus, Search, Settings, Square, SquareCheck, Video } from 'lucide';
+import { AlignLeft, Atom, Bone, Brain, Calendar, ChartNoAxesColumn, ChevronLeft, Cloud, CloudAlert, CloudCheck, CloudOff, CloudUpload, Dna, Download, Ellipsis, ExternalLink, FileText, GraduationCap, House, Layers, Microscope, Minus, NotebookPen, Pencil, Play, Plus, Search, Settings, Shapes, Sigma, SlidersHorizontal, Square, SquareCheck, Trash, Undo2, Video, X } from 'lucide';
 
 type Noeud = [string, Record<string, string>][];
 const JEU: Record<string, Noeud> = {
@@ -25,6 +25,24 @@ const JEU: Record<string, Noeud> = {
   Minus: Minus as Noeud,
   Plus: Plus as Noeud,
   Video: Video as Noeud,
+  Atom: Atom as Noeud,
+  Bone: Bone as Noeud,
+  Brain: Brain as Noeud,
+  Dna: Dna as Noeud,
+  Ellipsis: Ellipsis as Noeud,
+  GraduationCap: GraduationCap as Noeud,
+  Microscope: Microscope as Noeud,
+  NotebookPen: NotebookPen as Noeud,
+  Play: Play as Noeud,
+  Shapes: Shapes as Noeud,
+  Sigma: Sigma as Noeud,
+  SlidersHorizontal: SlidersHorizontal as Noeud,
+  Trash: Trash as Noeud,
+  Undo2: Undo2 as Noeud,
+  X: X as Noeud,
+  // Deux dessins de l'utilisateur (docs/style.md) : ni la reproduction ni l'abdomen n'ont d'icône dans Lucide.
+  Reproduction: [['circle', { cx: '12', cy: '12', r: '9.5' }], ['circle', { cx: '12', cy: '8.7', r: '2.7' }], ['circle', { cx: '8.9', cy: '14', r: '2.7' }], ['circle', { cx: '15.1', cy: '14', r: '2.7' }]],
+  Abdomen: [['path', { d: 'M8 2v5c0 1.5-.6 2.5-1.7 3.8C5 12.3 4 13.8 4 16v5h4v-3.5c0-1 .8-1.5 1.8-1.1 1.2.5 2.3.7 3.7.7 4 0 7-3.1 7-7.3C20.5 6.5 18.6 4.5 16.2 4.5 14.4 4.5 13 5.6 12 7V2' }]],
 };
 
 const NS = 'http://www.w3.org/2000/svg';
