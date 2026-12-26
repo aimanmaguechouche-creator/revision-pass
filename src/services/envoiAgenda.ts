@@ -162,7 +162,7 @@ export class EnvoiAgenda {
   private async unEnvoi(encore = true): Promise<boolean> {
     const compte = this.d.compte(), auj = this.aujourdhui(), { lecture } = this;
     if (this.g.compte !== compte) { this.g = this.neuf(); this.envoyes.clear(); this.verifie = null; }
-    const voulus = this.d.voulus(), reste = (): Envoi[] => differences(garderHeures(voulus, this.envoyes), this.envoyes, this.g.depuis, auj);
+    const voulus = this.d.voulus(), reste = (): Envoi[] => differences(garderHeures(voulus, this.envoyes, auj), this.envoyes, this.g.depuis, auj);
     const complet = this.demande || this.g.controle !== auj || !this.g.agenda;
     if (!complet && !reste().length) return true;
     try {

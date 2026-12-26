@@ -118,9 +118,11 @@ export function pareil(e: Envoye, v: Voulu): boolean {
 }
 // Un J fait le jour où son événement était placé garde les dernières heures envoyées, à la main comme dans le site : son créneau ne bouge plus. Seule exception :
 // séance finie avant ce créneau, elle va à l'heure réelle (un autre J peut prendre la place libérée). Pendant sa séance non plus il ne bouge pas : sinon ses
-// « dernières heures » seraient celles de ce qui restait à faire. Lu dans ce qui a été envoyé, jamais écrit dans mes données.
-export const garderHeures = (voulus: Voulu[], envoyes: ReadonlyMap<string, Envoye>): Voulu[] => voulus.flatMap((v) => {
+// « dernières heures » seraient celles de ce qui restait à faire (`auj` : un événement d'un jour passé suit le plan, rien de non fait n'y reste). Lu dans ce qui a été envoyé, jamais écrit dans mes données.
+export const garderHeures = (voulus: Voulu[], envoyes: ReadonlyMap<string, Envoye>, auj: number): Voulu[] => voulus.flatMap((v) => {
   const e = (v.fait || v.commence) && envoyes.get(v.objet), place = e ? e.place ?? e.v : null;
+  // Pendant la séance, ce qui ne tient plus ce soir passe à un jour suivant dans le plan : l'événement reste à son jour et à ses heures.
+  if (v.commence && place && place.jour >= auj && place.jour < v.jour) return { ...v, jour: place.jour, heures: place.heures };
   if (v.siDeja && !(place?.heures && place.jour === v.jour)) return [];
   if (!place?.heures || place.jour !== v.jour || (v.fait && v.heures && v.heures.fin < place.heures.debut)) return v;
   const { sansHeure: _, ...reste } = v;
