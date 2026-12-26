@@ -1590,8 +1590,10 @@ Corrigé le 24/12/2026 (préparation de l'étape 13). Livraison 1 : placement da
 - Le J éclair de la veille porte sur ces mêmes chapitres (section 9.7).
 
 ### 10.6 quinquies Mode concentration
-- **Plein écran (fait, 26/12/2026)** : dès qu'une séance s'ouvre (flashcards, J, J éclair, anatomie, renfort), la barre du bas disparaît toute seule et la carte prend sa place. Un petit bouton en haut à gauche, à côté de la flèche de retour, la fait revenir, puis la cache de nouveau. Rien n'est retenu : chaque nouvelle séance commence en plein écran. Quitter ou finir la séance remet toujours la barre, quel que soit le chemin.
-- Sauvegarde bloquée pendant que la barre est cachée : un petit nuage rouge apparaît dans l'en-tête ; un appui fait revenir la barre.
+- **Plein écran (fait, 26/12/2026)** : dès qu'une séance s'ouvre (flashcards, J, J éclair, anatomie, renfort), la barre du bas et l'en-tête disparaissent, pendant une carte et à la fin d'un tour. Il reste la carte, « Voir la réponse » ou les 4 niveaux, et tout en haut une fine ligne de progression avec « 12 / 45 » (« Tour 2 · 3 / 4 » ensuite, « 12 / 45 · 8 min » au chronomètre).
+- Un double appui en dehors de la carte et des boutons (ou Échap) fait revenir l'en-tête et la barre, puis les cache de nouveau, comme le bouton à côté de la flèche de retour. Ce choix tient jusqu'à la fin de la séance ; chaque nouvelle séance commence en plein écran. Quitter ou finir la séance remet toujours tout, quel que soit le chemin.
+- Relire la fiche, confirmer un J, plus de carte, modifier une carte : l'en-tête reste, seule la barre du bas est cachée.
+- Sauvegarde bloquée, message d'erreur, lecture seule, carte supprimée avec « Remettre » : tout revient tout seul.
 - **La même chose pour les QCM** : réutiliser `src/ui/pleinEcran.ts`.
 - À coder (étape 15) : quand je lance un J avec « Commencer », un **minuteur discret** s'affiche (temps écoulé, durée prévue du J).
 - Après **1 h 30** de travail continu, un rappel discret propose la **pause de 15 minutes** (avec un minuteur de pause).

@@ -217,27 +217,28 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     let vivant = true;
     arretsObservateurs.push(() => { vivant = false; });
     const boutons = origine.map((f) => {
-      const b = h('button', { class: 'bouton', type: 'button', disabled: true, 'data-telecharger-fichier': f.id, 'aria-label': `Télécharger « ${f.nom} »` }, icone('Download', 18), 'Préparation…');
+      // Grisé tant que le fichier se prépare : le partage doit partir dans le geste.
+      const b = h('button', { class: 'bouton icone', type: 'button', disabled: true, 'aria-busy': 'true', 'data-telecharger-fichier': f.id, 'aria-label': `Télécharger « ${f.nom} »` }, icone('Download', 20));
       b.addEventListener('click', () => { const fichier = pret.get(f.id); if (fichier) void partager(fichier); });
-      const d = h('a', { class: 'bouton', href: lienDrive(f.drive), target: '_blank', rel: 'noopener noreferrer', 'data-ouvrir-drive-fichier': f.id }, icone('ExternalLink', 18), 'Ouvrir dans le Drive');
-      liste.append(h('li', {}, h('span', { class: 'fichier-nom' }, f.nom), nouvellePasLue(f) ? h('span', { class: 'mention', 'data-nouvelle-version': f.id }, NOUVELLE_PAS_LUE) : null, h('div', { class: 'fichier-actions' }, b, d)));
-      return b;
+      const d = h('a', { class: 'bouton icone', href: lienDrive(f.drive), target: '_blank', rel: 'noopener noreferrer', 'data-ouvrir-drive-fichier': f.id, 'aria-label': `Ouvrir « ${f.nom} » dans le Drive` }, icone('ExternalLink', 20));
+      const etat = h('span', { class: 'mention', 'data-etat-fichier': '', hidden: true });
+      liste.append(h('li', {}, h('div', { class: 'fichier-textes' }, h('span', { class: 'fichier-nom', title: f.nom }, f.nom.replace(/\.pdf$/i, '')), nouvellePasLue(f) ? h('span', { class: 'mention', 'data-nouvelle-version': f.id }, NOUVELLE_PAS_LUE) : null, etat), b, d));
+      return { b, etat };
     });
     void (async () => {
       for (const [i, f] of origine.entries()) {
         if (!vivant) return;
-        const b = boutons[i]!;
+        const { b, etat } = boutons[i]!;
         try {
           const r = await lecture.obtenir(f);
           pret.set(f.id, preparerPdf(r.octets, nomTelechargement(f)));
           b.disabled = false;
-          vider(b);
-          b.append(icone('Download', 18), 'Télécharger');
         } catch (e) {
-          vider(b);
-          b.append(icone('Download', 18), 'Pas disponible');
-          b.title = e instanceof Error ? e.message : '';
+          etat.textContent = 'Pas disponible';
+          etat.title = e instanceof Error ? e.message : '';
+          etat.hidden = false;
         }
+        b.removeAttribute('aria-busy');
       }
     })();
     return [ligne, w.element];

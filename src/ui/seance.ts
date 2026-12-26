@@ -23,7 +23,7 @@ import { bouton } from './bouton';
 import { h } from './dom';
 import { editeurCarte } from './editeurCarte';
 import { icone } from './icones';
-import { pleinEcran } from './pleinEcran';
+import { ligneProgression, pleinEcran } from './pleinEcran';
 import { redessinPrudent } from './redessin';
 import { texteCarte } from './texteCarte';
 import { tuileMatiere, tuileOutil } from './tuile';
@@ -84,6 +84,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   let gele = false; // une action est en cours : l'écran attend sa fin, pour ne jamais montrer la réponse de la carte suivante
   let message: { texte: string; restaurer: string | null } | null = null;
   let erreur = '';
+  let erreurs = 0; // deux fois la même erreur : la seconde se montre aussi
   let avant = '';
   let quitteVersCours = false;
   let vivant = true;
@@ -136,6 +137,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     } catch (e) {
       cumul += ms;
       consigner('séance de flashcards', e);
+      erreurs++;
       erreur = e instanceof ErreurBase && e.code === 'modifie' ? e.message : `Pas enregistré : ${e instanceof Error ? e.message : 'réessaie.'}`;
     } finally {
       gele = false;
@@ -166,8 +168,8 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   const titreLigne = (l: Ligne | undefined): string => (l ? tableau.chapitreDe(l)?.titre ?? l.titre : 'Cours supprimé');
   const sousTitre = (s: Cible): string => (s.g === 'anatomie' ? 'Cartes à revoir des 3 anatomies' : s.g === 'j' ? `${nomJ(s.j!)} · ${matiere(s.m)!.court}` : '') || `Flashcards · ${matiere(s.m)!.court}${s.g === 'matiere' ? ' · cartes à revoir aujourd\'hui' : s.g === 'eclair' ? ' · 20 minutes au plus' : ''}`;
   const titre = (s: Cible & { max?: number }): string => (s.g === 'anatomie' ? `${texteDuree(s.max ?? tableau.anatomie()?.min ?? lesReglagesTableau().anatomie)} d'anatomie` : s.g === 'j' ? titreLigne(tableau.ligne(s.l!)) : s.g === 'eclair' ? 'J éclair' : s.g === 'matiere' ? 'Paquet par matière' : `${numeroFiche(s.m, s.c!)}. ${titreChapitre(s.m, s.c!)}${s.p !== null ? `, partie ${s.p}` : ''}`);
-  const entete = (s: Cible | null, ...droite: (Node | null)[]): HTMLElement => h('header', { class: 'entete-seance' },
-    lienRetour(), plein.outils, s ? tuileMatiere(s.m, 48) : tuileOutil('cartes', 'Layers', 48),
+  const entete = (s: Cible | null, ...droite: (Node | null)[]): HTMLElement => h('header', { class: 'entete-seance hors-plein-ecran' },
+    lienRetour(), plein.bouton, s ? tuileMatiere(s.m, 48) : tuileOutil('cartes', 'Layers', 48),
     h('div', { class: 'entete-textes' }, h('h1', {}, s ? titre(s) : route.g === 'j' ? nomJ(route.j) : 'J éclair'), s ? h('p', { class: 'detail' }, sousTitre(s)) : null),
     h('div', { class: 'seance-droite' }, ...droite));
   // Toujours à la même place ; grisé quand il n'y a rien à annuler ici.
@@ -181,13 +183,21 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     : plusTard());
   const terminerLibre = (s: Seance): HTMLElement => bouton('Terminer', () => { if (!trop()) void agir(async (ms) => { vue = s.id; await revision.terminer(s.id, ms); }, () => { message = null; }); }, '', { 'data-terminer': '', disabled: base.lectureSeule !== null });
   const minutes = (s: Seance): string => { const c = chronoMs(s); return c === null ? '' : `encore ${Math.max(1, Math.ceil((c - s.ms) / 60_000))} min`; };
-  const ligneInfos = (...l: string[]): HTMLElement => h('p', { class: 'detail seance-infos', 'data-seance-infos': '' }, l.filter(Boolean).join(' · '));
+  const ligneInfos = (...l: string[]): HTMLElement => h('p', { class: 'detail seance-infos hors-plein-ecran', 'data-seance-infos': '' }, l.filter(Boolean).join(' · '));
 
   // « Tour 1 · 3 sur 15 » : la barre avance avec les cartes déjà notées de ce tour.
   const avance = (p: Place): HTMLElement => {
     const barre = h('span', { class: 'avance-barre', 'aria-hidden': 'true' }, h('span', {}));
     (barre.firstElementChild as HTMLElement).style.width = `${(100 * p.faits) / Math.max(1, p.total)}%`;
-    return h('div', { class: 'avance', role: 'img', 'data-place': '', 'aria-label': `Tour ${p.tour}, carte ${p.numero} sur ${p.total}` }, h('span', {}, `Tour ${p.tour}`), cache(' · '), barre, h('span', {}, `${p.numero} sur ${p.total}`));
+    return h('div', { class: 'avance hors-plein-ecran', role: 'img', 'data-place': '', 'aria-label': `Tour ${p.tour}, carte ${p.numero} sur ${p.total}` }, h('span', {}, `Tour ${p.tour}`), cache(' · '), barre, h('span', {}, `${p.numero} sur ${p.total}`));
+  };
+
+  // En plein écran, à la place de l'en-tête : « 12 / 45 », « Tour 2 · 3 / 4 », « 12 / 45 · 8 min ».
+  const progression = (s: Seance, p: Place): HTMLElement => {
+    const reste = minutes(s).replace('encore ', '');
+    const n = reste ? parseInt(reste, 10) : 0;
+    return ligneProgression([p.tour > 1 ? `Tour ${p.tour}` : '', `${p.numero} / ${p.total}`, reste].filter(Boolean).join(' · '),
+      `${p.tour > 1 ? `Tour ${p.tour}, carte` : 'Carte'} ${p.numero} sur ${p.total}${n ? `, encore ${pluriel(n, 'minute')}` : ''}`, p.faits / Math.max(1, p.total));
   };
 
   function face(c: Carte, dos: boolean, melange: boolean): HTMLElement {
@@ -214,7 +224,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   }
 
   function vueCarte({ seance: s, jour, place: p }: EnCours, carte: Carte): void {
-    ecran.append(entete(s, annulation(s), boutonTerminer(s)), avance(p));
+    ecran.append(plein.acces, progression(s, p), entete(s, annulation(s), boutonTerminer(s)), avance(p));
     ecran.append(ligneInfos(p.aRevoir ? `${pluriel(p.aRevoir, 'carte')} à revoir au tour suivant` : '', minutes(s)));
     if (message) ecran.append(avis());
 
@@ -228,7 +238,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     const vueDos = retournee === carte.id;
     const melange = s.g !== 'chapitre' && s.g !== 'j'; // plusieurs chapitres possibles : son nom est sur chaque carte
     const interieur = h('div', { class: `carte-tournante${vueDos ? ' posee' : ''}` }, face(carte, vueDos, melange));
-    const zone = h('div', { class: 'carte-seance', 'data-carte-seance': carte.id, 'data-cote': vueDos ? 'verso' : 'recto' }, interieur);
+    const zone = h('div', { class: 'carte-seance', 'data-sans-double-appui': '', 'data-carte-seance': carte.id, 'data-cote': vueDos ? 'verso' : 'recto' }, interieur);
     const bas = h('div', { class: 'seance-bas' });
     const histoire = revision.historique(carte.id);
     const niveaux = (): HTMLElement[] => {
@@ -253,11 +263,11 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
       interieur.classList.add('tourne');
       // Une fois retournée, seule la réponse reste, à plat : texte net, liens et boutons sûrs sous le doigt.
       setTimeout(() => { if (interieur.isConnected) { interieur.querySelector('.devant')?.remove(); interieur.className = 'carte-tournante posee'; } }, 320);
-      bas.replaceChildren(h('div', { class: 'niveaux', role: 'group', 'aria-label': 'Ton niveau de maîtrise' }, ...niveaux()));
+      bas.replaceChildren(h('div', { class: 'niveaux', role: 'group', 'data-sans-double-appui': 'entre', 'aria-label': 'Ton niveau de maîtrise' }, ...niveaux()));
       avant = cle();
     };
     zone.addEventListener('click', retourner);
-    if (vueDos) bas.append(h('div', { class: 'niveaux', role: 'group', 'aria-label': 'Ton niveau de maîtrise' }, ...niveaux()));
+    if (vueDos) bas.append(h('div', { class: 'niveaux', role: 'group', 'data-sans-double-appui': 'entre', 'aria-label': 'Ton niveau de maîtrise' }, ...niveaux()));
     else bas.append(bouton('Voir la réponse', retourner, 'principal voir-reponse', { 'data-voir-reponse': '' }));
     corps.append(zone, bas);
     // Les boutons annoncent alors la même date, ou une date plus proche que d'habitude : dire pourquoi.
@@ -271,7 +281,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
 
   // ---- fin d'un tour ----------------------------------------------------------------------------------------------------------------
   function vueFinTour({ seance: s, place: p }: EnCours): void {
-    ecran.append(entete(s, annulation(s)), ligneInfos(minutes(s)));
+    ecran.append(plein.acces, progression(s, p), entete(s, annulation(s)), ligneInfos(minutes(s)));
     if (message) ecran.append(avis());
     const refaire = p.aRevoir > 1 ? `Refaire les ${p.aRevoir} cartes` : 'Refaire la carte';
     ecran.append(h('div', { class: 'seance-fin', 'data-fin-tour': String(p.tour) },
@@ -449,7 +459,6 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     ecran.classList.toggle('avec-carte', !!carte);
     const ouverte = !!c || (s?.g === 'j' && s.fin === null);
     if (ouverte) { vue = s!.id; debloquer ??= bloquerMiseAJour('séance'); } else { debloquer?.(); debloquer = null; }
-    if (ouverte) plein.ouvrir(s!.id); else plein.fermer();
     sauvegarde.seance(ouverte); // fin de séance : l'envoi part tout de suite
     if (!etatFlashcards().charge) ecran.append(h('p', { class: 'vide' }, 'Chargement…'));
     else if (sommeil) vueSommeil();
@@ -457,6 +466,8 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     else if (c) { if (carte) vueCarte(c.x, carte); else vueFinTour(c.x); }
     else if (s) vueFin(s);
     else vueDepart();
+    // Relire, confirmer, plus de carte, modifier : l'en-tête reste, ses boutons servent.
+    if (ouverte) plein.ouvrir(s!.id, { total: !!ecran.querySelector('[data-ligne-progression]') && !(carte && enEdition === carte.id), alertes: [base.lectureSeule ? 'lecture' : '', erreur ? `erreur ${erreurs}` : '', message ? `message ${message.restaurer ?? message.texte}` : ''].filter(Boolean) }); else plein.fermer();
   }
   changeeA = performance.now();
   maj();

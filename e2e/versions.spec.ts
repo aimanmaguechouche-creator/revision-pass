@@ -4,7 +4,7 @@ import { couverture, tapee } from '../tests/aides/fiches';
 import { FauxDrive } from '../tests/aides/fauxDrive';
 import { creerPdf } from '../tests/aides/pdf';
 import { dansOptions, fermerFenetre, options, voirBilan } from '../tests/aides/chapitre';
-import { verifierZones } from '../tests/aides/zones';
+import { montrerBoutons, verifierZones } from '../tests/aides/zones';
 
 // Choisir la version du cours en biostatistique (étape à part, 23/12/2026), dans le vrai navigateur. Fiches, cartes et Drive fictifs.
 test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
@@ -84,7 +84,7 @@ test('rien de coché : je lis les deux fiches, d\'une année à l\'autre et en s
     await expect(page.locator('h1')).toHaveText(titre);
     await expect(page.locator('.entete-chapitre')).toContainText(`édition ${annee}`);
     await expect(page.locator('[data-fichiers-origine] li')).toHaveCount(1);
-    await expect(page.locator('[data-fichiers-origine]')).toContainText(`Fiche fictive ${fichier}.pdf`);
+    await expect(page.locator('[data-fichiers-origine]')).toContainText(`Fiche fictive ${fichier}`);
     await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', numero === 3 ? '4' : '2');
     // Lire, puis sortir de la lecture : je retrouve l'année que je lisais, et la case.
     await page.locator('[data-lire]').click();
@@ -105,6 +105,7 @@ test('rien de coché : je lis les deux fiches, d\'une année à l\'autre et en s
   expect(await tout(page)).toEqual(avant);
   // Une séance lancée d'ici (là, je révise pour de bon) : en la quittant, je retrouve aussi l'année que je regardais.
   await page.locator('[data-reviser]').click();
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await expect(version(page, '2025-2026')).toHaveAttribute('aria-current', 'true');
 });
@@ -168,6 +169,7 @@ test('changer de fiche principale dans les réglages : fiche, parties et cartes 
   await page.locator('[data-niveau="4"]').click();
   await expect(page.locator('[data-place]')).toHaveText('Tour 1 · 2 sur 4');
   const carte = await page.locator('[data-carte-seance]').getAttribute('data-carte-seance');
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   const avant = { niveaux: await lireBase(page, 'niveaux-cartes'), seances: await lireBase(page, 'seances'), cartes: await lireBase(page, 'flashcards') };
   expect(avant.niveaux).not.toEqual(niveaux);
@@ -191,8 +193,8 @@ test('changer de fiche principale dans les réglages : fiche, parties et cartes 
   await expect(page.locator('h1')).toHaveText('3. Loi fictive');
   await expect(page.locator('.entete-chapitre')).toContainText('édition 2024-2025');
   await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', '2');
-  await expect(page.locator('[data-fichiers-origine]')).toContainText('Fiche fictive a3.pdf');
-  await expect(page.locator('[data-fichiers-origine]')).not.toContainText('Fiche fictive p3.pdf');
+  await expect(page.locator('[data-fichiers-origine]')).toContainText('Fiche fictive a3');
+  await expect(page.locator('[data-fichiers-origine]')).not.toContainText('Fiche fictive p3');
   await expect(page.locator('[data-bloc-partie]')).toContainText('p. 2 à 9');
   await expect(page.locator('[data-lire]')).toHaveAttribute('href', /\/202403\/lire\/a3$/);
   await page.screenshot({ path: info.outputPath('version-2024-2025.png'), fullPage: true });
@@ -248,7 +250,7 @@ test('titres différents : deux chapitres séparés avec leur année ; fiche 202
   await expect(page.locator('[data-chapitre-cours="5"]')).toContainText('édition 2025-2026');
   await expect(page.locator('[data-chapitre-cours="3"]')).toContainText('édition 2026-2027');
   await aller(page, '#/cours/biostat/3');
-  await expect(page.locator('[data-fichiers-origine]')).toContainText('Fiche fictive c3.pdf');
+  await expect(page.locator('[data-fichiers-origine]')).toContainText('Fiche fictive c3');
   await expect(page.locator('[data-version-cours], [data-sommeil]')).toHaveCount(0); // ni question, ni case, ni autre année
   await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', '4');
   await expect(page.locator('[data-fiche-arrivee]')).toContainText('Fiche 2026-2027 arrivée le 10/01/2027 : elle remplace 2025-2026');
@@ -269,7 +271,7 @@ test('titres différents : deux chapitres séparés avec leur année ; fiche 202
   await page.reload();
   await aller(page, '#/cours/biostat/3');
   await expect(page.locator('.entete-chapitre')).toContainText('édition 2025-2026');
-  await expect(page.locator('[data-fichiers-origine]')).toContainText('Fiche fictive p3.pdf');
+  await expect(page.locator('[data-fichiers-origine]')).toContainText('Fiche fictive p3');
   await expect(page.locator('[data-nb-cartes]')).toHaveAttribute('data-nb-cartes', '4');
   await expect(page.locator('[data-version-cours], [data-fiche-arrivee]')).toHaveCount(0);
   // Un nouveau fichier 2026-2027 : elle redevient la fiche principale.
@@ -286,7 +288,7 @@ test('fiche principale disparue du site : je le vois, je lis l\'autre, et je peu
   await expect(page.locator('[data-version-absente]')).toContainText('2024-2025');
   await expect(page.locator('[data-en-sommeil]')).toContainText('Fiche principale');
   await expect(page.locator('.entete-chapitre')).toContainText('édition 2025-2026'); // la seule autre année : montrée tout de suite
-  await expect(page.locator('[data-fichiers-origine]')).toContainText('Fiche fictive p3.pdf');
+  await expect(page.locator('[data-fichiers-origine]')).toContainText('Fiche fictive p3');
   expect(await choixFaits(page)).toEqual(choix.valeur);
   // Ses cartes se révisent encore : changer les endormirait, et c'est dit avant, ici comme dans les réglages.
   await expect(page.locator('[data-sommeil="2024-2025"]')).toContainText('tes 2 cartes de 2024-2025 sont mises en sommeil');
@@ -462,6 +464,7 @@ test('autre matière, titres proches : deux chapitres avec leur année ; « C\'e
   await page.locator('[data-niveau="4"]').click();
   await expect(page.locator('[data-place]')).toHaveText('Tour 1 · 2 sur 2');
   const enCours = await page.locator('[data-carte-seance]').getAttribute('data-carte-seance');
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   const base = await etatBase(page);
   await page.screenshot({ path: info.outputPath('deux-fiches.png'), fullPage: true });

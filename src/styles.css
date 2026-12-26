@@ -48,13 +48,19 @@ button, input, textarea { font: inherit; color: inherit; }
   padding-top: var(--marge-haut); padding-left: var(--marge-gauche); padding-right: var(--marge-droite);
   padding-bottom: var(--hauteur-nav); /* la place de la barre fixée en bas : le contenu défile au-dessus d'elle, jamais dessous */
 }
-/* Plein écran (src/ui/pleinEcran.ts) : la barre s'en va, il ne reste que la marge de l'iPad. */
+/* Plein écran (src/ui/pleinEcran.ts) : sans la barre, il ne reste que la marge de l'iPad ; `plein-total` : sans l'en-tête non plus. */
+.coque.en-activite { touch-action: manipulation; } /* un double appui n'agrandit pas la page */
 .coque.sans-barre { padding-bottom: var(--marge-bas); }
-.sans-barre > .nav, .sans-barre > .panneau-sauvegarde { display: none; }
-/* La barre revient toute seule sous mon doigt (dernière carte notée) : elle ne prend pas le second appui d'un double appui. */
-.barre-revient > .nav { pointer-events: none; }
-.outils-plein-ecran { display: flex; gap: 12px; flex: none; }
-.bouton.nuage-bloque { color: var(--faux); border-color: var(--faux); background: var(--faux-fond); }
+.sans-barre > .nav, .sans-barre > .panneau-sauvegarde, .plein-total .hors-plein-ecran, .coque:not(.plein-total) .ligne-progression { display: none; }
+/* Juste après un double appui, ou quand la barre revient toute seule : rien ne prend l'appui suivant. */
+.figee > * { pointer-events: none; }
+.acces-boutons { min-width: 0; min-height: 0; padding: 0; border: 0; }
+.ligne-progression { display: flex; align-items: center; gap: 10px; min-height: 16px; color: #9aa5c0; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.ligne-trait { flex: 1; height: 4px; border-radius: 2px; background: #222b47; overflow: hidden; }
+.ligne-trait span { display: block; height: 100%; border-radius: 2px; background: #8fdcff; }
+.plein-total .ecran-seance { padding-top: 8px; }
+/* Du vide des deux côtés de la carte, même en portrait : c'est là que se fait le double appui. */
+.plein-total .seance-corps { width: min(880px, 100% - 48px); }
 .bandeau-test { background: var(--accent); color: var(--sur-accent); font-weight: 600; text-align: center; padding: 3px 8px; font-size: 13px; letter-spacing: .08em; }
 .bandeau-maj-zone { display: contents; }
 .bandeau-maj { display: block; width: 100%; border: 0; border-bottom: 1px solid var(--accent); background: var(--accent-discret); color: var(--accent); font-weight: 500; min-height: 44px; padding: 8px 12px; cursor: pointer; }
@@ -463,8 +469,14 @@ button.niveau { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .partie-nom { flex: 1 1 0; min-width: 0; display: grid; } .partie-nom strong { color: var(--titre); font-weight: 600; } .partie-nom .detail { margin: 0; }
 .etiquette { flex: none; border-radius: 8px; padding: 3px 10px; font-size: 13px; font-weight: 600; color: var(--secondaire); }
 .etiquette.a-revoir { background: #17415f; color: #aee6ff; }
-.partie-pages { display: flex; flex-wrap: wrap; gap: 10px; }
-.partie-pages .bouton { flex: 1 1 110px; }
+.partie { container-type: inline-size; }
+/* Morceaux de pages : toujours la même largeur, 1, 2 ou 3 sur une ligne, 4 en deux lignes, puis trois par ligne. */
+.partie-pages { display: grid; grid-template-columns: repeat(var(--colonnes), minmax(0, 1fr)); gap: 8px; --colonnes: 3; }
+.partie-pages[data-morceaux='1'] { --colonnes: 1; } .partie-pages[data-morceaux='2'], .partie-pages[data-morceaux='4'] { --colonnes: 2; }
+.partie-pages .bouton { flex-wrap: wrap; gap: 2px 6px; min-width: 0; min-height: 44px; padding: 4px 5px; font-size: 14px; line-height: 1.25; white-space: normal; }
+.partie-pages .icone-fiche svg { width: 16px; height: 16px; } .morceau-texte { min-width: 0; text-wrap: balance; }
+.partie-pages .bouton { flex-wrap: nowrap; } .partie-pages .bouton:has(.mention) { flex-wrap: wrap; }
+@container (max-width: 290px) { .partie-pages:not([data-morceaux='1']) { --colonnes: 2; } }
 .partie-bas { display: grid; gap: 10px; margin-top: auto; }
 .icone-fiche, .icone-cartes { display: inline-flex; color: #8fdcff; } .icone-cartes { color: #ff9cc9; }
 /* Ligne à toucher : c'est elle qui porte le fond et le bord. */
@@ -486,12 +498,14 @@ button.niveau { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 /* Sa place ne vient que d'ici, jamais d'un calcul en JavaScript. Titre et croix fixes, le contenu défile dessous. */
 .fenetre {
   --secondaire: var(--secondaire-element); --bouton: #24334f; --bouton-bord: #3b4d77;
-  position: fixed; inset: calc(var(--marge-haut) + 12px) calc(var(--marge-droite) + 12px) calc(var(--marge-bas) + 12px) calc(var(--marge-gauche) + 12px); margin: auto;
+  position: fixed; inset: calc(var(--marge-haut) + 12px) max(var(--marge-droite) + 28px, (100% - 1210px) / 2 + 28px) calc(var(--marge-bas) + 12px) calc(var(--marge-gauche) + 12px); margin: auto 0 auto auto; /* au milieu en hauteur, à droite : je touche de la main droite */
   width: min(400px, calc(100% - var(--marge-gauche) - var(--marge-droite) - 24px)); height: fit-content; max-height: calc(100% - var(--marge-haut) - var(--marge-bas) - 24px);
   z-index: 25; display: flex; flex-direction: column; overflow: hidden; background: var(--fenetre); border: 1px solid var(--bord-fenetre); border-radius: 18px; box-shadow: var(--ombre-fenetre);
 }
 /* « Options » : dans `.milieu`, sous le bouton de l'en-tête (20 px de page, 7 px, 44 px de bouton, 8 px d'écart), aligné sur le bord droit de la page. */
 .fenetre.sous-bouton { position: absolute; inset: 79px max(28px, calc((100% - 1210px) / 2 + 28px)) auto auto; margin: 0; width: min(400px, calc(100% - 56px)); max-height: calc(100% - 91px); }
+/* « Télécharger » : une rangée par fichier, 60 % de la hauteur au plus. */
+.fenetre[data-fenetre='telecharger'] { width: min(480px, calc(100% - var(--marge-gauche) - var(--marge-droite) - 24px)); max-height: 60%; }
 .fenetre-haut { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px 8px; }
 .fenetre-corps { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 18px 18px; }
 .fenetre-haut h2 { font-size: 18px; min-width: 0; overflow-wrap: anywhere; }
@@ -506,10 +520,13 @@ select, select.champ.champ { appearance: none; -webkit-appearance: none; padding
 .crans .bouton { padding: 6px 4px; font-size: 14px; }
 .fenetre .bloc-version { background: none; border-width: 0 0 1px; border-radius: 0; padding: 12px 0; margin: 0; border-color: var(--bord-fenetre); }
 .fenetre .encadre { background: var(--element); border-color: var(--bord-element); }
-.fichiers-origine li { display: grid; gap: 8px; justify-items: start; padding: 12px 0; border-bottom: 1px solid var(--bord-fenetre); } .fichiers-origine li:last-child { border: 0; }
-.fichier-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.fichiers-origine { gap: 0; }
+.fichiers-origine li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--bord-fenetre); } .fichiers-origine li:last-child { border: 0; padding-bottom: 0; }
+.fichiers-origine .bouton.icone { width: 44px; min-height: 44px; padding: 0; }
+.fichier-textes { flex: 1 1 0; min-width: 0; display: grid; gap: 2px; justify-items: start; }
+.fichier-textes .fichier-nom { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 @media (max-width: 1000px) { .chapitre-colonnes { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 700px) { .entete-chapitre { flex-wrap: wrap; } .entete-outils { order: -1; width: 100%; margin-top: 0; justify-content: space-between; } .fenetre.sous-bouton { top: 72px; max-height: calc(100% - 84px); } }
+@media (max-width: 700px) { .fenetre:not(.sous-bouton) { right: calc(var(--marge-droite) + 12px); margin: auto; } .entete-chapitre { flex-wrap: wrap; } .entete-outils { order: -1; width: 100%; margin-top: 0; justify-content: space-between; } .fenetre.sous-bouton { top: 72px; max-height: calc(100% - 84px); } }
 .champ.court.edition { width: 13ch; }
 .case-derniere { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
 

@@ -5,7 +5,7 @@ import { FauxDrive } from '../tests/aides/fauxDrive';
 import { fichier } from '../tests/aides/fiches';
 import { creerPdf } from '../tests/aides/pdf';
 import { bilanGarde, dansOptions, fermerFenetre, options, voirBilan } from '../tests/aides/chapitre';
-import { verifierZones } from '../tests/aides/zones';
+import { montrerBoutons, verifierZones } from '../tests/aides/zones';
 
 // Étape 9 : génération des flashcards, dans le vrai navigateur. Google, le Drive et Gemini sont simulés ; fiches fictives.
 test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
@@ -391,6 +391,7 @@ test('« Refaire » après une réponse : la carte garde son niveau, et les autr
   await page.waitForTimeout(420);
   await page.locator('[data-niveau="4"]').click();
   await expect(page.locator('[data-cote="verso"]')).toHaveCount(0);
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   g.mode = 'relais';
   await dansOptions(page, '[data-refaire]');
@@ -410,6 +411,7 @@ test('« Refaire » après une réponse : la carte garde son niveau, et les autr
   await page.waitForTimeout(420);
   await page.locator('[data-niveau="3"]').click();
   await expect.poll(lignes).toEqual([0, 0, 0, 1, 1]);
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await recharger(page);
   // Date simulée hors vacances : le résultat ne dépend pas du jour où ce test est lancé. Deux à revoir, 2 nouvelles (une 3e est cachée par le niveau de détail).

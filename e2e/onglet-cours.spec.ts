@@ -291,6 +291,7 @@ test('vidéos : nom lisible, rattachement à un chapitre, lien Drive ; tout est 
   // Fichiers d'origine téléchargés d'abord : WebKit signale comme une erreur un téléchargement coupé par le rechargement.
   await expect(page.locator('[data-fichiers-origine] [data-telecharger-fichier]').first()).toBeEnabled({ timeout: 15_000 });
   await expect(page.locator('[data-fichiers-origine]')).not.toContainText('Préparation…', { timeout: 15_000 });
+  await expect(page.locator('[data-fichiers-origine] [aria-busy]')).toHaveCount(0, { timeout: 15_000 });
   await page.reload();
   await expect(page.locator('[data-videos-chapitre] [data-video]')).toHaveCount(1, { timeout: 15_000 });
   await expect(page.locator('[data-videos-chapitre]')).toContainText('Cours de Mme X, chapitre 4');

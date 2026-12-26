@@ -233,7 +233,7 @@ export function blocFlashcards(c: Chapitre, fermerOptions: () => void = () => un
       const lire = (p: Chapitre['parties'][number]): HTMLElement => {
         const pages = pagesPartie(p), autre = p.edition !== c.document.edition ? p.edition : null;
         return h('a', { class: 'bouton', href: ancreCours(pageDePartie(c, p.n, p.etape)), 'data-partie': String(p.n), 'aria-label': `Lire la partie ${p.n}, ${/^\d+$/.test(pages) ? 'page' : 'pages'} ${pages}${autre ? `, fiche ${autre}` : ''}` },
-          h('span', { class: 'icone-fiche' }, icone('FileText', 18)), `p. ${pages}`, autre ? h('span', { class: 'mention' }, autre) : null);
+          h('span', { class: 'icone-fiche' }, icone('FileText', 16)), h('span', { class: 'morceau-texte' }, `p. ${pages}`), autre ? h('span', { class: 'mention' }, autre) : null);
       };
       const reviser = seule || !siennes ? null : boutonSeance({ g: 'chapitre', m: c.matiere, c: c.numero, p: n }, 'Réviser', '', '', { 'data-reviser-partie': String(n) });
       reviser?.prepend(iconeCartes());
@@ -245,7 +245,7 @@ export function blocFlashcards(c: Chapitre, fermerOptions: () => void = () => un
             seule || !siennes ? null : h('span', { class: 'detail', 'data-cartes-partie': String(siennes) }, pluriel(siennes, 'carte')),
             morceaux.length ? null : h('span', { class: 'detail' }, 'plus dans la fiche')),
           seule || !siennes ? null : h('span', { class: `etiquette${dues ? ' a-revoir' : ''}`, 'data-dues-partie': String(dues) }, dues ? `${dues} à revoir` : neuves ? pluriel(neuves, 'nouvelle') : 'À jour')),
-        morceaux.length ? h('div', { class: 'partie-pages' }, ...morceaux.map(lire)) : null,
+        morceaux.length ? h('div', { class: 'partie-pages', 'data-morceaux': morceaux.length > 4 ? 'plus' : String(morceaux.length) }, ...morceaux.map(lire)) : null,
         reviser || cree ? h('div', { class: 'partie-bas' }, reviser, cree) : null);
     };
     zoneParties.replaceChildren(h('h2', {}, seule ? 'La fiche' : `Les ${numeros.length} parties`), h('ul', { class: 'parties', 'data-sommaire-cours': sommairePages(c) }, ...numeros.map(bloc)));

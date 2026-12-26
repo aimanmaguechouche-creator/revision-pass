@@ -31,7 +31,7 @@ export function defautsDeZones(o: { barreSeule: boolean; margeHaut: number; marg
     return visible(e);
   };
   const dansUnePhrase = (e: Element): boolean => e.tagName === 'A' && e.classList.contains('lien') && [...e.parentElement!.childNodes].some((n) => n !== e && n.nodeType === 3 && !!n.textContent!.trim());
-  const tous = [...document.querySelectorAll(TOUCHABLE)].filter(garde);
+  const tous = [...document.querySelectorAll(TOUCHABLE)].filter((e) => garde(e) && !e.matches('[data-afficher-boutons]')); // celui de VoiceOver : invisible, ne prend aucun appui
   const barre = tous.filter((e) => nav.contains(e));
   const contenu = o.barreSeule ? [] : fenetre ? tous.filter((e) => fenetre.contains(e)) : tous.filter((e) => !nav.contains(e));
   const touche = (e: Element, x: number, y: number): boolean => { const t = document.elementFromPoint(x, y); return !!t && (t === e || e.contains(t)); };
@@ -88,7 +88,7 @@ export function defautsDeZones(o: { barreSeule: boolean; margeHaut: number; marg
   // Une carte de séance : en paysage, l'écran ne défile jamais, et le titre est entier sous les bandeaux.
   if (!o.barreSeule && document.querySelector('.carte-seance') && innerWidth > innerHeight) {
     if (centre.scrollHeight > centre.clientHeight) defauts.push(`l'écran de la carte défile de ${centre.scrollHeight - centre.clientHeight} px`);
-    if (document.querySelector('h1')!.getBoundingClientRect().top < centre.getBoundingClientRect().top) defauts.push('titre de la séance coupé en haut');
+    if (document.querySelector('.plein-total .ligne-progression, .coque:not(.plein-total) h1')!.getBoundingClientRect().top < centre.getBoundingClientRect().top) defauts.push('titre de la séance coupé en haut');
   }
   cadre.scrollTop = depart;
   return { defauts, vus: barre.length + contenu.length };
@@ -113,24 +113,37 @@ async function redessinee(page: Page, largeur: number): Promise<void> {
   await page.waitForTimeout(300);
 }
 
+// Plein écran d'une séance : le montre ou le cache. L'en-tête est caché avec le reste ; Échap fait comme le double appui.
+export async function autreEtat(page: Page): Promise<void> {
+  const avant = await page.locator('.coque.sans-barre').count();
+  if (await page.locator('[data-plein-ecran]').isVisible()) await page.locator('[data-plein-ecran]').click(); else await page.keyboard.press('Escape');
+  await expect(page.locator('.coque.sans-barre')).toHaveCount(1 - avant);
+  await expect(page.locator('.figee')).toHaveCount(0);
+}
+// L'en-tête d'une séance à l'écran (flèche, Annuler, Terminer), s'il est caché.
+export async function montrerBoutons(page: Page): Promise<void> {
+  await expect(page.locator('[data-quitter], [data-plein-ecran]').first()).toBeAttached();
+  if (await page.locator('.coque.plein-total').count()) await page.keyboard.press('Escape');
+  await expect(page.locator('.coque.plein-total')).toHaveCount(0);
+}
+
 export async function verifierZones(page: Page, etat: string, o: { tailles?: Taille[]; barreSeule?: boolean } = {}): Promise<void> {
-  await expect(page.locator('.barre-revient')).toHaveCount(0); // un tiers de seconde après une séance, la barre ignore exprès les appuis
+  await expect(page.locator('.figee')).toHaveCount(0); // un tiers de seconde après un changement de forme, l'écran ignore exprès les appuis
   const avant = page.viewportSize()!;
   const tout: string[] = [];
   const uneSeule = o.tailles?.length === 1;
-  const bascule = page.locator('[data-plein-ecran]:visible');
-  const seance = !o.barreSeule && (await page.locator('.fenetre:visible').count()) === 0 && (await bascule.count()) > 0;
+  const seance = !o.barreSeule && (await page.locator('.fenetre:visible').count()) === 0 && (await page.locator('.coque.en-activite').count()) > 0;
   for (const t of o.tailles ?? (['paysage', 'portrait', 'etroit', 'ipad'] as Taille[])) {
     if (!uneSeule) { await page.setViewportSize(TAILLES[t]); await redessinee(page, TAILLES[t].width); }
     if (t === 'ipad') await vraiIpad(page, true);
     for (const barre of seance ? ['', ', autre barre'] : ['']) {
-      if (barre) await bascule.click();
+      if (barre) await autreEtat(page);
       const marges = t === 'ipad' ? MARGES_IPAD : { haut: 0, bas: 0 };
       const r = await page.evaluate(defautsDeZones, { barreSeule: o.barreSeule ?? false, margeHaut: marges.haut, margeBas: marges.bas });
-      expect(r.vus, `${etat} (${t}${barre}) : des éléments à toucher`).toBeGreaterThan(seance ? 2 : 9); // barre cachée : seulement ceux de l'écran
+      expect(r.vus, `${etat} (${t}${barre}) : des éléments à toucher`).toBeGreaterThan(!seance ? 9 : (await page.locator('.coque.plein-total').count()) ? 0 : 2); // plein écran : seulement ceux de l'écran
       tout.push(...r.defauts.map((d) => `${etat} (${t}${barre}) : ${d}`));
       if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/${etat.replace(/[^\p{L}\d]+/gu, '-')}--${t}${barre ? '-barre' : ''}.png` });
-      if (barre) await bascule.click();
+      if (barre) await autreEtat(page);
     }
     if (t === 'ipad') await vraiIpad(page, false);
   }

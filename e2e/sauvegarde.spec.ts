@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
+import { carteDe } from '../tests/aides/cartes';
 import { FauxDrive } from '../tests/aides/fauxDrive';
 
 // Sauvegarde automatique sur le Drive (étape 3), version de test (port 4174). Google et le Drive sont simulés : aucune vraie connexion.
@@ -148,6 +149,42 @@ test('un second onglet est en lecture seule : il n\'écrit rien et le dit', asyn
   await autre.close({ runBeforeUnload: false });
   expect(await base()).toBe(avant);
   expect(ecritures()).toBe(envois);
+});
+
+test('sauvegarde qui se bloque en pleine séance : l\'en-tête et la barre reviennent tout seuls, avec le nuage rouge', async ({ page }) => {
+  test.setTimeout(60_000);
+  await simuler(page, new FauxDrive());
+  await page.goto('/#/flashcards');
+  await expect(page.locator('[data-aucune-carte]')).toBeVisible();
+  const cartes = (f: { mettre?: unknown[]; oter?: string[] }): Promise<void> => page.evaluate(async (x) => {
+    const db = await new Promise<IDBDatabase>((ok) => { const r = indexedDB.open('revision-pass-preview'); r.onsuccess = () => ok(r.result); });
+    const t = db.transaction('flashcards', 'readwrite');
+    for (const c of x.mettre ?? []) t.objectStore('flashcards').put(c);
+    for (const id of x.oter ?? []) t.objectStore('flashcards').delete(id);
+    await new Promise<void>((ok) => { t.oncomplete = () => ok(); });
+    db.close();
+  }, f);
+  const ids = Array.from({ length: 30 }, (_, i) => `c${i + 1}`);
+  await cartes({ mettre: ids.map((id) => carteDe(id, {})) });
+  await page.reload();
+  await connecter(page);
+  await ouvrirPanneau(page);
+  await expect(etat(page)).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+  await page.goto('/#/flashcards');
+  await page.locator('[data-lancer-chapitre]').first().click();
+  await expect(page.locator('[data-carte-seance]')).toBeVisible();
+  await expect(page.locator('.entete-seance')).toBeHidden();
+  // Un tiers des cartes disparaît de ce navigateur : le garde-fou refuse l'envoi suivant.
+  await cartes({ oter: ids.slice(20) });
+  await page.waitForTimeout(420);
+  await page.locator('[data-voir-reponse]').click();
+  await page.waitForTimeout(420);
+  await page.locator('[data-niveau="4"]').click();
+  await expect(page.locator('[data-ligne-progression]')).toHaveText('2 / 30');
+  await page.evaluate(() => { window.dispatchEvent(new Event('online')); });
+  await expect(nuage(page)).toHaveAttribute('data-etat', 'bloquee', { timeout: 15_000 });
+  await expect(page.locator('.entete-seance')).toBeVisible();
+  await expect(nuage(page)).toBeVisible();
 });
 
 test('hors ligne : l\'indicateur est orange avec le nombre de modifications en attente, puis tout repart au retour du réseau', async ({ page, context }) => {

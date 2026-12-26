@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { carteDe } from '../tests/aides/cartes';
-import { TAILLES, verifierZones, vraiIpad } from '../tests/aides/zones';
+import { TAILLES, montrerBoutons, verifierZones, vraiIpad } from '../tests/aides/zones';
 import type { Carte } from '../src/domain/flashcards';
 
 // Zones de toucher (refonte du style, 26/12/2026) : le bouton que je vois est celui qui reçoit l'appui, dans chaque état de la page d'un chapitre et
@@ -204,6 +204,59 @@ test('parties : un bouton par morceau de pages, aucune lettre, blocs de même ha
   await verifierZones(page, 'chapitre partie de l\'an dernier');
 });
 
+// Demande du 26/12/2026 : un troisième morceau passait seul à la ligne et prenait toute la largeur.
+test('boutons de pages : toujours la même largeur, de 1 à 5 morceaux', async ({ page }) => {
+  test.setTimeout(60_000);
+  // Des versions cumulatives d'une même partie : chacune ajoute des pages.
+  const fiches = [1, 2, 3, 4, 5].flatMap((p) => {
+    const l = [] as ReturnType<typeof fiche>[];
+    let pages = fiche('bca', 1, p, 5, 'Tissus inventés').pages;
+    for (let m = 1; m <= p; m++) {
+      if (m > 1) { const d = pages.length; pages = [...pages, ...fiche('x', 1, 10 * p + m, 9, '').pages.slice(1, m === 2 ? 6 : 1 + m).map((x, i) => ({ ...x, numero: d + 1 + i }))]; }
+      l.push({ ...fiche('bca', 1, p, 5, 'Tissus inventés', { suffixe: String(m), ajoute: m, modifie: `2027-01-0${m}T08:00:00.000Z` }), pages });
+    }
+    return l;
+  });
+  await preparer(page, { 'fichiers-drive': fiches });
+  await aller(page, '#/cours/bca/1');
+  await expect(page.locator('[data-bloc-partie]')).toHaveCount(5);
+  const lignes = (): Promise<{ n: number; largeurs: number; coupe: boolean; petit: boolean }[]> => page.locator('.partie-pages').evaluateAll((l) => l.map((x) => {
+    const b = [...x.querySelectorAll<HTMLElement>('.bouton')], r = b.map((y) => y.getBoundingClientRect());
+    return { n: b.length, parLigne: r.filter((y) => Math.abs(y.top - r[0]!.top) < 2).length, largeurs: new Set(r.map((y) => Math.round(y.width))).size, coupe: b.some((y) => y.scrollWidth > y.clientWidth || y.scrollHeight > y.clientHeight), petit: r.some((y) => y.height < 44 || y.width < 44) };
+  }));
+  expect(await lignes()).toEqual([[1, 1], [2, 2], [3, 3], [4, 2], [5, 3]].map(([n, parLigne]) => ({ n, parLigne, largeurs: 1, coupe: false, petit: false })));
+  await page.setViewportSize({ width: 375, height: 700 });
+  await page.waitForTimeout(300);
+  for (const x of await lignes()) expect(x).toMatchObject({ largeurs: 1, coupe: false, petit: false });
+  await page.setViewportSize({ width: 1210, height: 834 });
+  await page.locator('.parties').evaluate((e) => e.scrollIntoView());
+  await verifierZones(page, 'chapitre un à cinq morceaux');
+});
+
+test('« Télécharger » : une rangée par fichier, 60 % de la hauteur au plus, à droite et au milieu', async ({ page }) => {
+  await preparer(page, { 'fichiers-drive': [1, 2, 3, 4, 5, 6, 7, 8, 9].map((p) => fiche('bca', 1, p, 9, LONG)) });
+  await aller(page, '#/cours/bca/1');
+  await page.locator('[data-telecharger]').click();
+  const f = page.locator('[data-fenetre="telecharger"]');
+  let r = (await f.boundingBox())!;
+  expect(r.width).toBe(480);
+  expect(r.height).toBeLessThanOrEqual(834 * 0.6 + 1);
+  expect(Math.round(1210 - r.x - r.width)).toBe(28); // la marge de la page
+  expect(Math.abs(r.y + r.height / 2 - 417)).toBeLessThan(2);
+  const rangee = await f.locator('li').first().evaluate((l) => [...l.children].map((x) => { const y = x.getBoundingClientRect(); return { milieu: Math.round(y.top + y.height / 2), l: Math.round(y.width), h: Math.round(y.height), texte: x.textContent }; }));
+  expect(rangee).toHaveLength(3);
+  expect(rangee.slice(1).map(({ l, h, texte }) => ({ l, h, texte }))).toEqual([{ l: 44, h: 44, texte: '' }, { l: 44, h: 44, texte: '' }]);
+  expect(Math.abs(rangee[0]!.milieu - rangee[1]!.milieu)).toBeLessThan(2);
+  await expect(f.locator('.fichier-nom').first()).not.toContainText('.pdf');
+  await expect(f.locator('[data-telecharger-fichier]').first()).toHaveAttribute('aria-label', /^Télécharger « .*\.pdf »$/);
+  await expect(f.locator('[data-ouvrir-drive-fichier]').first()).toHaveAttribute('aria-label', /^Ouvrir « .*\.pdf » dans le Drive$/);
+  await expect(f.locator('[data-etat-fichier]').first()).toHaveText('Pas disponible'); // pas de Drive dans ce test
+  await page.setViewportSize({ width: 375, height: 700 });
+  await page.waitForTimeout(300);
+  r = (await f.boundingBox())!;
+  expect(Math.abs(r.x + r.width / 2 - 375 / 2)).toBeLessThan(2); // étroit : au milieu
+});
+
 // Bug vu sur l'iPad (26/12/2026) : « Télécharger » ouvert, une autre app, retour, et la fenêtre était en bas, en partie dehors. En arrière-plan, iPadOS
 // change la taille de la page (il prend ses photos dans les deux sens), et la page n'est pas toujours prévenue du dernier changement.
 test('fenêtre ouverte, app quittée puis reprise : elle est restée à sa place, entière', async ({ page }) => {
@@ -263,6 +316,7 @@ test('zones de toucher : séance, carte courte, formule, très longue, juste apr
       await page.locator('[data-annuler-carte]').click();
       await calme(page);
     }
+    await expect(page.locator('.figee')).toHaveCount(0);
     await page.locator(`[data-niveau="${i === 2 ? 1 : 3}"]`).click();
   }
   await expect(page.locator('[data-reussies]')).toHaveText('4 réussies, 1 à refaire');
@@ -293,7 +347,8 @@ test('de vrais appuis, au centre et près d\'un bord : une seule action à chaqu
   await preparer(page, { 'fichiers-drive': [fiche('biophysique', 1, 1, 1, 'Ondes imaginaires')], flashcards: VARIEES.slice(0, 3) as never });
   const taper = async (sel: string, ou: 'centre' | 'bord'): Promise<void> => {
     await expect(page.locator(sel)).toBeVisible();
-    const r = (await page.locator(sel).boundingBox())!;
+    let r = await page.locator(sel).boundingBox();
+    while (!r) r = await page.locator(sel).boundingBox(); // l'écran se redessinait
     await page.touchscreen.tap(ou === 'centre' ? r.x + r.width / 2 : r.x + r.width - 5, ou === 'centre' ? r.y + r.height / 2 : r.y + r.height - 5);
   };
   const seances = (): Promise<Record<string, unknown>[]> => page.evaluate(async (nom) => {
@@ -325,6 +380,8 @@ test('de vrais appuis, au centre et près d\'un bord : une seule action à chaqu
   }
   await calme(page);
   await expect(page.locator('[data-reussies]')).toHaveText('2 réussies, 1 à refaire');
+  await montrerBoutons(page);
+  await calme(page);
   await taper('[data-annuler-reponse]', 'bord');
   await expect(page.locator('[data-place]')).toContainText('3 sur 3');
   await calme(page);
@@ -337,8 +394,11 @@ test('de vrais appuis, au centre et près d\'un bord : une seule action à chaqu
   await calme(page);
   await taper('[data-carte-seance]', 'bord');
   await expect(page.locator('[data-cote="verso"]')).toBeVisible();
-  await expect(page.locator('[data-nav="qcm"]')).toBeHidden(); // plein écran
   await taper('[data-plein-ecran]', 'bord');
+  await expect(page.locator('[data-nav="qcm"]')).toBeHidden(); // plein écran
+  await calme(page);
+  await montrerBoutons(page);
+  await calme(page);
   await taper('[data-nav="qcm"]', 'bord');
   await expect(page).toHaveURL(/#\/qcm$/);
 });

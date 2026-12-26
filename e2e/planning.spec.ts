@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { carteDe } from '../tests/aides/cartes';
 import { FauxAgenda } from '../tests/aides/fauxAgenda';
-import { verifierZones } from '../tests/aides/zones';
+import { montrerBoutons, verifierZones } from '../tests/aides/zones';
 
 // Étape 12, livraison 1 : l'onglet Planning dans le vrai navigateur. Fiches et cartes fictives, aucun appel à Google ni à Gemini.
 test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
@@ -232,6 +232,7 @@ async function noterCarte(page: Page, niveau: number): Promise<void> {
 }
 
 test('faire un J : cartes par tours, app rouverte au milieu, « Terminer » demande confirmation, ressenti, temps corrigé, score', async ({ page }, info) => {
+  test.setTimeout(90_000); // zones vérifiées dans les deux états de la séance
   await preparer(page, LUNDI, { 'fichiers-drive': FICHES, flashcards: TROIS as never, lignes: [ligneDe('l1', 1)], jours: [jourDuJ('l1', 0, 1)] });
   await expect(page.locator('[data-ligne="l1"] [data-couleur="vert-fonce"]')).toHaveText('il y a 1 jour');
   await expect(page.locator('[data-ligne="l1"] [data-score]')).toHaveText('score 67');
@@ -244,6 +245,7 @@ test('faire un J : cartes par tours, app rouverte au milieu, « Terminer » dema
   await verifierZones(page, 'séance d’un J');
   await page.reload();
   await expect(page.locator('[data-place]')).toHaveText('Tour 1 · 2 sur 3');
+  await montrerBoutons(page);
   await page.locator('[data-plus-tard-j]').click();
   await expect(page.locator('[data-entree] [data-commence]')).toBeVisible();
   await page.locator('[data-ligne="l1"]').click();
@@ -254,6 +256,7 @@ test('faire un J : cartes par tours, app rouverte au milieu, « Terminer » dema
   await page.screenshot({ path: info.outputPath('fin-tour.png') });
   await verifierZones(page, 'séance J fin de tour');
   await page.waitForTimeout(400);
+  await montrerBoutons(page);
   await page.locator('[data-terminer]').click();
   await expect(page.locator('[data-confirmer-j]')).toContainText('Compter ce J comme fait ?');
   await verifierZones(page, 'séance J à confirmer');
@@ -287,12 +290,14 @@ test('faire un J : cartes par tours, app rouverte au milieu, « Terminer » dema
   await verifierZones(page, 'séance J fait');
   // Annuler la dernière réponse : le J redevient à faire, à la même carte.
   await page.waitForTimeout(400);
+  await montrerBoutons(page);
   await page.locator('[data-annuler-reponse]').click();
   await expect(page.locator('[data-place]')).toHaveText('Tour 2 · 2 sur 2');
   expect(await jours(page)).toEqual(['0 fait']);
 });
 
 test('J complet : relecture chronométrée même app quittée, retour depuis la fiche ; cours sans fiche : relecture puis ressenti', async ({ page }, info) => {
+  test.setTimeout(90_000); // zones vérifiées dans les deux états de la séance
   await preparer(page, LUNDI, { 'fichiers-drive': FICHES, flashcards: [TROIS[0]] as never, lignes: [ligneDe('l1', 3), ligneDe('l2', 1, { c: null, titre: 'Cours sans fiche', pages: [], ed: null, attente: true })],
     jours: [jourDuJ('l1', 0, 3), jourDuJ('l1', 1, 2, { s: 0, f: [0, 3] }), jourDuJ('l2', 0, 1, { f: null })] });
   await expect(page.locator('[data-entree="l1:3"]')).toContainText('J complet');
@@ -386,6 +391,7 @@ test('J terminé avant la fin : « Oui » le compte une seule fois ; renfort d\'
   await noterCarte(page, 3); await noterCarte(page, 1); await noterCarte(page, 1);
   await expect(page.locator('[data-fin-tour="1"]')).toBeVisible();
   await page.waitForTimeout(400);
+  await montrerBoutons(page);
   await page.locator('[data-terminer]').click();
   await page.waitForTimeout(400);
   await page.locator('[data-confirmer-oui]').click();
@@ -453,11 +459,13 @@ test('15 min d\'anatomie : commencer, app rouverte, annuler, fin au chronomètre
   await page.reload();
   await expect(page.locator('[data-carte-seance="c1"]')).toBeVisible();
   await page.waitForTimeout(400);
+  await montrerBoutons(page);
   await page.locator('[data-annuler-reponse]').click();
   await expect(page.locator('[data-carte-seance="b1"]')).toBeVisible();
   await page.waitForTimeout(400);
   await page.locator('[data-niveau="1"]').click(); // la réponse annulée se montre déjà retournée
   await expect(page.locator('[data-carte-seance="c1"]')).toBeVisible();
+  await montrerBoutons(page);
   await page.locator('[data-plus-tard-j]').click();
   await expect(page.locator('[data-anatomie="encours"] [data-anatomie-cartes]')).toHaveText('3 cartes restantes, au chronomètre');
   await aller(page, '#/flashcards');

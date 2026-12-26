@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { carteDe } from '../tests/aides/cartes';
 import type { Carte } from '../src/domain/flashcards';
 import { fermerFenetre, options } from '../tests/aides/chapitre';
-import { verifierZones } from '../tests/aides/zones';
+import { autreEtat, montrerBoutons, verifierZones } from '../tests/aides/zones';
 
 // Étape 10 : réviser les flashcards dans le vrai navigateur, au format de l'iPad, sans réseau ni compte Google : tout doit marcher hors ligne.
 // Cartes et chapitres fictifs, écrits directement dans la base ; l'heure de l'app est simulée (`page.clock`).
@@ -109,6 +109,7 @@ test('réviser un chapitre : bouton principal, carte retournée, prochains retou
   await page.reload();
   await expect(place(page)).toHaveText('Tour 1 · 3 sur 5');
   await expect(page.locator('[data-carte-seance="c3"]')).toBeVisible();
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await expect(page.locator('[data-reviser]')).toHaveText('Reprendre (3 sur 5)');
   await page.locator('[data-reviser]').click();
@@ -167,6 +168,7 @@ test('annuler la dernière réponse : pendant la séance, après une réouvertur
   await repondre(page, 1); // erreur de doigt
   await page.reload();
   await calme(page);
+  await montrerBoutons(page);
   await page.locator('[data-annuler-reponse]').click();
   await expect(page.locator('[data-carte-seance="c2"]')).toHaveAttribute('data-cote', 'verso'); // je l'ai déjà vue : je peux la noter tout de suite
   await expect(place(page)).toHaveText('Tour 1 · 2 sur 3');
@@ -285,6 +287,7 @@ test('les tours : fin de tour, app fermée au milieu et à la fin d\'un tour, do
   await page.reload();
   await expect(finTour(page)).toHaveText('2 réussies, 3 à refaire');
   await page.screenshot({ path: info.outputPath('fin-tour.png') });
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await expect(page.locator('[data-reviser]')).toHaveText('Reprendre (3 cartes à refaire)');
   await aller(page, '#/flashcards');
@@ -309,6 +312,7 @@ test('les tours : fin de tour, app fermée au milieu et à la fin d\'un tour, do
   await expect(page.locator('.carte-tournante.posee')).toBeVisible();
   await page.screenshot({ path: info.outputPath('tour-2.png') });
   await repondre(page, 4);
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await expect(page.locator('[data-lancer-chapitre="bca:1"]')).toContainText('Reprendre (tour 2, 3 sur 3)');
   await page.locator('[data-lancer-chapitre="bca:1"]').click();
@@ -330,6 +334,7 @@ test('les tours, annuler : à la fin d\'un tour, puis sur la première carte du 
   await page.locator('[data-lancer-chapitre="bca:1"]').click();
   for (const n of [1, 4, 2]) await repondre(page, n);
   await calme(page);
+  await montrerBoutons(page);
   await page.locator('[data-annuler-reponse]').click();
   await expect(page.locator('[data-carte-seance="c3"]')).toHaveAttribute('data-cote', 'verso');
   await expect(place(page)).toHaveText('Tour 1 · 3 sur 3');
@@ -339,6 +344,7 @@ test('les tours, annuler : à la fin d\'un tour, puis sur la première carte du 
   await expect(place(page)).toHaveText('Tour 2 · 1 sur 2');
   await page.reload();
   await calme(page);
+  await montrerBoutons(page);
   await page.locator('[data-annuler-reponse]').click();
   await expect(page.locator('[data-carte-seance="c3"]')).toBeVisible();
   await expect(place(page)).toHaveText('Tour 1 · 3 sur 3');
@@ -401,6 +407,7 @@ test('les tours, « Terminer » : au milieu du tour 2 et à la fin d\'un tour, l
   await repondre(page, 4);
   const notes = await lireBase(page, 'niveaux-cartes');
   await calme(page);
+  await montrerBoutons(page);
   await page.locator('[data-terminer]').click();
   await expect(page.locator('[data-fin-seance="3"]')).toBeVisible();
   await expect(page.locator('[data-tours]')).toHaveText('1 réussie du premier coup · 2 tours');
@@ -416,12 +423,14 @@ test('les tours, « Terminer » : au milieu du tour 2 et à la fin d\'un tour, l
   await repondre(page, 1);
   await refaire(page, 'Refaire les 2 cartes');
   await expect(place(page)).toHaveText('Tour 2 · 1 sur 2');
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await expect(page.locator('[data-a-reprendre="bca"] button')).toHaveText('Reprendre (tour 2, 1 sur 2)');
   await page.locator('[data-a-reprendre="bca"] button').click();
   await repondre(page, 3);
   await repondre(page, 1);
   await calme(page);
+  await montrerBoutons(page);
   await page.locator('[data-terminer]').click();
   await expect(page.locator('[data-tours]')).toHaveText('Aucune réussie du premier coup · 2 tours');
 });
@@ -533,6 +542,7 @@ test('onglet Flashcards : trois blocs, un appui sur un chapitre lance sa séance
   await expect(page.locator('[data-carte]')).toHaveCount(0);
   // Quittée sans répondre : aucune trace.
   await expect(page.locator('[data-quitter]')).toHaveText('Flashcards');
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await expect(ligne).toContainText('Réviser');
   await expect(page.locator('[data-a-reprendre]')).toHaveCount(0);
@@ -540,6 +550,7 @@ test('onglet Flashcards : trois blocs, un appui sur un chapitre lance sa séance
   await repondre(page, 4);
   await page.reload(); // app fermée : la séance sait toujours d'où elle vient
   await expect(place(page)).toHaveText('Tour 1 · 2 sur 3');
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await expect(page.locator('[data-bloc-aujourdhui] .paquet-jour').first()).toHaveAttribute('data-a-reprendre', 'bca:1');
   await expect(page.locator('[data-a-reprendre="bca:1"] button')).toHaveText('Reprendre (2 sur 3)');
@@ -548,6 +559,7 @@ test('onglet Flashcards : trois blocs, un appui sur un chapitre lance sa séance
   await ligne.click();
   await expect(page.locator('[data-carte-seance="c2"]')).toBeVisible();
   await calme(page);
+  await montrerBoutons(page);
   await page.locator('[data-terminer]').click();
   await expect(page.locator('[data-fini]')).toHaveText('Retour aux flashcards');
   await page.locator('[data-fini]').click();
@@ -559,6 +571,7 @@ test('onglet Flashcards : trois blocs, un appui sur un chapitre lance sa séance
   await expect(place(page)).toHaveText('Tour 1 · 1 sur 2');
   await expect(page.locator('h1')).toHaveText('2. Chapitre fictif 2, partie 2');
   await repondre(page, 4);
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await expect(page.locator('[data-a-reprendre="bca:2:2"]')).toContainText('2. Chapitre fictif 2, partie 2');
   await expect(chapitre2.locator('[data-reviser-partie="2"]')).toHaveText('Reprendre la partie 2 (2 sur 2)');
@@ -570,16 +583,19 @@ test('séance lancée depuis la page du chapitre : on y revient ; reprise depuis
   await page.locator('[data-reviser]').click();
   await repondre(page, 4);
   await expect(page.locator('[data-quitter]')).toHaveText('Page du chapitre');
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await expect(page.locator('[data-reviser]')).toHaveText('Reprendre (2 sur 3)');
   await aller(page, '#/flashcards');
   await page.locator('[data-a-reprendre="bca:1"] button').click();
   await expect(place(page)).toHaveText('Tour 1 · 2 sur 3');
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   expect(await page.evaluate(() => location.hash)).toBe('#/flashcards');
   await aller(page, '#/cours/bca/1');
   await page.locator('[data-reviser]').click();
   await calme(page);
+  await montrerBoutons(page);
   await page.locator('[data-terminer]').click();
   await page.locator('[data-fini]').click();
   await expect(page.locator('[data-reviser]')).toHaveText('Réviser');
@@ -629,6 +645,7 @@ test('cartes « Douteuse » et « À vérifier » : en tête de la première sé
   await calme(page);
   await page.locator('[data-voir-reponse]').click();
   await expect(page.locator('.carte-tournante.posee .face-bas button')).toHaveText(['Modifier', 'Supprimer']);
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await expect(page.locator('[data-lancer-chapitre="bca:1"]')).toContainText('1 à vérifier'); // c3, vue mais pas tranchée
 });
@@ -647,6 +664,7 @@ test('chapitre en plusieurs parties, paquet par matière et cartes jamais vues c
   await expect(place(page)).toHaveText('Tour 1 · 1 sur 3');
   await expect(page.locator('h1')).toHaveText('1. Chapitre fictif 1, partie 2');
   await repondre(page, 1);
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await expect(page.locator('[data-reviser-partie="2"]')).toHaveText('Reprendre (2 sur 3)');
   await expect(page.locator('[data-reviser]')).toHaveText('Réviser'); // le chapitre entier est une autre séance
@@ -678,6 +696,7 @@ test('séance sur tout le chapitre arrêtée avant la partie 2 : ses cartes, mê
   await page.locator('[data-reviser]').click();
   await expect(page.locator('[data-carte-seance="c1"]')).toBeVisible();
   await repondre(page, 4);
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await aller(page, '#/flashcards');
   const paquet = page.locator('[data-paquet-jour="bca"]');
@@ -718,6 +737,7 @@ test('séance ouverte sans répondre : aucune trace ; ouvrir l\'adresse ne comme
   await verifierZones(page, 'séance départ');
   await page.locator('[data-commencer]').click();
   await expect(place(page)).toHaveText('Tour 1 · 1 sur 2');
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await expect(page.locator('[data-reviser]')).toHaveText('Réviser');
   await expect.poll(() => lireBase(page, 'seances')).toEqual([]);
@@ -749,11 +769,11 @@ test('carte très longue : la page ne bouge pas, la carte défile, les niveaux r
   expect(Math.abs(n.y - y)).toBeLessThan(2);
   const bas = (): Promise<number> => page.locator('.centre').evaluate((e) => e.getBoundingClientRect().bottom); // au-dessus de la barre, si elle est là
   expect(n.y + n.height).toBeLessThan(await bas());
-  await page.locator('[data-plein-ecran]').click();
+  await autreEtat(page);
   const avecBarre = (await page.locator('[data-niveau="4"]').boundingBox())!;
   expect(avecBarre.y + avecBarre.height).toBeLessThan(await bas());
   expect(await bas()).toBe(834 - 52);
-  await page.locator('[data-plein-ecran]').click();
+  await autreEtat(page);
   expect(await page.locator('.face-centre').evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
   await page.locator('.face-centre').evaluate((e) => { e.scrollTop = 0; });
   await expect(page.locator('.seance-recto')).toBeInViewport(); // le haut d'une carte longue n'est pas coupé
@@ -821,6 +841,7 @@ test('J éclair : proposé, terminé, « fait aujourd\'hui », désactivable', a
   // Même règle des tours : quitté à la fin du tour 1, il se reprend là.
   await expect(finTour(page)).toHaveText('1 réussie, 1 à refaire');
   await expect(page.locator('[data-seance-infos]')).toHaveText('encore 20 min');
+  await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await expect(page.locator('[data-reviser-eclair]')).toHaveText('Reprendre le J éclair (1 carte à refaire)');
   await page.locator('[data-reviser-eclair]').click();
