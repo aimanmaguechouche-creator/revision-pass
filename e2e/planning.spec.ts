@@ -848,3 +848,18 @@ test('Google Agenda : API pas activée, puis agenda retiré ; jamais « vide » 
   await expect(page.locator('[data-agenda-alerte]')).toHaveCount(0);
   await expect(page.getByLabel('Agenda : Sport fictif')).toHaveCount(0);
 });
+
+// Audit du 26/12/2026 : la phrase du jour annonçait des cartes ou un J éclair qui n'avaient pas de place, et « ta journée est finie » ne venait jamais.
+test('tard le soir : rien d\'annoncé sans place, et la journée est finie quand il ne reste aucun J', async ({ page }) => {
+  const soir = '2027-01-11T22:30:00Z'; // 23 h 30, mes plages sont finies
+  const dues = [2, 3, 4].map((p) => ({ carte: carte(`k${p}`, 'p1', p), suivi: { id: `k${p}`, h: [[J11 - 30, 3, 3]] } }));
+  await preparer(page, soir, {
+    'fichiers-drive': FICHES, flashcards: dues.map((x) => x.carte) as never, 'niveaux-cartes': dues.map((x) => x.suivi),
+    lignes: [LIGNE('a', '2027-01-10')], jours: [FAIT('a', 0, '2027-01-10'), FAIT('a', 1, '2027-01-11')],
+  });
+  await expect(page.locator('[data-rien-aujourdhui]')).toHaveText('Tout est fait pour aujourd\'hui : ta journée est finie.');
+  await ecrireBase(page, { lignes: [LIGNE('b', '2027-01-11')] }); // un J0 du jour, pas encore fait
+  await page.reload();
+  await expect(page.locator('[data-resume-jour]')).toContainText('de J');
+  await expect(page.locator('[data-resume-jour]')).not.toContainText(/cartes à revoir|J éclair|anatomie/);
+});

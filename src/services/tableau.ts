@@ -67,6 +67,7 @@ export interface VueLigne { ligne: Ligne; chapitre: Chapitre | undefined; pages:
 export const CHANGE = 'Tes données ont changé entre-temps : rien n\'a été enregistré. Vérifie, puis recommence.';
 const SANS_PAGES: VuePages = { etat: 'sans', plage: null, pages: [], proposition: null, exacte: false };
 const enregistrement = (x: object): Record<string, unknown> => x as Record<string, unknown>;
+const placee = (p: Plan, genre: Place['genre']): boolean => p.places.some((x) => x.genre === genre);
 export type EntreePlacee = Entree & { place: Place };
 export interface ListeJour {
   aujourdhui: EntreePlacee[]; // dans l'ordre des heures
@@ -344,7 +345,8 @@ export class Tableau {
     return {
       aujourdhui, sansPlace, repousses: x.repousses, notables: x.notables, facultatif: x.facultatif, vacances: x.vacances, repos: x.repos, places: plan.places, utile: Math.floor(tempsUtile(o.plages, o.pris, o.minute) + 1e-6),
       rattrapage: x.rattrape + aujourdhui.filter((e) => [3, 5, 6].includes(e.groupe)).reduce((t, e) => t + e.duree, 0),
-      retires: { cartes: plan.cartes, anatomie: o.anatomie, eclair: o.eclair }, limite: x.limite, anatomie: x.anatomie, ceSoir: Object.fromEntries(soirs),
+      // Ce que le site annonce : seulement ce qui a une place dans le plan. Aucun bloc de cartes : aucune minute de cartes.
+      retires: { cartes: placee(plan, 'cartes') ? plan.cartes - plan.cartesSansPlace : 0, anatomie: placee(plan, 'anatomie') ? o.anatomie : 0, eclair: placee(plan, 'eclair') ? o.eclair : 0 }, limite: x.limite, anatomie: x.anatomie, ceSoir: Object.fromEntries(soirs),
     };
   }
   // Le plan d'aujourd'hui, gardé tant qu'il reste juste. Une autre date (« Simuler une date ») : la journée prise depuis son début, rien n'est gardé.
