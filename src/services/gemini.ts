@@ -101,6 +101,7 @@ export class ClientGemini {
   private ordre = 0;
   private recents = new Map<string, number[]>(); // horaires des derniers appels, par modèle (débit par minute)
   private sansReflexion = new Set<string>(); // modèles sans réglage de réflexion : la question n'est posée qu'une fois
+  private retires = new Set<string>(); // modèles que Google n'a plus (404) : plus rappelés avant « Réessayer » ou la réouverture de l'app
   constructor(private d: DepsGemini) {}
 
   // Liste des modèles disponibles avec la clé (toutes les pages de résultats).
@@ -174,6 +175,7 @@ export class ClientGemini {
   }
   // « Réessayer » : les modèles mis de côté sont essayés de nouveau tout de suite, une seule fois chacun.
   async oublierPauses(): Promise<void> {
+    this.retires.clear();
     const u = await this.usage();
     if (Object.keys(enPause(u, this.d.horloge())).length) await this.d.ecrireUsage({ ...u, pauses: Object.fromEntries(Object.entries(u.pauses!).map(([k, p]) => [k, { ...p, jusqua: 0 }])) });
   }
@@ -304,7 +306,12 @@ export class ClientGemini {
     const rater = async (): Promise<void> => { rates++; await dem.surEchec?.(true, true); };
     const tropDeRates = (): boolean => rates >= (dem.echecsPermis ?? Infinity);
     for (;;) {
-      const choisis = this.d.reglages();
+      // Un modèle retiré par Google sort du classement. Plus aucun modèle permis pour cette demande : le message qui le dit, sans aucun appel.
+      const complet = this.d.reglages();
+      const choisis = { ...complet, classement: complet.classement.filter((m) => !this.retires.has(m.id)) };
+      const permis = (x: ReglagesGemini): ReglagesGemini['classement'] => (dem.sansLeger ? modelesPourCartes(x, dem.principaux) : x.classement);
+      const voulus = permis(complet);
+      if (voulus.length && !permis(choisis).length) throw this.retire(voulus.at(-1)!.id);
       const autres = dem.autreModele ? choisis.classement.filter((m) => !inutilisables.includes(m.id)) : [];
       const tous = autres.length ? { ...choisis, classement: autres } : choisis;
       const r = dem.sansLeger ? { ...tous, classement: modelesPourCartes(tous, dem.principaux) } : tous;
@@ -323,8 +330,10 @@ export class ClientGemini {
       const { modele } = choix;
       const rang = r.classement.findIndex((m) => m.id === modele);
       const pourquoi = this.raisons(r, u, r.classement.slice(0, rang).map((m) => m.id));
+      const partis = voulus.slice(0, voulus.findIndex((m) => m.id === modele)).filter((m) => this.retires.has(m.id)).map((m) => this.nom(m.id));
+      const avant = [partis.length ? `${partis.join(' et ')} ${partis.length > 1 ? 'n\'existent' : 'n\'existe'} plus chez Google.` : '', pourquoi.texte].filter(Boolean).join(' ');
       if (nouvelEssai?.modele === modele) dem.surEtat?.(nouvelEssai.texte, true, true);
-      else dem.surEtat?.(pourquoi.texte ? `${pourquoi.texte} ${this.nom(modele)} prend le relais.` : `Modèle utilisé : ${this.nom(modele)}.`, true, pourquoi.surcharge);
+      else dem.surEtat?.(avant ? `${avant} ${this.nom(modele)} prend le relais.` : `Modèle utilisé : ${this.nom(modele)}.`, true, pourquoi.surcharge);
       await this.attendreDebit(modele, dem);
       this.recents.set(modele, [...(this.recents.get(modele) ?? []), this.d.horloge()]);
       const reflexion = (dem.extraction || dem.approfondie) && !this.sansReflexion.has(modele);
@@ -364,6 +373,7 @@ export class ClientGemini {
         if (raison === 'refus') {
           if (p.http === 400 && /thinking/i.test(p.corps) && reflexion) { this.sansReflexion.add(modele); continue; } // modèle sans réglage de réflexion
           if (choix.cle === 'secours') { secoursEpuise.add(modele); continue; } // clé de secours refusée : les modèles gratuits restent possibles
+          if (p.http === 404) { this.retires.add(modele); continue; } // le suivant du classement, jamais le même deux fois
           throw this.refus(modele, p);
         }
         if (raison === 'jour') { // le compteur n'est qu'une estimation : l'erreur de Google fait foi
@@ -420,9 +430,11 @@ export class ClientGemini {
       if (tropDeRates()) throw new ErreurGemini('plafond', 'La réponse de Gemini était inutilisable.'); // un seul essai : pas une raison de renoncer
     }
   }
+  private retire(modele: string): ErreurGemini {
+    return new ErreurGemini('refus', `Le modèle « ${this.nom(modele)} » n'existe plus chez Google : choisis-en un autre dans Réglages > Compte et Gemini.`);
+  }
   private refus(modele: string, p: Panne): ErreurGemini {
     if (p.http === 400 && LIEU_REFUSE.test(p.corps)) return new ErreurGemini('refus', CONNEXION_REFUSEE);
-    if (p.http === 404) return new ErreurGemini('refus', `Le modèle « ${this.nom(modele)} » n'existe plus chez Google : choisis-en un autre dans Réglages > Compte et Gemini.`);
     if ((p.http === 400 && /api key|api_key/i.test(p.corps)) || p.http === 401 || p.http === 403) return new ErreurGemini('refus', 'Clé Gemini refusée par Google : vérifie-la dans Réglages > Compte et Gemini.');
     return new ErreurGemini('refus', `Gemini a refusé la demande (code ${p.http}).`);
   }
