@@ -120,6 +120,28 @@ describe('client Gemini', () => {
     m.d.cles = async () => ({ normale: null, secours: null });
     expect(((await m.client.generer(demande).catch((x) => x)) as ErreurGemini).message).toMatch(/Aucune clé Gemini/);
   });
+  // Audit du 26/12/2026 : avec certains VPN, Google refuse le lieu (400 FAILED_PRECONDITION) et le site accusait la clé.
+  const VPN = { status: 400, corps: { error: { code: 400, status: 'FAILED_PRECONDITION', message: 'User location is not supported for the API use.' } } };
+  const MESSAGE_VPN = 'Gemini refuse ta connexion. Si un VPN est allumé, coupe-le et réessaie. Ta clé n\'est pas en cause.';
+  it('VPN, pendant une génération : la connexion est en cause, pas la clé', async () => {
+    for (const approfondie of [false, true]) {
+      const m = monde(() => VPN);
+      const e = (await m.client.generer({ ...demande, approfondie }).catch((x) => x)) as ErreurGemini;
+      expect([e.code, e.message, m.appels.length]).toEqual(['refus', MESSAGE_VPN, 1]);
+    }
+  });
+  it('VPN, à la vérification de la clé (liste des modèles) : le même message', async () => {
+    const m = monde(() => VPN);
+    const e = (await m.client.listerModeles(CLE).catch((x) => x)) as ErreurGemini;
+    expect([e.code, e.message]).toEqual(['refus', MESSAGE_VPN]);
+  });
+  it('vraie mauvaise clé (400 aussi) : le message ne change pas', async () => {
+    const mauvaise = { status: 400, corps: { error: { code: 400, status: 'INVALID_ARGUMENT', message: 'API key not valid. Please pass a valid API key.' } } };
+    const g = (await monde(() => mauvaise).client.generer(demande).catch((x) => x)) as ErreurGemini;
+    expect(g.message).toBe('Clé Gemini refusée par Google : vérifie-la dans Réglages > Compte et Gemini.');
+    const l = (await monde(() => mauvaise).client.listerModeles(CLE).catch((x) => x)) as ErreurGemini;
+    expect([l.code, l.message]).toEqual(['refus', 'Clé Gemini refusée par Google : vérifie-la (elle commence par « AIza »).']);
+  });
   it('une seule file : la demande la plus prioritaire passe d\'abord', async () => {
     const ordre: string[] = [];
     const m = monde(() => ok({ a: 1 }));

@@ -2,15 +2,18 @@
 import { describe, expect, it } from 'vitest';
 import { COULEURS, FAIT_GRIS, type Voulu } from '../src/domain/envoiAgenda';
 import { matiere, type IdMatiere } from '../src/domain/matieres';
+import type { Rang } from '../src/domain/methodeJ';
 import { copieJour, journeeVide, type ReglagesPlages } from '../src/domain/plages';
 import { jourDe, jourRevision } from '../src/domain/revision';
 import { EnvoiAgenda } from '../src/services/envoiAgenda';
 import { evenementsVoulus, type SourcesPlan } from '../src/services/planAgenda';
 import type { Tableau } from '../src/services/tableau';
+import { carteDe } from './aides/cartes';
 import { FauxAgenda, objetDe, texte } from './aides/fauxAgenda';
 import { h } from './aides/plan';
 import { semestre } from './aides/semestre';
 import { site } from './aides/site';
+import { fiche } from './aides/suivis';
 
 const J = (iso: string): number => jourDe(iso)!;
 const LUNDI = J('2027-01-11');
@@ -165,3 +168,132 @@ it('un semestre entier : chaque J une seule fois, nombre d\'écritures raisonnab
   expect(moyenne).toBeLessThan(60);
   expect(Math.max(...l)).toBeLessThan(150);
 }, 120_000);
+
+// Audit du 26/12/2026 : un J en cours qui déborde et n'a plus de place avant la fin de la plage partait à demain dans l'agenda, pendant la séance.
+describe('séance en cours qui déborde : l\'événement garde son jour et ses heures', () => {
+  const MIN = 60_000;
+  const G = { v1: ['va', 'vb', 'vc', 'vd'] };
+  const cartes = Array.from({ length: 16 }, (_, i) => { const c = carteDe(`k${i + 1}`, { chapitre: 3 }); return { ...c, source: { ...c.source, fichier: 'v1', md5: 'md5-v1', page: 2 + (i % 4) } }; });
+  // Un cours d'hier (J1 ce soir), ou de il y a trois jours (J3 en retard).
+  async function soiree(avant: number, faits: Partial<Record<number, number>>, rate?: Rang) {
+    const s = await site({ fichiers: [fiche('v1', 'precedente', 3, 'Lois fictives', { matiere: 'bca', partie: 'Partie 1', pages: G.v1 })], graines: G, tableau: true });
+    s.e.travaille = false; s.e.plages = plages; s.e.vacances = []; s.e.anatomie = 0; a(s, LUNDI, 19);
+    await s.ecrire(cartes.map((c) => ({ store: 'flashcards', put: c as never })));
+    await s.tableau.ajouter({ id: 'x', m: 'bca', chapitre: s.chapitre('bca', 3)!, titre: '', j0: LUNDI - avant, plage: [0, 3], dif: 'moyen', long: 'courte', reponses: faits } as never);
+    if (rate !== undefined) { a(s, LUNDI - 2, 11); await s.tableau.fait('x', rate, 67); a(s, LUNDI, 19); } // samedi, le J3 était raté : un renfort ce lundi
+    const g = await google(() => evenementsVoulus(sources(s.tableau, { heuresDuJ: s.revision.heuresDuJ, eclairsFaits: s.revision.eclairsFaits, enSeance: s.revision.enSeance })), () => s.e.t);
+    const voir = (objet: string): string[] => g.faux.visibles().filter((e) => objetDe(e) === objet).map(texte);
+    const envoyer = async (objet: string): Promise<string[]> => { await g.envoi.envoyer(); expect(g.envoi.etat).toBe('a-jour'); return voir(objet); };
+    const commencer = async (j: string) => (await s.revision.commencer({ g: 'j', m: 'bca', c: null, p: null, j }))!;
+    const repondre = async (j: string, ms: number) => { const x = s.revision.seanceJ(j)!; s.e.t += ms; expect(await s.revision.repondre(x.seance.id, x.reste[0]!, 3, ms)).toBeTruthy(); };
+    return { s, g, envoyer, commencer, repondre };
+  }
+  for (const [quoi, avant, faits, id, rang] of [['J du jour', 1, { 0: 67 }, 'x:1', 1], ['J en retard', 3, { 0: 67, 1: 67 }, 'x:3', 3]] as const) it(`${quoi} : il reste à sa place pendant la séance, puis fait il garde son créneau`, async () => {
+    const x = await soiree(avant, faits);
+    const prevu = await x.envoyer(id);
+    expect(prevu).toEqual([expect.stringMatching(new RegExp(`^2027-01-11 19:00-19:\\d\\d J${rang} `))]);
+    await x.commencer(id);
+    await x.repondre(id, MIN);
+    a(x.s, LUNDI, 19 + 55 / 60); // bien plus long que prévu : il ne reste que 5 min avant la fin de mes plages
+    await x.repondre(id, 0);
+    expect(x.s.tableau.liste().aujourdhui.map((e) => e.id)).not.toContain(id);
+    expect(await x.envoyer(id)).toEqual(prevu);
+    await x.g.envoi.toutVerifier();
+    expect(await x.envoyer(id)).toEqual(prevu);
+    for (let k = 0; k < 40 && x.s.revision.seanceJ(id)?.reste.length; k++) await x.repondre(id, id === 'x:1' ? 1_000 : 2_000);
+    expect(x.s.tableau.joursDe('x').find((j) => j.id === id)?.etat).toBe('fait');
+    expect(await x.envoyer(id)).toEqual([prevu[0]!.replace(` J${rang} `, ` ✓ J${rang} `)]);
+  });
+  it('demain est un jour de repos : le J en cours ne part pas à après-demain', async () => {
+    const x = await soiree(1, { 0: 67 });
+    const prevu = await x.envoyer('x:1');
+    x.s.e.journees.set(LUNDI + 1, { ...journeeVide(), repos: true });
+    await x.commencer('x:1');
+    a(x.s, LUNDI, 19 + 55 / 60);
+    await x.repondre('x:1', MIN);
+    expect(await x.envoyer('x:1')).toEqual(prevu);
+  });
+  it('quittée depuis 2 h : l\'événement suit de nouveau le plan', async () => {
+    const x = await soiree(1, { 0: 67 });
+    const prevu = await x.envoyer('x:1');
+    await x.commencer('x:1');
+    await x.repondre('x:1', MIN);
+    a(x.s, LUNDI, 22);
+    expect((await x.envoyer('x:1'))[0]).toMatch(/^2027-01-12 14:/);
+    expect(prevu[0]).toMatch(/^2027-01-11/);
+  });
+  it('J éclair en cours : de même', async () => {
+    const s = await site({ fichiers: [fiche('v1', 'precedente', 3, 'Lois fictives', { matiere: 'bca', partie: 'Partie 1', pages: G.v1 })], graines: G, tableau: true });
+    s.e.travaille = false; s.e.plages = plages; s.e.vacances = []; s.e.anatomie = 0; s.e.eclair = true; a(s, LUNDI, 19);
+    await s.ecrire(cartes.flatMap((c) => [{ store: 'flashcards', put: c as never }, { store: 'niveaux-cartes', put: { id: c.id, h: [[LUNDI - 3, 2, 1]] } }]));
+    await s.relire();
+    const g = await google(() => evenementsVoulus(sources(s.tableau, { eclair: (j) => { const x = s.revision.eclair(j); return 'm' in x ? x.m : null; }, eclairsFaits: s.revision.eclairsFaits, enSeance: s.revision.enSeance })), () => s.e.t);
+    const envoyer = async (): Promise<string[]> => { await g.envoi.envoyer(); expect(g.envoi.etat).toBe('a-jour'); return g.faux.visibles().filter((e) => objetDe(e) === 'eclair:2027-01-11').map(texte); };
+    const prevu = await envoyer();
+    expect(prevu).toEqual([expect.stringMatching(/^2027-01-11 19:0\d-19:2\d J éclair/)]);
+    const r = (await s.revision.commencer({ g: 'eclair', m: 'bca', c: null, p: null }))!;
+    a(s, LUNDI, 19 + 55 / 60);
+    expect(await s.revision.repondre(r.id, r.file[0]!, 3, MIN)).toBeTruthy();
+    expect(s.tableau.liste().places.map((p) => p.genre)).not.toContain('eclair');
+    expect(await envoyer()).toEqual(prevu);
+  });
+  it('renfort en cours : de même', async () => {
+    const x = await soiree(9, { 0: 67, 1: 67 }, 7);
+    const prevu = await x.envoyer('x:R7');
+    expect(prevu).toEqual([expect.stringMatching(/^2027-01-11 19:00-.* Renfort J7 /)]);
+    const r = await x.commencer('x:R7');
+    await x.s.revision.relu(r.id); // renfort long : la relecture d'abord
+    await x.repondre('x:R7', MIN);
+    a(x.s, LUNDI, 19 + 55 / 60);
+    await x.repondre('x:R7', 0);
+    expect(x.s.tableau.liste().aujourdhui.map((e) => e.id)).not.toContain('x:R7');
+    expect(await x.envoyer('x:R7')).toEqual(prevu);
+  });
+});
+
+describe('titres : « partie 1 », « partie 2 » entre les lignes d\'un même chapitre', () => {
+  async function chapitre() {
+    const G = { v1: ['va', 'vb', 'vc', 'vd', 've', 'vf'] };
+    const s = await site({ fichiers: [fiche('v1', 'precedente', 3, 'Lois fictives', { matiere: 'bca', partie: 'Partie 1', pages: G.v1 })], graines: G, tableau: true });
+    s.e.travaille = false; s.e.plages = plages; s.e.vacances = []; s.e.anatomie = 0; a(s, LUNDI, 13);
+    const g = await google(() => evenementsVoulus(sources(s.tableau)), () => s.e.t);
+    const ligne = (id: string, j0: number, plage: [number, number] | null) => s.tableau.ajouter({ id, m: 'bca', chapitre: s.chapitre('bca', 3)!, titre: '', j0, plage, dif: 'moyen', long: 'courte' } as never);
+    // Le titre du J1 (ou du premier J) de chaque ligne, sans « J1 · ».
+    const noms = (): Record<string, string> => Object.fromEntries(evenementsVoulus(sources(s.tableau)).filter((v) => v.objet.endsWith(':1')).map((v) => [v.objet.split(':')[0]!, v.titre.replace(/^J1 · /, '')]));
+    return { s, g, ligne, noms };
+  }
+  it('une seule ligne : rien ; plusieurs : dans l\'ordre des pages, pas des dates ; l\'onglet garde les pages', async () => {
+    const { s, ligne, noms } = await chapitre();
+    await ligne('b', LUNDI - 1, [2, 3]);
+    expect(noms()).toEqual({ b: 'Lois fictives' });
+    await ligne('a', LUNDI, [0, 1]);
+    expect(noms()).toEqual({ a: 'Lois fictives, partie 1', b: 'Lois fictives, partie 2' });
+    await ligne('c', LUNDI, [4, 5]);
+    expect(noms()).toEqual({ a: 'Lois fictives, partie 1', b: 'Lois fictives, partie 2', c: 'Lois fictives, partie 3' });
+    expect(s.tableau.pages(s.tableau.toutes().find((l) => l.id === 'a')!).pages).toHaveLength(1);
+  });
+  it('pages inconnues : ordre des dates de J0 ; même règle pour les cours sans fiche', async () => {
+    const { s, ligne, noms } = await chapitre();
+    await ligne('tard', LUNDI, [0, 1]);
+    await ligne('tot', LUNDI - 1, null);
+    expect(noms()).toEqual({ tot: 'Lois fictives, partie 1', tard: 'Lois fictives, partie 2' });
+    for (const [id, j0] of [['y', LUNDI], ['x', LUNDI - 1]] as const) await s.tableau.ajouter({ id, m: 'bca', chapitre: null, titre: 'Cours sans fiche', j0, plage: null, dif: 'moyen', long: 'courte' } as never);
+    expect(noms()).toMatchObject({ x: 'Cours sans fiche, partie 1', y: 'Cours sans fiche, partie 2' });
+  });
+  it('ligne ajoutée puis supprimée : les événements sont renommés, jamais recréés ni doublés', async () => {
+    const { s, g, ligne } = await chapitre();
+    await ligne('a', LUNDI, [0, 1]);
+    const lire = () => g.faux.visibles().filter((e) => objetDe(e).startsWith('a:')).map((e) => [e.id, e.summary]);
+    await g.envoi.envoyer();
+    const avant = lire();
+    expect(avant.length).toBeGreaterThan(3);
+    await ligne('b', LUNDI, [2, 3]);
+    await g.envoi.envoyer();
+    expect(lire()).toEqual(avant.map(([id, t]) => [id, `${t}, partie 1`]));
+    await s.tableau.supprimer('b');
+    await g.envoi.envoyer();
+    expect(g.envoi.etat).toBe('a-jour');
+    expect(lire()).toEqual(avant);
+    expect(g.faux.visibles().filter((e) => objetDe(e).startsWith('b:'))).toEqual([]);
+  });
+});

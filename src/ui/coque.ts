@@ -35,7 +35,7 @@ export function creerCoque(): Coque {
     if (enCours) return;
     enCours = true;
     retour.textContent = 'Préparation de la nouvelle version…'; // une réponse visible tout de suite, même si Safari fait attendre
-    const probleme = await appliquerMiseAJour();
+    const probleme = await appliquerMiseAJour(undefined, undefined, (m) => { retour.textContent = m; });
     enCours = false;
     retour.textContent = probleme ?? '';
   });

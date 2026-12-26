@@ -536,3 +536,58 @@ describe('compteur et journal', () => {
     expect(m.journal.join()).not.toContain('secret');
   });
 });
+
+// Audit du 26/12/2026 : un modèle retiré par Google (404) arrêtait la génération au lieu de laisser le suivant prendre le relais.
+describe('modèle retiré par Google (404)', () => {
+  const retire = (): Response => erreur(404, { status: 'NOT_FOUND', message: 'models/x is not found for API version v1beta.' });
+  const MESSAGE = (nom: string): string => `Le modèle « ${nom} » n'existe plus chez Google : choisis-en un autre dans Réglages > Compte et Gemini.`;
+  it('le modèle suivant prend le relais, l\'écran le dit en une ligne, et le retiré n\'est plus rappelé', async () => {
+    const m = monde((id) => (id === 'haut' ? retire() : bon()));
+    expect((await m.client.generer(dem(m))).modele).toBe('second');
+    expect(m.etats.filter((x) => /n'existe plus/.test(x))).toEqual(['haut n\'existe plus chez Google. second prend le relais.']);
+    expect((await m.client.generer(dem(m))).modele).toBe('second');
+    expect(m.modeles()).toEqual(['haut', 'second', 'second']);
+    expect(m.etats.at(-1)).toBe('haut n\'existe plus chez Google. second prend le relais.');
+  });
+  it('« Réessayer » : il est essayé de nouveau, une seule fois', async () => {
+    const m = monde((id) => (id === 'haut' ? retire() : bon()));
+    await m.client.generer(dem());
+    await m.client.oublierPauses();
+    await m.client.generer(dem());
+    await m.client.generer(dem());
+    expect(m.modeles()).toEqual(['haut', 'second', 'haut', 'second', 'second']);
+  });
+  it('niveau « principal » exigé : jamais un moins bon à la place, et le message actuel quand il n\'en reste pas', async () => {
+    const m = monde((id) => (id === 'milieu' ? bon() : retire()));
+    const e = await echoue(m.client.generer({ ...dem(m), principaux: true, sansLeger: true }));
+    expect([e.code, e.message]).toEqual(['refus', MESSAGE('second')]);
+    expect(m.modeles()).toEqual(['haut', 'second']);
+    // Nouvelle demande : rien n'est renvoyé aux retirés. Avec mon accord pour un moins bon, lui sert.
+    const f = await echoue(m.client.generer({ ...dem(), principaux: true, sansLeger: true }));
+    expect([f.code, f.message]).toEqual(['refus', MESSAGE('second')]);
+    expect((await m.client.generer({ ...dem(), sansLeger: true })).modele).toBe('milieu');
+    expect(m.modeles()).toEqual(['haut', 'second', 'milieu']);
+  });
+  it('tous retirés : chacun essayé une fois, puis le message actuel, sans boucle', async () => {
+    const m = monde(() => retire());
+    const e = await echoue(m.client.generer(dem()));
+    expect([e.code, e.message]).toEqual(['refus', MESSAGE('milieu')]);
+    expect(m.modeles()).toEqual(['haut', 'second', 'milieu']);
+  });
+  it('quota des suivants respecté : le quota épuisé fait attendre, il n\'est pas contourné', async () => {
+    const m = monde((id) => (id === 'haut' ? retire() : quota(JOUR)));
+    expect((await echoue(m.client.generer(dem()))).code).toBe('attente');
+    expect(m.modeles()).toEqual(['haut', 'second', 'milieu']);
+  });
+  it('clé de secours : un 404 avec elle ne retire pas le modèle des appels gratuits', async () => {
+    let secours = true;
+    const m = monde((id) => (id !== 'haut' ? quota(JOUR) : secours ? retire() : bon()));
+    m.d.cles = async () => ({ normale: CLE, secours: `${CLE}s` });
+    m.e.usage = { jour: '2027-01-12', parModele: {}, epuises: ['haut', 'second', 'milieu'], historique: [], secours: { mois: '2027-01', depense: 0 } };
+    m.d.reglages().secours.plafondMensuel = 1;
+    await echoue(m.client.generer(dem()));
+    secours = false;
+    m.e.usage = null;
+    expect((await m.client.generer(dem())).modele).toBe('haut');
+  });
+});

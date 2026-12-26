@@ -79,6 +79,27 @@ describe('lecture d\'une fiche : cache, Drive, archive', () => {
     const avecAncien = monde({ cache: entree(), drive: async () => octets(60) });
     expect(await avecAncien.l.obtenir(fiche({ md5: 'M2' }))).toMatchObject({ source: 'cache', ancienne: true });
   });
+  it('fiche remplacée sur le Drive, pas encore actualisée : au deuxième essai, le message dit quoi faire, et rien n\'est gardé', async () => {
+    const { m, l } = monde({ drive: async () => octets(120) });
+    await expect(l.obtenir(fiche())).rejects.toThrow('Le téléchargement de la fiche est incomplet. Touche « Réessayer ».');
+    const remplacee = /sans doute été remplacée sur le Drive.*Touche « Actualiser » dans Réglages > Mes cours et le Drive\./;
+    await expect(l.obtenir(fiche())).rejects.toMatchObject({ code: 'incomplet', message: expect.stringMatching(remplacee) });
+    await expect(l.obtenir(fiche())).rejects.toThrow(remplacee);
+    expect(m.cache.size).toBe(0);
+    // Après « Actualiser », la taille connue est la bonne : la fiche s'ouvre.
+    expect(await l.obtenir(fiche({ md5: 'M2', taille: 120 }))).toMatchObject({ source: 'drive' });
+  });
+  it('une coupure suivie d\'un téléchargement réussi : la coupure suivante redit seulement « incomplet »', async () => {
+    let n = 100;
+    const { m, l } = monde({ drive: async () => octets(n) });
+    n = 60;
+    await expect(l.obtenir(fiche())).rejects.toThrow(/incomplet/);
+    n = 100;
+    await l.obtenir(fiche());
+    m.cache.clear();
+    n = 60;
+    await expect(l.obtenir(fiche())).rejects.toThrow('Le téléchargement de la fiche est incomplet. Touche « Réessayer ».');
+  });
   it('fichier disparu du Drive ou refusé : la copie d\'archive prend le relais', async () => {
     const a = monde();
     expect(await a.l.obtenir(fiche({ disparu: 9, archive: 'ARCH' }))).toMatchObject({ source: 'archive' });

@@ -49,10 +49,11 @@ export const FAIT_GRIS = '8'; // Graphite : ce qui est fait, quelle que soit la 
 export const SANS_MATIERE = '8'; // Graphite : le J éclair de demain, quand sa matière dépend de celui d'aujourd'hui
 const FAIT = '✓ ';
 const TITRE_MAX = 200;
-// `pages` : celles de la ligne, écrites comme dans l'onglet Planning. Titre trop long : c'est le nom du chapitre qui est coupé, jamais les pages.
-export function titreEnvoi(x: { type: TypeEnvoi; r?: number; regroupes?: readonly number[]; nom: string | null; pages?: string; fait: boolean }): string {
+// `partie` : le numéro de la ligne parmi celles de son chapitre (absent : une seule). Titre trop long : c'est le nom du chapitre qui est coupé, jamais
+// « partie N ». Les pages, elles, ne sont que dans le site (onglet Planning).
+export function titreEnvoi(x: { type: TypeEnvoi; r?: number; regroupes?: readonly number[]; nom: string | null; partie?: number | undefined; fait: boolean }): string {
   const quoi = x.type === 'eclair' ? 'J éclair' : `${x.type === 'renfort' ? 'Renfort ' : ''}J${x.r}${x.regroupes?.length ? ` (+ ${x.regroupes.map((r) => `J${r}`).join(', ')})` : ''}`;
-  const debut = `${x.fait ? FAIT : ''}${quoi}${x.nom ? ' · ' : ''}`, fin = x.pages ? ` (${x.pages})` : '';
+  const debut = `${x.fait ? FAIT : ''}${quoi}${x.nom ? ' · ' : ''}`, fin = x.partie ? `, partie ${x.partie}` : '';
   return `${debut}${(x.nom ?? '').replace(/\s+/g, ' ').trim().slice(0, Math.max(0, TITRE_MAX - debut.length - fin.length)).trim()}${fin}`.trim();
 }
 
@@ -118,9 +119,11 @@ export function pareil(e: Envoye, v: Voulu): boolean {
 }
 // Un J fait le jour où son événement était placé garde les dernières heures envoyées, à la main comme dans le site : son créneau ne bouge plus. Seule exception :
 // séance finie avant ce créneau, elle va à l'heure réelle (un autre J peut prendre la place libérée). Pendant sa séance non plus il ne bouge pas : sinon ses
-// « dernières heures » seraient celles de ce qui restait à faire. Lu dans ce qui a été envoyé, jamais écrit dans mes données.
-export const garderHeures = (voulus: Voulu[], envoyes: ReadonlyMap<string, Envoye>): Voulu[] => voulus.flatMap((v) => {
+// « dernières heures » seraient celles de ce qui restait à faire (`auj` : un événement d'un jour passé suit le plan, rien de non fait n'y reste). Lu dans ce qui a été envoyé, jamais écrit dans mes données.
+export const garderHeures = (voulus: Voulu[], envoyes: ReadonlyMap<string, Envoye>, auj: number): Voulu[] => voulus.flatMap((v) => {
   const e = (v.fait || v.commence) && envoyes.get(v.objet), place = e ? e.place ?? e.v : null;
+  // Pendant la séance, ce qui ne tient plus ce soir passe à un jour suivant dans le plan : l'événement reste à son jour et à ses heures.
+  if (v.commence && place && place.jour >= auj && place.jour < v.jour) return { ...v, jour: place.jour, heures: place.heures };
   if (v.siDeja && !(place?.heures && place.jour === v.jour)) return [];
   if (!place?.heures || place.jour !== v.jour || (v.fait && v.heures && v.heures.fin < place.heures.debut)) return v;
   const { sansHeure: _, ...reste } = v;

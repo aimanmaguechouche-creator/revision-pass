@@ -187,7 +187,8 @@ async function partie(n: number, stats: Record<string, number>): Promise<void> {
       await s.attendre();
       panne = false;
       s = await ouvrir(s.idb as never);
-      Object.assign(s.e, { t: e.t, vacances: e.vacances, pause: e.pause });
+      Object.assign(s.e, { t: e.t, vacances: e.vacances, pause: e.pause, garde: structuredClone(e.garde) });
+      await s.tableau.recharger(); // le plan gardé sur l'iPad est relu, comme à une vraie réouverture
       if (!e.travaille) expect(JSON.stringify([s.tableau.liste(), s.tableau.toutes()])).toBe(avant);
       compter('fermetures');
     } else s.e.t += Math.ceil(h() * 6) * 86_400_000;

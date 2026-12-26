@@ -6,6 +6,7 @@ import type { Reponses } from '../src/domain/methodeJ';
 import { jourRevision, type Maitrise } from '../src/domain/revision';
 import { ancreSeance, analyserAncre } from '../src/domain/routes';
 import { CIBLE_ANATOMIE, type Seance } from '../src/domain/seance';
+import { journeeVide } from '../src/domain/plages';
 import { lireReglagesTableau } from '../src/domain/tableau';
 import { carteDe } from './aides/cartes';
 import { site } from './aides/site';
@@ -219,4 +220,34 @@ describe('la séance', () => {
     expect([etat(s), s.revision.historique('b1').length]).toEqual([['encours', 3], 1]);
   });
   it('son adresse', () => { expect(ancreSeance({ g: 'anatomie' })).toBe('#/planning/anatomie'); expect(analyserAncre('#/planning/anatomie', [])).toEqual({ page: 'planning', seance: { g: 'anatomie' } }); });
+});
+
+// Audit du 26/12/2026 : la phrase du jour annonçait « 20 min de J éclair » (ou des cartes, ou l'anatomie) même sans aucune place dans le plan.
+describe('temps annoncé : seulement ce qui a une place', () => {
+  const beaucoup = () => [...Array.from({ length: 30 }, (_, i) => due(`z${i + 1}`, 'bca', 40)), ...TROIS()];
+  const annonce = (s: S) => { const x = s.tableau.liste(); return { annonce: x.retires, places: Object.fromEntries(['cartes', 'anatomie', 'eclair'].map((g) => [g, x.places.filter((p) => p.genre === g).reduce((t, p) => t + p.fin - p.debut, 0)])) }; };
+  it('tout a sa place : annoncé comme avant', async () => {
+    const s = await ouvrir(beaucoup());
+    s.e.eclair = true;
+    const x = annonce(s);
+    expect(x.annonce).toEqual(x.places);
+    expect(x.places).toMatchObject({ anatomie: 15, eclair: 20 });
+    expect(x.places.cartes).toBeGreaterThan(0);
+  });
+  it('plages finies : rien n\'est annoncé', async () => {
+    const s = await ouvrir(beaucoup());
+    s.e.eclair = true;
+    s.e.t += 4 * H + 50 * MIN; // 23 h 50
+    expect(annonce(s)).toEqual({ annonce: { cartes: 0, anatomie: 0, eclair: 0 }, places: { cartes: 0, anatomie: 0, eclair: 0 } });
+  });
+  it('dix minutes libres : les cartes qui y tiennent seulement, ni l\'anatomie ni le J éclair', async () => {
+    const s = await ouvrir(beaucoup());
+    s.e.eclair = true;
+    s.e.journees.set(AUJ, { ...journeeVide(), occupes: [{ id: 'o', debut: 19 * 60 + 10, fin: 24 * 60, type: 'autre' }] });
+    const x = annonce(s);
+    expect(x.annonce).toEqual(x.places);
+    expect([x.places.anatomie, x.places.eclair]).toEqual([0, 0]);
+    expect(x.places.cartes).toBeGreaterThan(0);
+    expect(x.places.cartes).toBeLessThanOrEqual(10);
+  });
 });
