@@ -3,7 +3,7 @@
 // Défaut vu sur l'iPad le 21/12/2026 : après une mise à jour, l'app d'écran d'accueil restait sur un écran noir, parce que la
 // nouvelle version avait mis en cache l'ANCIENNE page d'accueil (copie du navigateur), qui appelait un programme effacé.
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const BASE = 'https://exemple.github.io/revision-pass/preview/';
 const abs = (u: string): string => new URL(u, BASE).href;
@@ -17,6 +17,7 @@ class Monde {
   demandes: string[] = []; // tout ce qui part vers le réseau
   coupe: ((url: string) => boolean) | null = null; // réseau coupé pour ces adresses
   surcharge: ((url: string) => boolean) | null = null; // le serveur répond 503 pour ces adresses
+  muet: ((url: string) => boolean) | null = null; // aucune réponse, jamais, pour ces adresses
   publier(fichiers: Record<string, string>): void {
     this.serveur = new Map(Object.entries(fichiers).map(([u, t]) => [abs(u), t]));
   }
@@ -27,12 +28,12 @@ class Monde {
 }
 
 // Charge le service worker d'une version donnée dans le monde simulé ; renvoie l'installation à lancer.
-function serviceWorker(m: Monde, build: string, essentiel: string[], mode: 'stable' | 'preview' = 'preview', lecteur: string[] = []): { installer: () => Promise<void>; activer: () => Promise<void> } {
+function serviceWorker(m: Monde, build: string, essentiel: string[], mode: 'stable' | 'preview' = 'preview', lecteur: string[] = [], reste: string[] = []): { installer: () => Promise<void>; activer: () => Promise<void> } {
   const code = readFileSync('src/sw.template.js', 'utf8')
     .replace('__CACHE__', `pass-${mode}-${build}`)
     .replace('__PREFIXE_CACHE__', `pass-${mode}-`)
     .replace('__ESSENTIEL__', JSON.stringify(essentiel))
-    .replace('__RESTE__', '[]')
+    .replace('__RESTE__', JSON.stringify(reste))
     .replace('__LECTEUR__', JSON.stringify(lecteur))
     .replace('__MODE__', mode);
   const ecouteurs: Record<string, (e: unknown) => void> = {};
@@ -43,6 +44,7 @@ function serviceWorker(m: Monde, build: string, essentiel: string[], mode: 'stab
     const copie = req.cache === 'reload' || req.cache === 'no-store' ? undefined : m.httpCache.get(req.url);
     if (copie === undefined) {
       m.demandes.push(req.url);
+      if (m.muet?.(req.url)) return new Promise<never>(() => undefined);
       if (m.coupe?.(req.url)) throw new TypeError('réseau coupé');
       if (m.surcharge?.(req.url)) return new Response('503', { status: 503 });
     }
@@ -155,6 +157,45 @@ describe('service worker : mise à jour sans écran noir', () => {
     m.caches.set('pass-stable-Z', new Map([[abs('./'), page('index-absent.js')]]));
     await version(m, 'B', 'index-B.js').installer();
     expect(m.skipWaiting).toBe(0);
+  });
+});
+
+// Audit du 26/12/2026 : un seul fichier « non essentiel » sans réponse (une icône) bloquait toute la mise à jour, même après réouverture.
+describe('service worker : un fichier secondaire sans réponse ne bloque pas la mise à jour', () => {
+  const reste = ['./icones/a.png', './icones/b.png'];
+  const publier = (m: Monde) => {
+    m.publier({ './': page('index-B.js'), './index.html': page('index-B.js'), './assets/index-B.js': '// B', './icones/a.png': 'a', './icones/b.png': 'b' });
+    return serviceWorker(m, 'B', ['./', './index.html', './assets/index-B.js'], 'preview', [], reste);
+  };
+  const installer = async (m: Monde) => {
+    let fini = false;
+    void publier(m).installer().then(() => { fini = true; });
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    return fini;
+  };
+  it('on continue sans lui, et les suivants sont bien gardés', async () => {
+    vi.useFakeTimers();
+    try {
+      const m = new Monde();
+      m.muet = (u) => u.endsWith('a.png');
+      expect(await installer(m)).toBe(true);
+      const cache = m.caches.get('pass-preview-B')!;
+      expect([cache.has(abs('./icones/a.png')), cache.get(abs('./icones/b.png'))]).toEqual([false, 'b']);
+      expect(m.skipWaiting).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('fichier essentiel sans réponse : la règle ne change pas, rien ne s\'installe', async () => {
+    vi.useFakeTimers();
+    try {
+      const m = new Monde();
+      m.muet = (u) => u.endsWith('index-B.js');
+      expect(await installer(m)).toBe(false);
+      expect(m.caches.get('pass-preview-B')!.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

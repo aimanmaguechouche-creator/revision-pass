@@ -49,6 +49,17 @@ async function reprendreLecteur(cache, telecharger) {
   }
 }
 
+// Fichier secondaire (icône…) gardé avec une durée limite : un seul sans réponse ne doit pas bloquer toute la mise à jour.
+const DELAI_RESTE_MS = 20_000;
+function garderSansBloquer(cache, url) {
+  const arret = new AbortController();
+  let fin;
+  return Promise.race([
+    cache.add(new Request(url, { cache: 'reload', signal: arret.signal })),
+    new Promise((_, ko) => { fin = setTimeout(() => { arret.abort(); ko(new Error(`trop long : ${url}`)); }, DELAI_RESTE_MS); }),
+  ]).finally(() => clearTimeout(fin));
+}
+
 self.addEventListener('install', (event) => {
   // Le minimum pour ouvrir le site : si cette étape échoue, l'installation échoue et l'ancienne version reste.
   // Le reste se met en cache ensuite, sans jamais faire échouer l'installation (coupure du Wi-Fi possible).
@@ -65,7 +76,7 @@ self.addEventListener('install', (event) => {
       }
       for (const url of RESTE) {
         try {
-          await cache.add(frais(url));
+          await garderSansBloquer(cache, url);
         } catch {
           /* sera repris à la prochaine ouverture */
         }

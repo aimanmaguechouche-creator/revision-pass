@@ -13,10 +13,10 @@ import { carteDe } from '../tests/aides/cartes';
 // Le serveur du test sert la construction de la version de test, et la « publie » sous d'autres numéros.
 const DIST = 'dist-preview';
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm' };
-interface Site { serveur: Server; url: string; version: string; allume: boolean; nouveauLecteur: boolean; coupe: RegExp | null; coupures: number }
+interface Site { serveur: Server; url: string; version: string; allume: boolean; nouveauLecteur: boolean; coupe: RegExp | null; coupures: number; retenu: RegExp | null; retenues: ((aboutit: boolean) => void)[] }
 
 async function publier(): Promise<Site> {
-  const s: Site = { serveur: createServer(), url: '', version: 'A', allume: true, nouveauLecteur: false, coupe: null, coupures: 0 };
+  const s: Site = { serveur: createServer(), url: '', version: 'A', allume: true, nouveauLecteur: false, coupe: null, coupures: 0, retenu: null, retenues: [] };
   s.serveur.on('request', (q, r) => {
     if (!s.allume) return void q.socket.destroy();
     let p = decodeURIComponent(new URL(q.url!, 'http://x').pathname);
@@ -29,11 +29,15 @@ async function publier(): Promise<Site> {
       corps = corps.toString().replace(/const CACHE = '([^']*)'/, `const CACHE = '$1-${s.version}'`);
       if (s.nouveauLecteur) corps = corps.replace(/^const LECTEUR = .*$/m, (l) => l.replace(/\.(m?js")/g, '-neuf.$1'));
     }
+    // Publication annoncée : c'est `version.json` qui fait apparaître le bandeau.
+    if (p === '/version.json' && s.version !== 'A') corps = JSON.stringify({ build: s.version });
     r.writeHead(200, { 'content-type': TYPES[extname(p)] ?? 'application/octet-stream', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(corps) });
     if (s.coupe?.test(p)) {
       s.coupures++;
       return void r.write(Buffer.from(corps).subarray(0, 20_000), () => q.socket.destroy()); // coupé au milieu du fichier
     }
+    // Fichier qui n'arrive pas : retenu jusqu'à ce que le test le laisse passer, ou coupe la connexion.
+    if (s.retenu?.test(p)) return void s.retenues.push((aboutit) => (aboutit ? r.end(corps) : r.write(Buffer.from(corps).subarray(0, 100), () => q.socket.destroy())));
     r.end(corps);
   });
   await new Promise<void>((ok) => s.serveur.listen(0, 'localhost', ok));
@@ -110,6 +114,38 @@ test('après une vraie mise à jour, une fiche gardée s\'ouvre toujours hors co
     // 3. Vrai hors ligne.
     eteindre(s);
     await laFicheSOuvre(page, s);
+  } finally {
+    s.serveur.closeAllConnections();
+    s.serveur.close();
+  }
+});
+
+// Audit du 26/12/2026 : « La nouvelle version se télécharge encore… » restait à l'écran pour toujours, même téléchargement fini.
+for (const aboutit of [true, false]) test(`le bandeau suit le téléchargement : ${aboutit ? 'prête, il propose de toucher' : 'abandonné, il dit de fermer et de rouvrir'}`, async ({ page }) => {
+  test.setTimeout(90_000);
+  const s = await publier();
+  try {
+    await page.goto(s.url);
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    Object.assign(s, { version: 'B', retenu: /\.css$/ });
+    await page.goto('about:blank');
+    await page.goto(`${s.url}#/reglages`);
+    let chargements = 0;
+    page.on('load', () => { chargements++; });
+    const bandeau = page.getByRole('button', { name: /Nouvelle version disponible/ });
+    await expect(bandeau).toBeVisible({ timeout: 20_000 });
+    await bandeau.click();
+    const message = page.locator('.bandeau-retour');
+    await expect(message).toContainText('se télécharge encore', { timeout: 30_000 });
+    Object.assign(s, { retenu: null, coupe: aboutit ? null : /\.css$/ }); // abandonné : les essais suivants sont coupés aussi
+    for (const f of s.retenues.splice(0)) f(aboutit);
+    await expect(message).toHaveText(aboutit ? 'La nouvelle version est prête : touche le bandeau pour mettre à jour.' : 'La nouvelle version n\'arrive pas à se télécharger. Ferme l\'app, puis rouvre-la.', { timeout: 20_000 });
+    expect(chargements).toBe(0); // rien ne se recharge tout seul
+    if (!aboutit) return;
+    const rechargee = page.waitForEvent('load');
+    await bandeau.click();
+    await rechargee;
+    await expect.poll(async () => page.evaluate(async () => (await caches.keys()).map((n) => n.slice(-1)))).toEqual(['B']);
   } finally {
     s.serveur.closeAllConnections();
     s.serveur.close();
