@@ -96,6 +96,7 @@ export class Sauvegarde {
   private enCours: Promise<unknown> | null = null;
   get occupee(): boolean { return this.enCours !== null; } // en train de relire le Drive ou d'y envoyer
   private encore = false;
+  private encoreEnSeance = false; // modification signalée pendant un envoi, en séance : notée à part, elle n'enchaîne jamais un envoi
   private forcerGarde = false;
   private enOuverture = false;
   // iPadOS interrompt l'accès à la base : nouvel essai chaque minute et à chaque retour dans l'app. Rouge seulement si ça dure (échecs de suite ET minutes).
@@ -677,6 +678,7 @@ export class Sauvegarde {
     if (this.phase !== 'pret') return void this.notifier();
     if (this.enSeance) { // jamais repoussé par la réponse suivante, jamais enchaîné sur l'envoi en cours
       this.rafraichirMeta().then(() => this.notifier(), () => undefined);
+      if (this.enCours) this.encoreEnSeance = true;
       return this.planifierSeance();
     }
     if (this.enCours) this.encore = true; // modification pendant un envoi : un nouvel envoi part juste après
@@ -742,13 +744,16 @@ export class Sauvegarde {
     }
     this.annulerMinuteur();
     this.dernierEssai = this.d.horloge();
+    let bienFini = false; // ni panne, ni attente : la dernière passe a envoyé, ou n'avait rien à envoyer
+    this.encoreEnSeance = false;
     this.enCours = (async () => {
       let forcer = o.forcer ?? false;
       do {
         this.encore = false;
-        const ok = await this.serie(forcer, !!o.relireSeulement);
+        const r = await this.serie(forcer, !!o.relireSeulement);
         forcer = false;
-        if (!ok) break;
+        bienFini = r !== false;
+        if (r !== true) break;
       } while (this.encore);
     })();
     try {
@@ -758,11 +763,15 @@ export class Sauvegarde {
       this.enEnvoi = false;
       if (this.enSeance && this.enAttente > 0) this.planifierSeance(); // réponses données pendant l'envoi
       if (this.blocage?.code === 'plein' && !this.relance && this.d.enLigne() && this.d.jetonUtilisable()) this.planifierRelance(); // toujours un essai prévu tant que le message est là
+      // Modification arrivée pendant une passe qui n'avait rien à envoyer (elle ne faisait que relire le Drive) : le minuteur habituel repart.
+      // Après une panne, hors ligne, sans session, avec un blocage ou un autre appareil en train d'envoyer, leurs règles s'appliquent.
+      if ((this.encore || this.encoreEnSeance) && bienFini && !this.blocage) this.apresModification();
       this.notifier();
     }
   }
 
-  private async serie(forcer: boolean, relireSeulement: boolean): Promise<boolean> {
+  // `true` : envoyé. `'rien'` : tout s'est bien passé, il n'y avait rien à envoyer. `false` : arrêté (panne, attente, blocage, conflit).
+  private async serie(forcer: boolean, relireSeulement: boolean): Promise<boolean | 'rien'> {
     if (this.d.etatGoogle() === 'mauvais-compte') {
       const c = this.d.compte();
       this.fixerBlocage({ code: 'mauvais-compte', message: c ? messageMauvaisCompte(c) : 'Mauvais compte Google.' });
@@ -780,7 +789,7 @@ export class Sauvegarde {
     }
     const enAttente = m.revisionLocale > m.revisionEnvoyee;
     if (!enAttente && this.interruption.echecs) this.finInterruption(); // la base répond de nouveau et rien n'attend
-    if (!enAttente && !forcer && !m.restaurationEnCours && !m.copieVersionEnAttente && !relireSeulement) return false;
+    if (!enAttente && !forcer && !m.restaurationEnCours && !m.copieVersionEnAttente && !relireSeulement) return 'rien';
     this.echec = true;
     if (!this.d.enLigne() || !this.d.jetonUtilisable()) {
       this.erreurReseau = !this.d.enLigne();
@@ -792,6 +801,7 @@ export class Sauvegarde {
     this.enEnvoi = enAttente || forcer || !!m.restaurationEnCours || !!m.copieVersionEnAttente;
     this.notifier();
     let reussi = false;
+    let rien = false;
     this.echec = !(await this.proteger('envoi', async () => {
       // 1. avant tout autre envoi : la copie « Avant la version » gardée dans le navigateur, puis la restauration coupée
       if (m.copieVersionEnAttente) await this.envoyerCopieEnAttente();
@@ -802,14 +812,14 @@ export class Sauvegarde {
       const snap0 = await this.d.base.instantane();
       const dec = await this.decision(trouve, snap0.tables, m);
       if (dec === 'conflit') { await this.signalerConflit(trouve); return; }
-      if (dec === 'mettre-a-jour') { await this.appliquerDepuisDrive(await this.lireSauvegardeDrive(trouve), trouve, snap0.meta.revisionLocale); reussi = false; return; }
+      if (dec === 'mettre-a-jour') { rien = await this.appliquerDepuisDrive(await this.lireSauvegardeDrive(trouve), trouve, snap0.meta.revisionLocale); reussi = false; return; }
       if (dec === 'attendre-serie') { this.message = 'Une autre copie du site est en train de mettre la sauvegarde à jour.'; this.erreurReseau = true; this.planifierRelance(); return; }
       if (dec === 'question-premiere' || dec === 'proposer-restauration') {
         // La sauvegarde Drive a disparu ou n'est plus lisible alors que ce navigateur est vide : jamais d'envoi, on repasse par le verrou.
         this.phase = 'attente-connexion'; this.notifier(); void this.ouverture(); return;
       }
       if (trouve.corbeille) { this.fixerBlocage(BLOCAGE_CORBEILLE); return; }
-      if (m.revisionLocale <= m.revisionEnvoyee && !forcer) return; // rien en attente : on a seulement relu Drive
+      if (m.revisionLocale <= m.revisionEnvoyee && !forcer) { rien = true; return; } // rien en attente : on a seulement relu Drive
       // 3. instantané, contrôles, envoi
       // Envoi précédent de cet appareil coupé en route : l'autre a pu lire ce qui était arrivé. La suite prend un nouveau numéro, sinon il la
       // croirait déjà lue et l'écraserait sans copie ni question.
@@ -843,7 +853,7 @@ export class Sauvegarde {
       await this.copiesApresEnvoi(meta.revisionLocale);
     }));
     if (!this.echec) this.finInterruption();
-    return reussi;
+    return reussi || (rien && 'rien');
   }
   async envoyerQuandMeme(): Promise<void> {
     if (this.blocage?.code !== 'garde-fou') return;
