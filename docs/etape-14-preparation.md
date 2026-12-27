@@ -192,3 +192,42 @@ Attendu sur l'iPad : bien moins que la demi-seconde demandée (12 bis). **Non me
 - **Aucune nouvelle donnée enregistrée** pour la vue semaine et la fiche : tout est recalculé. Rien de plus dans la sauvegarde.
 - Événements Google gardés sur l'iPad (recréables) : environ 2 Ko pour 20 événements, 60 Ko pour 500 (mesuré sur des événements inventés).
 - Code du site : environ +20 à 30 Ko avant compression (**estimation**, non mesurée), à côté des 743 Ko actuels.
+
+---
+
+## 4. Cas limites et risques
+
+### 4.1 Les risques les plus sérieux
+
+| Risque | Ce qui pourrait arriver | Protection prévue |
+|---|---|---|
+| **Toucher un événement personnel par erreur** | Un de tes rendez-vous changé ou effacé dans Google | La semaine **n'écrit rien** dans Google. Pas de glisser-déposer, pas de bouton « modifier » sur un événement. Seul « Ne pas compter » existe, et il n'agit que dans le site. Un test vérifie que l'onglet ne fait aucun appel d'écriture. |
+| **Doublons à l'écran** | Un cours vu deux fois (importé + ton agenda Google), un J vu deux fois (plan + « Révisions ») | L'agenda « Révisions » n'est jamais lu ; les événements que le site reconnaît comme siens sont écartés (`double`) ; les copies de J portent l'étiquette du site et ne sont pas dessinées. |
+| **Doublons dans Google** | Deux « Révisions », deux événements pour un J | Rien ne change à l'écriture (étape 13) : identifiant calculé, marque de l'agenda. |
+| **Casser « Ma journée »** en sortant la fiche de J de `planning.ts` | Un bouton qui ne marche plus | Déplacer le code sans le réécrire, dans son propre commit ; tous les tests du Planning avant et après. |
+| **Petits blocs impossibles à toucher** | Un J de 20 min fait 20 px de haut (il en faut 44) | Grille qui défile, 1 h = 64 px, hauteur minimale 44 px, blocs côte à côte si ça se chevauche. Test des zones (`verifierZones`) sur la semaine chargée. |
+| **Deux appuis rapprochés** | Le 2ᵉ appui tombe sur « Commencer » dans la fiche qui vient de s'ouvrir sous le doigt | La fiche ignore les appuis pendant 350 ms (règle déjà utilisée pour les cartes). |
+| **Croire qu'une semaine est libre** | Google pas lu, et la grille paraît vide | Dire l'heure de la lecture, ou « pas encore lu » ; jamais « rien » sans cette ligne. |
+
+### 4.2 Les cas limites
+
+| Cas | Ce que l'écran doit faire |
+|---|---|
+| **Changement d'heure** (dimanche 28 mars 2027, 2 h → 3 h) | Les heures sont lues à l'heure de Paris, jamais avec un décalage écrit. La nuit du changement est avant 4 h : elle appartient au samedi. Test sur la semaine du 22 au 28 mars, et sur celle du 25 au 31 octobre. |
+| **Après minuit** | La journée va de 4 h à 4 h : à 1 h du matin, « aujourd'hui » est encore la veille. L'écran ouvert toute la nuit change de jour tout seul (minuteur d'une minute). |
+| **Hors connexion** | La semaine s'affiche (tout est sur l'iPad) ; les événements Google viennent de la dernière lecture, avec son heure ; « Lire le cours » marche si la fiche est gardée. Aucun message d'erreur technique. |
+| **Session Google expirée** (au bout d'1 h) | La semaine reste affichée ; le bandeau habituel « Session Google expirée — toucher pour reconnecter » ; rien n'est effacé ; la lecture reprend seule après. |
+| **Mauvais compte Google** | Les événements d'un autre compte ne sont jamais montrés (déjà le cas). |
+| **Google refuse (403, API coupée)** | Une phrase en français et quoi faire (déjà là dans `src/ui/agenda.ts`). |
+| **Journée entière** | En haut de la colonne, sur une ligne « journée » : événements d'un jour entier, J « toute la journée ». Ils ne bloquent pas. Anniversaires et « disponible » : en plus discret. Invitations refusées : cachées. |
+| **Événement sur plusieurs jours** | Un morceau dans chaque jour (déjà calculé par `parJour`). |
+| **Chevauchements** | Colonnes côte à côte dans le jour, 3 au plus, puis « +2 » qui ouvre la liste. Un J ne tombe jamais sur un événement lu ; s'il est ajouté après la lecture, « Actualiser » le replace. |
+| **J en retard sans place** | Une seule pastille « 12 en attente » en haut de la colonne d'aujourd'hui. |
+| **Jour de repos, vacances, pause** | La colonne le dit (« Repos », « Vacances ») ; les événements restent. |
+| **Avant le 1ᵉʳ J, après le 18 avril** | La grille vide dit pourquoi : « Depuis le 19 avril, plus aucun J. » |
+| **Semaine passée** | Ce qui a eu lieu : J faits, cours, tutorat, Occupé. Les événements Google seulement si Q1 = oui, et pour la semaine en cours. |
+| **Base en lecture seule** (version plus ancienne) | Tous les boutons d'action grisés ; la consultation marche. |
+| **App ouverte : données pas encore lues** | « Chargement… », jamais une semaine vide. |
+| **Réouverture de l'app** | L'onglet Agenda revient sur **la semaine du jour**, pas sur une semaine feuilletée il y a trois jours. La fiche ouverte n'est pas rouverte. Une séance de J interrompue propose « Reprendre ». |
+| **Un J change pendant que la fiche est ouverte** (autre appareil, minuit, plan refait) | La fiche se redessine ; si le J n'existe plus, elle se ferme. Une action périmée affiche « Tes données ont changé entre-temps… » (déjà là). |
+| **Écran étroit** (portrait, Split View) | La grille défile de côté, jamais de texte coupé sans fin. L'iPad est utilisé en paysage (section 1) : pas de mise en page spéciale à l'étape 14. |
