@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { consigner, lireJournal, MAX_ENTREES, reinitialiserPourTests, texteDuJournal, viderJournal } from '../src/services/journal';
+import { consigner, installerCapture, lireJournal, MAX_ENTREES, nomSource, reinitialiserPourTests, texteDuJournal, viderJournal } from '../src/services/journal';
 
 const memoire = new Map<string, string>();
 let refuse = false;
@@ -47,6 +47,27 @@ describe('journal d\'erreurs', () => {
     consigner('promesse refusée', 'simple texte');
     consigner('promesse refusée', undefined);
     expect(lireJournal().map((e) => e.message)).toEqual(['simple texte', 'undefined']);
+  });
+  it('une page qui se ferme n\'est pas une erreur : « the browsing context is going away » n\'est plus enregistrée', () => {
+    const ecoutes = new Map<string, (e: unknown) => void>();
+    installerCapture({ addEventListener: (t: string, f: (e: unknown) => void) => ecoutes.set(t, f) } as unknown as Window);
+    for (const m of ['the browsing context is going away', 'The operation was aborted because the browsing context is going away.']) {
+      ecoutes.get('unhandledrejection')!({ reason: new Error(m) });
+      ecoutes.get('unhandledrejection')!({ reason: m });
+      ecoutes.get('error')!({ error: null, message: m });
+    }
+    expect(lireJournal()).toEqual([]);
+    ecoutes.get('unhandledrejection')!({ reason: new Error('une vraie erreur') });
+    expect(lireJournal().map((e) => nomSource(e.source))).toEqual(['action interrompue']);
+  });
+  it('« promesse refusée » s\'affiche « action interrompue », aussi pour les anciennes lignes, sans les réécrire', () => {
+    const anciennes = JSON.stringify([{ date: '2026-12-20T10:00:00.000Z', source: 'promesse refusée', message: 'x' }]);
+    memoire.set('pass.journal', anciennes);
+    expect(lireJournal().map((e) => nomSource(e.source))).toEqual(['action interrompue']);
+    expect(texteDuJournal({})).toContain('(action interrompue) x');
+    expect(texteDuJournal({})).not.toContain('promesse refusée');
+    expect(memoire.get('pass.journal')).toBe(anciennes);
+    expect(nomSource('sauvegarde')).toBe('sauvegarde');
   });
   it('garde au plus ' + MAX_ENTREES + ' entrées, les plus récentes', () => {
     for (let i = 0; i < MAX_ENTREES + 20; i++) consigner('t', new Error(`n${i}`));
