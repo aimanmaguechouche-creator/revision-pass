@@ -222,7 +222,7 @@ test.describe('dossiers suivis et liste des fichiers (simulés)', () => {
     await expect(page.locator('.etat-liste')).toContainText('2 fichiers');
     await expect(page.locator('.fichier-nom')).toHaveText(['FC actu chapitre 1.pdf', 'ACC sujet 2024.pdf']);
     await expect(page.locator('[data-dossier] .case-nom')).toHaveText('Biologie cellulaire');
-    await expect(page.locator('.fichier-chemin').nth(1)).toHaveText('Biologie cellulaire / S2');
+    await expect(page.locator('.fichier small').nth(1)).toHaveText('Biologie cellulaire / S2');
     // Liste fermée par défaut : seule sa case, avec le nombre de fichiers, se voit, et elle l'ouvre.
     await expect(page.locator('.fichier-nom').first()).toBeHidden();
     await expect(page.getByLabel('Filtrer les fichiers')).toBeHidden();
@@ -243,6 +243,10 @@ test.describe('dossiers suivis et liste des fichiers (simulés)', () => {
     await suivreDossier(page, LIEN);
     await expect(page.locator('.fichier-nom')).toHaveText('<img src=x onerror=alert(1)>.pdf');
     await expect(page.locator('.fichier-nom img')).toHaveCount(0);
+    await ouvrirReglage(page, 'liste-fichiers');
+    await page.locator('.fichier').click(); // et dans son détail
+    await expect(page.locator('.fen:visible .faits')).toContainText('<img src=x onerror=alert(1)>.pdf');
+    await expect(page.locator('.fen:visible img')).toHaveCount(0);
   });
 
   test('session expirée pendant la lecture : la lecture attend, rien n\'est affiché comme « vide », puis reprend après reconnexion', async ({ page }) => {

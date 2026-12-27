@@ -341,8 +341,8 @@ test('restauration sans réseau : l\'écran dit que rien n\'a été changé, jam
   const message = page.locator('[data-message-sauvegardes]');
   await expect(message).toHaveText('Copie « essai » créée sur ton Drive.', { timeout: 15_000 });
   await ouvrirReglage(page, 'restaurer');
-  const copie = page.locator('[data-copie]').filter({ hasText: 'essai' });
-  await copie.getByRole('button', { name: 'Restaurer', exact: true }).click();
+  await page.locator('[data-copie]').filter({ hasText: 'essai' }).click();
+  await page.locator('[data-copie]').getByRole('button', { name: 'Restaurer', exact: true }).click();
   await page.route('https://www.googleapis.com/**', (r) => r.abort());
   await page.getByRole('button', { name: 'Restaurer cette copie' }).click();
   await expect(message).toHaveText(/Google n'a pas répondu.*Rien n'a été changé\.$/, { timeout: 25_000 });

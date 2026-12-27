@@ -3,7 +3,7 @@ import { REGLAGES } from '../domain/reglages';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { icone } from './icones';
-import { enSavoirPlus } from './savoirPlus';
+import { enSavoirPlus, replierTexte } from './savoirPlus';
 
 type Attrs = Record<string, string | boolean | undefined>;
 type Contenu = Node | string | null;
@@ -18,6 +18,7 @@ export function montrerFenetre(id: string | null): void {
   if (ouverte === id) return;
   const avant = ouverte;
   ouverte = id;
+  hauteurs.clear();
   for (const f of [...ecoutes]) f(avant);
   let montree: HTMLElement | null = null;
   for (const e of document.querySelectorAll<HTMLElement>('[data-fenetre-reglage]')) { e.hidden = e.dataset.fenetreReglage !== id; if (!e.hidden) montree = e; }
@@ -36,13 +37,18 @@ export function fenetreReglage(o: OptionsFenetre): HTMLElement {
   // Le voile ne ferme rien : un toucher à côté ne fait jamais perdre ce qui est tapé.
   return h('div', { class: 'fenetre-etat-racine', 'data-fenetre-reglage': o.id, hidden: ouverte !== o.id }, h('div', { class: 'voile', 'data-voile': '' }), boite);
 }
-// Redessiner sans remonter en haut de la fenêtre ouverte.
+// Redessiner sans remonter en haut de la fenêtre ouverte ; revenir d'un détail retrouve la liste où je l'ai laissée.
+const hauteurs = new Map<string, number>();
 export function remplacer(zone: HTMLElement, ...enfants: Contenu[]): void {
   const y = (): HTMLElement | null => zone.querySelector<HTMLElement>('[data-fenetre-reglage]:not([hidden]) .fenetre-corps');
-  const avant = y(), haut = avant?.scrollTop ?? 0, titre = avant?.parentElement?.getAttribute('aria-label');
+  const titreDe = (e: HTMLElement | null): string => e?.parentElement?.getAttribute('aria-label') ?? '';
+  const avant = y();
+  if (avant) hauteurs.set(titreDe(avant), avant.scrollTop);
   zone.replaceChildren(...enfants.filter((x): x is Node | string => x !== null));
   const apres = y();
-  if (apres && apres.parentElement?.getAttribute('aria-label') === titre) apres.scrollTop = haut;
+  if (!apres) return;
+  apres.scrollTop = hauteurs.get(titreDe(apres)) ?? 0;
+  if (avant && titreDe(avant) !== titreDe(apres) && document.activeElement === document.body) apres.parentElement!.focus({ preventScroll: true });
 }
 
 // ---- explications -----------------------------------------------------------------------------------------------------------------------------------------
@@ -50,13 +56,20 @@ export function remplacer(zone: HTMLElement, ...enfants: Contenu[]): void {
 const TOUJOURS = new Set(['cle-gemini', 'cle-secours', 'copie-nommee', 'restaurer', 'importer', 'corbeille', 'corbeille-tableau', 'copie-stable', 'effacer-local', 'fichiers-disparus', 'google-client', 'google-methode']);
 const reglage = (id: string) => REGLAGES.find((r) => r.id === id)!;
 const deplies = new Map<string, { ouvert: boolean }>();
-export function explication(id: string, phrase?: string): HTMLElement {
+// `phrase` : une phrase choisie à la place de la première ; `plus` : ce qui s'ajoute derrière « En savoir plus ».
+export function explication(id: string, phrase?: string, ...plus: (string | HTMLElement)[]): HTMLElement {
   const texte = reglage(id).explication;
   const i = TOUJOURS.has(id) ? -1 : texte.search(/[.!?] (?=[A-ZÀÉÊ0-9«])/);
   if (!deplies.has(id)) deplies.set(id, { ouvert: false });
   const suite = phrase ? texte : i < 0 ? '' : texte.slice(i + 2);
-  return h('div', { class: 'fen-explication', 'data-reglage': id }, h('p', {}, phrase ?? (i < 0 ? texte : texte.slice(0, i + 1))), suite ? enSavoirPlus(deplies.get(id)!, suite) : null);
+  return h('div', { class: 'fen-explication', 'data-reglage': id }, h('p', {}, phrase ?? (i < 0 ? texte : texte.slice(0, i + 1))), suite || plus.length ? enSavoirPlus(deplies.get(id)!, ...(suite ? [suite] : []), ...plus) : null);
 }
+// Aucune phrase en haut : tout est derrière « En savoir plus », en bas de la liste.
+export const toutEnSavoirPlus = (id: string, ...plus: (string | HTMLElement)[]): HTMLElement => { if (!deplies.has(id)) deplies.set(id, { ouvert: false }); return h('div', { class: 'fen-explication', 'data-reglage': id }, enSavoirPlus(deplies.get(id)!, reglage(id).explication, ...plus)); };
+// Un détail : une ligne par information. Ce qui est technique (nom du fichier, raison, façon de lire) est derrière « Détails techniques ».
+export type Fait = [string, Contenu];
+export const faits = (l: Fait[], attrs: Attrs = {}): HTMLElement => h('dl', { class: 'faits', ...attrs }, ...l.map(([nom, valeur]) => h('div', {}, h('dt', {}, nom), h('dd', {}, valeur))));
+export function detailsTechniques(cle: string, l: Fait[]): HTMLElement { const id = `technique ${cle}`; if (!deplies.has(id)) deplies.set(id, { ouvert: false }); return replierTexte('Détails techniques', deplies.get(id)!, faits(l, { 'data-technique': '' })); }
 export const groupe = (titre: string, ...x: Contenu[]): HTMLElement => h('section', { class: 'fen-groupe' }, h('h3', {}, titre), ...x);
 // Un groupe replié : fermé, son contenu est caché pour de bon (aucun appui, rien pour VoiceOver).
 export function repli(id: string, titre: string, ouvert: boolean, basculer: (oui: boolean) => void, ...x: Contenu[]): HTMLElement {
@@ -70,15 +83,19 @@ export const rien = (texte: string, attrs: Attrs = {}): HTMLElement => h('p', { 
 export const tuile = (nom: string, couleur: string, taille = 20): HTMLElement => h('span', { class: 'tu', style: `--k: ${couleur}`, 'aria-hidden': 'true' }, icone(nom, taille));
 export const panneau = (titre: string | null, action: Node | null, ...x: Contenu[]): HTMLElement => h('section', { class: 'pan' }, titre === null ? null : h('div', { class: 'pan-tete' }, h('h3', {}, titre), action), ...x);
 export const paire = (attrs: Attrs, ...x: Contenu[]): HTMLElement => h('div', { class: 'gr', ...attrs }, ...x);
-interface Case { nom: string; sous?: Contenu; icone?: string; couleur?: string; tuile?: Node; attrs?: Attrs; classe?: string }
-const texteCase = (o: Case): HTMLElement => h('span', { class: 'case-texte' }, h('span', { class: 'case-nom' }, o.nom), o.sous ? h('small', {}, o.sous) : null);
+interface Case { nom: string; sous?: Contenu; icone?: string; couleur?: string; tuile?: Node; attrs?: Attrs; classe?: string; etiquette?: string | null; classeNom?: string }
+const texteCase = (o: Case): HTMLElement => h('span', { class: 'case-texte' }, h('span', { class: `case-nom ${o.classeNom ?? ''}`.trim() }, o.nom), o.sous ? h('small', {}, o.sous) : null);
+// Ce qui attend une réponse de moi (« à vérifier ») : beige, jamais rouge (réservé aux erreurs et aux suppressions).
+export const etiquette = (texte: string): HTMLElement => h('span', { class: 'etiquette-avis' }, texte);
 const tuileCase = (o: Case): Node | null => o.tuile ?? (o.icone ? tuile(o.icone, o.couleur!) : null);
 // Toute la case est le bouton. `ouvre` : la petite fenêtre qu'elle montre (chevron à droite).
-export function caseBouton(o: Case & { ouvre?: string; appui?: () => void | Promise<unknown> }): HTMLButtonElement {
-  const b = h('button', { type: 'button', class: `case${o.ouvre ? ' ouvre' : ''} ${o.classe ?? ''}`.trim(), ...(o.ouvre ? { 'data-ouvre': o.ouvre, 'aria-haspopup': 'dialog' } : {}), ...o.attrs }, tuileCase(o), texteCase(o), o.ouvre ? icone('ChevronRight', 20) : null);
+export function caseBouton(o: Case & { ouvre?: string; detail?: boolean; appui?: () => void | Promise<unknown> }): HTMLButtonElement {
+  const b = h('button', { type: 'button', class: `case${o.ouvre || o.detail ? ' ouvre' : ''} ${o.classe ?? ''}`.trim(), ...(o.ouvre ? { 'data-ouvre': o.ouvre, 'aria-haspopup': 'dialog' } : {}), ...o.attrs }, tuileCase(o), texteCase(o), o.etiquette ? etiquette(o.etiquette) : null, o.ouvre || o.detail ? icone('ChevronRight', 20) : null);
   b.addEventListener('click', () => { void o.appui?.(); if (o.ouvre) montrerFenetre(o.ouvre); });
   return b;
 }
+// Une ligne de liste dans une petite fenêtre : le nom, une courte ligne, au plus une étiquette. La toucher ouvre le reste dans la même fenêtre, avec la flèche de retour.
+export const caseListe = (o: Case, ouvrir: () => void): HTMLButtonElement => caseBouton({ ...o, classe: `ligne-liste ${o.classe ?? ''}`.trim(), detail: true, appui: ouvrir });
 // Toucher un nom montre ou cache l'explication du réglage. `montrerExplication` : la montrer d'avance (résultat d'une recherche).
 const expliquees = new Set<string>();
 export const montrerExplication = (id: string): void => { expliquees.add(id); };
@@ -119,6 +136,13 @@ export function interrupteur(nom: string, coche: boolean, changer: (v: boolean) 
   const x = h('input', { type: 'checkbox', role: 'switch', class: 'interrupteur', checked: coche, 'aria-label': nom, ...attrs });
   x.addEventListener('change', () => { x.blur(); const v = x.checked; void changer(v).then((ok) => { if (!ok) x.checked = !v; }); });
   return x;
+}
+// Un bouton allumé ou éteint, à côté d'autres sur la même ligne. Pas enregistré : il revient à sa place.
+export function boutonChoix(texte: string, nom: string, allume: boolean, changer: (v: boolean) => Promise<boolean>, attrs: Attrs = {}): HTMLButtonElement {
+  const b = h('button', { type: 'button', class: 'bouton-choix', 'aria-pressed': String(allume), 'aria-label': nom, ...attrs }, texte);
+  const poser = (v: boolean): void => b.setAttribute('aria-pressed', String(v));
+  b.addEventListener('click', () => { const v = b.getAttribute('aria-pressed') !== 'true'; poser(v); void changer(v).then((ok) => { if (!ok) poser(!v); }); });
+  return b;
 }
 interface Pas {
   nom: string; valeur: number | null; min: number; max: number; pas: number; entier?: boolean;

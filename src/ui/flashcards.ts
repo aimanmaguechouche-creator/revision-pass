@@ -12,7 +12,7 @@ import { ANNEE_ANCIENNE, ANNEE_COURANTE, MATIERES, matiere, type IdMatiere } fro
 import { lireNumero, nomChapitre, rangNumero } from '../domain/versions';
 import { pageDePartie, premierePage } from '../domain/cours';
 import { ANCRE_GERER, ancreCours, ancreFiltre, ancreSeance, type FiltreChapitre, type RouteSeance } from '../domain/routes';
-import { COURTS_MAITRISE, dateLisible, retour } from '../domain/revision';
+import { COURTS_MAITRISE, dateLisible, isoDe, retour } from '../domain/revision';
 import type { PaquetMatiere } from '../domain/seance';
 import { chapitreMontre, dort, etatCours, lesDeuxVersions, remettreGeminiParDefaut, remettreMatieresParDefaut, surChangementCours } from '../services/cours';
 import {
@@ -691,7 +691,7 @@ const leJour = (ms: number): string => new Date(ms).toLocaleDateString('fr-FR');
 // Cours supprimés du tableau de suivi (étape 12), avec leurs J.
 export const blocCorbeilleTableau = (): Bloc => blocSupprimees('corbeille-tableau', 'Cours supprimés', '#ff9f8c', 'Aucun cours supprimé.', async () => (await tableau.supprimees()).map((x) => {
   const faits = x.jours.filter((j) => j.etat === 'fait').length;
-  return { nom: x.enregistrement.titre, attrs: { 'data-ligne-supprimee': x.idOrigine }, sous: `${matiere(x.enregistrement.m)?.court ?? ''}, cours du ${dateLisible(x.enregistrement.j0)}, ${faits} J fait${faits > 1 ? 's' : ''}, supprimé le ${leJour(x.date)}`,
+  return { nom: x.enregistrement.titre, attrs: { 'data-ligne-supprimee': x.idOrigine }, sous: `${matiere(x.enregistrement.m)?.court ?? ''}, cours du ${isoDe(x.enregistrement.j0).slice(5).split('-').reverse().join('/')}, ${faits} J fait${faits > 1 ? 's' : ''}, supprimé le ${leJour(x.date).slice(0, 5)}`,
     restaurer: () => tableau.restaurer(x.id).catch((e) => { throw new Error(`Pas restauré : ${e instanceof Error ? e.message : 'réessaie.'}`); }) };
 }));
 // Corbeille (section 13.2, « Sauvegardes et données ») : cartes supprimées depuis moins de 30 jours.

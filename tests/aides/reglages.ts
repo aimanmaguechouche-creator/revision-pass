@@ -36,3 +36,19 @@ export async function neplusSuivre(page: Page, rang = 0): Promise<void> {
   await page.getByRole('button', { name: 'Ne plus suivre', exact: true }).click();
   await page.getByRole('button', { name: 'Ne plus suivre ce dossier' }).click();
 }
+// Une case d'une liste ouvre son détail dans la même fenêtre : je pars toujours du haut de la liste.
+export async function debutListe(page: Page, id: string): Promise<void> {
+  await ouvrirReglage(page, id);
+  const retour = page.locator(`.fen[data-fenetre="${id}"] [data-retour-fenetre]`);
+  while (await retour.count()) await retour.click();
+}
+export async function ouvrirDetail(page: Page, id: string, cible: string): Promise<void> {
+  await debutListe(page, id);
+  await page.locator(`.fen[data-fenetre="${id}"] ${cible}`).first().click();
+  await expect(page.locator(`.fen[data-fenetre="${id}"] [data-retour-fenetre]`)).toBeVisible();
+}
+// « Fiches rangées » : les chapitres d'une matière, puis (avec son numéro) le détail d'une fiche.
+export async function fichesDe(page: Page, matiere: string, numero?: number): Promise<void> {
+  await ouvrirDetail(page, 'fiches-rangees', `[data-fiches-matiere="${matiere}"]`);
+  if (numero !== undefined) await page.locator(`.fen[data-fenetre="fiches-rangees"] button[data-chapitre="${matiere}:${numero}"]`).click();
+}

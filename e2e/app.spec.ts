@@ -196,7 +196,9 @@ test.describe('journal d\'erreurs et « Signaler un problème »', () => {
     await expect(page.locator('[data-ouvre="journal"]')).toContainText('1 erreur');
     await ouvrirReglage(page, 'journal');
     await expect(page.locator('.journal .case')).toBeVisible();
-    await expect(page.locator('.journal .case')).toContainText('essai : échec');
+    await page.locator('.journal .case').click(); // la liste : d'où elle vient et quand ; le message est dans le détail
+    await expect(page.locator('[data-erreur]')).toContainText('essai : échec');
+    await expect(page.locator('[data-erreur]')).not.toContainText(FAUSSE_CLE);
     await fermerReglage(page);
     await page.getByRole('button', { name: 'Signaler un problème', exact: true }).click();
     const copie = (await page.evaluate(() => (window as unknown as { __copie: string }).__copie))!;
@@ -227,8 +229,10 @@ test.describe('journal d\'erreurs et « Signaler un problème »', () => {
     await page.goto('/');
     await provoquerErreur(page, 'essai <img src=x onerror="window.__pirate=1"><b>gras</b>');
     await page.goto('/#/reglages/diagnostic');
-    await expect(page.locator('.journal .case')).toContainText('<img src=x');
-    expect(await page.locator('.journal img, .journal b').count()).toBe(0);
+    await ouvrirReglage(page, 'journal');
+    await page.locator('.journal .case').click();
+    await expect(page.locator('[data-erreur]')).toContainText('<img src=x');
+    expect(await page.locator('.fen:visible img, .fen:visible b').count()).toBe(0);
     expect(await page.evaluate(() => (window as unknown as { __pirate?: number }).__pirate)).toBeUndefined();
   });
 });
@@ -342,8 +346,12 @@ test('aucune rubrique des réglages ne sort de l\'écran à droite', async ({ pa
   for (const id of ['cle-secours', 'limites-gemini', 'niveaux-taches', 'modeles-gemini']) { // les noms très longs sont maintenant dans les petites fenêtres
     await ouvrirReglage(page, id);
     const f = page.locator(`.fen[data-fenetre="${id}"]`);
+    for (const detail of [false, true]) {
+    if (detail) { const c = f.locator('[data-modele], [data-limites]').first(); if (!await c.count()) continue; await c.click(); }
     expect(await f.evaluate((e) => { const l = e.getBoundingClientRect().right; return [...e.querySelectorAll<HTMLElement>('button, select, input')].filter((x) => x.offsetParent && x.getBoundingClientRect().right > l).map((x) => x.innerText || x.getAttribute('aria-label')); }), id).toEqual([]);
     expect(await f.locator('.fenetre-corps').evaluate((e) => e.scrollWidth - e.clientWidth), id).toBeLessThanOrEqual(1);
+    }
+    if (await f.locator('[data-retour-fenetre]').count()) await f.locator('[data-retour-fenetre]').click();
   }
   const recharger = page.getByRole('button', { name: 'Recharger la liste des modèles' });
   await recharger.scrollIntoViewIfNeeded();

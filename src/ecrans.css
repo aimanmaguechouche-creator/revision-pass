@@ -294,12 +294,20 @@ button.titre-explique { display: block; min-height: 44px; min-width: 44px; margi
 .case.mat { min-height: 60px; padding: 6px 11px; gap: 10px; font-size: 15px; } .case.mat > svg:last-child { display: none; } .matieres.g4 { margin: 14px 0 0; }
 .case.attente { flex-wrap: wrap; } .case-suite { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 10px; } .case-suite > .confirmation { flex: 1 0 100%; }
 .tu { width: 36px; height: 36px; border-radius: 10px; flex: none; display: grid; place-items: center; background: color-mix(in srgb, var(--k) 28%, #1b2740); color: var(--k); }
-/* Interrupteur : dessin de 58 × 34, zone de toucher de 44 px de haut. */
-input[type='checkbox'].interrupteur { -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 58px; min-width: 58px; height: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: 17px; background: none; cursor: pointer; }
-.interrupteur::before { content: ''; position: absolute; inset: 5px 0; border-radius: 17px; background: #33446a; transition: background-color .15s; }
-.interrupteur::after { content: ''; position: absolute; top: 9px; left: 4px; width: 26px; height: 26px; border-radius: 50%; background: #c5cde2; transition: transform .15s; }
-.interrupteur:checked::before { background: #8fdcff; } .interrupteur:checked::after { background: #0b0f1c; transform: translateX(24px); } .interrupteur:disabled { opacity: .45; cursor: default; }
-.sw-nom { display: grid; justify-items: center; }
+/* Interrupteur : dessin de 44 × 26, au milieu d'une zone de toucher de 44 × 44. */
+input[type='checkbox'].interrupteur { -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 44px; min-width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: 13px; background: none; cursor: pointer; }
+.interrupteur::before { content: ''; position: absolute; inset: 9px 0; border-radius: 13px; background: #33446a; transition: background-color .15s; }
+.interrupteur::after { content: ''; position: absolute; top: 12px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #c5cde2; transition: transform .15s; }
+.interrupteur:checked::before { background: #8fdcff; } .interrupteur:checked::after { background: #0b0f1c; transform: translateX(18px); } .interrupteur:disabled { opacity: .45; cursor: default; }
+.choix-trois { flex: none; display: flex; gap: 8px; }
+.bouton-choix { min-height: 44px; padding: 0 12px; border: 1.5px solid #33446a; border-radius: 12px; background: none; color: #97a2bd; font-family: inherit; font-size: 14px; line-height: 20px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.bouton-choix[aria-pressed='true'] { border-color: #8fdcff; background: #1c3148; color: #c4edff; } .bouton-choix:disabled { opacity: .5; cursor: default; }
+/* Ce qui attend une réponse de moi : beige. Le rouge est réservé aux erreurs et aux suppressions. */
+.etiquette-avis { flex: none; padding: 4px 9px; border-radius: 8px; background: #373239; color: #efdcc0; font-size: 13px; line-height: 17px; font-weight: 600; white-space: nowrap; } .avis-texte { color: #efdcc0; }
+.ligne-liste .case-nom { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .ligne-liste small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Détail : une ligne par information. */
+.faits { margin: 0; display: grid; gap: 6px; font-size: 15px; line-height: 21px; } .faits > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; } .faits dt { color: #a9b3cc; } .faits dd { margin: 0; color: #f5f7fd; overflow-wrap: anywhere; }
+.savoir-plus .faits { font-size: 14px; line-height: 20px; } .savoir-plus .faits dd { color: #c5cde2; } .a-faire-texte { margin: 0; font-size: 16px; line-height: 23px; font-weight: 600; color: #f5f7fd; }
 /* « − valeur + » : toucher la valeur montre le champ. */
 .pas { display: flex; align-items: center; flex: none; }
 .pas button { font-weight: 400; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: #8fdcff; font-size: 22px; position: relative; cursor: pointer; border-radius: 10px; }

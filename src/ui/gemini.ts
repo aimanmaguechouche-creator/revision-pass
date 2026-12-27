@@ -6,27 +6,37 @@ import { chargerModeles, enregistrerCle, etatCours, modifierReglagesGemini, seui
 import { ErreurGemini } from '../services/gemini';
 import { EST_TEST } from '../services/version';
 import { bouton } from './bouton';
-import { boutonFort, caseBouton, caseCommande, casePas, corbeille, explication, fenetreOuverte, fenetreReglage, groupe, interrupteur, montrerFenetre, panneau, remplacer, rien, surFenetre, tuile, valeursParDefaut } from './briques';
+import { boutonFort, caseBouton, caseCommande, caseListe, casePas, corbeille, explication, faits, fenetreOuverte, fenetreReglage, groupe, interrupteur, montrerFenetre, panneau, remplacer, rien, surFenetre, tuile, valeursParDefaut } from './briques';
 import { h } from './dom';
 import { enregistrement } from './enregistre';
 import { icone } from './icones';
 import { redessinPrudent } from './redessin';
+import { enSavoirPlus, replierTexte } from './savoirPlus';
 
 const LIMITE_MAX = 100_000_000;
 const euros = (n: number): string => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} €`;
+const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`;
+const nomCourt = (nom: string): string => nom.split(/,| \(/)[0]!; // le début du nom d'une tâche ; le reste est derrière « Ce que contient chaque ligne »
 const milliers = (n: number): string => n.toLocaleString('fr-FR');
 // « Elle marche » n'est dit qu'après une vraie réponse de Google avec cette clé, depuis l'ouverture de l'app.
 let verifiee: boolean | null = null;
 
 // `changer` reçoit une fonction appliquée à la liste ENREGISTRÉE, jamais à celle affichée (qui peut être en retard d'un changement).
-// Liste ordonnée modifiable (classement, voix, conversation) : monter, descendre, retirer, ajouter depuis les modèles disponibles.
-function listeOrdonnee(ids: string[], dispo: ModeleDispo[], changer: (f: (l: string[]) => string[]) => void, extra?: (id: string, i: number) => Node | null): HTMLElement {
-  const fleche = (nom: string, tourne: boolean, f: () => void): HTMLElement => { const b = bouton('', f, 'icone', { 'aria-label': nom }); const i = icone('ChevronDown', 20); if (tourne) i.style.transform = 'rotate(180deg)'; b.append(i); return b; };
-  const lignes = ids.map((id, i) => h('div', { class: 'case modele', 'data-modele': id }, h('span', { class: 'case-texte' }, h('span', { class: 'case-nom deux-lignes' }, nomModele(id, dispo))), extra?.(id, i) ?? null,
-    fleche(`Monter ${id}`, true, () => changer((l) => deplacer(l, l.indexOf(id), -1))), fleche(`Descendre ${id}`, false, () => changer((l) => deplacer(l, l.indexOf(id), 1))), corbeille(`Retirer ${id}`, `Retirer ${nomModele(id, dispo)} de la liste ? Tu pourras l'ajouter de nouveau.`, () => changer((l) => l.filter((x) => x !== id)), 'Retirer')));
+// Liste ordonnée modifiable (classement, voix, conversation) : une case par modèle, qui ouvre son détail (`vueModele`), et l'ajout depuis les modèles disponibles.
+function listeOrdonnee(ids: string[], dispo: ModeleDispo[], changer: (f: (l: string[]) => string[]) => void, sous: (i: number) => string, ouvrir: (id: string) => void): HTMLElement {
+  const lignes = ids.map((id, i) => caseListe({ nom: nomModele(id, dispo), sous: sous(i), attrs: { 'data-modele': id } }, () => ouvrir(id)));
   const restants = dispo.filter((m) => !ids.includes(m.id));
   const choix = h('select', { class: 'champ grand', 'aria-label': 'Modèle à ajouter' }, ...restants.map((m) => h('option', { value: m.id }, m.nom)));
   return h('div', { class: 'fen-liste' }, ...(lignes.length ? lignes : [rien('Aucun modèle.')]), restants.length ? h('div', { class: 'plage-date' }, choix, bouton('Ajouter', () => changer((l) => (l.includes(choix.value) ? l : [...l, choix.value])))) : null);
+}
+
+// Le détail d'un modèle : son niveau (textes seulement), sa place dans la liste, et « Retirer ».
+function vueModele(id: string, ids: string[], dispo: ModeleDispo[], changer: (f: (l: string[]) => string[]) => void, niveau: Node | null): HTMLElement {
+  const i = ids.indexOf(id);
+  const aller = (nom: string, sens: 1 | -1, non: boolean): HTMLButtonElement => { const b = bouton('', () => changer((l) => deplacer(l, l.indexOf(id), sens)), 'icone', { 'aria-label': `${nom} ${id}`, disabled: non }); const x = icone('ChevronDown', 20); if (sens < 0) x.style.transform = 'rotate(180deg)'; b.append(x); return b; };
+  return h('div', { class: 'fen-liste', 'data-detail-modele': id }, niveau ? caseCommande({ nom: 'Niveau', sous: 'quelles tâches commencent par lui' }, niveau) : null,
+    caseCommande({ nom: 'Place dans la liste', sous: `${i + 1} sur ${ids.length}`, classe: 'modele' }, aller('Monter', -1, i === 0), aller('Descendre', 1, i === ids.length - 1)),
+    caseCommande({ nom: 'Retirer de la liste', sous: 'tu pourras l\'ajouter de nouveau' }, corbeille(`Retirer ${id}`, `Retirer ${nomModele(id, dispo)} de la liste ? Tu pourras l'ajouter de nouveau.`, () => changer((l) => l.filter((x) => x !== id)), 'Retirer')));
 }
 
 export function blocGemini(remettre: () => Promise<boolean>): { element: HTMLElement; usage: HTMLElement; cases: HTMLElement; nettoyer: () => void } {
@@ -35,6 +45,9 @@ export function blocGemini(remettre: () => Promise<boolean>): { element: HTMLEle
   const cases = h('div', { class: 'zone-cases', 'data-bloc': 'gemini-cases' });
   let message = '';
   let chargement = false;
+  let detail: string | null = null; // le modèle ouvert dans « Ordre des modèles » (« texte:… ») ou dans « Limites »
+  const ouvrir = (cle: string | null): void => { detail = cle; dessiner(); };
+  const plusTaches = { ouvert: false }, plusFacultatifs = { ouvert: false };
   const saisie = { cle: '', secours: '' }; // clés tapées mais pas encore enregistrées : gardées si la rubrique se redessine
   const etatDefaut = h('p', { class: 'message', role: 'status', 'data-etat-defaut': '' });
   const enregistrerR = (f: Parameters<typeof modifierReglagesGemini>[0]): Promise<boolean> => enregistrement(modifierReglagesGemini(f), 'réglages Gemini').then((ok) => { if (!ok) dessiner(); return ok; });
@@ -92,8 +105,8 @@ export function blocGemini(remettre: () => Promise<boolean>): { element: HTMLEle
     const etatModele = (id: string): string => (u.epuises.includes(id) ? 'épuisé jusqu\'à la remise à zéro' : pauses[id] ? `mis de côté jusqu'à ${heureParis(pauses[id].jusqua)} (${TEXTES_PANNE[pauses[id].raison]})` : '');
     const barre = (id: string): HTMLElement => {
       const n = u.parModele[id]?.appels ?? 0, max = lim(id).parJour, part = u.epuises.includes(id) ? 100 : max ? Math.min(100, (100 * appelsComptes(u.parModele[id])) / max) : 0;
-      const rates = u.parModele[id]?.echecs ?? 0, ennuis = [rates ? `dont ${rates} en échec` : '', etatModele(id)].filter(Boolean);
-      return h('div', { class: 'usage', 'data-usage': id }, h('span', {}, nomModele(id, dispo)), h('div', { 'aria-hidden': 'true' }, h('i', { style: `width: ${part.toFixed(1)}%` })), h('b', {}, `${n} appel${n > 1 ? 's' : ''}`), ennuis.length ? h('small', { class: 'alerte-texte' }, ` ${ennuis.join(', ')}`) : null);
+      const rates = u.parModele[id]?.echecs ?? 0, etat = etatModele(id);
+      return h('div', { class: 'usage', 'data-usage': id }, h('span', {}, nomModele(id, dispo)), h('div', { 'aria-hidden': 'true' }, h('i', { style: `width: ${part.toFixed(1)}%` })), h('b', {}, `${n} appel${n > 1 ? 's' : ''}`), rates || etat ? h('small', {}, rates ? h('span', { class: 'alerte-texte' }, ` dont ${rates} en échec`) : null, etat ? h('span', { class: 'avis-texte' }, `${rates ? ',' : ''} ${etat}`) : null) : null);
     };
     const montres = tousModeles.filter((id) => r.classement.some((m) => m.id === id) || u.parModele[id]);
     remplacer(usage, panneau('Gemini aujourd\'hui', null, ...(montres.length ? montres.map(barre) : [rien(c.aCle ? 'Aucun modèle choisi.' : 'Ajoute d\'abord ta clé Gemini.')])));
@@ -105,40 +118,57 @@ export function blocGemini(remettre: () => Promise<boolean>): { element: HTMLEle
       s.addEventListener('change', () => { void enregistrerR((x) => { const m = x.classement.find((y) => y.id === id); if (m) m.niveau = Number(s.value) as Niveau; }); });
       return s;
     };
-    const facultatif = (nom: string, sous: string, actif: boolean, f: (v: boolean) => Promise<boolean>): HTMLElement => caseCommande({ nom, sous }, interrupteur(`${nom} (${sous})`, actif, f));
-    const ordre = fenetreReglage({ id: 'modeles-gemini', titre: 'Ordre des modèles', contenu: [explication('modeles-gemini'), dire('modeles-gemini'),
-      dispo.length ? null : rien(c.aCle ? 'Liste des modèles pas encore chargée sur cet appareil.' : 'Saisis d\'abord ta clé Gemini.'),
-      groupe('Texte : du meilleur au moins bon', listeOrdonnee(r.classement.map((m) => m.id), texte, (f) => { void enregistrerR((x) => {
+    const facultatif = (nom: string, noms: string[], actif: boolean, f: (v: boolean) => Promise<boolean>): HTMLElement => caseCommande({ nom, sous: noms.length ? `${noms[0]}${noms.length > 1 ? ` et ${pluriel(noms.length - 1, 'autre')}` : ''}` : 'aucun modèle trouvé' }, interrupteur(`${nom} (${noms.join(', ') || 'aucun modèle trouvé'})`, actif, f));
+    const verificateurs = r.verificateur.modeles.map((m) => nomModele(m, dispo));
+    // Les trois listes : ce qu'elles proposent, et comment les changer.
+    const listes: { cle: string; titre: string; ids: string[]; dispo: ModeleDispo[]; changer: (f: (l: string[]) => string[]) => void; sous: (i: number) => string }[] = [
+      { cle: 'texte', titre: 'Texte : du meilleur au moins bon', ids: r.classement.map((m) => m.id), dispo: texte, sous: (i) => NOMS_NIVEAUX[r.classement[i]!.niveau], changer: (f) => { void enregistrerR((x) => {
         x.classement = f(x.classement.map((m) => m.id)).map((id) => x.classement.find((m) => m.id === id) ?? { id, niveau: 3 as Niveau });
-      }); }, niveauDe)),
-      groupe('Voix (podcast, cartes audio)', listeOrdonnee(r.voix, dispo.filter((m) => /tts/i.test(m.id + m.nom)), (f) => { void enregistrerR((x) => { x.voix = f(x.voix); }); })),
-      groupe('Conversation (« Explique-le »)', listeOrdonnee(r.conversation, dispo.filter((m) => /live/i.test(m.id + m.nom) || m.methodes.includes('bidiGenerateContent')), (f) => { void enregistrerR((x) => { x.conversation = f(x.conversation); }); })),
-      groupe('Facultatifs', h('p', { class: 'detail' }, 'Désactivés tant que leurs conditions de données ne sont pas vérifiées.'), h('div', { class: 'fen-liste' },
-        facultatif('Vérificateur', r.verificateur.modeles.map((m) => nomModele(m, dispo)).join(', ') || 'aucun modèle trouvé', r.verificateur.actif, (v) => enregistrerR((x) => { x.verificateur.actif = v; })),
-        facultatif('Dictée', r.dictee.modele ? nomModele(r.dictee.modele, dispo) : 'aucun modèle trouvé', r.dictee.actif, (v) => enregistrerR((x) => { x.dictee.actif = v; })))),
-      charger('Recharger la liste des modèles', 'large')] });
+      }); } },
+      { cle: 'voix', titre: 'Voix (podcast, cartes audio)', ids: r.voix, dispo: dispo.filter((m) => /tts/i.test(m.id + m.nom)), sous: (i) => (i ? 'ensuite' : 'le premier essayé'), changer: (f) => { void enregistrerR((x) => { x.voix = f(x.voix); }); } },
+      { cle: 'conversation', titre: 'Conversation (« Explique-le »)', ids: r.conversation, dispo: dispo.filter((m) => /live/i.test(m.id + m.nom) || m.methodes.includes('bidiGenerateContent')), sous: (i) => (i ? 'ensuite' : 'le premier essayé'), changer: (f) => { void enregistrerR((x) => { x.conversation = f(x.conversation); }); } },
+    ];
+    const retour = { retour: () => ouvrir(null), fermer: () => ouvrir(null) };
+    const choisie = ouverte === 'modeles-gemini' && detail ? listes.find((l) => detail!.startsWith(`${l.cle}:`) && l.ids.includes(detail!.slice(l.cle.length + 1))) : undefined;
+    const idChoisi = choisie ? detail!.slice(choisie.cle.length + 1) : '';
+    const ordre = choisie ? fenetreReglage({ id: 'modeles-gemini', titre: nomModele(idChoisi, dispo), ...retour, contenu: [dire('modeles-gemini'), vueModele(idChoisi, choisie.ids, dispo, choisie.changer, choisie.cle === 'texte' ? niveauDe(idChoisi, choisie.ids.indexOf(idChoisi)) : null)] })
+      : fenetreReglage({ id: 'modeles-gemini', titre: 'Ordre des modèles', contenu: [explication('modeles-gemini', 'Le site essaie le premier, puis descend dans la liste.'), dire('modeles-gemini'),
+        dispo.length ? null : rien(c.aCle ? 'Liste des modèles pas encore chargée sur cet appareil.' : 'Saisis d\'abord ta clé Gemini.'),
+        ...listes.map((l) => groupe(l.titre, listeOrdonnee(l.ids, l.dispo, l.changer, l.sous, (id) => ouvrir(`${l.cle}:${id}`)))),
+        groupe('Facultatifs', h('p', { class: 'detail' }, 'Désactivés tant que leurs conditions de données ne sont pas vérifiées.'), h('div', { class: 'fen-liste' },
+          facultatif('Vérificateur', verificateurs, r.verificateur.actif, (v) => enregistrerR((x) => { x.verificateur.actif = v; })),
+          facultatif('Dictée', r.dictee.modele ? [nomModele(r.dictee.modele, dispo)] : [], r.dictee.actif, (v) => enregistrerR((x) => { x.dictee.actif = v; }))),
+          verificateurs.length > 1 ? enSavoirPlus(plusFacultatifs, `Vérificateur, dans l'ordre : ${verificateurs.join(', ')}.`) : null),
+        charger('Recharger la liste des modèles', 'large')] });
 
     // Niveau de départ des tâches
     const niveaux = fenetreReglage({ id: 'niveaux-taches', titre: 'Niveaux par tâche', contenu: [explication('niveaux-taches'), h('div', { class: 'fen-liste' }, ...TACHES.map((t) => {
       const s = h('select', { class: 'champ grand', 'aria-label': `Niveau de départ : ${t.nom}` }, ...([1, 2, 3] as Niveau[]).map((n) => h('option', { value: String(n), selected: r.depart[t.id] === n }, NOMS_NIVEAUX[n])));
       s.addEventListener('change', () => { void enregistrerR((x) => { x.depart[t.id] = Number(s.value) as Niveau; }); });
-      return caseCommande({ nom: t.nom }, s);
-    }))] });
+      return caseCommande({ nom: nomCourt(t.nom), attrs: { 'data-tache': t.id } }, s);
+    })), replierTexte('Ce que contient chaque ligne', plusTaches, faits(TACHES.filter((t) => t.nom !== nomCourt(t.nom)).map((t) => [nomCourt(t.nom), t.nom])))] });
 
     // Limites et compteurs
     const seuil = seuilDuJour();
     const limite = (id: string, titre: string, nom: string, champL: keyof Limites, cran: number): HTMLElement => casePas({ nom: titre }, { nom: `${nom} ${id}`, valeur: lim(id)[champL], min: 0, max: LIMITE_MAX, pas: cran, texte: milliers, vide: 'illimité', large: champL === 'jetonsMinute',
       poser: (n) => enregistrerR((x) => { x.limites[id] = { parMinute: null, jetonsMinute: null, parJour: null, ...x.limites[id], [champL]: n }; }) });
-    const limites = fenetreReglage({ id: 'limites-gemini', titre: 'Limites', contenu: [explication('limites-gemini'),
-      h('p', { class: 'fen-phrase' }, `Prochaine remise à zéro du quota : ${heureParis(prochaineRemiseAZero(maintenant))} (minuit heure du Pacifique). Seuil réservé aujourd'hui : ${seuil.seuil} appels du modèle principal${seuil.parDefaut ? ' (6 par défaut : emploi du temps pas encore importé)' : ''}.`),
-      u.historique.length ? h('p', { class: 'detail' }, `Jours précédents : ${u.historique.slice(-7).map((j) => `${j.jour.slice(5)} : ${j.appels} appels`).join(' · ')}`) : null,
+    const enPhrase = (t: string): string => `${t[0]!.toUpperCase()}${t.slice(1)}.`;
+    const appels = (id: string): string => pluriel(u.parModele[id]?.appels ?? 0, 'appel');
+    const limiteOuverte = ouverte === 'limites-gemini' && detail && tousModeles.includes(detail) ? detail : null;
+    const detailLimites = (id: string): HTMLElement => {
+      const m = u.parModele[id], n = reste(id);
+      return h('div', { class: 'fen-liste', 'data-detail-limites': id }, etatModele(id) ? h('p', { class: 'a-faire-texte' }, enPhrase(etatModele(id))) : null,
+        limite(id, 'Par jour', 'Par jour', 'parJour', 1), limite(id, 'Par minute', 'Par minute', 'parMinute', 1), limite(id, 'Jetons par minute', 'Jetons par minute', 'jetonsMinute', 10_000),
+        groupe('Aujourd\'hui', faits([['Appels', `${m?.appels ?? 0}${m?.echecs ? `, dont ${m.echecs} en échec` : ''}`], ['Reste', n === null ? 'pas de limite par jour' : String(n)], ['Jetons', milliers((m?.entree ?? 0) + (m?.sortie ?? 0))], ...(m?.erreursQuota ? [['Erreurs de quota', String(m.erreursQuota)] as [string, string]] : [])])));
+    };
+    const limites = limiteOuverte ? fenetreReglage({ id: 'limites-gemini', titre: nomModele(limiteOuverte, dispo), ...retour, contenu: [detailLimites(limiteOuverte)] })
+      : fenetreReglage({ id: 'limites-gemini', titre: 'Limites', contenu: [explication('limites-gemini', `Tes appels reviennent à zéro à ${heureParis(prochaineRemiseAZero(maintenant))}.`,
+        `Prochaine remise à zéro : minuit, heure du Pacifique. Seuil réservé aujourd'hui : ${seuil.seuil} appels du modèle principal${seuil.parDefaut ? ' (6 par défaut : emploi du temps pas encore importé)' : ''}.`,
+        ...(u.historique.length ? [`Jours précédents : ${u.historique.slice(-7).map((j) => `${j.jour.slice(5)} : ${j.appels} appels`).join(' · ')}`] : [])),
       h('div', { class: 'fen-liste' }, casePas({ nom: 'Marge de sécurité', sous: 'appels gardés de côté' }, { nom: 'Marge de sécurité', valeur: r.marge, min: 0, max: LIMITE_MAX, pas: 1, texte: String, poser: (n) => enregistrerR((x) => { x.marge = n ?? 0; }) }),
         EST_TEST ? casePas({ nom: 'Version de test', sous: 'appels par jour et par modèle au plus' }, { nom: 'Plafond de la version de test', valeur: r.plafondTest, min: 0, max: LIMITE_MAX, pas: 1, texte: String, poser: (n) => enregistrerR((x) => { x.plafondTest = n ?? PLAFOND_TEST; }) }) : null),
-      ...(tousModeles.length ? tousModeles.map((id) => {
-        const m = u.parModele[id], n = reste(id);
-        return h('div', { 'data-limites': id }, groupe(nomModele(id, dispo), h('p', { class: 'detail' }, `Aujourd'hui : ${m?.appels ?? 0} appel${(m?.appels ?? 0) > 1 ? 's' : ''} · ${milliers((m?.entree ?? 0) + (m?.sortie ?? 0))} jetons${m?.echecs ? ` · dont ${m.echecs} en échec` : ''}${m?.erreursQuota ? ` · ${m.erreursQuota} erreur(s) de quota` : ''}. ${etatModele(id) ? `${etatModele(id)[0]!.toUpperCase()}${etatModele(id).slice(1)}.` : n === null ? 'Pas de limite par jour.' : `Reste ${n}.`}`),
-          h('div', { class: 'fen-liste' }, limite(id, 'Par minute', 'Par minute', 'parMinute', 1), limite(id, 'Jetons par minute', 'Jetons par minute', 'jetonsMinute', 10_000), limite(id, 'Par jour', 'Par jour', 'parJour', 1))));
-      }) : [rien('Aucun modèle choisi.')]),
+      groupe('Par modèle', tousModeles.length ? h('div', { class: 'fen-liste' }, ...tousModeles.map((id) => caseListe({ nom: nomModele(id, dispo), sous: `${appels(id)}, ${reste(id) === null ? 'sans limite par jour' : `reste ${reste(id)}`}`,
+        etiquette: u.epuises.includes(id) ? 'épuisé' : pauses[id] ? 'mis de côté' : null, attrs: { 'data-limites': id } }, () => ouvrir(id)))) : rien('Aucun modèle choisi.')),
       groupe('Tous les réglages Gemini', valeursParDefaut(remettre, etatDefaut), etatDefaut)] });
 
     // Clé de secours
@@ -164,6 +194,6 @@ export function blocGemini(remettre: () => Promise<boolean>): { element: HTMLEle
   };
   dessiner();
   const r = redessinPrudent(zone, dessiner, [usage, cases]);
-  const arrets = [surChangementCours(r.redessiner), surFenetre((avant) => { if (avant === null) message = ''; dessiner(); })];
+  const arrets = [surChangementCours(r.redessiner), surFenetre((avant) => { detail = null; if (avant === null) message = ''; dessiner(); })];
   return { element: zone, usage, cases, nettoyer: () => { arrets.forEach((f) => f()); r.nettoyer(); } };
 }

@@ -6,7 +6,7 @@ import { jourRevision } from '../domain/revision';
 import { base, sauvegarde } from '../services/donnees';
 import { jetonActuel } from '../services/google';
 import { bouton } from './bouton';
-import { boutonFort, caseBouton, confirmation, explication, fenetreOuverte, fenetreReglage, grandEtat, groupe, montrerFenetre, remplacer, rien, surFenetre, tuile } from './briques';
+import { boutonFort, caseBouton, caseListe, confirmation, explication, faits, fenetreOuverte, fenetreReglage, grandEtat, groupe, montrerFenetre, remplacer, rien, surFenetre, tuile } from './briques';
 import { h } from './dom';
 import { ExportPret } from './exportPret';
 import { redessinPrudent } from './redessin';
@@ -34,6 +34,7 @@ export function blocSauvegardes(): { element: HTMLElement; cases: HTMLElement; n
   let copies: InfoCopie[] | null = null;
   let chargement = false;
   const apercus = new Map<string, string>();
+  let detail: string | null = null; // la copie ouverte dans « Restaurer une copie »
   let aRestaurer: string | null = null;
   let importEnAttente: { nom: string; texte: string } | null = null;
   const exportPret = new ExportPret({
@@ -81,17 +82,29 @@ export function blocSauvegardes(): { element: HTMLElement; cases: HTMLElement; n
   };
   // Le genre de la copie, s'il n'est pas déjà dans son nom.
   const dessous = (c: InfoCopie): string => [c.nom.endsWith(libelleGenre(c.genre)) ? '' : libelleGenre(c.genre), c.corbeille ? 'dans la corbeille du Drive' : ''].filter(Boolean).join(', ');
-  const uneCopie = (c: InfoCopie): HTMLElement => {
-    const ap = apercus.get(c.id);
-    return h('div', { class: 'case attente', 'data-copie': c.id }, h('div', { class: 'case-texte' }, h('span', { class: 'case-nom deux-lignes' }, nomCopieAffiche(c.nom)), dessous(c) ? h('small', {}, dessous(c)) : null, ap ? h('small', { class: 'clair' }, ap) : null),
-      ...(aRestaurer === c.id ? [h('div', { class: 'case-suite' }, confirmation('Restaurer cette copie est définitif : une copie de sécurité de l\'état actuel est faite d\'abord, puis cette version devient la référence partout (onglet Safari et app installée). Continuer ?',
-        'Restaurer cette copie', async () => { aRestaurer = null; montrerFenetre(null); message = 'Restauration en cours…'; dessiner(); await sauvegarde.restaurerCopie(c.id); message = sauvegarde.message; dessiner(); }, () => { aRestaurer = null; dessiner(); }))]
-        : [ap ? null : bouton('Voir le contenu', async () => { const a = await sauvegarde.apercuCopie(c.id); apercus.set(c.id, a ? `Contient : ${texteApercu(a)} (${dateLongue(a.date)}).` : sauvegarde.message || 'Contenu illisible.'); dessiner(); }), bouton('Restaurer', () => { aRestaurer = c.id; dessiner(); })]));
+  // « 2026-12-27 10h11 — quotidienne » : la date en clair, puis le reste du nom.
+  const nomEtDate = (c: InfoCopie): { nom: string; suite: string } => {
+    const nom = nomCopieAffiche(c.nom), x = /^(\d{4})-(\d\d)-(\d\d) (\d\d)h(\d\d) — (.+)$/.exec(nom);
+    if (!x) return { nom, suite: dessous(c) };
+    return { nom: `${new Date(Date.UTC(Number(x[1]), Number(x[2]) - 1, Number(x[3]))).toLocaleDateString('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' })}, ${x[4]} h ${x[5]}`, suite: x[6]! };
   };
-  const fenetreRestaurer = (): HTMLElement => fenetreReglage({ id: 'restaurer', titre: 'Restaurer une copie', contenu: [explication('restaurer'), dire('restaurer'),
-    copies?.length ? h('div', { class: 'fen-liste' }, ...copies.map(uneCopie))
-      : rien(chargement ? 'Lecture de tes copies…' : copies ? 'Aucune copie pour l\'instant. La première copie quotidienne se fait après une journée où quelque chose a changé.' : 'Copies pas encore lues.'),
-    copies || chargement ? null : bouton('Réessayer', chargerCopies, 'large')] });
+  const detailCopie = (c: InfoCopie): HTMLElement => {
+    const ap = apercus.get(c.id);
+    return h('div', { class: 'fen-liste', 'data-copie': c.id }, faits([...(nomEtDate(c).suite === libelleGenre(c.genre) ? [] : [['Nom', nomEtDate(c).suite] as [string, string]]), ['Genre', libelleGenre(c.genre)], ...(c.corbeille ? [['Où', 'dans la corbeille du Drive'] as [string, string]] : [])]),
+      ap ? h('p', { class: 'message' }, ap) : bouton('Voir le contenu', async () => { const a = await sauvegarde.apercuCopie(c.id); apercus.set(c.id, a ? `Contient : ${texteApercu(a)} (${dateLongue(a.date)}).` : sauvegarde.message || 'Contenu illisible.'); dessiner(); }, 'large'),
+      aRestaurer === c.id ? confirmation('Restaurer cette copie est définitif : une copie de sécurité de l\'état actuel est faite d\'abord, puis cette version devient la référence partout (onglet Safari et app installée). Continuer ?',
+        'Restaurer cette copie', async () => { aRestaurer = null; montrerFenetre(null); message = 'Restauration en cours…'; dessiner(); await sauvegarde.restaurerCopie(c.id); message = sauvegarde.message; dessiner(); }, () => { aRestaurer = null; dessiner(); })
+        : boutonFort('Restaurer', () => { aRestaurer = c.id; dessiner(); }));
+  };
+  const ouvrir = (id: string | null): void => { detail = id; aRestaurer = null; dessiner(); };
+  const fenetreRestaurer = (): HTMLElement => {
+    const c = fenetreOuverte() === 'restaurer' ? copies?.find((x) => x.id === detail) : undefined;
+    if (c) return fenetreReglage({ id: 'restaurer', titre: nomEtDate(c).nom, retour: () => ouvrir(null), fermer: () => ouvrir(null), contenu: [dire('restaurer'), detailCopie(c)] });
+    return fenetreReglage({ id: 'restaurer', titre: 'Restaurer une copie', contenu: [explication('restaurer'), dire('restaurer'),
+      copies?.length ? h('div', { class: 'fen-liste' }, ...copies.map((x) => caseListe({ nom: nomEtDate(x).nom, sous: `${nomEtDate(x).suite}${x.corbeille ? ', à la corbeille du Drive' : ''}`, attrs: { 'data-copie': x.id } }, () => ouvrir(x.id))))
+        : rien(chargement ? 'Lecture de tes copies…' : copies ? 'Aucune copie pour l\'instant. La première copie quotidienne se fait après une journée où quelque chose a changé.' : 'Copies pas encore lues.'),
+      copies || chargement ? null : bouton('Réessayer', chargerCopies, 'large')] });
+  };
   const fenetreImporter = (): HTMLElement => {
     const fichier = h('input', { type: 'file', accept: 'application/json,.json', 'aria-label': 'Fichier à importer', hidden: true });
     fichier.addEventListener('change', async () => {
@@ -136,7 +149,7 @@ export function blocSauvegardes(): { element: HTMLElement; cases: HTMLElement; n
   const prudent = redessinPrudent(zone, dessiner, [cases]);
   void exportPret.verifier();
   const arrets = [sauvegarde.surChangement(() => { void exportPret.verifier(); prudent.redessiner(); }),
-    surFenetre((avant) => { if (avant === null) message = ''; aRestaurer = null; if (fenetreOuverte() === 'restaurer') void chargerCopies(); else dessiner(); })];
+    surFenetre((avant) => { if (avant === null) message = ''; aRestaurer = null; detail = null; if (fenetreOuverte() === 'restaurer') void chargerCopies(); else dessiner(); })];
   compter();
   return { element: zone, cases, nettoyer: () => { arrets.forEach((f) => f()); prudent.nettoyer(); exportPret.arreter(); } };
 }

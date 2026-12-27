@@ -2,8 +2,9 @@
 // fichiers en attente (à confirmer, signalés, Gemini), fiches principales, fiches rangées, place, liste des fichiers, fichiers disparus, import de l'année précédente.
 // Tout texte venu du Drive ou de Gemini s'affiche comme du texte (textContent), jamais comme du HTML.
 import { ficheDe, nombreDeFichiers, nouvellePasLue, type FichierSuivi } from '../domain/chapitres';
+import { nomLisible } from '../domain/cours';
 import { indicesDuNom } from '../domain/fiches';
-import { MESSAGE_SESSION_EXPIREE } from '../domain/google';
+import { MESSAGE_SESSION_EXPIREE, type FichierDrive } from '../domain/google';
 import { ANNEE_COURANTE, dossiersDe, EDITIONS, matiere, MATIERES, situer, type IdMatiere } from '../domain/matieres';
 import { texteHeure } from '../domain/plages';
 import { minuteDuJour } from '../domain/methodeJ';
@@ -16,9 +17,9 @@ import { surChangementFlashcards } from '../services/flashcards';
 import { getReglagesGoogle, jetonActuel, lireEtatGoogle, surChangementGoogle } from '../services/google';
 import { consigner } from '../services/journal';
 import { PAGE_ILLISIBLE } from '../services/rangement';
-import { sommairePages } from './parties';
+import { lignesPages } from './parties';
 import { bouton } from './bouton';
-import { boutonFort, caseBouton, caseCommande, confirmation, explication, fenetreOuverte, fenetreReglage, grandEtat, groupe, interrupteur, montrerFenetre, paire, panneau, remplacer, repli, rien, surFenetre, valeursParDefaut } from './briques';
+import { boutonChoix, boutonFort, caseBouton, caseCommande, caseListe, confirmation, detailsTechniques, explication, faits, fenetreOuverte, fenetreReglage, grandEtat, groupe, interrupteur, montrerFenetre, paire, panneau, remplacer, rien, surFenetre, toutEnSavoirPlus, valeursParDefaut, type Fait } from './briques';
 import { h, vider } from './dom';
 import { enregistrement } from './enregistre';
 import { redessinPrudent } from './redessin';
@@ -28,8 +29,14 @@ const PAR_PAGE = 100;
 const date = (ms: number): string => new Date(ms).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const quandVerifie = (ms: number): string => `Vérifié ${jourRevision(ms) === jourRevision(Date.now()) ? '' : `le ${new Date(ms).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} `}à ${texteHeure(minuteDuJour(ms))}`;
 const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`;
+const ETIQUETTES: Record<string, string> = { 'a-confirmer': 'à confirmer', signale: 'à ranger', 'attente-gemini': 'en attente', 'nouvelle-version': 'pas encore lue' };
 const LECTURE: Record<string, string> = { texte: 'lu par le texte', gemini: 'lu par Gemini', mixte: 'lu par le texte et Gemini' };
 const nomMatiere = (id: IdMatiere | null): string => (id ? matiere(id)?.court ?? id : 'matière ?');
+// Le nom d'une fiche comme je le connais : « 7. Récepteurs », jamais le nom du fichier quand le titre est connu.
+const nomFiche = (f: FichierSuivi): string => {
+  const { numero, titre } = f.identification ?? indicesDuNom(f.nom);
+  return titre ? `${numero === null ? '' : `${numero}. `}${titre}` : nomLisible(f);
+};
 const mo = (octets: number): string => (octets < 1_048_576 ? 'moins de 1 Mo' : octets >= 1_073_741_824 ? `${(octets / 1_073_741_824).toFixed(1).replace('.', ',')} Go` : `${Math.round(octets / 1_048_576)} Mo`);
 // Réglages Google : écrits aussitôt dans le stockage du navigateur (puis copiés dans la base) ; le signe dit si c'est fait.
 const signer = (garde: boolean): void => void enregistrement(garde ? Promise.resolve() : Promise.reject(new Error('stockage du navigateur refusé')), 'réglages Google');
@@ -51,14 +58,15 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
   let placeIpad: number | null = null; // ce que le site occupe sur l'iPad, dit par le navigateur ; null : pas encore ou jamais dit
   let corrections = new Map<string, HTMLElement>(); // formulaires « Corriger » commencés : gardés tels quels d'un dessin à l'autre, avec ce que j'y ai tapé
   let detail: string | null = null; // ce qui est ouvert dans la petite fenêtre (un fichier à corriger, une fiche à changer), avec une flèche de retour
+  let corrige = false; // « Corriger » touché dans le détail d'un fichier : son formulaire est montré
+  let matiereRangee: IdMatiere | null = null; // la matière ouverte dans « Fiches rangées »
   let dossier: string | null = null; // le dossier suivi montré dans sa petite fenêtre
   let aRetirer = false; // « Ne plus suivre » touché : la question est posée
   let lien = ''; // lien tapé, gardé d'un dessin à l'autre
   let combien = PAR_PAGE, filtre = '';
-  const deplies = new Set<string>(); // matières dépliées dans « Fiches rangées »
   const remplacees = { ouvert: false }; // liste « Remplacées par la fiche 2026-2027 » : repliée par défaut
   const etatDefaut = h('p', { class: 'message', role: 'status', 'data-etat-defaut': '' });
-  const ouvrir = (cle: string | null): void => { detail = cle; dessiner(); };
+  const ouvrir = (cle: string | null): void => { detail = cle; corrige = false; dessiner(); };
   const ecrireFichier = async (f: FichierSuivi, patch: Partial<FichierSuivi>, texte: string, memeProposition = false): Promise<void> => {
     try {
       await modifierFichier(f, patch, memeProposition);
@@ -108,16 +116,13 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
     return { titre: 'Tout est à jour', sous: `${vu}${l.fichiers.length ? `, ${pluriel(l.fichiers.length, 'fichier')}` : ''}`, bien: true };
   };
 
-  // Ce qui attend une réponse se voit sur la case, sans ouvrir sa fenêtre.
-  const avecAlerte = (texte: string, n: number, dire: (n: number) => string): Node | string => (n ? h('span', {}, `${texte}, `, h('span', { class: 'alerte-texte' }, dire(n))) : texte);
-
   // ---- dossiers suivis ---------------------------------------------------------------------------------------------------------------------------------
   const nomDossier = (d: { nom?: string | null }): string => d.nom ?? 'Dossier (nom lu à la prochaine lecture)';
   const fichiersDe = (id: string): number => lireListe().fichiers.filter((f) => f.racine === id).length;
   const panneauDossiers = (): HTMLElement => {
     const { dossiers } = getReglagesGoogle();
     return panneau('Dossiers suivis', bouton('+ Ajouter', () => { message = ''; montrerFenetre('ajouter-dossier'); }, '', { 'data-ouvre': 'ajouter-dossier', 'aria-label': 'Ajouter un dossier' }),
-      dossiers.length ? h('div', { class: 'fen-liste dossiers' }, ...dossiers.map((d) => caseBouton({ nom: nomDossier(d), sous: avecAlerte(pluriel(fichiersDe(d.id), 'fichier'), aChoisir(d), (n) => `${pluriel(n, 'matière')} à choisir`), icone: 'Folder', couleur: '#e9c06a', ouvre: 'dossier', attrs: { 'data-dossier': d.id }, appui: () => { dossier = d.id; aRetirer = false; message = ''; dessiner(); } })))
+      dossiers.length ? h('div', { class: 'fen-liste dossiers' }, ...dossiers.map((d) => caseBouton({ nom: nomDossier(d), sous: pluriel(fichiersDe(d.id), 'fichier'), etiquette: aChoisir(d) ? `${pluriel(aChoisir(d), 'matière')} à choisir` : null, icone: 'Folder', couleur: '#e9c06a', ouvre: 'dossier', attrs: { 'data-dossier': d.id }, appui: () => { dossier = d.id; aRetirer = false; message = ''; dessiner(); } })))
         : rien('Aucun dossier suivi pour l\'instant. Touche « Ajouter » et colle le lien d\'un dossier du Drive.'));
   };
   const messageDans = (id: string): HTMLElement | null => (message && fenetreOuverte() === id ? h('p', { class: 'message', role: 'status' }, message) : null);
@@ -159,17 +164,21 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
 
   // ---- liste des fichiers ------------------------------------------------------------------------------------------------------------------------------
   const liste = h('div', { class: 'fen-liste fichiers', 'data-liste': '' });
+  const cheminDe = (x: FichierDrive): string[] => [getReglagesGoogle().dossiers.find((d) => d.id === x.racine)?.nom, ...x.chemin.split('/')].map((t) => t?.trim()).filter((t): t is string => !!t);
   const dessinerListe = (): void => {
     vider(liste);
     const l = lireListe();
-    const noms = new Map(getReglagesGoogle().dossiers.map((d) => [d.id, d.nom ?? '']));
     const mot = filtre.trim().toLowerCase();
     const visibles = mot ? l.fichiers.filter((x) => `${x.chemin} ${x.nom}`.toLowerCase().includes(mot)) : l.fichiers;
     if (!visibles.length) return void liste.append(rien(l.fichiers.length ? 'Aucun fichier ne correspond.' : 'Aucun fichier lu pour l\'instant.'));
-    liste.append(...visibles.slice(0, combien).map((x) => h('div', { class: 'case fichier' }, h('span', { class: 'case-texte' }, h('span', { class: 'case-nom deux-lignes fichier-nom' }, x.nom), h('small', { class: 'fichier-chemin' }, [noms.get(x.racine), x.chemin].filter(Boolean).join(' / '))))));
+    // Les deux derniers dossiers seulement : le chemin entier est dans le détail.
+    liste.append(...visibles.slice(0, combien).map((x) => caseListe({ nom: x.nom, classeNom: 'fichier-nom', sous: cheminDe(x).slice(-2).join(' / '), classe: 'fichier' }, () => ouvrir(x.id))));
     if (visibles.length > combien) liste.append(bouton(`Afficher la suite (${visibles.length - combien} de plus)`, () => { combien += PAR_PAGE; dessinerListe(); }, 'large'));
   };
   const fenetreListe = (): HTMLElement => {
+    const vu = fenetreOuverte() === 'liste-fichiers' ? lireListe().fichiers.find((x) => x.id === detail) : undefined;
+    if (vu) return fenetreReglage({ id: 'liste-fichiers', titre: 'Un fichier du Drive', retour: () => ouvrir(null), fermer: () => ouvrir(null), contenu: [
+      faits([['Nom', vu.nom], ...cheminDe(vu).map((t, i): Fait => [i ? '' : 'Dossiers', `${'› '.repeat(i ? 1 : 0)}${t}`]), ['Modifié le', new Date(vu.modifie).toLocaleDateString('fr-FR')]])] });
     const f = h('input', { class: 'champ grand', type: 'search', placeholder: 'Filtrer par nom…', 'aria-label': 'Filtrer les fichiers', value: filtre, autocomplete: 'off' });
     f.addEventListener('input', () => { filtre = f.value; combien = PAR_PAGE; dessinerListe(); });
     dessinerListe();
@@ -183,43 +192,48 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
     const anciennes = corrections;
     corrections = new Map();
     const p = etatCours().progres;
-    const ligne = (f: FichierSuivi): { element: HTMLElement; corriger: HTMLElement | null } => {
+    const ligne = (f: FichierSuivi): { element: HTMLElement; corriger: HTMLElement | null; titre: string; dansListe: HTMLElement } => {
       const illisible = !!f.raison?.includes(PAGE_ILLISIBLE);
       const reessayer = bouton('Réessayer', async () => {
-        message = jetonActuel() ? `Nouvelle lecture de « ${f.nom} »…` : 'Connecte-toi à Google (Réglages > Compte et Gemini) : la nouvelle lecture partira toute seule ensuite.';
+        message = jetonActuel() ? `Nouvelle lecture de « ${nomFiche(f)} »…` : 'Connecte-toi à Google (Réglages > Compte et Gemini) : la nouvelle lecture partira toute seule ensuite.';
         dessiner();
         const r = await reessayerFichier(f);
         const x = etatCours().fichiersSuivis.find((y) => y.id === f.id);
-        message = r === 'passagere' || !x ? phraseVerification(r) : x.statut === 'range' && !nouvellePasLue(x) ? `« ${f.nom} » est lu et rangé.`
-          : x.statut === 'a-confirmer' ? `« ${f.nom} » est lu : regarde la proposition.` : `« ${f.nom} » n'est toujours pas lu. ${x.statut === 'signale' && x.pages ? 'Touche « Corriger » pour le ranger toi-même.' : ''}`.trim();
+        message = r === 'passagere' || !x ? phraseVerification(r) : x.statut === 'range' && !nouvellePasLue(x) ? `« ${nomFiche(x)} » est lu et rangé.`
+          : x.statut === 'a-confirmer' ? `« ${nomFiche(x)} » est lu : regarde la proposition.` : `« ${nomFiche(x)} » n'est toujours pas lu. ${x.statut === 'signale' && x.pages ? 'Touche « Corriger » pour le ranger toi-même.' : ''}`.trim();
         prudent.redessiner();
       });
       reessayer.disabled = p.phase !== 'repos';
-      const boite = (statut: string, sous: string, plus: string | null, principale: HTMLElement | null, ...autres: HTMLElement[]): HTMLElement => h('div', { class: 'case attente', 'data-attente': statut },
-        h('span', { class: 'case-texte' }, h('span', { class: 'case-nom deux-lignes' }, f.nom), h('small', {}, sous), plus ? h('small', { class: 'clair' }, plus) : null), principale, autres.length ? h('div', { class: 'case-suite' }, ...autres) : null);
-      if (nouvellePasLue(f)) return { corriger: null, element: boite('nouvelle-version', f.raison ?? '', `En attendant, l'ancienne version et son rangement sont gardés.${illisible ? '' : ' Le site réessaie à chaque vérification du Drive.'}`, illisible ? reessayer : null) };
-      const id = f.identification;
+      const id = f.identification, neuve = nouvellePasLue(f), statut = neuve ? 'nouvelle-version' : f.statut;
       const sansReponse = f.statut === 'signale' || (f.statut === 'attente-gemini' && !!id); // première page mal lue : je peux décider moi-même
-      const autres: HTMLElement[] = [];
+      const rangeable = f.genre === 'fiche' && (f.statut === 'a-confirmer' || (sansReponse && !!f.pages));
+      const confirmable = (f.statut === 'a-confirmer' && (!!id || f.genre === 'fond')) || (sansReponse && !!id && !!f.pages);
+      const aFaire = neuve ? `En attendant, l'ancienne version et son rangement sont gardés.${illisible ? '' : ' Le site réessaie à chaque vérification du Drive.'}`
+        : f.statut === 'attente-gemini' ? (confirmable ? 'Gemini la relira plus tard. Si la proposition est bonne, tu peux déjà la confirmer.' : 'Gemini la lira dès qu\'il sera disponible : tu n\'as rien à faire.')
+        : f.genre === 'fond' ? 'Vérifie que c\'est bien un fond de schéma de cette matière.'
+        : confirmable ? 'Vérifie que cette proposition est la bonne.'
+        : rangeable ? 'Le site n\'a pas su lire cette fiche : essaie encore, ou range-la toi-même avec « Corriger ».' : 'Le site n\'a pas pu lire ce fichier : essaie encore, ou ignore-le.';
       let corriger: HTMLElement | null = null;
-      const confirmer = (f.statut === 'a-confirmer' && (id || f.genre === 'fond')) || (sansReponse && id && f.pages)
-        ? bouton('Confirmer', () => ecrireFichier(f, { statut: 'range', confirme: true, raison: null }, `« ${f.nom} » est rangé.`, true), 'accent') : null;
-      if (f.statut === 'signale') autres.push(reessayer);
-      if (f.genre === 'fiche' && (f.statut === 'a-confirmer' || (sansReponse && f.pages))) {
+      if (!neuve && rangeable) {
         const cle = JSON.stringify([f.id, f.md5, f.identification]); // une autre proposition a un nouveau formulaire
-        corriger = anciennes.get(cle) ?? formulaireCorrection(f, (patch) => ecrireFichier(f, patch, `« ${f.nom} » est corrigé et rangé.`));
+        corriger = anciennes.get(cle) ?? formulaireCorrection(f, (patch) => ecrireFichier(f, patch, `« ${patch.identification?.titre ?? nomFiche(f)} » est corrigé et rangé.`));
         corrections.set(cle, corriger);
-        if (detail !== f.id) autres.push(bouton('Corriger', () => ouvrir(f.id)));
       }
-      if (f.statut !== 'attente-gemini' || id) autres.push(bouton('Ignorer ce fichier', () => ecrireFichier(f, { statut: 'autre', confirme: true, raison: 'ignoré par moi' }, `« ${f.nom} » est ignoré (rien n'est supprimé).`)));
-      const element = boite(f.statut, `${nomMatiere(f.matiere)}. ${f.statut === 'signale' && !id ? 'Signalé' : f.statut === 'attente-gemini' ? 'En attente de Gemini' : 'À confirmer'} : ${f.raison ?? ''}`,
-        id ? `Proposition : ${nomMatiere(f.matiere)} · fiche ${id.numero}${id.partie.n ? ` · partie ${id.partie.n}${id.partie.total ? ` sur ${id.partie.total}` : ''}` : ''}${id.partie.fin ? ' · FIN' : ''} · ${id.edition} — ${id.titre}` : null, confirmer, ...autres);
-      return { element, corriger };
+      const confirmer = !neuve && confirmable ? boutonFort('Confirmer', () => ecrireFichier(f, { statut: 'range', confirme: true, raison: null }, `« ${nomFiche(f)} » est rangé.`, true)) : null;
+      const autres = [corriger ? bouton('Corriger', () => { corrige = true; dessiner(); }) : null, neuve ? (illisible ? reessayer : null) : f.statut === 'signale' ? reessayer : null,
+        !neuve && (f.statut !== 'attente-gemini' || id) ? bouton('Ignorer ce fichier', () => ecrireFichier(f, { statut: 'autre', confirme: true, raison: 'ignoré par moi' }, `« ${nomFiche(f)} » est ignoré (rien n'est supprimé).`)) : null];
+      const partie = id?.partie.n ? `${id.partie.n}${id.partie.total ? ` sur ${id.partie.total}` : ''}${id.partie.fin ? ', la dernière' : ''}` : id?.partie.fin ? 'la dernière' : null;
+      const element = h('div', { class: 'fen-liste', 'data-attente': statut }, h('p', { class: 'a-faire-texte' }, aFaire),
+        faits([['Matière', nomMatiere(f.matiere)], ...(id && !neuve ? [['Fiche', String(id.numero)], ['Titre', id.titre], ...(partie ? [['Partie', partie]] : []), ['Année', id.edition]] as Fait[] : [])], { 'data-proposition': '' }),
+        confirmer, autres.some(Boolean) ? h('div', { class: 'actions' }, ...autres) : null, detailsTechniques(f.id, [['Fichier', f.nom], ['Raison', f.raison ?? 'aucune']]));
+      const titre = nomFiche(f);
+      return { element, corriger, titre, dansListe: caseListe({ nom: titre, sous: nomMatiere(f.matiere), etiquette: ETIQUETTES[statut], attrs: { 'data-attente': statut } }, () => ouvrir(f.id)) };
     };
     const lignes = attente.map((f) => ({ f, ...ligne(f) }));
-    const seule = fenetreOuverte() === 'fichiers-a-confirmer' ? lignes.find((x) => x.f.id === detail && x.corriger) : undefined;
-    if (seule) { seule.element.append(seule.corriger!); return fenetreReglage({ id: 'fichiers-a-confirmer', titre: 'Corriger', retour: () => ouvrir(null), fermer: () => ouvrir(null), contenu: [messageDans('fichiers-a-confirmer'), seule.element] }); }
-    return fenetreReglage({ id: 'fichiers-a-confirmer', titre: 'Fichiers à confirmer', contenu: [explication('fichiers-a-confirmer'), messageDans('fichiers-a-confirmer'), attente.length ? h('div', { class: 'fen-liste' }, ...lignes.map((x) => x.element)) : rien('Aucun fichier en attente.')] });
+    const seule = fenetreOuverte() === 'fichiers-a-confirmer' ? lignes.find((x) => x.f.id === detail) : undefined;
+    if (seule?.corriger && corrige) return fenetreReglage({ id: 'fichiers-a-confirmer', titre: 'Corriger', retour: () => ouvrir(seule.f.id), fermer: () => ouvrir(null), contenu: [messageDans('fichiers-a-confirmer'), h('div', { 'data-attente': seule.f.statut }, seule.corriger)] });
+    if (seule) return fenetreReglage({ id: 'fichiers-a-confirmer', titre: seule.titre, retour: () => ouvrir(null), fermer: () => ouvrir(null), contenu: [messageDans('fichiers-a-confirmer'), seule.element] });
+    return fenetreReglage({ id: 'fichiers-a-confirmer', titre: 'Fichiers à confirmer', contenu: [explication('fichiers-a-confirmer', 'Ces fichiers attendent ta réponse.'), messageDans('fichiers-a-confirmer'), attente.length ? h('div', { class: 'fen-liste' }, ...lignes.map((x) => x.dansListe)) : rien('Aucun fichier en attente.')] });
   };
 
   // ---- fiches rangées : un chapitre = un document, avec ses parties, par matière ---------------------------------------------------------------------------
@@ -232,30 +246,34 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
       const n = doc?.identification?.partie.n ?? ch.decoupage ?? doc?.dernierePartie ?? null;
       return doc && n !== null && (ch.incomplete !== false || !!ch.decoupage || doc.dernierePartie != null) ? { doc, n } : null;
     };
-    const ligneChapitre = (ch: Rangee): HTMLElement => {
-      const doc = parId.get(ch.document.fichier), d = derniere(ch);
-      return h('div', { class: 'case attente', 'data-chapitre': ch.cle }, h('div', { class: 'case-texte' }, h('span', { class: 'case-nom deux-lignes' }, `Fiche ${ficheDe(ch)} — ${ch.titre}`),
-        h('small', {}, `${nomMatiere(ch.matiere)} · ${ch.document.edition} · ${nombreDeFichiers(ch) > 1 ? `${nombreDeFichiers(ch)} fichiers (un par partie, pages comptées dans chacun)` : `${ch.document.pages} pages`}${doc?.lecture ? ` · ${LECTURE[doc.lecture]}` : ''}${ch.incomplete ? ' · incomplète' : ''}`),
-        ch.parties.length ? h('small', { 'data-sommaire': '' }, sommairePages(ch)) : null,
-        ch.choix?.remplace ? h('small', { 'data-remplace-annee': '' }, `Remplace la fiche ${ch.choix.remplace}.`) : null,
-        ch.choix?.nouveaux.length && ch.choix.principale !== ANNEE_COURANTE ? h('small', { 'data-annee-ecartee': '' }, `Fiche ${ANNEE_COURANTE} mise de côté : ta fiche principale est ${ch.choix.principale ?? ch.choix.choisie}.`) : null,
-        ...ch.remplaces.map((id) => h('small', { 'data-remplace': '' }, `Remplacé par une version plus récente : ${parId.get(id)?.nom ?? id}`)),
-        ...ch.aVerifier.map((a) => h('small', { class: 'alerte-texte' }, `À vérifier : ${a}`))),
-      d && detail !== ch.cle ? bouton('Corriger', () => ouvrir(ch.cle), '', { 'data-corriger-fiche': '' }) : null);
-    };
-    const seule = fenetreOuverte() === 'fiches-rangees' ? rangees.find((ch) => ch.cle === detail && derniere(ch)) : undefined;
+    const titreDe = (ch: Rangee): string => `${ficheDe(ch)}. ${ch.titre}`;
+    const pages = (ch: Rangee): boolean => ch.aVerifier.some((a) => /page/.test(a));
+    const ligneChapitre = (ch: Rangee, sous: string): HTMLElement => caseListe({ nom: titreDe(ch), sous, etiquette: !ch.aVerifier.length ? null : pages(ch) ? 'pages à vérifier' : 'à vérifier', attrs: { 'data-chapitre': ch.cle } }, () => ouvrir(ch.cle));
+    const enDetail = fenetreOuverte() === 'fiches-rangees';
+    const seule = enDetail ? rangees.find((ch) => ch.cle === detail) : undefined;
     if (seule) {
-      const { doc, n } = derniere(seule)!;
-      return fenetreReglage({ id: 'fiches-rangees', titre: 'Corriger', retour: () => ouvrir(null), fermer: () => ouvrir(null), contenu: [messageDans('fiches-rangees'), ligneChapitre(seule),
-        caseCommande({ nom: SEULE_PARTIE, sous: 'le chapitre n\'attend aucune suite' }, interrupteur(SEULE_PARTIE, doc.dernierePartie != null, async (v) => { await ecrireFichier(doc, { dernierePartie: v ? n : null }, v ? `Noté : la partie ${n} de « ${seule.titre} » est la dernière.` : `Noté : la partie ${n} de « ${seule.titre} » n'est peut-être pas la dernière.`); return true; }))] });
+      const doc = parId.get(seule.document.fichier), d = derniere(seule), x = seule.choix, nomDe = (id: string): string => parId.get(id)?.nom ?? id;
+      const fichiers = [...new Set([seule.document.fichier, ...seule.parties.map((p) => p.fichier)])];
+      return fenetreReglage({ id: 'fiches-rangees', titre: titreDe(seule), retour: () => ouvrir(null), fermer: () => { matiereRangee = null; ouvrir(null); }, contenu: [messageDans('fiches-rangees'),
+        h('div', { class: 'fen-liste', 'data-chapitre': seule.cle },
+          seule.aVerifier.length ? h('p', { class: 'a-faire-texte', 'data-a-faire': '' }, pages(seule) ? 'Vérifie que ces pages sont les bonnes.' : 'Vérifie que ces deux fiches sont bien le même cours.') : null,
+          h('p', { class: 'fen-phrase' }, `${matiere(seule.matiere)!.court}, fiche ${seule.document.edition}.${seule.incomplete ? ' Elle est incomplète : une partie manque encore.' : ''}`),
+          faits(seule.parties.length ? lignesPages(seule) : [['Fiche entière', pluriel(seule.document.pages, 'page')]], { 'data-sommaire': '' }),
+          x?.remplace ? h('p', { class: 'fen-phrase', 'data-remplace-annee': '' }, `Elle remplace la fiche ${x.remplace}.`) : null,
+          x?.nouveaux.length && x.principale !== ANNEE_COURANTE ? h('p', { class: 'fen-phrase', 'data-annee-ecartee': '' }, `Fiche ${ANNEE_COURANTE} mise de côté : ta fiche principale est ${x.principale ?? x.choisie}.`) : null,
+          d ? caseCommande({ nom: SEULE_PARTIE, sous: 'le chapitre n\'attend aucune suite' }, interrupteur(SEULE_PARTIE, d.doc.dernierePartie != null, async (v) => { await ecrireFichier(d.doc, { dernierePartie: v ? d.n : null }, v ? `Noté : la partie ${d.n} de « ${seule.titre} » est la dernière.` : `Noté : la partie ${d.n} de « ${seule.titre} » n'est peut-être pas la dernière.`); return true; })) : null,
+          detailsTechniques(seule.cle, [...fichiers.map((id, i): Fait => [i ? '' : fichiers.length > 1 ? 'Fichiers' : 'Fichier', nomDe(id)]), ...(nombreDeFichiers(seule) > 1 ? [['Pages', 'un fichier par partie, pages comptées dans chacun']] as Fait[] : []),
+            ...(doc?.lecture ? [['Lecture', LECTURE[doc.lecture]!]] as Fait[] : []), ...seule.aVerifier.map((a): Fait => ['À vérifier', a]), ...seule.remplaces.map((id): Fait => ['Remplacé', nomDe(id)])]))] });
     }
+    const deMatiere = enDetail && matiereRangee ? rangees.filter((ch) => ch.matiere === matiereRangee) : [];
+    if (deMatiere.length) return fenetreReglage({ id: 'fiches-rangees', titre: matiere(matiereRangee!)!.court, retour: () => { matiereRangee = null; dessiner(); }, fermer: () => { matiereRangee = null; ouvrir(null); }, contenu: [messageDans('fiches-rangees'),
+      h('div', { class: 'fen-liste' }, ...deMatiere.map((ch) => ligneChapitre(ch, ch.document.edition)))] });
     const aVoir = rangees.filter((ch) => ch.aVerifier.length);
-    const parMatiere = MATIERES.map((m) => ({ m, l: rangees.filter((ch) => ch.matiere === m.id && !ch.aVerifier.length) })).filter((x) => x.l.length);
-    return fenetreReglage({ id: 'fiches-rangees', titre: 'Fiches rangées', contenu: [explication('fiches-rangees'), messageDans('fiches-rangees'),
-      ...etatAncienne(getReglagesGoogle().dossiers, c.fichiersSuivis, c.reglagesMatieres).map((t) => h('p', { class: 'fen-phrase', 'data-annee-ancienne': '' }, t)),
-      rangees.length ? null : rien('Aucune fiche rangée pour l\'instant.'),
-      aVoir.length ? groupe('À vérifier', h('div', { class: 'fen-liste', 'data-a-verifier': '' }, ...aVoir.map(ligneChapitre))) : null,
-      ...parMatiere.map(({ m, l }) => repli(`fiches-${m.id}`, `${m.court} (${l.length})`, deplies.has(m.id), (oui) => { if (oui) deplies.add(m.id); else deplies.delete(m.id); }, ...l.map(ligneChapitre)))] });
+    const parMatiere = MATIERES.map((m) => ({ m, n: rangees.filter((ch) => ch.matiere === m.id).length })).filter((x) => x.n);
+    return fenetreReglage({ id: 'fiches-rangees', titre: 'Fiches rangées', contenu: [messageDans('fiches-rangees'), rangees.length ? null : rien('Aucune fiche rangée pour l\'instant.'),
+      aVoir.length ? groupe('À vérifier', h('div', { class: 'fen-liste', 'data-a-verifier': '' }, ...aVoir.map((ch) => ligneChapitre(ch, matiere(ch.matiere)!.court)))) : null,
+      parMatiere.length ? groupe('Par matière', h('div', { class: 'fen-liste' }, ...parMatiere.map(({ m, n }) => caseListe({ nom: m.court, sous: pluriel(n, 'chapitre'), attrs: { 'data-fiches-matiere': m.id } }, () => { matiereRangee = m.id; ouvrir(null); })))) : null,
+      toutEnSavoirPlus('fiches-rangees', ...etatAncienne(getReglagesGoogle().dossiers, c.fichiersSuivis, c.reglagesMatieres).map((t) => h('p', { class: 'detail', 'data-annee-ancienne': '' }, t)))] });
   };
 
   // ---- place, fichiers disparus, année précédente --------------------------------------------------------------------------------------------------------
@@ -283,14 +301,20 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
       h('p', {}, `${c.disparusEnMasse} fichiers ne sont plus dans tes dossiers suivis : dossier déplacé, supprimé, ou partage retiré ? Rien n'a été modifié dans le site, et les nouvelles fiches attendent ta réponse. Si un dossier a été déplacé, suis-le d'abord à son nouvel endroit, puis touche « Actualiser ».`),
       h('p', { class: 'message' }, 'Si c\'est normal : rien ne sera supprimé (cours déjà rangés, flashcards, copies d\'archive). Ces fichiers seront seulement notés « disparus ».'), normal);
   };
-  const fenetreDisparus = (l: FichierSuivi[]): HTMLElement => fenetreReglage({ id: 'fichiers-disparus', titre: 'Fichiers disparus', contenu: [explication('fichiers-disparus'), h('div', { class: 'fen-liste' }, ...l.map((f) =>
-    h('div', { class: 'case' }, h('span', { class: 'case-texte' }, h('span', { class: 'case-nom deux-lignes' }, f.nom), h('small', {}, `${nomMatiere(f.matiere)}, disparu le ${date(f.disparu!)} · ${f.archive ? 'copie d\'archive disponible' : 'pas de copie d\'archive'}`)))))] });
+  const fenetreDisparus = (l: FichierSuivi[]): HTMLElement => {
+    const f = fenetreOuverte() === 'fichiers-disparus' ? l.find((x) => x.id === detail) : undefined;
+    if (f) return fenetreReglage({ id: 'fichiers-disparus', titre: nomFiche(f), retour: () => ouvrir(null), fermer: () => ouvrir(null), contenu: [
+      h('p', { class: 'a-faire-texte' }, f.archive ? 'Rien à faire : la copie d\'archive de ton Drive sert à sa place.' : 'Le site n\'a pas de copie d\'archive de ce fichier. Tes cartes sont gardées.'),
+      faits([['Matière', nomMatiere(f.matiere)], ['Disparu le', date(f.disparu!)], ['Copie d\'archive', f.archive ? 'disponible' : 'aucune']]), detailsTechniques(f.id, [['Fichier', f.nom]])] });
+    return fenetreReglage({ id: 'fichiers-disparus', titre: 'Fichiers disparus', contenu: [explication('fichiers-disparus'), h('div', { class: 'fen-liste' }, ...l.map((x) =>
+      caseListe({ nom: nomFiche(x), sous: `${nomMatiere(x.matiere)}, disparu le ${new Date(x.disparu!).toLocaleDateString('fr-FR')}`, etiquette: x.archive ? null : 'sans copie', attrs: { 'data-disparu': x.id } }, () => ouvrir(x.id))))] });
+  };
   const fenetreImport = (): HTMLElement => {
     const r = etatCours().reglagesMatieres;
-    return fenetreReglage({ id: 'import-precedente', titre: 'Année précédente', contenu: [explication('import-precedente'), h('div', { class: 'fen-liste' }, ...MATIERES.map((m) => {
+    return fenetreReglage({ id: 'import-precedente', titre: 'Année précédente', contenu: [explication('import-precedente', 'Ce que tu gardes de l\'an dernier, en attendant les nouvelles fiches.'), h('div', { class: 'fen-liste' }, ...MATIERES.map((m) => {
       const val = importDe(r, m.id);
-      const un = (cle: 'cours' | 'qcm' | 'annales', nom: string): HTMLElement => h('span', { class: 'sw-nom' }, h('small', {}, nom), interrupteur(`${m.court} : ${cle}`, val[cle], (v) => enregistrement(modifierReglagesMatieres((y) => { y.imports[m.id] = { ...importDe(y, m.id), [cle]: v }; })), { disabled: m.anatomie && cle !== 'annales' }));
-      return caseCommande({ nom: m.court, classe: 'import' }, un('cours', 'Cours'), un('qcm', 'QCM sup'), un('annales', 'Annales'));
+      const un = (cle: 'cours' | 'qcm' | 'annales', nom: string): HTMLElement => boutonChoix(nom, `${m.court} : ${cle}`, val[cle], (v) => enregistrement(modifierReglagesMatieres((y) => { y.imports[m.id] = { ...importDe(y, m.id), [cle]: v }; })), { disabled: m.anatomie && cle !== 'annales' });
+      return caseCommande({ nom: m.court, classe: 'import' }, h('span', { class: 'choix-trois', role: 'group', 'aria-label': m.court }, un('cours', 'Cours'), un('qcm', 'QCM sup'), un('annales', 'Annales')));
     })), groupe('Associations et année précédente', valeursParDefaut(async () => { const oui = await remettre(); dessiner(); return oui; }, etatDefaut), etatDefaut)] });
   };
 
@@ -298,8 +322,8 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
     const c = etatCours(), suivis = getReglagesGoogle().dossiers;
     if (!c.charge) return remplacer(zone, rien('Lecture de tes réglages…')); // jamais les valeurs par défaut à la place des vraies
     const f = fichesPrincipales(fenetreOuverte() === 'fiches-principales' ? detail : null, ouvrir, remplacees);
-    const principales = [caseBouton({ nom: 'Fiches principales', sous: f.resume, icone: 'FileText', couleur: '#8fdcff', ouvre: 'fiches-principales' }),
-      fenetreReglage({ id: 'fiches-principales', titre: f.titre, ...(f.detail ? { retour: () => ouvrir(null), fermer: () => ouvrir(null) } : {}), contenu: [f.detail ? null : explication('fiches-principales'), ...f.contenu] })];
+    const principales = [caseBouton({ nom: 'Fiches principales', sous: f.resume, etiquette: f.etiquette, icone: 'FileText', couleur: '#8fdcff', ouvre: 'fiches-principales' }),
+      fenetreReglage({ id: 'fiches-principales', titre: f.titre, ...(f.detail ? { retour: () => ouvrir(null), fermer: () => ouvrir(null) } : {}), contenu: [f.detail ? null : explication('fiches-principales', 'La fiche qui sert quand un cours existe pour plusieurs années.'), ...f.contenu] })];
     const place = [caseBouton({ nom: 'Place sur l\'iPad', sous: placeIpad === null ? null : mo(placeIpad), icone: 'Cloud', couleur: '#64b994', ouvre: 'place' }), fenetrePlace()];
     const dire = message && fenetreOuverte() === null ? h('p', { class: 'message', role: 'status', 'data-message-cours': '' }, message) : null;
     if (!suivis.length) { // rien à vérifier ; mais c'est le seul endroit où changer de fiche principale
@@ -317,12 +341,13 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
     });
     actu.disabled = c.progres.phase !== 'repos';
     const attente = enAttente(), rangees = lesDeuxVersions(), disparus = c.fichiersSuivis.filter((x) => x.disparu !== null && x.statut !== 'autre'), l = lireListe();
+    const aVoir = rangees.filter((x) => x.aVerifier.length).length;
     const importees = MATIERES.filter((m) => Object.values(importDe(c.reglagesMatieres, m.id)).some(Boolean)).length;
     remplacer(zone,
       grandEtat({ icone: e.bien ? 'Check' : c.progres.phase !== 'repos' || l.etat === 'lecture' ? 'RefreshCw' : 'CircleHelp', couleur: e.bien ? '#64b994' : c.progres.phase !== 'repos' || l.etat === 'lecture' ? '#8fdcff' : '#ff9f8c', titre: e.titre, sous: h('span', { role: 'status', 'data-etat-verif': c.progres.phase }, e.sous), action: actu, reglage: 'actualiser' }),
       dire, questionDisparus(), panneauDossiers(), fenetreAjouter(), fenetreDossier(),
       paire({}, caseBouton({ nom: 'Fichiers à confirmer', sous: attente.length ? pluriel(attente.length, 'fichier') : 'aucun', icone: 'CircleHelp', couleur: '#ff9f8c', ouvre: 'fichiers-a-confirmer' }), fenetreAttente(attente),
-        ...principales, caseBouton({ nom: 'Fiches rangées', sous: avecAlerte(pluriel(rangees.length, 'chapitre'), rangees.filter((x) => x.aVerifier.length).length, (n) => `${n} à vérifier`), icone: 'BookOpen', couleur: '#b7a6f7', ouvre: 'fiches-rangees' }), fenetreRangees(rangees), ...place,
+        ...principales, caseBouton({ nom: 'Fiches rangées', sous: pluriel(rangees.length, 'chapitre'), etiquette: aVoir ? `${aVoir} à vérifier` : null, icone: 'BookOpen', couleur: '#b7a6f7', ouvre: 'fiches-rangees' }), fenetreRangees(rangees), ...place,
         l.fichiers.length ? caseBouton({ nom: 'Liste des fichiers', sous: pluriel(l.fichiers.length, 'fichier'), icone: 'Layers', couleur: '#8fdcff', ouvre: 'liste-fichiers' }) : null, fenetreListe(),
         disparus.length ? caseBouton({ nom: 'Fichiers disparus', sous: pluriel(disparus.length, 'fichier'), icone: 'Ban', couleur: '#ff9f8c', ouvre: 'fichiers-disparus' }) : null, disparus.length ? fenetreDisparus(disparus) : null,
         caseBouton({ nom: 'Année précédente', sous: importees ? `importée pour ${pluriel(importees, 'matière')}` : 'pas importée', icone: 'History', couleur: '#e9c06a', ouvre: 'import-precedente' }), fenetreImport()));
@@ -332,11 +357,11 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
   const prudent = redessinPrudent(zone, dessiner); // jamais sous mon doigt ni pendant une saisie (audit du 22/12/2026, n° 13)
   void mesurer();
   // Mes cartes arrivent parfois après la rubrique : « Fiches principales » dit combien vont dormir.
-  const texteFiches = (): string => { const f = fichesPrincipales(detail, () => undefined); return f.resume + f.contenu.map((x) => x.textContent).join(''); };
+  const texteFiches = (): string => { const f = fichesPrincipales(detail, () => undefined); return f.resume + (f.etiquette ?? '') + f.contenu.map((x) => x.textContent).join(''); };
   let fichesVues = texteFiches();
   const arrets = [surChangementCours(prudent.redessiner), surChangementFichiers(prudent.redessiner), surChangementGoogle(prudent.redessiner),
     surChangementFlashcards(() => { const t = texteFiches(); if (t !== fichesVues) { fichesVues = t; prudent.redessiner(); } }),
-    surFenetre((avant) => { detail = null; if (avant === null) message = ''; dessiner(); })];
+    surFenetre((avant) => { detail = null; corrige = false; matiereRangee = null; if (avant === null) message = ''; dessiner(); })];
   return { element: zone, nettoyer: () => { arrets.forEach((f) => f()); prudent.nettoyer(); } };
 }
 

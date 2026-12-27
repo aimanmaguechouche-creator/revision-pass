@@ -4,7 +4,7 @@ import { FauxDrive } from '../tests/aides/fauxDrive';
 import { creerPdf } from '../tests/aides/pdf';
 import { fichier } from '../tests/aides/fiches';
 import { fermerFenetre } from '../tests/aides/chapitre';
-import { mettreClient, neplusSuivre, suivreDossier } from '../tests/aides/reglages';
+import { fichesDe, ouvrirDetail, mettreClient, neplusSuivre, suivreDossier } from '../tests/aides/reglages';
 
 // Étape 5 : onglet Cours (matières, chapitres, lecteur pdf.js, téléchargement, vidéos, fonds de schéma), dans le vrai navigateur
 // (WebKit au format iPad). Version de test (port 4174). Google et le Drive sont simulés ; PDF fictifs, aucun contenu de cours.
@@ -408,7 +408,8 @@ test('nouvelle version d\'une fiche pas encore lisible : le chapitre reste, avec
 
   deposer(new TextEncoder().encode('pas un PDF'), '2027-01-10T09:00:00Z');
   await actualiser();
-  await expect(page.locator('[data-attente="nouvelle-version"]')).toContainText('nouvelle version pas encore lue (déposée le 10/01/2027 10:00) : PDF illisible');
+  await ouvrirDetail(page, 'fichiers-a-confirmer', '[data-attente="nouvelle-version"]');
+  await expect(page.locator('[data-attente="nouvelle-version"] [data-technique]')).toContainText('nouvelle version pas encore lue (déposée le 10/01/2027 10:00) : PDF illisible');
   await aller(page, '#/cours/bca/4');
   await expect(page.locator('[data-nouvelle-version]')).toHaveText('nouvelle version pas encore lue');
   await expect(page.locator('[data-telecharger-fichier]')).toBeEnabled({ timeout: 15_000 }); // l'ancienne s'ouvre encore
@@ -448,7 +449,9 @@ test('plus de 10 fichiers disparus : le site demande, « C\'est normal » laisse
   await expect(page.locator('.fichier')).toHaveCount(19);
   drive.ajouter({ name: 'FC actu 5 - Chapitre fictif.pdf', mimeType: 'application/pdf', parents: [bca.id], contenu: pdf(fichier(5, 4)) });
   await actualiser.click();
-  await expect(page.locator('[data-chapitre="bca:5"]')).toBeAttached({ timeout: 30_000 });
+  await expect(actualiser).toBeEnabled({ timeout: 30_000 });
+  await fichesDe(page, 'bca');
+  await expect(page.locator('[data-chapitre="bca:5"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-disparus-masse]')).toHaveCount(0);
 
   // 2. Dossier de 11 fichiers retiré par son propriétaire : la vérification s'arrête et demande.
@@ -526,7 +529,9 @@ test('un dossier suivi devient inaccessible : il est nommé, ses fiches restent,
   const bca = [...drive.fichiers.values()].find((f) => f.name === 'Cours')!;
   drive.ajouter({ name: 'FC actu 5 - Chapitre fictif.pdf', mimeType: 'application/pdf', parents: [bca.id], contenu: pdf(fichier(5, 4)) });
   await actualiser.click();
-  await expect(page.locator('[data-chapitre="bca:5"]')).toBeAttached({ timeout: 30_000 });
+  await expect(actualiser).toBeEnabled({ timeout: 30_000 });
+  await fichesDe(page, 'bca');
+  await expect(page.locator('[data-chapitre="bca:5"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.etat-liste')).toContainText('Dossier du Drive inaccessible, laissé de côté (supprimé, déplacé ou partage retiré ?) : « Dossier fictif bientôt perdu »');
   await expect(page.locator('.fichier')).toHaveCount(12); // 9 lus, et les 3 du dossier perdu toujours affichés
   const disparus = await page.evaluate(() => new Promise((ok) => {

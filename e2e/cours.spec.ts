@@ -3,7 +3,7 @@ import { calme } from '../tests/aides/calme';
 import { FauxDrive } from '../tests/aides/fauxDrive';
 import { creerPdf } from '../tests/aides/pdf';
 import { fichier } from '../tests/aides/fiches';
-import { fermerReglage, mettreCle, mettreClient, ouvrirReglage, suivreDossier } from '../tests/aides/reglages';
+import { fichesDe, ouvrirDetail, fermerReglage, mettreCle, mettreClient, ouvrirReglage, suivreDossier } from '../tests/aides/reglages';
 
 // Étape 4 : « Actualiser » lit le Drive suivi, ouvre les PDF avec pdf.js dans le vrai navigateur (worker, polices, règles de
 // sécurité de la page) et range les fiches. Version de test (port 4174). Google et le Drive sont simulés ; PDF fictifs.
@@ -62,17 +62,22 @@ test('« Actualiser » : fiches lues par pdf.js et rangées ; la partie 2 ne com
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
   await expect(page.locator('[data-etat-verif]')).toContainText('Vérifié', { timeout: 30_000 });
 
+  // Rien à vérifier : une case par matière, avec le nombre de ses chapitres ; la toucher les montre.
   const chapitres = page.locator('[data-chapitre]');
-  await expect(chapitres).toHaveCount(2);
-  // Rien à vérifier : les fiches sont dans la partie repliée, qui s'ouvre d'un toucher.
-  await expect(page.locator('[data-a-verifier]')).toHaveCount(0);
-  await expect(chapitres.first()).toBeHidden();
+  await expect(page.locator('[data-ouvre="fiches-rangees"]')).toContainText('2 chapitres');
   await ouvrirReglage(page, 'fiches-rangees');
-  await expect(chapitres.first()).toBeHidden(); // les matières sont repliées
-  for (const s of await page.locator('[data-fenetre="fiches-rangees"] [data-repli] > summary').all()) await s.click();
-  await expect(chapitres.first()).toBeVisible();
-  await expect(chapitres.filter({ hasText: 'Fiche 3' })).toContainText('Biologie cellulaire');
-  await expect(chapitres.filter({ hasText: 'Fiche 1' })).toContainText('lu par le texte'); // Tête et cou : tapée malgré le filigrane
+  await expect(page.locator('[data-a-verifier]')).toHaveCount(0);
+  await expect(page.locator('[data-fiches-matiere]')).toHaveCount(2);
+  await expect(page.locator('[data-fiches-matiere="bca"]')).toContainText('1 chapitre');
+  await fichesDe(page, 'bca');
+  await expect(chapitres).toHaveCount(1);
+  await expect(chapitres).toContainText('3. Chapitre fictif');
+  await expect(chapitres).toContainText('2026-2027');
+  await fichesDe(page, 'anat-tete');
+  await chapitres.click();
+  await page.locator('.fen:visible summary').click();
+  await expect(page.locator('.fen:visible [data-technique]')).toContainText('lu par le texte'); // Tête et cou : tapée malgré le filigrane
+  await expect(page.locator('.fen:visible [data-technique]')).toContainText('FC actu 1 - Chapitre fictif.pdf');
   await ouvrirReglage(page, 'dossier');
   await expect(page.locator('[data-dossier-matiere]')).toHaveCount(2);
   await fermerReglage(page);
@@ -80,8 +85,9 @@ test('« Actualiser » : fiches lues par pdf.js et rangées ; la partie 2 ne com
   // Partie 2 : un seul document, la partie 2 n'apporte que ses 4 pages nouvelles.
   pdfDe('FC actu 3 - Chapitre fictif 2sur2.pdf', bca, pdf(fichier(3, 9, '2sur2')));
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
-  await expect(chapitres.filter({ hasText: 'Fiche 3' }).locator('[data-sommaire]')).toHaveText('Partie 1 : p. 2 à 6 · Partie 2 : p. 7 à 10', { timeout: 30_000 });
-  await expect(chapitres).toHaveCount(2);
+  await fichesDe(page, 'bca', 3);
+  await expect(page.locator('[data-sommaire] > div')).toHaveText(['Partie 1p. 2 à 6', 'Partie 2p. 7 à 10'], { timeout: 30_000 });
+  await expect(page.locator('[data-ouvre="fiches-rangees"]')).toContainText('2 chapitres');
   await expect(page.locator('[data-attente]')).toHaveCount(0);
 
   // La page Diagnostic lit un fichier choisi et montre le type de chaque page.
@@ -112,7 +118,12 @@ test('un nom de fichier piégé et un titre de fiche piégé s\'affichent comme 
   await expect(page.locator('.fichier')).toHaveCount(3);
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
   await expect(page.locator('[data-etat-verif]')).toContainText('Vérifié', { timeout: 30_000 });
-  await expect(page.locator('[data-chapitre]')).toHaveCount(3);
+  await expect(page.locator('[data-ouvre="fiches-rangees"]')).toContainText('3 chapitres');
+  await ouvrirReglage(page, 'fiches-rangees');
+  for (const m of await page.locator('[data-fiches-matiere]').evaluateAll((l) => l.map((e) => (e as HTMLElement).dataset.fichesMatiere!))) {
+    await fichesDe(page, m);
+    for (let k = 0; k < await page.locator('button[data-chapitre]').count(); k++) { await page.locator('button[data-chapitre]').nth(k).click(); expect(await page.locator('.reglages-contenu img').count()).toBe(0); await page.locator('.fen:visible [data-retour-fenetre]').click(); }
+  }
   expect(await page.locator('.reglages-contenu img').count()).toBe(0);
   expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
 });
@@ -139,7 +150,7 @@ test('« Mes cours et le Drive » pendant une vérification : bouton tenu et cor
   const verif = page.locator('[data-etat-verif]');
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
   await expect(verif).toContainText('Vérifié', { timeout: 60_000 });
-  const ligne = (n: number) => page.locator('[data-attente="a-confirmer"]').filter({ hasText: `FC actu ${n} partie 2` });
+  const ligne = (n: number) => page.locator('[data-attente="a-confirmer"]').filter({ hasText: `${n}. Chapitre fictif` });
   await expect(page.locator('[data-attente="a-confirmer"]')).toHaveCount(2);
 
   // Quatre fiches de plus, lues lentement.
@@ -149,12 +160,16 @@ test('« Mes cours et le Drive » pendant une vérification : bouton tenu et cor
   await expect(verif).toContainText('Lecture des fiches : 1 sur 4', { timeout: 20_000 });
   // 1. Je commence une correction, puis je reviens à la liste.
   await ouvrirReglage(page, 'fichiers-a-confirmer');
-  await ligne(5).getByText('Corriger', { exact: true }).click();
-  await ligne(5).getByLabel('n° de fiche').fill('15');
-  await ligne(5).getByLabel('n° de fiche').blur();
-  await page.locator('.fen:visible [data-retour-fenetre]').click();
+  const ouverte = page.locator('.fen:visible div[data-attente]');
+  await ligne(5).click();
+  await ouverte.getByText('Corriger', { exact: true }).click();
+  await ouverte.getByLabel('n° de fiche').fill('15');
+  await ouverte.getByLabel('n° de fiche').blur();
+  await page.locator('.fen:visible [data-retour-fenetre]').click(); // le détail de cette fiche
+  await page.locator('.fen:visible [data-retour-fenetre]').click(); // la liste
   // 2. Je tiens « Confirmer » de l'autre pendant qu'une fiche finit d'être lue.
-  const b = ligne(6).getByRole('button', { name: 'Confirmer' });
+  await ligne(6).click();
+  const b = ouverte.getByRole('button', { name: 'Confirmer' });
   await b.scrollIntoViewIfNeeded();
   const bt = (await b.boundingBox())!;
   const tenu = (await b.elementHandle())!;
@@ -164,15 +179,16 @@ test('« Mes cours et le Drive » pendant une vérification : bouton tenu et cor
   expect(await tenu.evaluate((e) => e.isConnected)).toBe(true);
   await page.mouse.up();
   await expect(ligne(6)).toHaveCount(0);
-  await ligne(5).getByText('Corriger', { exact: true }).click();
+  await ligne(5).click();
+  await ouverte.getByText('Corriger', { exact: true }).click();
   // 3. La vérification avance à l'écran et se termine ; ma correction commencée est toujours là, et s'enregistre.
   await expect(verif).toContainText('Vérifié', { timeout: 60_000 });
-  await expect(ligne(5).getByLabel('n° de fiche')).toBeVisible();
-  await expect(ligne(5).getByLabel('n° de fiche')).toHaveValue('15');
-  await ligne(5).getByRole('button', { name: 'Enregistrer la correction' }).click();
-  await expect(page.locator('[data-chapitre="bca:15"]')).toBeAttached();
-  await expect(page.locator('[data-chapitre="bca:6"]')).toBeAttached();
-  await expect(page.locator('[data-chapitre="bca:10"]')).toBeAttached();
+  await expect(ouverte.getByLabel('n° de fiche')).toBeVisible();
+  await expect(ouverte.getByLabel('n° de fiche')).toHaveValue('15');
+  await ouverte.getByRole('button', { name: 'Enregistrer la correction' }).click();
+  await expect(ligne(5)).toHaveCount(0);
+  await fichesDe(page, 'bca');
+  for (const n of [15, 6, 10]) await expect(page.locator(`[data-chapitre="bca:${n}"]`)).toBeVisible();
 });
 
 // Relecture du lot : l'affichage attend la fin de mon geste, donc il peut dater d'avant la lecture d'une nouvelle version.
@@ -193,8 +209,8 @@ test('fiche relue pendant que je tiens son bouton : « Confirmer » ne remet pas
   await suivreDossier(page, `https://drive.google.com/drive/folders/${RACINE}`);
   await expect(page.locator('.fichier')).toHaveCount(4);
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
-  const ligne = (n: number) => page.locator('[data-attente="a-confirmer"]').filter({ hasText: `FC actu ${n} partie 2` });
-  await expect(ligne(6)).toContainText('fiche 6', { timeout: 60_000 });
+  const ligne = (n: number) => page.locator('[data-attente="a-confirmer"]').filter({ hasText: `${n}. Chapitre fictif` });
+  await expect(ligne(6)).toHaveCount(1, { timeout: 60_000 });
   // Nouvelle version du fichier 6, lue pendant que mon doigt est sur « Confirmer ».
   drive.fichiers.delete(six.id);
   const neuf = pdf(fichier(16, 5, '1sur2'));
@@ -203,19 +219,23 @@ test('fiche relue pendant que je tiens son bouton : « Confirmer » ne remet pas
   await page.route('https://www.googleapis.com/**alt=media**', async (r) => { await new Promise((ok) => setTimeout(ok, 800)); await r.fallback(); lus++; });
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
   await ouvrirReglage(page, 'fichiers-a-confirmer');
-  const b = ligne(6).getByRole('button', { name: 'Confirmer' });
+  const ouverte = page.locator('.fen:visible div[data-attente]'), numero = ouverte.locator('[data-proposition] > div').filter({ hasText: /^Fiche/ });
+  await ligne(6).click();
+  const b = ouverte.getByRole('button', { name: 'Confirmer' });
   await b.scrollIntoViewIfNeeded();
   const bt = (await b.boundingBox())!;
   await page.mouse.move(bt.x + bt.width / 2, bt.y + bt.height / 2);
   await page.mouse.down();
   await expect.poll(() => lus, { timeout: 20_000 }).toBeGreaterThan(0);
   await page.waitForTimeout(3000);
-  await expect(ligne(6)).toContainText('· fiche 6 '); // l'affichage attend
+  await expect(numero).toHaveText('Fiche6'); // l'affichage attend
   await page.mouse.up();
   await expect(page.getByText('vient d\'être relu')).toBeVisible();
-  await expect(ligne(6)).toContainText('· fiche 16 ');
-  await ligne(6).getByRole('button', { name: 'Confirmer' }).click();
-  await expect(page.locator('[data-chapitre="bca:16"]')).toBeAttached();
+  await expect(numero).toHaveText('Fiche16');
+  await ouverte.getByRole('button', { name: 'Confirmer' }).click();
+  await expect(ligne(16)).toHaveCount(0);
+  await fichesDe(page, 'bca');
+  await expect(page.locator('[data-chapitre="bca:16"]')).toBeVisible();
   await expect(page.locator('[data-chapitre="bca:6"]')).toHaveCount(0);
 });
 
@@ -261,16 +281,20 @@ test('première page illisible : deux modèles, proposition tirée du nom, « R�
   await expect(page.locator('[data-etat-verif]')).toContainText('Vérifié', { timeout: 60_000 });
 
   // Partie 2 sur 2, parties annoncées par « jusqu'à » : rangée sans question, chaque page une seule fois.
-  await expect(page.locator('[data-chapitre="biostat:202403"] [data-sommaire]')).toHaveText('Partie 1 : p. 2 à 5 · Partie 2 : p. 6 à 9');
+  await fichesDe(page, 'biostat', 202403);
+  await expect(page.locator('[data-sommaire] > div')).toHaveText(['Partie 1p. 2 à 5', 'Partie 2p. 6 à 9']);
   // L'autre : deux modèles différents, puis une proposition à confirmer.
   expect(appels).toHaveLength(2);
   expect(new Set(appels).size).toBe(2);
   const attente = page.locator('[data-attente]');
   await expect(attente).toHaveCount(1);
-  await expect(attente).toContainText('À confirmer : première page illisible par Gemini');
-  await expect(attente).toContainText('fiche 7 · partie 1 · 2024-2025 — Titre fictif');
+  await expect(attente).toContainText('7. Titre fictif');
+  await expect(attente).toContainText('à confirmer');
+  await fichesDe(page, 'biostat');
   await expect(page.locator('[data-chapitre="biostat:202407"]')).toHaveCount(0);
-  await ouvrirReglage(page, 'fichiers-a-confirmer');
+  await ouvrirDetail(page, 'fichiers-a-confirmer', '[data-attente]');
+  await expect(attente.locator('[data-proposition] > div')).toHaveText(['MatièreBiostatistique', 'Fiche7', 'TitreTitre fictif', 'Partie1', 'Année2024-2025']);
+  await expect(attente.locator('[data-technique]')).toContainText('première page illisible par Gemini');
   for (const b of ['Confirmer', 'Réessayer', 'Ignorer ce fichier']) await expect(attente.getByRole('button', { name: b, exact: true })).toBeVisible();
   await attente.getByRole('button', { name: 'Réessayer' }).click();
   await expect(page.getByText('n\'est toujours pas lu')).toBeVisible({ timeout: 30_000 });
@@ -288,16 +312,16 @@ test('première page illisible : deux modèles, proposition tirée du nom, « R�
   await attente.getByRole('button', { name: 'Enregistrer la correction' }).click();
   await expect(attente).toHaveCount(0);
   const rangee = page.locator('[data-chapitre="biostat:202407"]');
+  await fichesDe(page, 'biostat');
   await expect(rangee).toContainText('Mon titre fictif');
+  await rangee.click();
   await expect(rangee).not.toContainText('incomplète');
 
   // Retenu après une réouverture, et modifiable depuis la fiche rangée. 
   await expect(page.locator('[data-nuage]')).toHaveAttribute('data-etat', 'ok', { timeout: 30_000 });
   await calme(page);
   await page.reload();
-  await ouvrirReglage(page, 'fiches-rangees');
-  await page.locator('[data-repli="fiches-biostat"] > summary').click();
-  await rangee.getByText('Corriger', { exact: true }).click();
+  await fichesDe(page, 'biostat', 202407);
   const box = page.locator('.fen:visible').getByLabel('C\'est la seule partie (ou la dernière)');
   await expect(box).toBeChecked();
   await rangee.scrollIntoViewIfNeeded();
@@ -314,15 +338,17 @@ test('première page illisible : deux modèles, proposition tirée du nom, « R�
     await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Actualiser', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Actualiser', exact: true })).toBeEnabled({ timeout: 30_000 });
-    await expect(attente).toContainText('En attente de Gemini');
-    await expect(attente).toContainText('fiche 9 · 2024-2025 — Autre titre fictif');
+    await expect(attente).toContainText('en attente');
+    await expect(attente).toContainText('9. Autre titre fictif');
   }
-  await ouvrirReglage(page, 'fichiers-a-confirmer');
+  await ouvrirDetail(page, 'fichiers-a-confirmer', '[data-attente]');
+  await expect(attente.locator('[data-proposition]')).toContainText('2024-2025');
   expect(appels.slice(5)).not.toContain(appels[4]);
   await expect(attente.getByRole('button', { name: 'Ignorer ce fichier' })).toBeVisible();
   await expect(attente.getByText('Corriger', { exact: true })).toBeVisible();
   await attente.getByRole('button', { name: 'Confirmer', exact: true }).click();
   await expect(attente).toHaveCount(0);
+  await fichesDe(page, 'biostat');
   await expect(page.locator('[data-chapitre="biostat:202409"]')).toContainText('Autre titre fictif');
   expect(erreurs.filter((e) => !/favicon|status of 429/.test(e))).toEqual([]);
 });

@@ -469,6 +469,8 @@ button.niveau { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .fenetre[data-fenetre='telecharger'] { width: min(480px, calc(100% - var(--marge-gauche) - var(--marge-droite) - 24px)); max-height: 60%; }
 .fenetre-haut { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px 8px; }
 .fenetre-corps { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 18px 18px; }
+/* Croix : l'icône seule, dans une zone de 44 × 44. */
+.fenetre-haut .bouton.icone[data-fermer-fenetre] { width: 44px; min-width: 44px; height: 44px; min-height: 44px; border-color: transparent; background: none; color: #a9b3cc; }
 .fenetre-haut h2 { font-size: 18px; min-width: 0; overflow-wrap: anywhere; }
 .option { padding: 12px 0; border-bottom: 1px solid var(--bord-fenetre); }
 .option h3 { font-size: 15px; margin-bottom: 8px; }

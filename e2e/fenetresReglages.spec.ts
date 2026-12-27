@@ -67,6 +67,10 @@ async function preparer(context: BrowserContext, page: Page): Promise<FauxDrive>
   fiche('ancienne', 'biostat', 3, 'Lois fictives', { annee: 'precedente' }); fiche('nouvelle', 'biostat', 3, 'Lois fictives');
   // Ces deux-là attendent ma réponse : mis dans la base après la vérification, sinon le site relirait leur contenu inventé.
   const attente = (): void => {
+    // Deux parties scannées, sans texte à comparer : une fiche rangée « à vérifier », avec un nom long.
+    const scan = () => Array.from({ length: 9 }, (_, p) => ({ type: 'scannee', numero: null, empreinte: '', mots: 0, sig: '' }));
+    const titre = 'Tests diagnostiques inventés, sensibilité et spécificité imaginaires d\'un examen fictif';
+    for (const n of [1, 2]) fiche(`double${n}`, 'biostat', 2, titre, { nom: `FC actu 2 - Tests diagnostiques ${n}sur2.pdf`, pages: scan(), identification: { numero: 2, titre, edition: '2026-2027', partie: { n, total: 2, fin: false }, plages: [] } });
     fiche('attente', 'bca', 7, 'Récepteurs inventés', { statut: 'a-confirmer', confirme: false, raison: 'la partie du nom et celle de la première page ne sont pas les mêmes' });
     fiche('signale', 'biostat', 8, 'Tests imaginaires', { statut: 'signale', confirme: false, raison: 'Gemini n\'a pas reconnu la première page' });
   };
@@ -104,6 +108,7 @@ async function preparer(context: BrowserContext, page: Page): Promise<FauxDrive>
   fiches.length = 0;
   attente();
   await ecrireBase(page, { 'fichiers-drive': fiches });
+  await page.evaluate(() => localStorage.setItem('preview.pass.journal', JSON.stringify([{ date: '2026-12-24T17:05:09.000Z', source: 'réglages Gemini', message: 'Erreur inventée : code 503, une réponse volontairement très longue du serveur, avec plusieurs mots techniques, pour voir le détail.' }, { date: '2026-12-26T08:15:00.000Z', source: 'archive des cours', message: 'Autre erreur inventée' }])));
   await page.reload();
   await expect(page.locator('[data-rubrique]')).toBeVisible();
 
@@ -121,14 +126,15 @@ const RUBRIQUES: [string, string, Fenetre[]][] = [
   ['planning', '2', [['vacances', ['ajouter', toucher('vacances', '[data-ouvrir-ajout="vacances"]')], ['une periode', toucher('vacances', '[data-changer-periode]')]],
     ['regles-j', ['court ou complet', toucher('regles-j', '[data-segment="contenu"]')], ['renforts', toucher('regles-j', '[data-segment="renforts"]')]]]],
   ['flashcards', '', [['detail-matiere'], ['reglage-fin']]],
-  ['cours', '1', [['ajouter-dossier'], ['dossier', ['ne plus suivre', texte('dossier', 'Ne plus suivre')]], ['fichiers-a-confirmer', ['corriger', texte('fichiers-a-confirmer', 'Corriger')]],
+  ['cours', '1', [['ajouter-dossier'], ['dossier', ['ne plus suivre', texte('dossier', 'Ne plus suivre')]], ['fichiers-a-confirmer', ['detail', toucher('fichiers-a-confirmer', '[data-attente="a-confirmer"]')], ['technique', toucher('fichiers-a-confirmer', '[data-savoir-plus] > summary')], ['corriger', texte('fichiers-a-confirmer', 'Corriger')]],
     ['fiches-principales', ['remplacees', toucher('fiches-principales', '[data-repli] > summary')], ['changer', toucher('fiches-principales', '[data-changer-fiche]')]]]],
-  ['cours', '2', [['fiches-rangees', ['depliees', async (p) => { for (const s of await fen(p, 'fiches-rangees').locator('[data-repli] > summary').all()) await s.click(); }], ['corriger', toucher('fiches-rangees', '[data-corriger-fiche]')]],
-    ['place'], ['liste-fichiers'], ['fichiers-disparus'], ['import-precedente']]],
-  ['compte', '', [['cle-gemini'], ['modeles-gemini'], ['niveaux-taches'], ['limites-gemini'], ['cle-secours'], ['connexion-avancee']]],
-  ['sauvegardes', '', [['copie-nommee'], ['restaurer', ['confirmer', async (p) => { await texte('restaurer', 'Voir le contenu')(p); await texte('restaurer', 'Restaurer')(p); }]], ['importer'], ['corbeille'], ['corbeille-tableau']]],
+  ['cours', '2', [['fiches-rangees', ['a verifier', toucher('fiches-rangees', '[data-a-verifier] [data-chapitre]')], ['technique', toucher('fiches-rangees', '[data-savoir-plus] > summary')],
+      ['matiere', async (p) => { await toucher('fiches-rangees', '[data-retour-fenetre]')(p); await toucher('fiches-rangees', '[data-fiches-matiere="bca"]')(p); }], ['fiche', toucher('fiches-rangees', '[data-chapitre="bca:1"]')]],
+    ['place'], ['liste-fichiers', ['un fichier', toucher('liste-fichiers', '.fichier')]], ['fichiers-disparus', ['un disparu', toucher('fichiers-disparus', '[data-disparu]')]], ['import-precedente', ['savoir plus', toucher('import-precedente', 'summary')]]]],
+  ['compte', '', [['cle-gemini'], ['modeles-gemini', ['un modele', toucher('modeles-gemini', '[data-modele]')]], ['niveaux-taches', ['contenu', toucher('niveaux-taches', 'summary')]], ['limites-gemini', ['un modele', toucher('limites-gemini', '[data-limites]')]], ['cle-secours'], ['connexion-avancee']]],
+  ['sauvegardes', '', [['copie-nommee'], ['restaurer', ['une copie', toucher('restaurer', '[data-copie]')], ['confirmer', async (p) => { await texte('restaurer', 'Voir le contenu')(p); await texte('restaurer', 'Restaurer')(p); }]], ['importer'], ['corbeille'], ['corbeille-tableau']]],
   ['fonctions', '', []],
-  ['diagnostic', '', [['version'], ['journal'], ['diagnostic-lecture'], ['copie-stable'], ['simuler-date'], ['effacer-local', ['confirmer', toucher('effacer-local', '[data-effacer-local]')]]]],
+  ['diagnostic', '', [['version'], ['journal', ['une erreur', toucher('journal', '.ligne-liste')]], ['diagnostic-lecture'], ['copie-stable'], ['simuler-date'], ['effacer-local', ['confirmer', toucher('effacer-local', '[data-effacer-local]')]]]],
 ];
 for (const [rubrique, partie, fenetres] of RUBRIQUES) {
   test(`Réglages, ${rubrique} ${partie} : la page et ses petites fenêtres, tout ce que je vois répond sous le doigt`, async ({ context, page }) => {
@@ -143,7 +149,7 @@ for (const [rubrique, partie, fenetres] of RUBRIQUES) {
       await verifierZones(page, `fenetre ${rubrique} ${id}`);
       for (const [nom, f] of details) { await f(page); await page.waitForTimeout(100); await verifierZones(page, `fenetre ${rubrique} ${id} ${nom}`); }
       const retour = page.locator('.fen:visible [data-retour-fenetre]');
-      if (await retour.count()) await retour.click();
+      while (await retour.count()) await retour.click();
       await fermerReglage(page);
     }
   });
@@ -186,4 +192,35 @@ test('Réglages : sans compte ni clé, et la recherche ouvre la rubrique puis la
   await page.locator('.resultats a', { has: page.getByText('Journal d\'erreurs', { exact: true }) }).click();
   await expect(page.locator('[data-rubrique="diagnostic"]')).toBeVisible();
   await expect(fen(page, 'journal')).toBeVisible();
+});
+// Retouches du 27/12/2026 : tailles et couleurs demandées, et rien de rouge ni de technique dans une liste.
+test('interrupteur, croix, étiquette et boutons d\'année : tailles et couleurs exactes', async ({ context, page }) => {
+  test.setTimeout(150_000);
+  await preparer(context, page);
+  await allerA(page, 'cours');
+  const style = (s: string, pseudo: string | null, ...noms: string[]) => page.locator(s).first().evaluate((e, [ps, l]) => { const c = getComputedStyle(e, ps as string | null); return (l as string[]).map((n) => c.getPropertyValue(n)); }, [pseudo, noms] as const);
+  await expect(page.locator('[data-ouvre="fiches-rangees"] .etiquette-avis')).toHaveText('1 à vérifier');
+  expect(await style('.etiquette-avis', null, 'background-color', 'color', 'font-size', 'font-weight', 'border-top-left-radius', 'padding-top', 'padding-left')).toEqual(['rgb(55, 50, 57)', 'rgb(239, 220, 192)', '13px', '600', '8px', '4px', '9px']);
+  await ouvrirReglage(page, 'fiches-rangees');
+  await expect(fen(page, 'fiches-rangees').locator('[data-a-verifier] .etiquette-avis')).toHaveText('pages à vérifier');
+  expect(await fen(page, 'fiches-rangees').locator('.fen-liste').allTextContents()).not.toContainEqual(expect.stringContaining('.pdf'));
+  await expect(fen(page, 'fiches-rangees').locator('.alerte-texte')).toHaveCount(0);
+  const croix = (await page.locator('.fen:visible [data-fermer-fenetre]').boundingBox())!;
+  expect([croix.width, croix.height]).toEqual([44, 44]);
+  await ouvrirReglage(page, 'import-precedente');
+  const trois = '.fen[data-fenetre="import-precedente"] .bouton-choix';
+  expect(await style(`${trois}[aria-pressed="true"]`, null, 'height', 'background-color', 'border-top-color', 'color', 'font-size', 'border-top-left-radius')).toEqual(['44px', 'rgb(28, 49, 72)', 'rgb(143, 220, 255)', 'rgb(196, 237, 255)', '14px', '12px']);
+  await page.locator(trois).first().click();
+  await expect(page.locator(trois).first()).toHaveAttribute('aria-pressed', 'false');
+  expect(await style(`${trois}[aria-pressed="false"]`, null, 'background-color', 'border-top-color', 'color')).toEqual(['rgba(0, 0, 0, 0)', 'rgb(51, 68, 106)', 'rgb(151, 162, 189)']);
+  expect(await style(`${trois}:disabled`, null, 'opacity')).toEqual(['0.5']);
+  await allerA(page, 'diagnostic');
+  await ouvrirReglage(page, 'copie-stable'); // dans un panneau : la croix reste sans fond
+  expect(await style('.fen[data-fenetre="copie-stable"] [data-fermer-fenetre]', null, 'background-color', 'border-top-color', 'color')).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', 'rgb(169, 179, 204)']);
+  await fermerReglage(page);
+  await allerA(page, 'fonctions');
+  const sw = page.locator('.interrupteur').first(), b = (await sw.boundingBox())!;
+  expect([b.width, b.height]).toEqual([44, 44]);
+  expect(await style('.interrupteur', '::before', 'height', 'width', 'border-top-left-radius')).toEqual(['26px', '44px', '13px']);
+  expect(await style('.interrupteur', '::after', 'height', 'width', 'left')).toEqual(['20px', '20px', '3px']);
 });

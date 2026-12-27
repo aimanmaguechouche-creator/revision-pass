@@ -147,10 +147,9 @@ export function vueAgenda(redessine: () => void): { etat: HTMLElement | null; se
 // ---- réglages : agendas cochés, événements à ne pas compter ----------------------------------------------------------------------------------------------------
 // La ligne de la case : ce qui est vrai maintenant, en quelques mots.
 function resumeReglage(): string {
-  const { coches } = lesReglagesAgenda(), { alerte } = etatLecture();
+  const { coches } = lesReglagesAgenda();
   if (!lireEtatGoogle().compte) return 'connecte-toi à Google';
   if (!coches.length) return 'aucun agenda choisi';
-  if (alerte.length) return 'à vérifier, toucher pour voir';
   return agenda.etat === 'lecture' && agenda.lu === null ? 'lecture…' : agenda.lu === null ? 'pas encore lu' : `${pluriel(coches.length, 'agenda')} lu${coches.length > 1 ? 's' : ''}`;
 }
 export function blocAgenda(): Bloc {
@@ -163,7 +162,7 @@ export function blocAgenda(): Bloc {
     for (const e of agenda.evenements()) if (estIgnore(e, new Set(ignores))) { const cle = e.serie !== undefined && ignores.includes(e.serie) ? e.serie : e.id; if (!deCote.has(cle)) deCote.set(cle, e); }
     const quand = (e: Evenement, cle: string): string => (cle === e.serie ? 'toute la série' : `le ${dateLisible(e.jours ? e.jours[0] : jourRevision(e.debut))}`);
     return [
-      caseBouton({ nom: 'Google Agenda', sous: resumeReglage(), icone: 'Calendar', couleur: '#8fdcff', ouvre: 'agenda' }),
+      caseBouton({ nom: 'Google Agenda', sous: resumeReglage(), etiquette: etatLecture().alerte.length ? 'à vérifier' : null, icone: 'Calendar', couleur: '#8fdcff', ouvre: 'agenda' }),
       fenetreReglage({ id: 'agenda', titre: 'Google Agenda', contenu: [explication('agenda-google'),
         cases.length ? h('div', { class: 'fen-liste', 'data-agendas': String(cases.length) }, ...cases) : rien(lireEtatGoogle().compte ? 'La liste de tes agendas s\'affichera après la première lecture.' : 'Connecte-toi d\'abord à Google, rubrique « Compte et Gemini ».'),
         lireEtatGoogle().compte ? vueEtat(actualiser()) : null,

@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { FauxDrive } from '../tests/aides/fauxDrive';
 import { verifierZones } from '../tests/aides/zones';
-import { fermerReglage, mettreCle, mettreClient, ouvrirReglage, suivreDossier } from '../tests/aides/reglages';
+import { debutListe, ouvrirDetail, fermerReglage, mettreCle, mettreClient, ouvrirReglage, suivreDossier } from '../tests/aides/reglages';
 
 // Les réglages ne se perdent jamais : gardés après une fermeture complète de l'app, et jamais écrasés pendant le démarrage,
 // même quand Google répond lentement (test iPad du 22/12/2026). Google, le Drive et Gemini sont simulés.
@@ -127,13 +127,17 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   // Compte et Gemini
   const nombres: [string, string][] = [['Marge de sécurité', '4'], ['Plafond de la version de test', '15'], ['Par jour gemini-helium', '18'], ['Par minute gemini-helium', '3'], ['Jetons par minute gemini-helium', '1000'], ['Plafond mensuel en euros', '1'], ['Tarif entrée gemini-helium', '0.5'], ['Tarif sortie gemini-helium', '2']];
   const secours = (nom: string): boolean => /Plafond mensuel|Tarif/.test(nom);
-  for (const [nom, v] of nombres) { await ouvrirReglage(page, secours(nom) ? 'cle-secours' : 'limites-gemini'); await changer(() => page.getByLabel(nom, { exact: true }).fill(v)); }
-  await ouvrirReglage(page, 'modeles-gemini');
+  // Les limites d'un modèle sont dans son détail.
+  const montrer = async (p: Page, nom: string): Promise<void> => { if (secours(nom)) await ouvrirReglage(p, 'cle-secours'); else if (nom.endsWith('gemini-helium')) await ouvrirDetail(p, 'limites-gemini', '[data-limites="gemini-helium"]'); else await debutListe(p, 'limites-gemini'); };
+  for (const [nom, v] of nombres) { await montrer(page, nom); await changer(() => page.getByLabel(nom, { exact: true }).fill(v)); }
+  await ouvrirDetail(page, 'modeles-gemini', '[data-modele="gemini-4-hydrogen"]');
   await changer(() => page.getByLabel('Niveau de gemini-4-hydrogen').selectOption('2'));
   await ouvrirReglage(page, 'niveaux-taches');
   await changer(() => page.getByLabel('Niveau de départ : Flashcards').selectOption('2'));
-  await ouvrirReglage(page, 'modeles-gemini');
+  await ouvrirDetail(page, 'modeles-gemini', '[data-modele="gemini-helium"]');
   await changer(() => page.getByRole('button', { name: 'Descendre gemini-helium' }).click());
+  await expect(page.locator('[data-detail-modele]')).toContainText('2 sur 2'); // le détail reste ouvert, à sa nouvelle place
+  await debutListe(page, 'modeles-gemini');
   await changer(() => page.getByLabel(/^Vérificateur/).check());
   await changer(() => page.getByLabel(/^Dictée/).check());
   await ouvrirReglage(page, 'connexion-avancee');
@@ -149,7 +153,8 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await changer(() => page.locator('[data-dossier-matiere] select').selectOption('biostat'));
   await ouvrirReglage(page, 'import-precedente');
   const annales = page.getByLabel(/: annales$/).first();
-  const etaitCoche = await annales.isChecked();
+  const allume = (p: Page): Promise<boolean> => p.getByLabel(/: annales$/).first().evaluate((e) => e.getAttribute('aria-pressed') === 'true');
+  const etaitCoche = await allume(page);
   await changer(() => annales.click());
   await fermerReglage(page);
   // Flashcards, puis Fonctions par onglet
@@ -243,9 +248,12 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await changer(() => page.locator('[data-j-eclair]').click());
 
   const p = await rouvrir(context, page, '#/reglages/compte');
-  for (const [nom, v] of nombres) await expect(p.getByLabel(nom, { exact: true })).toHaveValue(v);
+  for (const [nom, v] of nombres) { await montrer(p, nom); await expect(p.getByLabel(nom, { exact: true })).toHaveValue(v); }
+  await debutListe(p, 'modeles-gemini');
   await expect(p.locator('[data-modele]').first()).toHaveAttribute('data-modele', 'gemini-4-hydrogen');
+  await ouvrirDetail(p, 'modeles-gemini', '[data-modele="gemini-4-hydrogen"]');
   await expect(p.getByLabel('Niveau de gemini-4-hydrogen')).toHaveValue('2');
+  await debutListe(p, 'modeles-gemini');
   await expect(p.getByLabel('Niveau de départ : Flashcards')).toHaveValue('2');
   await expect(p.getByLabel(/^Vérificateur/)).toBeChecked();
   await expect(p.getByLabel(/^Dictée/)).toBeChecked();
@@ -256,7 +264,7 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await expect(p.locator('[data-dossier]')).toHaveCount(1);
   await ouvrirReglage(p, 'dossier');
   await expect(p.locator('[data-dossier-matiere] select')).toHaveValue('biostat');
-  expect(await p.getByLabel(/: annales$/).first().isChecked()).toBe(!etaitCoche);
+  expect(await allume(p)).toBe(!etaitCoche);
   await aller(p, '#/reglages/flashcards');
   await expect(p.locator('[data-curseur="general"] [data-segment="1"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(p.locator('[data-detail-matiere="biostat"]')).toContainText('Tout le cours');
@@ -323,7 +331,7 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
 test('limites des modèles : 250000 jetons par minute s\'affiche en entier', async ({ context, page }, info) => {
   await preparer(context, page);
   await dessinFini(page);
-  await ouvrirReglage(page, 'limites-gemini');
+  await ouvrirDetail(page, 'limites-gemini', '[data-limites="gemini-helium"]');
   const champ = page.getByLabel('Jetons par minute gemini-helium', { exact: true });
   await expect(champ).toHaveValue('250000');
   // Largeur du nombre dessiné, comparée à la place dans la case (avec les petites flèches de certains navigateurs).
@@ -352,8 +360,10 @@ const effacerModeles = (page: Page): Promise<void> => page.evaluate(() => new Pr
 
 test('modèles effacés : mon ancien choix est retrouvé dans une copie de la sauvegarde, ce que j\'ai réglé depuis est gardé', async ({ context, page }) => {
   const m = await preparer(context, page);
-  await ouvrirReglage(page, 'modeles-gemini');
+  await ouvrirDetail(page, 'modeles-gemini', '[data-modele="gemini-helium"]');
   await page.getByRole('button', { name: 'Descendre gemini-helium' }).click();
+  await expect(page.locator('[data-detail-modele]')).toContainText('2 sur 2');
+  await debutListe(page, 'modeles-gemini');
   await expect(page.locator('[data-modele]').first()).toHaveAttribute('data-modele', 'gemini-4-hydrogen');
   await aller(page, '#/reglages/sauvegardes');
   await ouvrirReglage(page, 'copie-nommee');

@@ -6,7 +6,7 @@ import { fichier } from '../tests/aides/fiches';
 import { creerPdf } from '../tests/aides/pdf';
 import { bilanGarde, dansOptions, fermerFenetre, options, voirBilan } from '../tests/aides/chapitre';
 import { montrerBoutons, verifierZones } from '../tests/aides/zones';
-import { fermerReglage, mettreCle, mettreClient, ouvrirReglage, suivreDossier } from '../tests/aides/reglages';
+import { ouvrirDetail, fermerReglage, mettreCle, mettreClient, ouvrirReglage, suivreDossier } from '../tests/aides/reglages';
 
 // Étape 9 : génération des flashcards, dans le vrai navigateur. Google, le Drive et Gemini sont simulés ; fiches fictives.
 test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
@@ -502,10 +502,10 @@ test('flashcards : sans clé, refus de Gemini, quota atteint, app fermée puis r
 
 test('aucun modèle choisi : dit clairement avec un lien ; les modèles retrouvés, la génération arrêtée repart toute seule', async ({ page }) => {
   const { g } = await preparer(page);
-  await ouvrirReglage(page, 'modeles-gemini');
-  await page.getByRole('button', { name: 'Retirer' }).click();
+  await ouvrirDetail(page, 'modeles-gemini', '[data-modele]');
+  await page.getByRole('button', { name: /^Retirer / }).click();
   await expect(page.locator('[data-suppression]')).toContainText('Tu pourras l\'ajouter de nouveau');
-  await expect(page.locator('[data-modele]')).toHaveCount(1); // rien n'est retiré avant ma réponse
+  await expect(page.locator('[data-detail-modele]')).toHaveCount(1); // rien n'est retiré avant ma réponse
   await page.locator('[data-suppression] .effacer-danger').click();
   await expect(page.locator('[data-modele]')).toHaveCount(0);
   await expect(page.locator('[data-sans-modele]')).toContainText('Aucun modèle choisi');
@@ -649,7 +649,7 @@ test('réglages des flashcards : niveaux, relecture automatique, valeurs par dé
 test('flashcards : quota du jour de Helium, puis surcharge de tous les modèles : relais, vraie raison, compteur et journal', async ({ page }) => {
   test.setTimeout(150_000); // vraies attentes entre deux essais (10 s, puis 30 s)
   const { g, erreurs } = await preparer(page, true, true);
-  await ouvrirReglage(page, 'limites-gemini');
+  await ouvrirDetail(page, 'limites-gemini', '[data-limites="gemini-4-hydrogen"]');
   await page.getByLabel('Par minute gemini-4-hydrogen', { exact: true }).fill('60'); // sans l'attente du débit par minute
   await expect(page.locator('[data-enregistre]')).toBeVisible();
   await aller(page, '#/cours/bca/3');
