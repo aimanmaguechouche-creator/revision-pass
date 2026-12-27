@@ -133,11 +133,14 @@ test.describe('réglages', () => {
     }
   });
 
-  test('l\'icône de réglages de chaque onglet ouvre le groupe de cet onglet', async ({ page }) => {
+  test('l\'icône de réglages de chaque onglet ouvre la rubrique utile ; un onglet vide n\'en a pas', async ({ page }) => {
+    for (const [onglet, rubrique] of [['cours', 'Mes cours et le Drive'], ['flashcards', 'Flashcards']] as const) {
+      await page.goto(`/#/${onglet}`);
+      await page.locator('a.bouton-reglages').click();
+      await expect(page.locator('.rubrique h2')).toHaveText(rubrique);
+    }
     await page.goto('/#/qcm');
-    await page.getByRole('link', { name: 'Réglages de l\'onglet QCM' }).click();
-    await expect(page.locator('.rubrique h2')).toHaveText('Fonctions par onglet');
-    await expect(page.locator('.groupe')).toHaveText('QCM');
+    await expect(page.locator('a.bouton-reglages')).toHaveCount(0);
   });
 
   test('la recherche trouve un réglage quelle que soit sa rubrique, et dit quand il n\'y a rien', async ({ page }) => {

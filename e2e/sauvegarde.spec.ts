@@ -37,6 +37,7 @@ async function connecter(page: Page): Promise<void> {
 }
 const nuage = (page: Page) => page.locator('[data-nuage]');
 async function ouvrirPanneau(page: Page): Promise<void> {
+  if (!(await nuage(page).isVisible())) await page.goto('/#/'); // tout va bien : le nuage n'est plus que sur l'Accueil
   if ((await nuage(page).getAttribute('aria-expanded')) !== 'true') await nuage(page).click();
 }
 const etat = (page: Page) => page.locator('[data-etat-sauvegarde]');
@@ -100,6 +101,7 @@ test('nuage redessiné entre l\'appui et le relâchement du doigt : le toucher n
   const doigtPose = new Promise<void>((ok) => { repondre = ok; });
   await page.route('https://www.googleapis.com/drive/v3/files?**', async (r) => { await doigtPose; await r.fallback(); });
   await connecter(page);
+  await page.goto('/#/'); // quand tout va bien, le nuage n'est plus que sur l'Accueil
   await expect(nuage(page)).not.toHaveAttribute('aria-label', /en attente de ta réponse/);
   const b = (await nuage(page).locator('svg').boundingBox())!;
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);

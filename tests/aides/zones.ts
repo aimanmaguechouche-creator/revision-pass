@@ -35,11 +35,13 @@ export function defautsDeZones(o: { barreSeule: boolean; margeHaut: number; marg
   const barre = tous.filter((e) => nav.contains(e));
   const contenu = o.barreSeule ? [] : fenetre ? tous.filter((e) => fenetre.contains(e)) : tous.filter((e) => !nav.contains(e));
   const touche = (e: Element, x: number, y: number): boolean => { const t = document.elementFromPoint(x, y); return !!t && (t === e || e.contains(t)); };
-  const points = (r: DOMRect): [string, number, number][] => [['centre', r.left + r.width / 2, r.top + r.height / 2], ['haut gauche', r.left + 4, r.top + 4], ['haut droite', r.right - 4, r.top + 4], ['bas gauche', r.left + 4, r.bottom - 4], ['bas droite', r.right - 4, r.bottom - 4]];
+  const points = (r: DOMRect, d = 4): [string, number, number][] => [['centre', r.left + r.width / 2, r.top + r.height / 2], ['haut gauche', r.left + d, r.top + d], ['haut droite', r.right - d, r.top + d], ['bas gauche', r.left + d, r.bottom - d], ['bas droite', r.right - d, r.bottom - d]];
+  // Un coin arrondi n'est pas à toucher : le point d'essai est rentré d'un tiers du rayon (au moins 4 px), pour rester dans la forme que je vois.
+  const dedans = (e: Element): number => Math.max(4, 0.35 * (parseFloat(getComputedStyle(e).borderTopLeftRadius) || 0));
   const quiEst = (x: number, y: number): string => { const t = document.elementFromPoint(x, y); return t ? `${t.tagName.toLowerCase()}.${String(t.getAttribute('class') ?? '')}` : 'rien'; };
   const examiner = (e: Element, quand: string, coupe: DOMRect | null): void => {
     // Un lien au milieu d'une phrase peut être sur deux lignes : chaque morceau répond, à 4 px de ses bords comme les autres (le vide entre eux n'est pas lui).
-    for (const [ou, x, y] of (dansUnePhrase(e) ? [...e.getClientRects()] : [e.getBoundingClientRect()]).flatMap(points)) {
+    for (const [ou, x, y] of (dansUnePhrase(e) ? [...e.getClientRects()] : [e.getBoundingClientRect()]).flatMap((r) => points(r, dedans(e)))) {
       if (coupe && (x < coupe.left + 2 || x > coupe.right - 2 || y < coupe.top + 2 || y > coupe.bottom - 2)) continue; // caché par le défilement : vu à son tour
       if (!touche(e, x, y)) defauts.push(`${quand} : ${nom(e)}, ${ou} : l'appui va à ${quiEst(x, y)}`);
     }
@@ -140,7 +142,7 @@ export async function verifierZones(page: Page, etat: string, o: { tailles?: Tai
       if (barre) await autreEtat(page);
       const marges = t === 'ipad' ? MARGES_IPAD : { haut: 0, bas: 0 };
       const r = await page.evaluate(defautsDeZones, { barreSeule: o.barreSeule ?? false, margeHaut: marges.haut, margeBas: marges.bas });
-      expect(r.vus, `${etat} (${t}${barre}) : des éléments à toucher`).toBeGreaterThan(!seance ? 9 : (await page.locator('.coque.plein-total').count()) ? 0 : 2); // plein écran : seulement ceux de l'écran
+      expect(r.vus, `${etat} (${t}${barre}) : des éléments à toucher`).toBeGreaterThan(!seance ? 7 : (await page.locator('.coque.plein-total').count()) ? 0 : 2); // plein écran : seulement ceux de l'écran
       tout.push(...r.defauts.map((d) => `${etat} (${t}${barre}) : ${d}`));
       if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/${etat.replace(/[^\p{L}\d]+/gu, '-')}--${t}${barre ? '-barre' : ''}.png` });
       if (barre) await autreEtat(page);

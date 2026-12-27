@@ -10,7 +10,8 @@
 
 /* Accueil : état de la sauvegarde (nuage et texte) puis réglages. Le panneau s'ouvre dessous. */
 .accueil-etat { position: relative; display: flex; align-items: center; gap: 12px; }
-.nav-nuage.sur-accueil { width: auto; height: 44px; flex-direction: row; gap: 8px; padding: 0 10px; border-radius: 12px; font-size: 14px; color: #9aa5c0; }
+.nav-nuage.sur-accueil { width: auto; height: 44px; flex-direction: row; gap: 8px; padding: 0 10px; border-radius: 12px; font-size: 14px; color: #9aa5c0; background: transparent; border: 0; box-shadow: none; }
+.nav-nuage.sur-accueil[aria-expanded="true"] { background: #141a2c; }
 .nav-nuage.sur-accueil[data-etat='ok'] svg { color: #62d673; }
 .nav-nuage.sur-accueil[data-etat='encours'] svg, .nav-nuage.sur-accueil[data-etat='attente'] svg, .nav-nuage.sur-accueil[data-etat='hors-ligne'] svg { color: var(--accent); }
 .nav-nuage.sur-accueil[data-etat='bloquee'] svg { color: var(--faux); }
@@ -115,7 +116,7 @@ button.chap-bloc:disabled { opacity: .6; cursor: default; }
 .puce-matiere .nb { font-size: 13px; font-weight: 500; opacity: .85; }
 
 /* Onglet Flashcards */
-.fc-haut { display: grid; grid-template-columns: 350px minmax(0, 1fr); gap: 18px; align-items: start; margin-bottom: 18px; }
+.fc-haut { display: grid; grid-template-columns: 350px minmax(0, 1fr); gap: 18px; align-items: start; margin: 20px 0 18px; }
 .fc-gauche { display: grid; gap: 18px; min-width: 0; align-content: start; }
 .fc-droite { min-width: 0; }
 .fc-droite > h2, .fc-bas > h2 { font-size: 18px; margin: 0 0 12px; }
@@ -150,3 +151,4 @@ button.chap-bloc:disabled { opacity: .6; cursor: default; }
 .entete-chapitre .entete-textes { flex: 1 1 340px; }
 .entete-chapitre .entete-outils { flex: 0 1 auto; margin-left: auto; }
 .accueil-fente { display: inline-flex; }
+.entete-titre .retour { min-height: 44px; }
