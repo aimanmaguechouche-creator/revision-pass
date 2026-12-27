@@ -59,7 +59,7 @@ Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calc
 | C1 | « Agenda principal » a deux sens. Cahier 11.1 : la série fixe de tes J (l'autre sera l'adaptatif). Code (`PRINCIPAL`) : ton agenda Google principal. | À l'écran, ne jamais écrire « principal » à l'étape 14 (il n'y a pas encore de bascule). |
 | C2 | 11.3 : cours et tutorat « contour seulement ». Dans « Ma journée », les cours importés sont **remplis** de la couleur de la matière, comme les J. | Dans la semaine, suivre 11.3 : J rempli, cours en contour. C'est là qu'il faut les distinguer d'un coup d'œil. Question Q3. |
 | C3 | Le contour épais veut dire « en retard » (11.3, couleur d'accent) **et** « tutorat » (décision du 27/12, couleur de la matière). L'accent `#8fdcff` est en plus très proche de la biostatistique `#8fb3fe`. | Garder les deux contours, et toujours écrire le mot : « en retard » ou « TUTORAT ». Le mot décide, pas la couleur. |
-| C4 | Les pointillés veulent dire « pause » (11.3) **et** « J prévu » (étape 13 bis). | Pointillés pour « prévu » seulement. La pause de midi : un texte discret « midi » entre deux blocs. Les pauses de 15 min : rien. |
+| C4 | Les pointillés veulent dire « pause » (11.3) **et** « J prévu » (étape 13 bis). | Pointillés pour « prévu » seulement. En Liste, les pauses ne sont pas dessinées : les trois bandes (1.7) séparent la journée. En Grille, une pause est un espace vide. |
 | C5 | 10.3 : contenu du J « fixé la première fois qu'il est placé ». Code : il est fixé quand je commence la séance. | Garder le code (rien à migrer). La fiche montre ce que le J contient aujourd'hui. |
 | C6 | 10.3 : une coche et un bouton « Fait » par tâche. Code : un J se valide par sa séance (relecture puis cartes) ou par « Déjà fait » ; rien n'enregistre une tâche seule. | Étape 14 : pas de nouvelle donnée. La fiche montre l'état de la séance. Question Q4. |
 
@@ -100,6 +100,20 @@ Elles l'emportent sur le cahier et sur la maquette.
 - Un bouton « Liste / Grille » en haut de l'onglet. La vue touchée s'affiche tout de suite.
 - Le choix est gardé à la réouverture de l'app. Il est propre à l'appareil : jamais dans la sauvegarde.
 - Les deux vues montrent **les mêmes choses**, tirées du même calcul. Seule la disposition change.
+
+**2. Liste : trois bandes communes à toute la semaine**
+
+| Bande | Ce qui y va (d'après l'heure de début) |
+|---|---|
+| Matin | avant 12 h |
+| Après-midi | de 12 h à 19 h |
+| Soir | à partir de 19 h |
+
+- Chaque bande est **une seule rangée pour les 7 jours** : elle a la hauteur du jour le plus rempli. Un bloc de 20 h 30 (soir) n'est donc jamais à la hauteur d'un bloc de 18 h (après-midi).
+- Dans une bande, les blocs se suivent dans l'ordre de leur heure. Deux blocs de jours différents au même niveau n'ont pas forcément la même heure : l'heure est écrite sur chacun.
+- Un jour sans rien dans une bande laisse la place vide.
+- La durée est écrite sur chaque J : « 14:30 · 35 min ».
+- Les bornes (12 h et 19 h) sont mon choix : dis-le-moi si tu en veux d'autres.
 
 ---
 
@@ -333,6 +347,7 @@ Chaque lot a son commit et ses tests.
 - Les blocs ont la couleur de leur matière ; les J remplis, les cours en contour ; la légende est là.
 - ‹ ›, « Cette semaine », dates en français.
 - « Liste / Grille » : mêmes blocs dans les deux vues ; le choix est gardé après rechargement de la page.
+- Liste : dans toute la semaine, aucun bloc d'une bande n'est à la hauteur d'un bloc d'une autre bande (positions mesurées à l'écran) ; chaque J porte sa durée.
 - Toucher un J ouvre sa fiche ; « Commencer » lance la séance ; le retour revient à l'Agenda, sur la même semaine.
 - « Déjà fait » puis « Annuler » depuis la fiche : le Planning montre la même chose.
 - Deux appuis rapprochés sur un bloc ne déclenchent aucune action.

@@ -43,6 +43,8 @@ Mes réponses : Q1 … · Q2 … · Q3 … · Q4 … · Q5 … · Q6 … · Q7 �
    Preuve : test avec le faux Google.
 6. **La vue semaine, en deux présentations** : 7 jours du lundi au dimanche, ‹ ›, « Cette semaine », dates en français, légende, ligne « journée », couleurs des matières, J remplis et cours en contour, tutorat avec son étiquette, Repos et vacances. Un bouton « Liste / Grille » ; les deux vues viennent du même calcul (partie 1.7 du document).
    Preuve : `e2e/agenda.spec.ts` (mêmes blocs dans les deux vues) et des captures iPad en paysage des deux vues, comparées à `docs/apercu-14/`.
+6 bis. **Liste : trois bandes communes** à toute la semaine : matin (début avant 12 h), après-midi (12 h à 19 h), soir (à partir de 19 h). Chaque bande a la hauteur du jour le plus rempli. La durée est écrite sur chaque J.
+   Preuve : test d'écran qui mesure les positions (aucun bloc du soir à la hauteur d'un bloc d'après-midi) et vérifie la durée sur chaque J ; capture d'une semaine chargée.
 7. **Fiche de J commune** : sors le détail d'un J de `src/ui/planning.ts` dans `src/ui/ficheJ.ts`, sans rien changer au Planning, dans son propre commit.
    Preuve : `e2e/planning.spec.ts` passe **sans être modifié**.
 8. **Fiche dans l'Agenda** : toucher un J l'ouvre (aujourd'hui, à venir, prévu, fait, sans place, renfort), avec les boutons de la partie 1.6 du document.
