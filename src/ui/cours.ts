@@ -14,6 +14,7 @@ import { etatAncienne, importDe, matiereDuDossier } from '../domain/rangement';
 import { messageIllisibles } from '../domain/verification';
 import { actualiserListe, ajouterDossier, lireListe, retirerDossier, surChangementFichiers } from '../services/fichiers';
 import { accepterDisparus, chapitres, etatCours, lesDeuxVersions, modifierFichier, modifierReglagesMatieres, placeArchive, reessayerFichier, surChangementCours, verifierMaintenant } from '../services/cours';
+import { sauvegarde } from '../services/donnees';
 import { surChangementFlashcards } from '../services/flashcards';
 import { getReglagesGoogle, jetonActuel, lireEtatGoogle, surChangementGoogle } from '../services/google';
 import { consigner } from '../services/journal';
@@ -56,6 +57,7 @@ function selectMatiere(valeur: IdMatiere | null | undefined, surChoix: (v: IdMat
 export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElement; nettoyer: () => void } {
   const zone = h('div', { class: 'zone-cases bloc-cours', 'data-bloc': 'cours' });
   let message = '';
+  let attend: (() => void) | null = null; // vérification demandée avant que la sauvegarde soit lue : part dès qu'elle l'est
   let coupee = false; // la dernière vérification demandée ici n'est pas allée au bout
   let placeDrive = '';
   let placeIpad: number | null = null; // ce que le site occupe sur l'iPad, dit par le navigateur ; null : pas encore ou jamais dit
@@ -83,6 +85,15 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
     prudent.apresAction(); // l'écriture a pu durer : mon doigt est peut-être déjà ailleurs
   };
 
+  // Juste après l'ouverture, rien n'est écrit tant que la sauvegarde n'est pas lue : ma demande est gardée, puis faite. Une seule à la fois.
+  const verifierDesQuePret = async (demande: () => Promise<'fait' | 'passagere'>): Promise<'fait' | 'passagere' | null> => {
+    if (attend) return null;
+    if (sauvegarde.phase !== 'pret' && jetonActuel()) {
+      await new Promise<void>((ok) => { attend = ok; dessiner(); });
+      attend = null;
+    }
+    return demande();
+  };
   const phraseVerification = (r: 'fait' | 'passagere'): string => {
     const { laisses } = etatCours();
     if (r === 'passagere' && laisses.length) {
@@ -105,6 +116,7 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
     const c = etatCours(), p = c.progres, l = lireListe();
     if (p.phase === 'liste') return { titre: 'Vérification en cours', sous: 'Lecture de la liste du Drive…' };
     if (p.phase === 'fichiers') return { titre: 'Vérification en cours', sous: `Lecture des fiches : ${p.faits + 1} sur ${p.total}${p.nom ? ` (${p.nom})` : ''}` };
+    if (attend) return { titre: 'En attente', sous: 'La vérification partira dès que ta sauvegarde sera lue' };
     if (l.etat === 'lecture') return { titre: 'Lecture du Drive', sous: etatListe() };
     const vu = c.derniereVerification ? quandVerifie(c.derniereVerification) : '';
     const deux = (...x: string[]): string => x.filter(Boolean).join('. ');
@@ -206,7 +218,8 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
       const reessayer = bouton('Réessayer', async () => {
         message = jetonActuel() ? `Nouvelle lecture de « ${nomFiche(f)} »…` : 'Connecte-toi à Google (Réglages > Compte et Gemini) : la nouvelle lecture partira toute seule ensuite.';
         dessiner();
-        const r = await reessayerFichier(f);
+        const r = await verifierDesQuePret(() => reessayerFichier(f));
+        if (!r) return;
         const x = etatCours().fichiersSuivis.find((y) => y.id === f.id);
         message = r === 'passagere' || !x ? phraseVerification(r) : x.statut === 'range' && !nouvellePasLue(x) ? `« ${nomFiche(x)} » est lu et rangé.`
           : x.statut === 'a-confirmer' ? `« ${nomFiche(x)} » est lu : regarde la proposition.` : `« ${nomFiche(x)} » n'est toujours pas lu. ${x.statut === 'signale' && x.pages ? 'Touche « Corriger » pour le ranger toi-même.' : ''}`.trim();
@@ -305,7 +318,7 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
   const questionDisparus = (): HTMLElement | null => {
     const c = etatCours();
     if (!c.disparusEnMasse) return null;
-    const normal = bouton(`C'est normal : continuer sans ces ${c.disparusEnMasse} fichiers`, async () => { message = phraseVerification(await accepterDisparus()); prudent.redessiner(); }, 'accent');
+    const normal = bouton(`C'est normal : continuer sans ces ${c.disparusEnMasse} fichiers`, async () => { const r = await verifierDesQuePret(accepterDisparus); if (r) message = phraseVerification(r); prudent.redessiner(); }, 'accent');
     normal.disabled = c.progres.phase !== 'repos';
     return h('section', { class: 'pan', role: 'alertdialog', 'data-disparus-masse': '' },
       h('p', {}, `${c.disparusEnMasse} fichiers ne sont plus dans tes dossiers suivis : dossier déplacé, supprimé, ou partage retiré ? Rien n'a été modifié dans le site, et les nouvelles fiches attendent ta réponse. Si un dossier a été déplacé, suis-le d'abord à son nouvel endroit, puis touche « Actualiser ».`),
@@ -349,7 +362,8 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
     const actu = boutonFort('Actualiser', async () => {
       message = jetonActuel() ? '' : 'Connecte-toi à Google (Réglages > Compte et Gemini) : la vérification partira toute seule ensuite.';
       dessiner();
-      const r = await verifierMaintenant();
+      const r = await verifierDesQuePret(verifierMaintenant);
+      if (!r) return;
       coupee = r === 'passagere';
       message = phraseVerification(r);
       prudent.redessiner(); // la vérification a pu durer : je suis peut-être en train d'écrire
@@ -374,7 +388,7 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
   // Mes cartes arrivent parfois après la rubrique : « Fiches principales » dit combien vont dormir.
   const texteFiches = (): string => { const f = fichesPrincipales(detail, () => undefined); return f.resume + (f.etiquette ?? '') + f.contenu.map((x) => x.textContent).join(''); };
   let fichesVues = texteFiches();
-  const arrets = [surChangementCours(prudent.redessiner), surChangementFichiers(prudent.redessiner), surChangementGoogle(prudent.redessiner),
+  const arrets = [sauvegarde.surChangement(() => { if (sauvegarde.phase === 'pret') attend?.(); }), surChangementCours(prudent.redessiner), surChangementFichiers(prudent.redessiner), surChangementGoogle(prudent.redessiner),
     surChangementFlashcards(() => { const t = texteFiches(); if (t !== fichesVues) { fichesVues = t; prudent.redessiner(); } }),
     surFenetre((avant) => { detail = null; corrige = false; matiereRangee = null; if (avant === null) message = ''; dessiner(); })];
   return { element: zone, nettoyer: () => { arrets.forEach((f) => f()); prudent.nettoyer(); } };

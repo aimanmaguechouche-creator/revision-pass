@@ -313,6 +313,34 @@ test('vérification du Drive : dans la page et dans chaque petite fenêtre, un r
   expect(vus).toHaveLength(18);
 });
 
+// Juste après l'ouverture, le site relit d'abord la sauvegarde : « Actualiser » touché à ce moment-là attend, puis part tout seul.
+test('vérification du Drive : « Actualiser » touché avant que la sauvegarde soit lue part dès qu\'elle l\'est', async ({ page }) => {
+  const drive = new FauxDrive();
+  coursFictifs(drive);
+  await simuler(page, drive, []);
+  let lent = 0;
+  await page.route('https://www.googleapis.com/**', async (r) => { if (lent) await new Promise((ok) => setTimeout(ok, lent)); await r.fallback(); });
+  await page.goto('/#/reglages/compte');
+  await mettreClient(page, CLIENT);
+  await page.getByRole('button', { name: 'Se connecter à Google' }).click();
+  await page.locator('[data-nuage]').click();
+  await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
+  await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+  await page.goto('/#/reglages/cours');
+  await suivreDossier(page, `https://drive.google.com/drive/folders/${RACINE}`);
+  await expect(page.locator('.fichier')).toHaveCount(2);
+  const actualiser = page.getByRole('button', { name: 'Actualiser', exact: true }), verif = page.locator('[data-etat-verif]');
+  await actualiser.click();
+  await expect(verif).toContainText('Vérifié', { timeout: 60_000 });
+  lent = 700;
+  await page.reload();
+  await actualiser.click();
+  await expect(verif).toContainText('partira dès que ta sauvegarde sera lue');
+  await expect(page.locator('[data-etat-verif="liste"], [data-etat-verif="fichiers"]')).toHaveCount(1, { timeout: 20_000 }); // elle part vraiment
+  lent = 0;
+  await expect(verif).toContainText('Vérifié', { timeout: 60_000 });
+});
+
 // Relecture du lot : l'affichage attend la fin de mon geste, donc il peut dater d'avant la lecture d'une nouvelle version.
 test('fiche relue pendant que je tiens son bouton : « Confirmer » ne remet pas l\'ancienne version', async ({ page }) => {
   const drive = new FauxDrive();
