@@ -6,6 +6,7 @@ import { FauxDrive } from '../tests/aides/fauxDrive';
 import { creerPdf } from '../tests/aides/pdf';
 import { dansOptions, fermerFenetre, options, voirBilan } from '../tests/aides/chapitre';
 import { montrerBoutons, verifierZones } from '../tests/aides/zones';
+import { mettreCle, mettreClient, ouvrirReglage, suivreDossier } from '../tests/aides/reglages';
 
 // Choisir la version du cours en biostatistique (étape à part, 23/12/2026), dans le vrai navigateur. Fiches, cartes et Drive fictifs.
 test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
@@ -62,6 +63,7 @@ const TOUT = ['reglages', 'flashcards', 'niveaux-cartes', 'seances', 'generation
 const tout = async (page: Page) => Object.fromEntries(await Promise.all(TOUT.map(async (x) => [x, await lireBase(page, x)] as const)));
 async function changerDansLesReglages(page: Page, cle: string, v: string): Promise<void> {
   await aller(page, '#/reglages/cours');
+  await ouvrirReglage(page, 'fiches-principales');
   await page.locator(`[data-fiche-principale="${cle}"] [data-changer-fiche]`).click();
   await page.locator(`[data-fiche-principale="${cle}"] [data-passer-fiche="${v}"]`).click();
   await expect(page.locator('[data-message-annulable]')).toContainText(`Fiche principale : ${v}`);
@@ -177,6 +179,7 @@ test('changer de fiche principale dans les réglages : fiche, parties et cartes 
   // La liste des réglages : une confirmation rappelle le sommeil, « Annuler » ne change rien.
   await aller(page, '#/reglages/cours');
   const ligne = page.locator('[data-fiche-principale="biostat:3"]');
+  await ouvrirReglage(page, 'fiches-principales');
   await expect(ligne).toContainText('3. Lois fictives');
   await expect(ligne).toContainText('2025-2026');
   await ligne.locator('[data-changer-fiche]').click();
@@ -262,8 +265,10 @@ test('titres différents : deux chapitres séparés avec leur année ; fiche 202
 
   // En cas d'erreur de rangement : l'ancienne, dans les réglages seulement. Mon retour tient après fermeture.
   await aller(page, '#/reglages/cours');
+  await ouvrirReglage(page, 'fiches-principales');
   await page.locator('[data-repli="fiches-remplacees"] summary').click();
   const ligne = page.locator('[data-fiche-principale="biostat:3"]');
+  await ouvrirReglage(page, 'fiches-principales');
   await expect(ligne).toContainText('2026-2027 (remplace 2025-2026)');
   await ligne.locator('[data-changer-fiche]').click();
   await expect(ligne.locator('[data-retour-ancienne]')).toContainText('jusqu\'à l\'arrivée d\'un nouveau fichier 2026-2027');
@@ -296,6 +301,7 @@ test('fiche principale disparue du site : je le vois, je lis l\'autre, et je peu
   await expect(page.locator('[data-sommeil="2024-2025"]')).toContainText('tes 2 cartes de 2024-2025 sont mises en sommeil');
   await expect(page.locator('[data-sommeil="2024-2025"]')).toContainText('quand cette fiche sera de nouveau dans le site');
   await aller(page, '#/reglages/cours');
+  await ouvrirReglage(page, 'fiches-principales');
   await page.locator('[data-changer-fiche]').click();
   await expect(page.locator('[data-fiche-principale] [data-sommeil="2024-2025"]').first()).toContainText('tes 2 cartes de 2024-2025 sont mises en sommeil');
   await page.locator('[data-garder-fiche]').click();
@@ -367,8 +373,7 @@ test('de bout en bout : dossier 2024-2025 ajouté par son lien, « Générer » 
     return req.url().includes('alt=sse') ? r.fulfill({ status: 200, headers: CORS, contentType: 'text/event-stream', body: `data: ${JSON.stringify(c)}\r\n\r\n` }) : json(c);
   });
   await page.goto('/#/reglages/compte');
-  await page.getByLabel('Identifiant client Google').fill('123456789-testtesttest.apps.googleusercontent.com');
-  await page.getByLabel('Identifiant client Google').blur();
+  await mettreClient(page, '123456789-testtesttest.apps.googleusercontent.com');
   await page.getByRole('button', { name: 'Se connecter à Google' }).click();
   await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
   await page.locator('[data-nuage]').click();
@@ -376,17 +381,15 @@ test('de bout en bout : dossier 2024-2025 ajouté par son lien, « Générer » 
   await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
   await page.goto('/#/reglages/cours');
   for (const [i, id] of [RACINE, ANCIEN].entries()) {
-    await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${id}`);
-    await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+    await suivreDossier(page, `https://drive.google.com/drive/folders/${id}`);
     await expect(page.locator('.fichier')).toHaveCount(i + 1);
   }
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
-  await expect(page.locator('[data-etat-verif]')).toContainText('Dernière vérification', { timeout: 60_000 });
+  await expect(page.locator('[data-etat-verif]')).toContainText('Vérifié', { timeout: 60_000 });
   await expect(page.locator('[data-annee-ancienne]')).toHaveText('Biostatistique 2024-2025 : 1 fiche rangée.');
   await aller(page, '#/reglages/compte');
-  await page.getByLabel('Clé Gemini', { exact: true }).fill('AIza' + 'x'.repeat(35));
-  await page.getByRole('button', { name: 'Enregistrer la clé' }).first().click();
-  await expect(page.locator('[data-modele]').first()).toBeVisible();
+  await mettreCle(page, 'AIza' + 'x'.repeat(35));
+  await expect(page.locator('[data-modele]').first()).toBeAttached();
 
   await aller(page, '#/cours/biostat/3');
   await page.getByRole('button', { name: 'Créer les flashcards' }).click();
@@ -416,8 +419,7 @@ test('de bout en bout : dossier 2024-2025 ajouté par son lien, « Générer » 
   const [mesDonnees, dejaEnvoyes] = [await lignes(), appels.length];
   ajouter('FC actu 3 - Lois fictives.pdf', dossier('Cours', dossier('Biostatistiques', s2('2026-2027', NOUVEAU))), pdf('2026-2027', 'Lois fictives', 3));
   await aller(page, '#/reglages/cours');
-  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${NOUVEAU}`);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, `https://drive.google.com/drive/folders/${NOUVEAU}`);
   await expect(page.locator('.fichier')).toHaveCount(3);
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
   const message = page.locator('[data-message-discret]');
@@ -580,6 +582,7 @@ test('autre matière, numéro décalé : titre identique, un seul cours sous son
 
   // Erreur de rangement : l'ancienne fiche se retrouve dans les réglages, pour cette matière aussi.
   await aller(page, '#/reglages/cours');
+  await ouvrirReglage(page, 'fiches-principales');
   await page.locator('[data-repli="fiches-remplacees"] summary').click();
   await page.locator('[data-fiche-principale] [data-changer-fiche]').first().click();
   await expect(page.locator('[data-sommeil="2026-2027"]')).toContainText('tes 2 cartes de 2026-2027 sont mises en sommeil');

@@ -1,5 +1,5 @@
 // Icônes fines d'un seul jeu (Lucide, open source, intégré au projet).
-import { AlignLeft, Ban, Check, ChevronDown, Clock, ClipboardCheck, Lock, Moon, ChevronRight, Zap, Atom, Bone, BookOpen, Brain, Calendar, ChartNoAxesColumn, ChevronLeft, Cloud, CloudAlert, CloudCheck, CloudOff, CloudUpload, Dna, Download, Ellipsis, ExternalLink, FileText, GraduationCap, House, Layers, Maximize, Microscope, Minimize, Minus, NotebookPen, Pencil, Play, Plus, Search, Settings, Shapes, Sigma, SlidersHorizontal, SquareCheck, Trash, Undo2, Video, X } from 'lucide';
+import { Sun, Scale, Folder, CircleHelp, Key, Gauge, User, History, Share, Import, RefreshCw, Info, Copy, Trash2, AlignLeft, Ban, Check, ChevronDown, Clock, ClipboardCheck, Lock, Moon, ChevronRight, Zap, Atom, Bone, BookOpen, Brain, Calendar, ChartNoAxesColumn, ChevronLeft, Cloud, CloudAlert, CloudCheck, CloudOff, CloudUpload, Dna, Download, Ellipsis, ExternalLink, FileText, GraduationCap, House, Layers, Maximize, Microscope, Minimize, Minus, NotebookPen, Pencil, Play, Plus, Search, Settings, Shapes, Sigma, SlidersHorizontal, SquareCheck, Trash, Undo2, Video, X } from 'lucide';
 
 type Noeud = [string, Record<string, string>][];
 const JEU: Record<string, Noeud> = {
@@ -51,6 +51,20 @@ const JEU: Record<string, Noeud> = {
   Trash: Trash as Noeud,
   Undo2: Undo2 as Noeud,
   X: X as Noeud,
+  Sun: Sun as Noeud,
+  Scale: Scale as Noeud,
+  Folder: Folder as Noeud,
+  CircleHelp: CircleHelp as Noeud,
+  Key: Key as Noeud,
+  Gauge: Gauge as Noeud,
+  User: User as Noeud,
+  History: History as Noeud,
+  Share: Share as Noeud,
+  Import: Import as Noeud,
+  RefreshCw: RefreshCw as Noeud,
+  Info: Info as Noeud,
+  Copy: Copy as Noeud,
+  Trash2: Trash2 as Noeud,
   // Deux dessins de l'utilisateur (docs/style.md) : ni la reproduction ni l'abdomen n'ont d'icône dans Lucide.
   Reproduction: [['circle', { cx: '12', cy: '12', r: '9.5' }], ['circle', { cx: '12', cy: '8.7', r: '2.7' }], ['circle', { cx: '8.9', cy: '14', r: '2.7' }], ['circle', { cx: '15.1', cy: '14', r: '2.7' }]],
   Abdomen: [['path', { d: 'M8 2v5c0 1.5-.6 2.5-1.7 3.8C5 12.3 4 13.8 4 16v5h4v-3.5c0-1 .8-1.5 1.8-1.1 1.2.5 2.3.7 3.7.7 4 0 7-3.1 7-7.3C20.5 6.5 18.6 4.5 16.2 4.5 14.4 4.5 13 5.6 12 7V2' }]],

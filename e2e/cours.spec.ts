@@ -3,6 +3,7 @@ import { calme } from '../tests/aides/calme';
 import { FauxDrive } from '../tests/aides/fauxDrive';
 import { creerPdf } from '../tests/aides/pdf';
 import { fichier } from '../tests/aides/fiches';
+import { fermerReglage, mettreCle, mettreClient, ouvrirReglage, suivreDossier } from '../tests/aides/reglages';
 
 // Étape 4 : « Actualiser » lit le Drive suivi, ouvre les PDF avec pdf.js dans le vrai navigateur (worker, polices, règles de
 // sécurité de la page) et range les fiches. Version de test (port 4174). Google et le Drive sont simulés ; PDF fictifs.
@@ -48,8 +49,7 @@ test('« Actualiser » : fiches lues par pdf.js et rangées ; la partie 2 ne com
   await simuler(page, drive, erreurs);
 
   await page.goto('/#/reglages/compte');
-  await page.getByLabel('Identifiant client Google').fill(CLIENT);
-  await page.getByLabel('Identifiant client Google').blur();
+  await mettreClient(page, CLIENT);
   await page.getByRole('button', { name: 'Se connecter à Google' }).click();
   await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
   await page.locator('[data-nuage]').click();
@@ -57,22 +57,25 @@ test('« Actualiser » : fiches lues par pdf.js et rangées ; la partie 2 ne com
   await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
 
   await page.goto('/#/reglages/cours');
-  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${RACINE}`);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, `https://drive.google.com/drive/folders/${RACINE}`);
   await expect(page.locator('.fichier')).toHaveCount(2);
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
-  await expect(page.locator('[data-etat-verif]')).toContainText('Dernière vérification', { timeout: 30_000 });
+  await expect(page.locator('[data-etat-verif]')).toContainText('Vérifié', { timeout: 30_000 });
 
   const chapitres = page.locator('[data-chapitre]');
   await expect(chapitres).toHaveCount(2);
   // Rien à vérifier : les fiches sont dans la partie repliée, qui s'ouvre d'un toucher.
   await expect(page.locator('[data-a-verifier]')).toHaveCount(0);
   await expect(chapitres.first()).toBeHidden();
-  await page.getByText('Fiches rangées sans rien à vérifier (2)').click();
+  await ouvrirReglage(page, 'fiches-rangees');
+  await expect(chapitres.first()).toBeHidden(); // les matières sont repliées
+  for (const s of await page.locator('[data-fenetre="fiches-rangees"] [data-repli] > summary').all()) await s.click();
   await expect(chapitres.first()).toBeVisible();
   await expect(chapitres.filter({ hasText: 'Fiche 3' })).toContainText('Biologie cellulaire');
   await expect(chapitres.filter({ hasText: 'Fiche 1' })).toContainText('lu par le texte'); // Tête et cou : tapée malgré le filigrane
+  await ouvrirReglage(page, 'dossier');
   await expect(page.locator('[data-dossier-matiere]')).toHaveCount(2);
+  await fermerReglage(page);
 
   // Partie 2 : un seul document, la partie 2 n'apporte que ses 4 pages nouvelles.
   pdfDe('FC actu 3 - Chapitre fictif 2sur2.pdf', bca, pdf(fichier(3, 9, '2sur2')));
@@ -83,6 +86,7 @@ test('« Actualiser » : fiches lues par pdf.js et rangées ; la partie 2 ne com
 
   // La page Diagnostic lit un fichier choisi et montre le type de chaque page.
   await page.goto('/#/reglages/diagnostic');
+  await ouvrirReglage(page, 'diagnostic-lecture');
   await page.getByLabel('Fichier à lire').selectOption({ label: 'FC actu 1 - Chapitre fictif.pdf' });
   await page.getByRole('button', { name: 'Lire le fichier' }).click();
   await expect(page.locator('[data-diagnostic]')).toContainText('Lecture : par le texte (sans Gemini). 9 pages.');
@@ -98,20 +102,18 @@ test('un nom de fichier piégé et un titre de fiche piégé s\'affichent comme 
   pdfDe(`FC actu 5 - ${piege}.pdf`, bca, pdf(fichier(5, 3).map((p, i) => (i === 0 ? { ...p, lignes: p.lignes.map((l) => l.replace('Chapitre', `${piege} Chapitre`)) } : p))));
   await simuler(page, drive, erreurs);
   await page.goto('/#/reglages/compte');
-  await page.getByLabel('Identifiant client Google').fill(CLIENT);
-  await page.getByLabel('Identifiant client Google').blur();
+  await mettreClient(page, CLIENT);
   await page.getByRole('button', { name: 'Se connecter à Google' }).click();
   await page.locator('[data-nuage]').click();
   await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
   await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
   await page.goto('/#/reglages/cours');
-  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${RACINE}`);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, `https://drive.google.com/drive/folders/${RACINE}`);
   await expect(page.locator('.fichier')).toHaveCount(3);
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
-  await expect(page.locator('[data-etat-verif]')).toContainText('Dernière vérification', { timeout: 30_000 });
+  await expect(page.locator('[data-etat-verif]')).toContainText('Vérifié', { timeout: 30_000 });
   await expect(page.locator('[data-chapitre]')).toHaveCount(3);
-  expect(await page.locator('.bloc-cours img').count()).toBe(0);
+  expect(await page.locator('.reglages-contenu img').count()).toBe(0);
   expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
 });
 
@@ -123,8 +125,7 @@ test('« Mes cours et le Drive » pendant une vérification : bouton tenu et cor
   let lent = 0;
   await page.route('https://www.googleapis.com/**alt=media**', async (r) => { if (lent) await new Promise((ok) => setTimeout(ok, lent)); await r.fallback(); });
   await page.goto('/#/reglages/compte');
-  await page.getByLabel('Identifiant client Google').fill(CLIENT);
-  await page.getByLabel('Identifiant client Google').blur();
+  await mettreClient(page, CLIENT);
   await page.getByRole('button', { name: 'Se connecter à Google' }).click();
   await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
   await page.locator('[data-nuage]').click();
@@ -133,12 +134,11 @@ test('« Mes cours et le Drive » pendant une vérification : bouton tenu et cor
   pdfDe('FC actu 5 partie 2 - Chapitre fictif.pdf', bca, pdf(fichier(5, 5, '1sur2')));
   pdfDe('FC actu 6 partie 2 - Chapitre fictif.pdf', bca, pdf(fichier(6, 5, '1sur2')));
   await page.goto('/#/reglages/cours');
-  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${RACINE}`);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, `https://drive.google.com/drive/folders/${RACINE}`);
   await expect(page.locator('.fichier')).toHaveCount(4);
   const verif = page.locator('[data-etat-verif]');
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
-  await expect(verif).toContainText('Dernière vérification', { timeout: 60_000 });
+  await expect(verif).toContainText('Vérifié', { timeout: 60_000 });
   const ligne = (n: number) => page.locator('[data-attente="a-confirmer"]').filter({ hasText: `FC actu ${n} partie 2` });
   await expect(page.locator('[data-attente="a-confirmer"]')).toHaveCount(2);
 
@@ -147,10 +147,12 @@ test('« Mes cours et le Drive » pendant une vérification : bouton tenu et cor
   lent = 1200;
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
   await expect(verif).toContainText('Lecture des fiches : 1 sur 4', { timeout: 20_000 });
-  // 1. Je commence une correction, puis je range le clavier.
+  // 1. Je commence une correction, puis je reviens à la liste.
+  await ouvrirReglage(page, 'fichiers-a-confirmer');
   await ligne(5).getByText('Corriger', { exact: true }).click();
   await ligne(5).getByLabel('n° de fiche').fill('15');
   await ligne(5).getByLabel('n° de fiche').blur();
+  await page.locator('.fen:visible [data-retour-fenetre]').click();
   // 2. Je tiens « Confirmer » de l'autre pendant qu'une fiche finit d'être lue.
   const b = ligne(6).getByRole('button', { name: 'Confirmer' });
   await b.scrollIntoViewIfNeeded();
@@ -162,8 +164,9 @@ test('« Mes cours et le Drive » pendant une vérification : bouton tenu et cor
   expect(await tenu.evaluate((e) => e.isConnected)).toBe(true);
   await page.mouse.up();
   await expect(ligne(6)).toHaveCount(0);
+  await ligne(5).getByText('Corriger', { exact: true }).click();
   // 3. La vérification avance à l'écran et se termine ; ma correction commencée est toujours là, et s'enregistre.
-  await expect(verif).toContainText('Dernière vérification', { timeout: 60_000 });
+  await expect(verif).toContainText('Vérifié', { timeout: 60_000 });
   await expect(ligne(5).getByLabel('n° de fiche')).toBeVisible();
   await expect(ligne(5).getByLabel('n° de fiche')).toHaveValue('15');
   await ligne(5).getByRole('button', { name: 'Enregistrer la correction' }).click();
@@ -172,14 +175,13 @@ test('« Mes cours et le Drive » pendant une vérification : bouton tenu et cor
   await expect(page.locator('[data-chapitre="bca:10"]')).toBeAttached();
 });
 
-// Relecture du lot : l'affichage attend la fin de ma saisie, donc il peut dater d'avant la lecture d'une nouvelle version.
-test('fiche relue pendant que j\'écris ailleurs : « Confirmer » ne remet pas l\'ancienne version', async ({ page }) => {
+// Relecture du lot : l'affichage attend la fin de mon geste, donc il peut dater d'avant la lecture d'une nouvelle version.
+test('fiche relue pendant que je tiens son bouton : « Confirmer » ne remet pas l\'ancienne version', async ({ page }) => {
   const drive = new FauxDrive();
   const { bca, pdfDe } = coursFictifs(drive);
   await simuler(page, drive, []);
   await page.goto('/#/reglages/compte');
-  await page.getByLabel('Identifiant client Google').fill(CLIENT);
-  await page.getByLabel('Identifiant client Google').blur();
+  await mettreClient(page, CLIENT);
   await page.getByRole('button', { name: 'Se connecter à Google' }).click();
   await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
   await page.locator('[data-nuage]').click();
@@ -188,25 +190,28 @@ test('fiche relue pendant que j\'écris ailleurs : « Confirmer » ne remet pas 
   pdfDe('FC actu 5 partie 2 - Chapitre fictif.pdf', bca, pdf(fichier(5, 5, '1sur2')));
   const six = pdfDe('FC actu 6 partie 2 - Chapitre fictif.pdf', bca, pdf(fichier(6, 5, '1sur2')));
   await page.goto('/#/reglages/cours');
-  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${RACINE}`);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, `https://drive.google.com/drive/folders/${RACINE}`);
   await expect(page.locator('.fichier')).toHaveCount(4);
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
   const ligne = (n: number) => page.locator('[data-attente="a-confirmer"]').filter({ hasText: `FC actu ${n} partie 2` });
   await expect(ligne(6)).toContainText('fiche 6', { timeout: 60_000 });
-  // Nouvelle version du fichier 6, lue pendant que j'écris dans la correction du fichier 5.
+  // Nouvelle version du fichier 6, lue pendant que mon doigt est sur « Confirmer ».
   drive.fichiers.delete(six.id);
   const neuf = pdf(fichier(16, 5, '1sur2'));
   drive.ajouter({ ...six, contenu: neuf, modifiedTime: '2027-02-02T10:00:00Z' });
-  await ligne(5).getByText('Corriger', { exact: true }).click();
   let lus = 0;
   await page.route('https://www.googleapis.com/**alt=media**', async (r) => { await new Promise((ok) => setTimeout(ok, 800)); await r.fallback(); lus++; });
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
-  await ligne(5).getByLabel('n° de fiche').click();
+  await ouvrirReglage(page, 'fichiers-a-confirmer');
+  const b = ligne(6).getByRole('button', { name: 'Confirmer' });
+  await b.scrollIntoViewIfNeeded();
+  const bt = (await b.boundingBox())!;
+  await page.mouse.move(bt.x + bt.width / 2, bt.y + bt.height / 2);
+  await page.mouse.down();
   await expect.poll(() => lus, { timeout: 20_000 }).toBeGreaterThan(0);
   await page.waitForTimeout(3000);
   await expect(ligne(6)).toContainText('· fiche 6 '); // l'affichage attend
-  await ligne(6).getByRole('button', { name: 'Confirmer' }).click();
+  await page.mouse.up();
   await expect(page.getByText('vient d\'être relu')).toBeVisible();
   await expect(ligne(6)).toContainText('· fiche 16 ');
   await ligne(6).getByRole('button', { name: 'Confirmer' }).click();
@@ -239,8 +244,7 @@ test('première page illisible : deux modèles, proposition tirée du nom, « R�
     return json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"couverture": "peut-être"}' }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } });
   });
   await page.goto('/#/reglages/compte');
-  await page.getByLabel('Identifiant client Google').fill(CLIENT);
-  await page.getByLabel('Identifiant client Google').blur();
+  await mettreClient(page, CLIENT);
   await page.getByRole('button', { name: 'Se connecter à Google' }).click();
   await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
   await page.locator('[data-nuage]').click();
@@ -248,15 +252,13 @@ test('première page illisible : deux modèles, proposition tirée du nom, « R�
   await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
   await calme(page); // même adresse : la page est rechargée, ce qui couperait la copie de sécurité en cours
   await page.goto('/#/reglages/compte');
-  await page.getByLabel('Clé Gemini', { exact: true }).fill('AIza' + 'x'.repeat(35));
-  await page.getByRole('button', { name: 'Enregistrer la clé' }).first().click();
-  await expect(page.locator('[data-modele]').first()).toBeVisible();
+  await mettreCle(page, 'AIza' + 'x'.repeat(35));
+  await expect(page.locator('[data-modele]').first()).toBeAttached();
   await page.goto('/#/reglages/cours');
-  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${RACINE}`);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, `https://drive.google.com/drive/folders/${RACINE}`);
   await expect(page.locator('.fichier')).toHaveCount(2);
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
-  await expect(page.locator('[data-etat-verif]')).toContainText('Dernière vérification', { timeout: 60_000 });
+  await expect(page.locator('[data-etat-verif]')).toContainText('Vérifié', { timeout: 60_000 });
 
   // Partie 2 sur 2, parties annoncées par « jusqu'à » : rangée sans question, chaque page une seule fois.
   await expect(page.locator('[data-chapitre="biostat:202403"] [data-sommaire]')).toHaveText('Partie 1 : p. 2 à 5 · Partie 2 : p. 6 à 9');
@@ -268,6 +270,7 @@ test('première page illisible : deux modèles, proposition tirée du nom, « R�
   await expect(attente).toContainText('À confirmer : première page illisible par Gemini');
   await expect(attente).toContainText('fiche 7 · partie 1 · 2024-2025 — Titre fictif');
   await expect(page.locator('[data-chapitre="biostat:202407"]')).toHaveCount(0);
+  await ouvrirReglage(page, 'fichiers-a-confirmer');
   for (const b of ['Confirmer', 'Réessayer', 'Ignorer ce fichier']) await expect(attente.getByRole('button', { name: b, exact: true })).toBeVisible();
   await attente.getByRole('button', { name: 'Réessayer' }).click();
   await expect(page.getByText('n\'est toujours pas lu')).toBeVisible({ timeout: 30_000 });
@@ -292,9 +295,10 @@ test('première page illisible : deux modèles, proposition tirée du nom, « R�
   await expect(page.locator('[data-nuage]')).toHaveAttribute('data-etat', 'ok', { timeout: 30_000 });
   await calme(page);
   await page.reload();
-  await page.getByText('Fiches rangées sans rien à vérifier (2)').click();
+  await ouvrirReglage(page, 'fiches-rangees');
+  await page.locator('[data-repli="fiches-biostat"] > summary').click();
   await rangee.getByText('Corriger', { exact: true }).click();
-  const box = rangee.getByLabel('C\'est la seule partie (ou la dernière)');
+  const box = page.locator('.fen:visible').getByLabel('C\'est la seule partie (ou la dernière)');
   await expect(box).toBeChecked();
   await rangee.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('rangee.png') });
@@ -304,6 +308,7 @@ test('première page illisible : deux modèles, proposition tirée du nom, « R�
 
   // Autre fichier, mais plus aucun autre modèle libre : il attend, sans rappeler le premier modèle, et je peux déjà confirmer la proposition.
   quota = true;
+  await fermerReglage(page);
   ajouter('FC actualisée - N°9 - Chapitre Autre titre fictif.pdf', creerPdf(pages(6).map((x, i) => ({ lignes: i ? x.lignes : [], image: !i }))));
   for (let k = 0; k < 2; k++) {
     await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
@@ -312,6 +317,7 @@ test('première page illisible : deux modèles, proposition tirée du nom, « R�
     await expect(attente).toContainText('En attente de Gemini');
     await expect(attente).toContainText('fiche 9 · 2024-2025 — Autre titre fictif');
   }
+  await ouvrirReglage(page, 'fichiers-a-confirmer');
   expect(appels.slice(5)).not.toContain(appels[4]);
   await expect(attente.getByRole('button', { name: 'Ignorer ce fichier' })).toBeVisible();
   await expect(attente.getByText('Corriger', { exact: true })).toBeVisible();

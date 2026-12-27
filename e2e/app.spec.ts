@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { fermerReglage, mettreCle, ouvrirReglage } from '../tests/aides/reglages';
 
 const ONGLETS = ['Accueil', 'Planning', 'Agenda', 'Cours', 'Flashcards', 'QCM', 'Carnet', 'Moyennes'];
 // Les rubriques montrées dans la liste, dans l'ordre ; Matières, QCM, Apparence, Audio et Tutorat (encore vides) sont cachées.
@@ -123,11 +124,11 @@ test.describe('réglages', () => {
     await page.getByRole('link', { name: 'Réglages', exact: true }).first().click();
     await expect(page.locator('.reglages-liste h1')).toHaveText('Réglages');
     await expect(page.locator('.rubrique-lien')).toHaveText(RUBRIQUES);
-    await expect(page.locator('.rubrique h2')).toHaveText('Planning et horaires');
+    await expect(page.locator('.rubrique-haut h2')).toHaveText('Planning et horaires');
     await expect(page.locator('.rubrique-lien[aria-current="page"]')).toHaveText('Planning et horaires');
     for (const nom of RUBRIQUES) {
       await page.locator('.rubriques').getByRole('link', { name: nom, exact: true }).click();
-      await expect(page.locator('.rubrique h2')).toHaveText(nom);
+      await expect(page.locator('.rubrique-haut h2')).toHaveText(nom);
     }
   });
 
@@ -135,7 +136,7 @@ test.describe('réglages', () => {
     for (const [onglet, rubrique] of [['cours', 'Mes cours et le Drive'], ['flashcards', 'Flashcards']] as const) {
       await page.goto(`/#/${onglet}`);
       await page.locator('a.bouton-reglages').click();
-      await expect(page.locator('.rubrique h2')).toHaveText(rubrique);
+      await expect(page.locator('.rubrique-haut h2')).toHaveText(rubrique);
     }
     await page.goto('/#/qcm');
     await expect(page.locator('a.bouton-reglages')).toHaveCount(0);
@@ -144,9 +145,9 @@ test.describe('réglages', () => {
   test('la recherche trouve un réglage quelle que soit sa rubrique, et dit quand il n\'y a rien', async ({ page }) => {
     await page.goto('/#/reglages/matieres');
     await page.getByLabel('Chercher un réglage').fill('probleme');
-    await expect(page.locator('.resultats li')).toContainText(['Signaler un problème']);
+    await expect(page.locator('.resultats a')).toContainText(['Signaler un problème']);
     await page.locator('.resultats a').first().click();
-    await expect(page.locator('.rubrique h2')).toHaveText('Aide');
+    await expect(page.locator('.rubrique-haut h2')).toHaveText('Aide');
     await page.goto('/#/reglages');
     await page.getByLabel('Chercher un réglage').fill('zzzqqq');
     await expect(page.locator('.vide')).toContainText('Aucun réglage ne correspond à « zzzqqq »');
@@ -155,21 +156,22 @@ test.describe('réglages', () => {
   test('« Valeurs par défaut » demande confirmation et ne touche pas aux données', async ({ page }) => {
     await page.goto('/#/reglages/flashcards');
     await page.evaluate(() => localStorage.setItem('donnee-test', 'intacte'));
-    await expect(page.locator('[data-curseur="general"]')).toBeVisible(); // rubrique chargée : le bouton, en dessous, ne bouge plus
+    await expect(page.locator('[data-curseur="general"]')).toBeVisible(); // rubrique chargée
     await page.getByRole('button', { name: 'Valeurs par défaut' }).click();
-    await expect(page.getByText('Remettre les réglages de cette rubrique')).toBeVisible();
+    await expect(page.getByText('Remettre ces réglages à leur valeur par défaut ? Tes données ne sont pas touchées.')).toBeVisible();
     await page.getByRole('button', { name: 'Annuler' }).click();
     await expect(page.getByRole('button', { name: 'Valeurs par défaut' })).toBeVisible();
     await page.getByRole('button', { name: 'Valeurs par défaut' }).click();
     await page.getByRole('button', { name: 'Confirmer' }).click();
-    await expect(page.locator('.message').last()).toContainText('rien à remettre');
+    await expect(page.locator('[data-etat-defaut]')).toContainText('rien à remettre');
     expect(await page.evaluate(() => localStorage.getItem('donnee-test'))).toBe('intacte');
   });
 
   test('affiche le numéro et la date de la version', async ({ page }) => {
     await page.goto('/#/reglages/diagnostic');
-    await expect(page.locator('[data-reglage="version"]')).toContainText(/Version 0\.1\.0 du \d\d\/\d\d\/\d{4} à \d\d:\d\d \([0-9a-z-]{7}\)/);
-    await expect(page.locator('.reglages-version')).toContainText('Version 0.1.0');
+    await ouvrirReglage(page, 'version');
+    await expect(page.locator('[data-version-complete]')).toContainText(/Version 0\.1\.0 du \d\d\/\d\d\/\d{4} à \d\d:\d\d \([0-9a-z-]{7}\)/);
+    await expect(page.locator('.reglages-version')).toHaveText(/^Version du \d\d\/\d\d\/\d{4}$/);
   });
 });
 
@@ -177,8 +179,8 @@ test.describe('journal d\'erreurs et « Signaler un problème »', () => {
   test('journal vide : message clair, et la copie donne un texte avec la version', async ({ page }) => {
     await espionnerPressePapiers(page);
     await page.goto('/#/reglages/diagnostic');
-    await expect(page.locator('.journal-bloc .vide')).toHaveText('Aucune erreur enregistrée pour l\'instant.');
-    await expect(page.locator('[data-reglage="journal"]')).toContainText('Aucune erreur');
+    await expect(page.locator('[data-fenetre="journal"] .vide')).toHaveText('Aucune erreur enregistrée pour l\'instant.');
+    await expect(page.locator('[data-ouvre="journal"]')).toContainText('vide');
     await page.getByRole('button', { name: 'Signaler un problème', exact: true }).click();
     await expect(page.locator('.message').first()).toContainText('Journal copié');
     const copie = await page.evaluate(() => (window as unknown as { __copie: string }).__copie);
@@ -191,8 +193,11 @@ test.describe('journal d\'erreurs et « Signaler un problème »', () => {
     await page.goto('/#/cours');
     await provoquerErreur(page, `essai : échec avec ${FAUSSE_CLE} pour a.b@exemple.fr`);
     await page.goto('/#/reglages/diagnostic');
-    await expect(page.locator('[data-reglage="journal"]')).toContainText('1 erreur');
-    await expect(page.locator('.journal li')).toContainText('essai : échec');
+    await expect(page.locator('[data-ouvre="journal"]')).toContainText('1 erreur');
+    await ouvrirReglage(page, 'journal');
+    await expect(page.locator('.journal .case')).toBeVisible();
+    await expect(page.locator('.journal .case')).toContainText('essai : échec');
+    await fermerReglage(page);
     await page.getByRole('button', { name: 'Signaler un problème', exact: true }).click();
     const copie = (await page.evaluate(() => (window as unknown as { __copie: string }).__copie))!;
     expect(copie).toContain('essai : échec');
@@ -222,7 +227,7 @@ test.describe('journal d\'erreurs et « Signaler un problème »', () => {
     await page.goto('/');
     await provoquerErreur(page, 'essai <img src=x onerror="window.__pirate=1"><b>gras</b>');
     await page.goto('/#/reglages/diagnostic');
-    await expect(page.locator('.journal li')).toContainText('<img src=x');
+    await expect(page.locator('.journal .case')).toContainText('<img src=x');
     expect(await page.locator('.journal img, .journal b').count()).toBe(0);
     expect(await page.evaluate(() => (window as unknown as { __pirate?: number }).__pirate)).toBeUndefined();
   });
@@ -312,7 +317,7 @@ test.describe('app installable et mises à jour', () => {
     const m = await (await page.request.get('http://localhost:4174/manifest.webmanifest')).json();
     expect(m).toMatchObject({ name: 'Révision PASS (TEST)', id: expect.stringMatching(/\/preview\/$/) });
     await page.goto('http://localhost:4174/#/reglages/diagnostic');
-    await expect(page.locator('[data-reglage="version"]')).toContainText('(test)');
+    await expect(page.locator('[data-version-complete]')).toContainText('(test)');
   });
 });
 
@@ -322,19 +327,24 @@ test('aucune rubrique des réglages ne sort de l\'écran à droite', async ({ pa
     'gemini-3.5-pro-preview-avec-un-nom-tres-long', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-preview-tts', 'gemini-live-2.5-flash-native-audio',
   ].map((m) => ({ name: `models/${m}`, displayName: `Gemini ${m} (aperçu de démonstration)`, supportedGenerationMethods: ['generateContent'] })) }) }));
   await page.goto('/#/reglages/compte');
-  await page.getByLabel('Clé Gemini').fill('AQ.' + 'Ab3_d-E'.repeat(7) + 'x');
-  await page.getByRole('button', { name: 'Enregistrer la clé' }).click();
+  await mettreCle(page, 'AQ.' + 'Ab3_d-E'.repeat(7) + 'x');
   await expect(page.locator('.message').filter({ hasText: 'Clé enregistrée' }).first()).toBeVisible();
   const largeur = page.viewportSize()!.width;
   for (const rubrique of ['compte', 'cours', 'diagnostic', 'sauvegardes', 'fonctions']) {
     await page.goto(`/#/reglages/${rubrique}`);
-    await expect(page.locator('.reglages-contenu h2, .reglages-contenu h1, .reglages-contenu .reglage').first()).toBeVisible();
+    await expect(page.locator('.reglages-contenu h2, .reglages-contenu h1').first()).toBeVisible();
     const deborde = await page.evaluate((l) => [...document.querySelectorAll('.reglages-contenu button, .reglages-contenu select, .reglages-contenu input')]
       .filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().right > l + 1).map((e) => (e as HTMLElement).innerText || e.getAttribute('aria-label')), largeur);
     expect(deborde, rubrique).toEqual([]);
     expect(await page.locator('.reglages-contenu').evaluate((e) => e.scrollWidth - e.clientWidth), rubrique).toBeLessThanOrEqual(1);
   }
   await page.goto('/#/reglages/compte');
+  for (const id of ['cle-secours', 'limites-gemini', 'niveaux-taches', 'modeles-gemini']) { // les noms très longs sont maintenant dans les petites fenêtres
+    await ouvrirReglage(page, id);
+    const f = page.locator(`.fen[data-fenetre="${id}"]`);
+    expect(await f.evaluate((e) => { const l = e.getBoundingClientRect().right; return [...e.querySelectorAll<HTMLElement>('button, select, input')].filter((x) => x.offsetParent && x.getBoundingClientRect().right > l).map((x) => x.innerText || x.getAttribute('aria-label')); }), id).toEqual([]);
+    expect(await f.locator('.fenetre-corps').evaluate((e) => e.scrollWidth - e.clientWidth), id).toBeLessThanOrEqual(1);
+  }
   const recharger = page.getByRole('button', { name: 'Recharger la liste des modèles' });
   await recharger.scrollIntoViewIfNeeded();
   await expect(recharger).toBeInViewport({ ratio: 1 });

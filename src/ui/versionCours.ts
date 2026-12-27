@@ -6,11 +6,12 @@ import { arriveeRecente, ficheDe, fichePrincipale, phraseArrivee, texteArrivees,
 import { dateCourte, routeChapitre } from '../domain/cours';
 import { ANNEE_COURANTE, matiere } from '../domain/matieres';
 import { ancreCours } from '../domain/routes';
-import { aDesVersions } from '../domain/versions';
 import { chapitreMontre, chapitreRegarde, chapitres, dort, etatCours, surArriveeFiche } from '../services/cours';
 import { cartesDe, cartesSous, cocherPrincipale, generationDe, surChangementFlashcards, tableau } from '../services/flashcards';
 import { bouton } from './bouton';
+import { caseCommande, repli as replier } from './briques';
 import { h } from './dom';
+import { icone } from './icones';
 import { enregistrement, messageAnnulable, messageDiscret } from './enregistre';
 import { enSavoirPlus } from './savoirPlus';
 
@@ -92,40 +93,45 @@ function contenu(c: Chapitre, plus: { ouvert: boolean }): HTMLElement | null {
       : 'Coche la case pour travailler avec cette fiche.'));
 }
 
-// ---- Réglages > « Mes cours et le Drive » : la liste « Fiches principales » -----------------------------------------------------------
-// `ouvert` : le chapitre dont « Changer » est touché ; `ouvrir` le retient et redessine la rubrique. `repli` : la liste des fiches remplacées est dépliée.
-export function listeFichesPrincipales(ouvert: string | null, ouvrir: (cle: string | null) => void, repli = { ouvert: false }): HTMLElement {
+// ---- Réglages > « Mes cours et le Drive » : la petite fenêtre « Fiches principales » -----------------------------------------------------
+// `ouvert` : le chapitre dont « Changer » est touché (montré seul, avec une flèche de retour) ; `ouvrir` le retient et redessine. `repli` : la liste des fiches remplacées.
+export function fichesPrincipales(ouvert: string | null, ouvrir: (cle: string | null) => void, repli = { ouvert: false }): { resume: string; titre: string; contenu: HTMLElement[]; detail: boolean } {
   const tous = chapitres().filter((c) => c.choix);
-  const nom = (c: Chapitre): string => `${aDesVersions(c.matiere) ? '' : `${matiere(c.matiere)!.court} · `}${ficheDe(c)}. ${c.titre}`;
-  const ligne = (c: Chapitre): HTMLElement => {
-    const x = c.choix!;
-    const neuve = x.principale === ANNEE_COURANTE;
-    const version = neuve ? ANNEE_COURANTE : x.choisie!;
-    const actuelle = { version, numero: x.versions.find((v) => v.version === version)?.numero ?? x.numeroChoisi! };
-    const autres = x.versions.filter((v) => v.version !== version);
-    const enCours = !x.absente && !!generationDe(c.matiere, actuelle.numero)?.travail && autres.some((v) => v.numero !== actuelle.numero);
+  const nom = (c: Chapitre): string => `${ficheDe(c)}. ${c.titre}`;
+  const actuelle = (c: Chapitre) => {
+    const x = c.choix!, version = x.principale === ANNEE_COURANTE ? ANNEE_COURANTE : x.choisie!;
+    return { version, numero: x.versions.find((v) => v.version === version)?.numero ?? x.numeroChoisi! };
+  };
+  const etat = (c: Chapitre): string => { const x = c.choix!; return x.absente ? ' (n\'est plus dans le site)' : x.principale === ANNEE_COURANTE && x.remplace ? ` (remplace ${x.remplace})` : ''; };
+  const ligne = (c: Chapitre): HTMLElement => h('div', { 'data-fiche-principale': c.cle }, caseCommande({ nom: nom(c), sous: `${matiere(c.matiere)!.court} : ${actuelle(c).version}${etat(c)}` },
+    bouton('Changer', () => ouvrir(c.cle), '', { 'data-changer-fiche': '', 'aria-label': `Changer la fiche principale de « ${c.titre} »` })), ...generationsEnPause(c, actuelle(c).numero, 'elle reprend si tu reviens à cette fiche'));
+  const changer = (c: Chapitre): HTMLElement => {
+    const x = c.choix!, neuve = x.principale === ANNEE_COURANTE, de = actuelle(c);
+    const autres = x.versions.filter((v) => v.version !== de.version);
+    const enCours = !x.absente && !!generationDe(c.matiere, de.numero)?.travail && autres.some((v) => v.numero !== de.numero);
     const passer = (v: string) => async (): Promise<void> => { if (await cocherFiche(c, v)) ouvrir(null); };
-    return h('li', { 'data-fiche-principale': c.cle }, h('span', {}, `${nom(c)} : `, h('strong', {}, version), x.absente ? ' (n\'est plus dans le site)' : neuve && x.remplace ? ` (remplace ${x.remplace})` : ''), ' ',
-      ouvert === c.cle
-        ? h('div', { class: 'encadre', role: 'group', 'aria-label': `Changer la fiche principale de « ${c.titre} »` },
-          ...autres.flatMap((v) => [...sommeils(c, v), ...memesCartes(c, actuelle, v)]),
-          ...suivis(c),
-          neuve ? h('p', { class: 'detail', 'data-retour-ancienne': '' }, `À faire seulement en cas d'erreur de rangement. Le site garde ensuite ton choix jusqu'à l'arrivée d'un nouveau fichier ${ANNEE_COURANTE}.`) : null,
-          enCours ? h('p', { class: 'detail' }, `La génération de ses flashcards est en cours : elle se met en pause et reprendra si tu reviens à ${version}.`) : null,
-          h('div', { class: 'actions' }, ...autres.map((v) => bouton(`Passer à ${v.version}`, passer(v.version), neuve ? '' : 'accent', { 'data-passer-fiche': v.version })),
-            bouton(x.absente ? 'Annuler' : `Garder ${version}`, () => ouvrir(null), '', { 'data-garder-fiche': '' })))
-        : bouton('Changer', () => ouvrir(c.cle), 'petit', { 'data-changer-fiche': '', 'aria-label': `Changer la fiche principale de « ${c.titre} »` }),
-      ...generationsEnPause(c, actuelle.numero, 'elle reprend si tu reviens à cette fiche'));
+    return h('div', { class: 'fen-liste', role: 'group', 'aria-label': `Changer la fiche principale de « ${c.titre} »`, 'data-fiche-principale': c.cle },
+      h('p', {}, 'Ta fiche principale : ', h('strong', {}, de.version), etat(c)),
+      ...autres.flatMap((v) => [...sommeils(c, v), ...memesCartes(c, de, v)]),
+      ...suivis(c),
+      neuve ? h('p', { class: 'detail', 'data-retour-ancienne': '' }, `À faire seulement en cas d'erreur de rangement. Le site garde ensuite ton choix jusqu'à l'arrivée d'un nouveau fichier ${ANNEE_COURANTE}.`) : null,
+      enCours ? h('p', { class: 'detail' }, `La génération de ses flashcards est en cours : elle se met en pause et reprendra si tu reviens à ${de.version}.`) : null,
+      ...generationsEnPause(c, de.numero, 'elle reprend si tu reviens à cette fiche'),
+      ...autres.map((v) => bouton(`Passer à ${v.version}`, passer(v.version), neuve ? 'large' : 'large accent', { 'data-passer-fiche': v.version })),
+      bouton(x.absente ? 'Annuler' : `Garder ${de.version}`, () => ouvrir(null), 'large', { 'data-garder-fiche': '' }));
   };
   const miennes = tous.filter((c) => c.choix!.choisie && c.choix!.principale !== ANNEE_COURANTE);
   const remplacees = tous.filter((c) => c.choix!.principale === ANNEE_COURANTE);
   const sans = tous.filter((c) => !fichePrincipale(c) && !c.choix!.choisie);
-  const deplier = remplacees.length ? h('details', { class: 'repli', 'data-repli': 'fiches-remplacees', open: repli.ouvert },
-    h('summary', {}, `Remplacées par la fiche ${ANNEE_COURANTE} (${remplacees.length})`), h('ul', { class: 'liste-simple' }, ...remplacees.map(ligne))) : null;
-  deplier?.addEventListener('toggle', () => { repli.ouvert = deplier.open; });
-  return h('div', {},
-    miennes.length ? h('ul', { class: 'liste-simple' }, ...miennes.map(ligne)) : remplacees.length ? null : h('p', { class: 'vide' }, 'Aucune fiche principale cochée pour l\'instant.'),
-    deplier,
-    sans.length ? h('p', { class: 'detail', 'data-sans-fiche-principale': String(sans.length) }, 'Pas encore cochée, à faire sur la page du chapitre : ',
-      ...sans.flatMap((c, i) => [i ? ', ' : '', h('a', { class: 'lien', href: ancreCours(routeChapitre(c)) }, nom(c))]), '.') : null);
+  const resume = sans.length ? `${[...new Set(sans.map((c) => matiere(c.matiere)!.court.toLowerCase()))].join(', ')} : ${sans.length} à choisir` : miennes.length + remplacees.length ? `${miennes.length + remplacees.length} choisie${miennes.length + remplacees.length > 1 ? 's' : ''}` : 'aucune';
+  const pauses = [...miennes, ...remplacees].filter((c) => generationsEnPause(c, actuelle(c).numero, '').length).length;
+  const montre = [...miennes, ...remplacees].find((c) => c.cle === ouvert);
+  if (montre) return { resume: pauses ? `${resume}, génération en pause` : resume, titre: nom(montre), contenu: [changer(montre)], detail: true };
+  const deplier = remplacees.length ? replier('fiches-remplacees', `Remplacées par la fiche ${ANNEE_COURANTE} (${remplacees.length})`, repli.ouvert, (oui) => { repli.ouvert = oui; }, ...remplacees.map(ligne)) : null;
+  const contenu: (HTMLElement | null)[] = [
+    miennes.length ? h('div', { class: 'fen-liste' }, ...miennes.map(ligne)) : remplacees.length ? null : h('p', { class: 'vide' }, 'Aucune fiche principale cochée pour l\'instant.'),
+    sans.length ? h('div', { class: 'fen-groupe', 'data-sans-fiche-principale': String(sans.length) }, h('h3', {}, 'Pas encore cochée'), h('p', { class: 'detail' }, 'À faire sur la page du chapitre.'),
+      ...sans.map((c) => h('a', { class: 'case ouvre', href: ancreCours(routeChapitre(c)) }, h('span', { class: 'case-texte' }, h('span', { class: 'case-nom deux-lignes' }, nom(c)), h('small', {}, matiere(c.matiere)!.court)), icone('ChevronRight', 20)))) : null,
+    deplier];
+  return { resume: pauses ? `${resume}, génération en pause` : resume, titre: 'Fiches principales', detail: false, contenu: contenu.filter((x) => x !== null) };
 }

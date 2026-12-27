@@ -14,7 +14,7 @@ export function segments<T extends string>(options: Segment<T>[], valeur: T, cho
   return h('div', { class: 'segments', role: 'group', 'aria-label': nom, ...attrs }, ...boites);
 }
 
-export const NOM_PUCE: Record<IdMatiere, string> = { biomarqueurs: 'Biomarqueurs', biostat: 'Biostat', biophysique: 'Biophysique', reproduction: 'Reproduction', bca: 'BCA', 'anat-abdomen': 'Abdomen', 'anat-tronc': 'Tronc', 'anat-tete': 'Tête et cou' };
+export const NOM_PUCE: Record<IdMatiere, string> = { biomarqueurs: 'Biomarqueurs', biostat: 'Biostat', biophysique: 'Biophysique', reproduction: 'Reproduction', bca: 'BioCell', 'anat-abdomen': 'Abdomen', 'anat-tronc': 'Tronc', 'anat-tete': 'Tête et cou' };
 // `nombres` : un petit nombre à côté du nom (cartes à revoir, cours). `avecToutes` : une puce « Toutes » en tête (valeur `null`).
 export function pucesMatieres(choisie: IdMatiere | null, choisir: (m: IdMatiere | null) => void, o: { avecToutes?: boolean; nombres?: Partial<Record<IdMatiere, number>>; seulement?: IdMatiere[] } = {}): HTMLElement {
   const liste: (IdMatiere | null)[] = [...(o.avecToutes ? [null] : []), ...MATIERES.map((m) => m.id).filter((m) => !o.seulement || o.seulement.includes(m))];

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { FauxAgenda } from '../tests/aides/fauxAgenda';
+import { fermerReglage, mettreClient, neplusSuivre, ouvrirReglage, suivreDossier } from '../tests/aides/reglages';
 
 // Google est simulé : faux script Google Identity Services et fausse API Drive. Aucune vraie connexion.
 test.use({ serviceWorkers: 'block' });
@@ -46,8 +47,7 @@ const appels = (page: Page) => page.evaluate(() => (window as unknown as { __gis
 
 async function connecter(page: Page) {
   await page.goto('/#/reglages/compte');
-  await page.getByLabel('Identifiant client Google').fill(CLIENT);
-  await page.getByLabel('Identifiant client Google').blur();
+  await mettreClient(page, CLIENT);
   await page.getByRole('button', { name: 'Se connecter à Google' }).click();
   await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
 }
@@ -83,8 +83,9 @@ test.describe('connexion Google (simulée)', () => {
     await page.addInitScript(() => { (window as unknown as { __expires: number }).__expires = 300; });
     await connecter(page);
     await page.goto('/#/reglages/cours');
-    await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
-    await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+    await suivreDossier(page, LIEN);
+    await page.waitForTimeout(300);
+    await ouvrirReglage(page, 'liste-fichiers');
     await page.waitForTimeout(300);
     const avant = (await appels(page)).length;
     await page.getByRole('button', { name: 'Actualiser la liste' }).click();
@@ -130,8 +131,7 @@ test.describe('connexion Google (simulée)', () => {
     await simulerGoogle(page, { compte: MOI });
     await connecter(page);
     expect(await jetonGarde(page)).not.toBeNull();
-    await page.getByLabel('Identifiant client Google').fill('987654321-autreautreautre.apps.googleusercontent.com');
-    await page.getByLabel('Identifiant client Google').blur();
+    await mettreClient(page, '987654321-autreautreautre.apps.googleusercontent.com');
     expect(await jetonGarde(page)).toBeNull();
   });
 
@@ -141,8 +141,7 @@ test.describe('connexion Google (simulée)', () => {
     await connecter(page);
     expire = true;
     await page.goto('/#/reglages/cours');
-    await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
-    await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+    await suivreDossier(page, LIEN);
     await expect(page.locator('.bandeau-google')).toBeVisible();
     expect(await jetonGarde(page)).toBeNull();
   });
@@ -152,6 +151,7 @@ test.describe('connexion Google (simulée)', () => {
     await simulerGoogle(page, etat);
     await connecter(page);
     etat.compte = { emailAddress: 'autre@gmail.com', permissionId: 'P2' };
+    await ouvrirReglage(page, 'connexion-avancee');
     await page.getByRole('button', { name: 'Tester un autre compte' }).click();
     await expect(page.locator('.message.alerte')).toHaveText('Mauvais compte Google. Reconnecte-toi avec moi@gmail.com.');
     await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
@@ -167,11 +167,13 @@ test.describe('connexion Google (simulée)', () => {
     await page.waitForTimeout(500);
     expect(agenda.lectures).toBe(1); // aucune boucle
     etat.compte = { emailAddress: 'autre@gmail.com', permissionId: 'P2' };
+    await ouvrirReglage(page, 'connexion-avancee');
     await page.getByRole('button', { name: 'Tester un autre compte' }).click();
     await expect(page.locator('.message.alerte')).toContainText('Mauvais compte Google.');
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await page.waitForTimeout(500);
     expect(agenda.lectures).toBe(1); // l'agenda de l'autre compte n'est jamais lu
+    await fermerReglage(page);
     await page.getByRole('button', { name: 'Changer de compte' }).last().click();
     await page.getByRole('button', { name: 'Choisir un autre compte' }).click();
     await expect(page.locator('[data-compte]')).toHaveText('Compte lié : autre@gmail.com');
@@ -214,23 +216,21 @@ test.describe('dossiers suivis et liste des fichiers (simulés)', () => {
     await connecter(page);
     await page.goto('/#/reglages/cours');
     await expect(page.locator('.vide').first()).toContainText('Aucun dossier suivi');
-    await page.getByLabel('Lien du dossier à suivre').fill('https://exemple.com/pas-un-dossier');
-    await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+    await suivreDossier(page, 'https://exemple.com/pas-un-dossier');
     await expect(page.locator('.message').first()).toContainText('n\'est pas celui d\'un dossier Google Drive');
-    await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
-    await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+    await suivreDossier(page, LIEN);
     await expect(page.locator('.etat-liste')).toContainText('2 fichiers');
     await expect(page.locator('.fichier-nom')).toHaveText(['FC actu chapitre 1.pdf', 'ACC sujet 2024.pdf']);
-    await expect(page.locator('.dossier-nom')).toHaveText('Biologie cellulaire');
+    await expect(page.locator('[data-dossier] .case-nom')).toHaveText('Biologie cellulaire');
     await expect(page.locator('.fichier-chemin').nth(1)).toHaveText('Biologie cellulaire / S2');
-    // Liste repliée par défaut : seule la ligne « Lu à … : N fichiers » se voit, et un bouton l'ouvre.
+    // Liste fermée par défaut : seule sa case, avec le nombre de fichiers, se voit, et elle l'ouvre.
     await expect(page.locator('.fichier-nom').first()).toBeHidden();
     await expect(page.getByLabel('Filtrer les fichiers')).toBeHidden();
-    await page.getByText('Afficher les fichiers (2)').click();
+    await ouvrirReglage(page, 'liste-fichiers');
     await expect(page.locator('.fichier-nom').first()).toBeVisible();
     await page.getByLabel('Filtrer les fichiers').fill('acc');
     await expect(page.locator('.fichier-nom')).toHaveText(['ACC sujet 2024.pdf']);
-    await page.getByRole('button', { name: 'Ne plus suivre' }).click();
+    await neplusSuivre(page);
     await expect(page.locator('.fichier')).toHaveCount(0);
     await expect(page.locator('.message').first()).toContainText('Rien n\'a été modifié sur ton Drive');
   });
@@ -240,8 +240,7 @@ test.describe('dossiers suivis et liste des fichiers (simulés)', () => {
     await page.route('https://www.googleapis.com/drive/v3/files?**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ files: [{ id: 'x', name: '<img src=x onerror=alert(1)>.pdf', mimeType: 'application/pdf' }] }) }));
     await connecter(page);
     await page.goto('/#/reglages/cours');
-    await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
-    await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+    await suivreDossier(page, LIEN);
     await expect(page.locator('.fichier-nom')).toHaveText('<img src=x onerror=alert(1)>.pdf');
     await expect(page.locator('.fichier-nom img')).toHaveCount(0);
   });
@@ -253,8 +252,7 @@ test.describe('dossiers suivis et liste des fichiers (simulés)', () => {
       ecartDrive: (u) => (expire && u.pathname.includes('/files') && (u.searchParams.get('q') ?? '').includes(' in parents') ? 401 : null) });
     await connecter(page);
     await page.goto('/#/reglages/cours');
-    await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
-    await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+    await suivreDossier(page, LIEN);
     await expect(page.locator('.bandeau-google')).toHaveText('Session Google expirée — toucher pour reconnecter');
     await expect(page.locator('.etat-liste')).toContainText('La lecture reprend toute seule');
     expire = false;
@@ -267,10 +265,10 @@ test.describe('dossiers suivis et liste des fichiers (simulés)', () => {
     await simulerGoogle(page, { compte: MOI, ecartDrive: (u) => (panne && u.pathname.includes('/files') ? 400 : null) });
     await connecter(page);
     await page.goto('/#/reglages/cours');
-    await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
-    await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+    await suivreDossier(page, LIEN);
     await expect(page.locator('.fichier')).toHaveCount(2);
     panne = true;
+    await ouvrirReglage(page, 'liste-fichiers');
     await page.getByRole('button', { name: 'Actualiser la liste' }).click();
     await expect(page.locator('.etat-liste')).toContainText('La dernière liste connue reste affichée');
     await expect(page.locator('.fichier')).toHaveCount(2);
@@ -293,6 +291,8 @@ test('« Tester un autre compte » avec un jeton presque expiré ne demande qu\'
   await simulerGoogle(page, { compte: MOI });
   await page.addInitScript(() => { (window as unknown as { __expires: number }).__expires = 300; });
   await connecter(page);
+  await ouvrirReglage(page, 'connexion-avancee');
+  await page.waitForTimeout(300);
   const avant = (await appels(page)).length;
   await page.getByRole('button', { name: 'Tester un autre compte' }).click();
   await page.waitForTimeout(300);
@@ -309,12 +309,10 @@ test('un dossier retiré pendant la lecture ne réapparaît pas, un dossier ajou
   });
   await connecter(page);
   await page.goto('/#/reglages/cours');
-  await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
-  await page.getByRole('button', { name: 'Ne plus suivre' }).click(); // retiré pendant la lecture
+  await suivreDossier(page, LIEN);
+  await neplusSuivre(page); // retiré pendant la lecture
   await page.waitForTimeout(2500);
   await expect(page.locator('.fichier')).toHaveCount(0);
-  await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, LIEN);
   await expect(page.locator('.fichier')).toHaveCount(2, { timeout: 10_000 });
 });

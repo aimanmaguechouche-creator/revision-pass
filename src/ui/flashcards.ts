@@ -27,15 +27,14 @@ import { editeurCarte } from './editeurCarte';
 import { icone } from './icones';
 import { pagesPartie, sommairePages } from './parties';
 import { redessinPrudent } from './redessin';
-import { remettreRevisionParDefaut } from './reglagesRevision';
+import { bloc, remettreRevisionParDefaut } from './reglagesRevision';
 import { cibleDe, lancerSeance, texteReprendre } from './seance';
-import { fenetreEtat } from './fenetreEtat';
-import { ligneReglage } from './ligneReglage';
+import { caseBouton, caseCommande, explication, fenetreReglage, interrupteur, montrerFenetre, panneauExplique, remplacer, rien, tuile } from './briques';
 import { tuileNumero, couleurDe, iconeDeMatiere } from './tuile';
 import { decor, numeroChapitre } from './blocMatiere';
 import { boutonReglages } from './boutonReglages';
 import { infosChapitre } from './infosChapitre';
-import { pucesMatieres, segments } from './segments';
+import { NOM_PUCE, pucesMatieres, segments } from './segments';
 import { fenetre, type Fenetre } from './fenetre';
 import { enregistrement } from './enregistre';
 import { texteCarte } from './texteCarte';
@@ -56,15 +55,6 @@ function manqueGemini(): HTMLElement | null {
   if (!modelesPourCartes(c.reglagesGemini).length) return h('p', { class: 'message alerte-texte', 'data-manque-gemini': 'modele' }, 'Les modèles Flash-Lite n\'écrivent jamais tes cartes. Ajoute un meilleur modèle dans ', lienGemini(), '.');
   return null;
 }
-// Curseur à 3 crans (section 9.1).
-function curseur(valeur: Detail, nom: string, changer: (d: Detail) => Promise<unknown>, id: string): HTMLElement {
-  const texte = h('span', { class: 'curseur-nom', 'data-curseur-nom': '' }, NOMS_DETAILS[valeur]);
-  const x = h('input', { type: 'range', min: '1', max: '3', step: '1', value: String(valeur), class: 'curseur', 'aria-label': nom, 'aria-valuetext': NOMS_DETAILS[valeur], 'data-curseur': id });
-  x.addEventListener('input', () => { texte.textContent = NOMS_DETAILS[Number(x.value) as Detail]; });
-  x.addEventListener('change', () => { void enregistrement(changer(Number(x.value) as Detail), 'curseur').then((ok) => { if (!ok) { x.value = String(valeur); texte.textContent = NOMS_DETAILS[valeur]; } }); });
-  return h('span', { class: 'curseur-ligne' }, x, texte);
-}
-
 // Commencer ou reprendre une séance : le même bouton partout, avec la place exacte.
 export function boutonSeance(r: RouteSeance, commencer: string, reprendre: string, classe: string, attrs: Record<string, string> = {}): HTMLButtonElement {
   const cible = cibleDe(r);
@@ -639,41 +629,28 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
 }
 
 // ---- réglages (sections 13.1 et 13.2) ---------------------------------------------------------------------------------------------
+const DETAILS: Detail[] = [1, 2, 3];
+const cran = (d: Detail): string => String(d);
+let matiereReglee: IdMatiere = 'biomarqueurs'; // celle dont le niveau est montré dans la petite fenêtre
 export function blocReglagesFlashcards(): Bloc {
-  const zone = h('div', { 'data-bloc': 'flashcards' });
-  let avant = '';
-  const dessiner = (): void => {
-    const { reglages: r, charge } = etatFlashcards();
-    if (!charge) { avant = ''; return zone.replaceChildren(h('p', { class: 'vide' }, 'Lecture de tes réglages…')); } // jamais les valeurs par défaut à la place des vraies
-    const k = JSON.stringify(r);
-    if (k === avant) return;
-    avant = k;
-    zone.replaceChildren(
-      ligneReglage('detail-general', curseur(r.detail, 'Niveau de détail général', (d) => modifierReglagesFlashcards((x) => { x.detail = d; }), 'general')),
-      ligneReglage('detail-matieres', ''),
-      ...MATIERES.map((m) => h('div', { class: 'reglage', 'data-detail-matiere': m.id },
-        h('div', { class: 'reglage-texte' }, h('div', { class: 'reglage-nom' }, m.court), r.matieres[m.id] ? null : h('div', { class: 'reglage-explication' }, 'Comme le réglage général')),
-        h('div', { class: 'reglage-valeur' }, curseur(r.matieres[m.id] ?? r.detail, `Niveau de détail, ${m.court}`, (d) => modifierReglagesFlashcards((x) => { x.matieres[m.id] = d; }), m.id),
-          r.matieres[m.id] ? bouton('Comme le général', () => enregistrement(modifierReglagesFlashcards((x) => { delete x.matieres[m.id]; })), 'petit') : null))));
-  };
-  dessiner();
-  return { element: zone, nettoyer: surChangementFlashcards(dessiner) };
+  const b = bloc('flashcards', () => etatFlashcards().reglages, () => {
+    const { reglages: r } = etatFlashcards();
+    const m = matiereReglee, choisi = r.matieres[m];
+    const niveau = (texte: string, oui: boolean, valeur: string, poser: () => Promise<unknown>): HTMLElement => bouton(texte, async () => { if (await enregistrement(poser())) { montrerFenetre(null); b.refaire(); } }, 'choix-niveau', { 'aria-pressed': String(oui), 'data-niveau-matiere': valeur });
+    return [
+      panneauExplique('detail-general', 'Cartes affichées', segments(DETAILS.map((d) => ({ valeur: cran(d), texte: NOMS_DETAILS[d] })), cran(r.detail), (v) => { void enregistrement(modifierReglagesFlashcards((x) => { x.detail = Number(v) as Detail; })).then((ok) => { if (!ok) b.refaire(); }); }, 'Niveau de détail général', { class: 'segments plein', 'data-curseur': 'general' }),
+        h('div', { class: 'g4 matieres', 'data-reglage': 'detail-matieres' }, ...MATIERES.map((x) => caseBouton({ nom: NOM_PUCE[x.id], sous: r.matieres[x.id] ? NOMS_DETAILS[r.matieres[x.id]!] : 'comme en haut', classe: `mat ${couleurDe(x.id)}`, tuile: tuile(iconeDeMatiere(x.id), 'var(--c)'), ouvre: 'detail-matiere', attrs: { 'data-detail-matiere': x.id }, appui: () => { matiereReglee = x.id; b.refaire(); } })))),
+      fenetreReglage({ id: 'detail-matiere', titre: matiere(m)!.court, contenu: [explication('detail-matieres'), h('div', { class: 'fen-liste', role: 'group', 'aria-label': `Niveau de détail, ${matiere(m)!.court}` },
+        niveau(`Comme en haut (${NOMS_DETAILS[r.detail]})`, !choisi, 'general', () => modifierReglagesFlashcards((x) => { delete x.matieres[m]; })),
+        ...DETAILS.map((d) => niveau(NOMS_DETAILS[d], choisi === d, cran(d), () => modifierReglagesFlashcards((x) => { x.matieres[m] = d; }))))] }),
+    ];
+  });
+  return b;
 }
-export function blocFonctionsFlashcards(): Bloc {
-  const zone = h('div', { 'data-bloc': 'fonctions-flashcards' });
-  const dessiner = (): void => {
-    if (!etatFlashcards().charge) return zone.replaceChildren(h('p', { class: 'vide' }, 'Lecture de tes réglages…'));
-    const x = h('input', { type: 'checkbox', role: 'switch', class: 'interrupteur', checked: etatFlashcards().relecture, 'aria-label': 'Relecture automatique des cartes par Gemini', 'data-relecture': '' });
-    x.addEventListener('change', () => { void enregistrement(reglerRelecture(x.checked)).then((ok) => { if (!ok) x.checked = !x.checked; }); });
-    const j = h('input', { type: 'checkbox', role: 'switch', class: 'interrupteur', checked: etatFlashcards().jEclair, 'aria-label': 'J éclair', 'data-j-eclair': '' });
-    j.addEventListener('change', () => { void enregistrement(reglerEclair(j.checked)).then((ok) => { if (!ok) j.checked = !j.checked; }); });
-    zone.replaceChildren(h('h3', { class: 'groupe' }, 'Flashcards'), ligneReglage('relecture-cartes', h('span', { class: 'mention' }, 'Gemini'), x), ligneReglage('j-eclair', j));
-  };
-  dessiner();
-  const cle = (): string => `${etatFlashcards().charge} ${etatFlashcards().relecture} ${etatFlashcards().jEclair}`;
-  let vu = cle();
-  return { element: zone, nettoyer: surChangementFlashcards(() => { if (cle() !== vu) { vu = cle(); dessiner(); } }) };
-}
+// Le même réglage à deux endroits : rubriques « Flashcards » et « Fonctions ».
+export const blocEclairReglage = (): Bloc => bloc('j-eclair', () => etatFlashcards().jEclair, () => [caseCommande({ nom: 'J éclair', sous: '20 min par jour', icone: 'Zap', couleur: '#e9c06a', reglage: 'j-eclair' }, interrupteur('J éclair', etatFlashcards().jEclair, (v) => enregistrement(reglerEclair(v)), { 'data-j-eclair': '' }))]);
+export const blocRelecture = (): Bloc => bloc('relecture', () => etatFlashcards().relecture, () => [caseCommande({ nom: 'Relecture des cartes', sous: 'par Gemini', icone: 'Check', couleur: '#64b994', reglage: 'relecture-cartes' },
+  interrupteur('Relecture automatique des cartes par Gemini', etatFlashcards().relecture, (v) => enregistrement(reglerRelecture(v)), { 'data-relecture': '' }))]);
 // « Valeurs par défaut » d'une rubrique : true si quelque chose a changé (les curseurs réglés chapitre par chapitre sont gardés).
 export async function remettreParDefaut(rubrique: string): Promise<boolean> {
   const e = etatFlashcards();
@@ -695,51 +672,29 @@ export async function remettreParDefaut(rubrique: string): Promise<boolean> {
   if (rubrique === 'cours') return remettreMatieresParDefaut();
   return false;
 }
-// Une corbeille : une ligne avec son nombre et « Voir », qui ouvre la liste dans une petite fenêtre. Elle reste ouverte tant qu'il y a quelque chose à restaurer.
-function corbeilleEnFenetre(zone: HTMLElement, id: string, titre: string, nombre: string, liste: HTMLElement | null): void {
-  const defilement = zone.querySelector('.fenetre-corps')?.scrollTop ?? 0;
-  const ouverte = zone.dataset.ouverte === 'oui' && liste !== null;
-  zone.dataset.ouverte = ouverte ? 'oui' : 'non';
-  const montrer = (oui: boolean): void => { zone.dataset.ouverte = oui ? 'oui' : 'non'; corbeilleEnFenetre(zone, id, titre, nombre, liste); };
-  zone.replaceChildren(ligneReglage(id, h('span', { class: 'reglage-nombre' }, nombre), liste ? bouton('Voir', () => montrer(true), '', { 'data-voir-corbeille': id, 'aria-label': `Voir : ${titre.toLowerCase()}` }) : null), ...(ouverte ? [fenetreEtat(titre, id, [liste], () => montrer(false))] : []));
-  const corps = zone.querySelector('.fenetre-corps');
-  if (corps) corps.scrollTop = defilement;
+// Une corbeille : une case avec son nombre, et sa petite fenêtre, qui reste ouverte même quand tout est restauré.
+interface Supprimee { nom: Node | string; sous: string; attrs: Record<string, string>; restaurer: () => void | Promise<unknown> }
+function blocSupprimees(id: string, titre: string, couleur: string, vide: string, lire: () => Promise<Supprimee[]>): Bloc {
+  const zone = h('div', { class: 'zone-cases', 'data-bloc': id });
+  let vivant = true;
+  const montrer = (l: Supprimee[] | null): void => remplacer(zone,
+    caseBouton({ nom: titre, sous: l === null ? 'lecture…' : l.length ? `${l.length}, gardé${id === 'corbeille' ? 'e' : ''}${l.length > 1 ? 's' : ''} 30 jours` : 'aucun'.concat(id === 'corbeille' ? 'e' : ''), icone: 'Trash2', couleur, ouvre: id, attrs: { 'data-voir-corbeille': id } }),
+    fenetreReglage({ id, titre, contenu: [explication(id), l?.length ? h('div', { class: 'fen-liste' }, ...l.map((x) => h('div', { class: 'case', ...x.attrs }, h('div', { class: 'case-texte' }, h('div', { class: 'case-nom deux-lignes' }, x.nom), h('small', {}, x.sous)), bouton('Restaurer', x.restaurer)))) : rien(vide)] }));
+  const dessiner = async (): Promise<void> => { const l = await lire(); if (vivant) montrer(l); };
+  const lancer = (): void => void dessiner().catch((e) => consigner('corbeille', e));
+  montrer(null);
+  lancer();
+  const arret = surChangementFlashcards(lancer);
+  return { element: zone, nettoyer: () => { vivant = false; arret(); } };
 }
+const leJour = (ms: number): string => new Date(ms).toLocaleDateString('fr-FR');
 // Cours supprimés du tableau de suivi (étape 12), avec leurs J.
-export function blocCorbeilleTableau(): Bloc {
-  const zone = h('div', { 'data-bloc': 'corbeille-tableau' });
-  let vivant = true;
-  const dessiner = async (): Promise<void> => {
-    const l = await tableau.supprimees();
-    if (!vivant) return;
-    corbeilleEnFenetre(zone, 'corbeille-tableau', 'Cours supprimés', l.length ? `${l.length} cours` : 'Vide',
-      l.length ? h('ul', { class: 'copies' }, ...l.map((x) => {
-        const faits = x.jours.filter((j) => j.etat === 'fait').length;
-        return h('li', { 'data-ligne-supprimee': x.idOrigine }, h('div', {}, x.enregistrement.titre),
-          h('div', { class: 'detail' }, `${matiere(x.enregistrement.m)?.court ?? ''}, cours du ${dateLisible(x.enregistrement.j0)}, ${faits} J fait${faits > 1 ? 's' : ''}, supprimé le ${new Date(x.date).toLocaleDateString('fr-FR')}`),
-          h('div', { class: 'actions' }, bouton('Restaurer', () => tableau.restaurer(x.id).catch((e) => { throw new Error(`Pas restauré : ${e instanceof Error ? e.message : 'réessaie.'}`); }), 'petit')));
-      })) : null);
-  };
-  const lancer = (): void => void dessiner().catch((e) => consigner('corbeille', e));
-  lancer();
-  const arret = surChangementFlashcards(lancer);
-  return { element: zone, nettoyer: () => { vivant = false; arret(); } };
-}
+export const blocCorbeilleTableau = (): Bloc => blocSupprimees('corbeille-tableau', 'Cours supprimés', '#ff9f8c', 'Aucun cours supprimé.', async () => (await tableau.supprimees()).map((x) => {
+  const faits = x.jours.filter((j) => j.etat === 'fait').length;
+  return { nom: x.enregistrement.titre, attrs: { 'data-ligne-supprimee': x.idOrigine }, sous: `${matiere(x.enregistrement.m)?.court ?? ''}, cours du ${dateLisible(x.enregistrement.j0)}, ${faits} J fait${faits > 1 ? 's' : ''}, supprimé le ${leJour(x.date)}`,
+    restaurer: () => tableau.restaurer(x.id).catch((e) => { throw new Error(`Pas restauré : ${e instanceof Error ? e.message : 'réessaie.'}`); }) };
+}));
 // Corbeille (section 13.2, « Sauvegardes et données ») : cartes supprimées depuis moins de 30 jours.
-export function blocCorbeille(): Bloc {
-  const zone = h('div', { 'data-bloc': 'corbeille' });
-  let vivant = true;
-  const dessiner = async (): Promise<void> => {
-    const l = await cartesSupprimees();
-    if (!vivant) return;
-    corbeilleEnFenetre(zone, 'corbeille', 'Cartes supprimées', l.length ? pluriel(l.length, 'carte') : 'Vide',
-      l.length ? h('ul', { class: 'copies' }, ...l.map((x) => h('li', { 'data-supprimee': x.carte.id },
-        texteCarte(x.carte.recto, 'coupe'),
-        h('div', { class: 'detail' }, `${matiere(x.carte.matiere)?.court ?? ''}, ${nomChapitre(x.carte.chapitre).toLowerCase()}, supprimée le ${new Date(x.date).toLocaleDateString('fr-FR')}`),
-        h('div', { class: 'actions' }, bouton('Restaurer', () => restaurerCarte(x.cle), 'petit'))))) : null);
-  };
-  const lancer = (): void => void dessiner().catch((e) => consigner('corbeille', e));
-  lancer();
-  const arret = surChangementFlashcards(lancer);
-  return { element: zone, nettoyer: () => { vivant = false; arret(); } };
-}
+export const blocCorbeille = (): Bloc => blocSupprimees('corbeille', 'Cartes supprimées', '#ff9cc9', 'Aucune carte supprimée.', async () => (await cartesSupprimees()).map((x) => ({
+  nom: texteCarte(x.carte.recto, 'coupe'), attrs: { 'data-supprimee': x.carte.id }, sous: `${matiere(x.carte.matiere)?.court ?? ''}, ${nomChapitre(x.carte.chapitre).toLowerCase()}, supprimée le ${leJour(x.date)}`, restaurer: () => restaurerCarte(x.cle),
+})));

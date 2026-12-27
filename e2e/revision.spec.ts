@@ -3,6 +3,7 @@ import { carteDe } from '../tests/aides/cartes';
 import type { Carte } from '../src/domain/flashcards';
 import { fermerFenetre, options } from '../tests/aides/chapitre';
 import { autreEtat, montrerBoutons, verifierZones } from '../tests/aides/zones';
+import { ouvrirReglage } from '../tests/aides/reglages';
 
 // Étape 10 : réviser les flashcards dans le vrai navigateur, au format de l'iPad, sans réseau ni compte Google : tout doit marcher hors ligne.
 // Cartes et chapitres fictifs, écrits directement dans la base ; l'heure de l'app est simulée (`page.clock`).
@@ -532,7 +533,7 @@ test('onglet Flashcards : trois blocs, un appui sur un chapitre lance sa séance
   await preparer(page, [...dix.slice(0, 3), carte('c4', { chapitre: 2 }), carte('c5', { chapitre: 2, partie: 2 }), carte('c6', { chapitre: 2, partie: 2 }), carte('v1', { matiere: 'biostat', chapitre: 3 })]);
   await expect(page.locator('[data-ecran="flashcards"] h2')).toHaveText(['À réviser aujourd\'hui', 'Tous les chapitres']);
   await expect(page.locator('[data-eclair] strong')).toHaveText('J éclair, 20 min');
-  await expect(page.locator('[data-bloc-chapitres] .puce-matiere')).toHaveText(['Biomarqueurs', 'Biostat', 'Biophysique', 'Reproduction', 'BCA', 'Abdomen', 'Tronc', 'Tête et cou']); // l'ordre des matières du cahier
+  await expect(page.locator('[data-bloc-chapitres] .puce-matiere')).toHaveText(['Biomarqueurs', 'Biostat', 'Biophysique', 'Reproduction', 'BioCell', 'Abdomen', 'Tronc', 'Tête et cou']); // l'ordre des matières du cahier
   await page.locator('[data-puce-matiere="biostat"]').click();
   await expect(page.locator('[data-chapitres-matiere="biostat"] [data-lancer-chapitre]')).toHaveCount(1);
   await page.locator('[data-puce-matiere="bca"]').click();
@@ -815,6 +816,7 @@ test('intervalles et vacances : prochains retours, cartes à part, date simulée
   // Simuler une date : demain, c2 aussi est due ; pendant les vacances, rien ; rien n'est écrit.
   const avant = JSON.stringify([await lireBase(page, 'niveaux-cartes'), await lireBase(page, 'seances'), await lireBase(page, 'reglages')]);
   await aller(page, '#/reglages/diagnostic');
+  await ouvrirReglage(page, 'simuler-date');
   const ligne = page.locator('[data-simulation-matiere="bca"] td');
   await page.getByLabel('Date à simuler').fill('2027-01-12');
   await expect(ligne).toHaveText(['Biologie cellulaire', '1', '2', '0']);

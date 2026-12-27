@@ -4,6 +4,7 @@ import { FauxDrive } from '../tests/aides/fauxDrive';
 import { creerPdf } from '../tests/aides/pdf';
 import { fichier } from '../tests/aides/fiches';
 import { fermerFenetre } from '../tests/aides/chapitre';
+import { mettreClient, neplusSuivre, suivreDossier } from '../tests/aides/reglages';
 
 // Étape 5 : onglet Cours (matières, chapitres, lecteur pdf.js, téléchargement, vidéos, fonds de schéma), dans le vrai navigateur
 // (WebKit au format iPad). Version de test (port 4174). Google et le Drive sont simulés ; PDF fictifs, aucun contenu de cours.
@@ -76,19 +77,17 @@ const partages = (page: Page) => page.evaluate(() => (window as unknown as { __p
 
 async function connecterEtActualiser(page: Page, nbFichiers: number): Promise<void> {
   await page.goto('/#/reglages/compte');
-  await page.getByLabel('Identifiant client Google').fill(CLIENT);
-  await page.getByLabel('Identifiant client Google').blur();
+  await mettreClient(page, CLIENT);
   await page.getByRole('button', { name: 'Se connecter à Google' }).click();
   await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
   await page.locator('[data-nuage]').click();
   await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
   await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
   await page.goto('/#/reglages/cours');
-  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${RACINE}`);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, `https://drive.google.com/drive/folders/${RACINE}`);
   await expect(page.locator('.fichier')).toHaveCount(nbFichiers);
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
-  await expect(page.locator('[data-etat-verif]')).toContainText('Dernière vérification', { timeout: 60_000 });
+  await expect(page.locator('[data-etat-verif]')).toContainText('Vérifié', { timeout: 60_000 });
 }
 const aller = async (page: Page, ancre: string): Promise<void> => { await page.evaluate((a) => { location.hash = a; }, ancre); };
 const dessinees = (page: Page) => page.locator('.lecteur-canvas');
@@ -304,7 +303,7 @@ test('vidéos : nom lisible, rattachement à un chapitre, lien Drive ; tout est 
   racine.modifiedTime = '2027-01-20T10:00:00Z';
   await page.goto('/#/reglages/cours');
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
-  await expect(page.locator('[data-etat-verif]')).toContainText('Dernière vérification', { timeout: 60_000 });
+  await expect(page.locator('[data-etat-verif]')).toContainText('Vérifié', { timeout: 60_000 });
   await aller(page, '#/cours/bca/4');
   await expect(page.locator('[data-videos-chapitre]')).toContainText('Cours de Mme X, chapitre 4');
 
@@ -438,15 +437,14 @@ test('plus de 10 fichiers disparus : le site demande, « C\'est normal » laisse
   await simuler(page, drive, []);
   await connecterEtActualiser(page, 19);
   const actualiser = page.getByRole('button', { name: 'Actualiser', exact: true });
-  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${AUTRE}`);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, `https://drive.google.com/drive/folders/${AUTRE}`);
   await expect(page.locator('.fichier')).toHaveCount(31);
   await actualiser.click();
   await expect(page.getByText('Vérification terminée.')).toBeVisible({ timeout: 30_000 });
 
   // 1. Dossier que je ne suis plus : ni question ni alerte.
   const bca = [...drive.fichiers.values()].find((f) => f.name === 'Cours' && f.parents.includes(s2.id))!;
-  await page.getByRole('button', { name: 'Ne plus suivre' }).nth(1).click();
+  await neplusSuivre(page, 1);
   await expect(page.locator('.fichier')).toHaveCount(19);
   drive.ajouter({ name: 'FC actu 5 - Chapitre fictif.pdf', mimeType: 'application/pdf', parents: [bca.id], contenu: pdf(fichier(5, 4)) });
   await actualiser.click();
@@ -519,8 +517,7 @@ test('un dossier suivi devient inaccessible : il est nommé, ses fiches restent,
   await simuler(page, drive, []);
   await connecterEtActualiser(page, 8);
   const actualiser = page.getByRole('button', { name: 'Actualiser', exact: true });
-  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${AUTRE}`);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, `https://drive.google.com/drive/folders/${AUTRE}`);
   await expect(page.locator('.fichier')).toHaveCount(11);
   await actualiser.click();
   await expect(page.getByText('Vérification terminée.')).toBeVisible({ timeout: 30_000 });

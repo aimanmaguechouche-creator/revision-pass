@@ -17,6 +17,7 @@ import { enregistrement, messageAnnulable } from './enregistre';
 import { champHeure } from './heure';
 import { icone } from './icones';
 import { grandRepos } from './repos';
+import { lancerSeance } from './seance';
 import { rondMini } from './rond';
 import { couleurDe, iconeDeMatiere } from './tuile';
 
@@ -155,16 +156,17 @@ export function texteHeuresDetail(b: BlocJour, jour: number): string {
   return auj ? (b.actif && b.fin !== null && b.debut <= m && m < b.fin ? `Maintenant, ${quand}` : quand.replace(/^./, (c) => c.toUpperCase())) : `${dateLisible(jour, { weekday: 'long', day: 'numeric' }).replace(/^./, (c) => c.toUpperCase())}, ${quand}`;
 }
 // Ce qui n'est ni un J ni la séance d'anatomie. `rang` : plusieurs blocs de cartes le même jour.
-export function vueAutrePlace(p: Place, rang = 0, m: IdMatiere | null = null): BlocJour {
+export function vueAutrePlace(p: Place, rang = 0, m: IdMatiere | null = null, action: (() => HTMLElement | null) | null = null): BlocJour {
   const texte = { cartes: 'Cartes à revoir', eclair: 'J éclair', reserve: 'Gardé pour les J0 de tes cours du jour', anatomie: 'Anatomie, au chronomètre', j: '' }[p.genre], duree = texteDuree(p.fin - p.debut);
   const ou = { cartes: 'Elles se révisent dans l\'onglet Flashcards, « À réviser aujourd\'hui ».', eclair: 'Il se lance dans l\'onglet Flashcards, « J éclair ».', reserve: 'Aucun autre J n\'est placé à ces heures-là.', anatomie: '', j: '' }[p.genre];
   const nom = m ? matiere(m)!.court : null;
   return {
     cle: `${p.genre}:${rang}`, debut: p.debut, fin: p.fin, genre: p.genre === 'reserve' ? 'libre' : 'travail', attrs: { [`data-place-${p.genre}`]: `${p.debut}` },
     couleur: p.genre === 'reserve' ? 'couleur-libre' : m ? couleurDe(m) : p.genre === 'cartes' ? 'couleur-cartes' : 'couleur-eclair', icone: { cartes: 'Layers', eclair: 'Zap', reserve: 'Lock', anatomie: iconeDeMatiere(CIBLE_ANATOMIE.m), j: '' }[p.genre],
-    titre: texte, sous: [nom, duree], aFaire: p.genre !== 'reserve', actif: true, detail: () => [titreDetail(texte), h('p', {}, ...parPoints([nom, duree])), ou ? h('p', { class: 'detail' }, ou) : null],
+    titre: texte, sous: [nom, duree], aFaire: p.genre !== 'reserve', actif: true, detail: () => [titreDetail(texte), h('p', {}, ...parPoints([nom, duree])), ou ? h('p', { class: 'detail' }, ou) : null, action?.() ?? null],
   };
 }
+const actions = (x: HTMLElement): HTMLElement => h('div', { class: 'dj-actions' }, x);
 // Les places du plan qui ne sont pas des J, avec leur rang.
 export function autresPlaces(places: Place[], jour: number, sauf: Place['genre'][] = []): BlocJour[] {
   const rangs = new Map<string, number>();
@@ -172,7 +174,10 @@ export function autresPlaces(places: Place[], jour: number, sauf: Place['genre']
     const n = rangs.get(p.genre) ?? 0;
     rangs.set(p.genre, n + 1);
     const e = p.genre === 'eclair' && jour === tableau.aujourdhui() ? revision.eclair(jour) : null; // demain : sa matière dépend de ce que je fais d'ici là
-    return vueAutrePlace(p, n, e && 'm' in e ? e.m : p.genre === 'anatomie' ? CIBLE_ANATOMIE.m : null);
+    // Aujourd'hui seulement : la même séance que « Lancer » dans l'onglet Flashcards, et le chemin vers les cartes à revoir.
+    const action = jour !== tableau.aujourdhui() ? null : p.genre === 'cartes' ? () => actions(h('a', { class: 'bouton principal grand', href: '#/flashcards', 'data-ouvrir-flashcards': '' }, 'Ouvrir Flashcards'))
+      : p.genre === 'eclair' ? () => { const s = revision.eclair(jour).etat; return s === 'pret' || s === 'encours' ? actions(bouton(s === 'encours' ? 'Reprendre' : 'Commencer', () => lancerSeance({ g: 'eclair' }), 'principal grand', { [s === 'encours' ? 'data-reprendre-eclair' : 'data-commencer-eclair']: '', 'aria-label': `${s === 'encours' ? 'Reprendre' : 'Commencer'} : J éclair`, disabled: base.lectureSeule !== null })) : null; } : null;
+    return vueAutrePlace(p, n, e && 'm' in e ? e.m : p.genre === 'anatomie' ? CIBLE_ANATOMIE.m : null, action);
   });
 }
 // Dans l'ordre des heures ; sans heure, à la fin.

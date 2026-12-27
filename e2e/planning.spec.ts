@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { carteDe } from '../tests/aides/cartes';
 import { FauxAgenda } from '../tests/aides/fauxAgenda';
 import { montrerBoutons, verifierZones } from '../tests/aides/zones';
+import { fermerReglage, ouvrirReglage } from '../tests/aides/reglages';
 
 // Étape 12, livraison 1 : l'onglet Planning dans le vrai navigateur. Fiches et cartes fictives, aucun appel à Google ni à Gemini.
 test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
@@ -126,6 +127,7 @@ test('cours passé : J faits et pas faits ; J raté regroupé, renfort, vacances
   await expect(page.locator('[data-j-renfort="7"]')).toContainText('16 janv.'); // le samedi suivant
   expect(await jours(page)).toEqual(['0 fait', '1 fait', '3 regroupe', '7 fait', '7R prevu']);
   await aller(page, '#/reglages/diagnostic');
+  await ouvrirReglage(page, 'simuler-date');
   await page.getByLabel('Date à simuler').fill('2027-01-16');
   await expect(page.locator('[data-simulation-j]')).toContainText('Renfort du J7 : Lois fictives, p. ');
   await page.getByLabel('Date à simuler').fill('2027-01-18');
@@ -161,8 +163,8 @@ test('supprimer un cours : confirmation, cartes en sommeil, restauré depuis les
   await expect(page.getByText('Question c1 ?')).toHaveCount(0);
   await expect(page.locator('[data-cartes-dormantes="1"]')).toBeVisible();
   await aller(page, '#/reglages/sauvegardes');
-  await expect(page.locator('[data-reglage="corbeille-tableau"]')).toContainText('1 cours');
-  await page.locator('[data-voir-corbeille="corbeille-tableau"]').click();
+  await ouvrirReglage(page, 'corbeille-tableau');
+  await expect(page.locator('[data-voir-corbeille="corbeille-tableau"]')).toContainText('1, gardé 30 jours');
   await expect(page.locator('[data-ligne-supprimee]')).toContainText('1 J fait');
   await page.locator('[data-ligne-supprimee] button').click();
   await expect(page.locator('[data-ligne-supprimee]')).toHaveCount(0);
@@ -211,6 +213,7 @@ test('biostatistique sans fiche principale : la question d\'abord, ma réponse c
   expect((await lignes(page))[0]!.pages[0]!.fichier).toBe('s4');
   // Changer de fiche ensuite : dit avant.
   await aller(page, '#/reglages/cours');
+  await ouvrirReglage(page, 'fiches-principales');
   await page.locator('[data-changer-fiche]').click();
   await expect(page.locator('[data-cours-suivis="1"]')).toContainText('garde ses J');
 });
@@ -450,6 +453,7 @@ test('saisie du soir en un bloc ; temps réel après 3 J ; couleurs simulées ; 
   expect((await jours(page)).filter((x) => x === '1 fait')).toHaveLength(5);
   await page.screenshot({ path: info.outputPath('tableau.png'), fullPage: true });
   await aller(page, '#/reglages/diagnostic');
+  await ouvrirReglage(page, 'simuler-date');
   await page.getByLabel('Date à simuler').fill('2027-01-13');
   const deux = page.locator('[data-simulation-couleurs] li', { hasText: 'Lois fictives' }); // même chapitre, même nom : les pages les distinguent
   await expect(deux).toHaveCount(2);
@@ -522,6 +526,7 @@ test('15 min d\'anatomie : commencer, app rouverte, annuler, fin au chronomètre
   expect((await lireBase(page, 'seances')).filter((s) => s.g === 'anatomie')).toMatchObject([{ faits: 2, max: 15, niv: [1, 0, 1, 0] }]);
   // Lecture seule : demain, la ligne revient.
   await aller(page, '#/reglages/diagnostic');
+  await ouvrirReglage(page, 'simuler-date');
   await page.locator('[data-bloc="simuler"]').getByRole('button', { name: 'Demain' }).click();
   await expect(page.locator('[data-simulation-anatomie="2"]')).toHaveText('15 min d\'anatomie : 2 cartes à revoir.');
   await aller(page, '#/reglages/planning');
@@ -987,6 +992,7 @@ test('Google Agenda : « C\'est fini », « Ne pas compter » puis annuler, dema
   await page.locator('[data-agenda-vu]').click();
   // Réglages : un autre agenda coché est lu tout de suite ; l'événement mis de côté peut être compté de nouveau.
   await aller(page, '#/reglages/planning');
+  await ouvrirReglage(page, 'agenda');
   await page.screenshot({ path: info.outputPath('reglages-agenda.png') });
   await expect(page.locator('[data-ignores="1"]')).toContainText('Fictif demain');
   await page.locator('[data-ignores] button').click();
@@ -1014,6 +1020,7 @@ test('Google Agenda : API pas activée, puis agenda retiré ; jamais « vide » 
   await expect(page.locator('[data-agenda-lu]')).toHaveText('Agenda Google lu à 14 h 05.');
   await expect(page.locator('[data-agenda-alerte]')).toHaveCount(0);
   await aller(page, '#/reglages/planning');
+  await ouvrirReglage(page, 'agenda');
   await page.getByLabel('Agenda : Sport fictif').check();
   await expect.poll(() => faux.lectures).toBeGreaterThan(2);
   faux.agendas.pop();
@@ -1200,7 +1207,7 @@ test('page d\'un chapitre : le bouton de réglages ouvre « Mes cours et le Driv
   await page.locator('[data-options]').click();
   await page.getByRole('link', { name: 'Réglages de l\'onglet Cours' }).click();
   await expect(page.locator('[data-rubrique="cours"] h2').first()).toHaveText('Mes cours et le Drive');
-  await expect(page.locator('[data-fenetre]')).toHaveCount(0);
+  await expect(page.locator('[data-fenetre]:visible')).toHaveCount(0);
 });
 
 // ---- Refonte du style, livraison 2 B : zones de toucher du Planning dans chaque vue et chaque petite fenêtre --------------------------------------
@@ -1237,6 +1244,24 @@ test('zones de toucher 2 B : journée chargée, chaque détail, ressenti, autre 
   await verifierZones(page, 'Ma journée, demain');
   await jourDeLaBande(page, '2027-01-14').click();
   await verifierZones(page, 'Ma journée, dans deux jours');
+});
+test('Ma journée : le J éclair se lance d\'ici, la même séance que dans l\'onglet Flashcards ; « Cartes à revoir » y mène', async ({ page }) => {
+  await preparer(page, MARDI, { ...CHARGEE(), reglages: [PLAGES([[9, 21]])], 'niveaux-cartes': TROIS.map((c, i) => ({ id: c.id, h: [[J11 - 10, i ? 1 : 3, i ? 1 : 3]] })), lignes: [LIGNE('e', '2027-01-07', { titre: 'Neurones fictifs' })], jours: [FAIT('e', 0, '2027-01-07'), FAIT('e', 1, '2027-01-08')] });
+  await page.locator('[data-journee] [data-place-cartes] [data-choisir]').first().click();
+  await page.locator('[data-detail-jour] [data-ouvrir-flashcards]').click();
+  await expect(page.locator('[data-eclair]')).toBeVisible();
+  await page.goBack();
+  await page.locator('[data-journee] [data-place-eclair] [data-choisir]').click();
+  await verifierZones(page, 'Ma journée, J éclair choisi');
+  await page.locator('[data-commencer-eclair]').click();
+  await expect(page).toHaveURL(/#\/flashcards\/eclair/);
+  await expect(page.locator('.carte-seance')).toBeVisible();
+  await noterCarte(page, 3); // sans réponse, une séance quittée n'est pas commencée
+  await aller(page, '#/planning');
+  await page.locator('[data-journee] [data-place-eclair] [data-choisir]').click();
+  await expect(page.locator('[data-reprendre-eclair]')).toHaveText('Reprendre');
+  await jourDeLaBande(page, '2027-01-13').click(); // demain : rien à lancer
+  await expect(page.locator('[data-commencer-eclair], [data-reprendre-eclair], [data-ouvrir-flashcards]')).toHaveCount(0);
 });
 test('zones de toucher 2 B : journée vide, finie, repos, vacances, J sans place le soir, fin des CM', async ({ page }) => {
   test.setTimeout(240_000);
@@ -1309,27 +1334,27 @@ test('réglages, heures de révision : une ligne par jour de 8 h à 22 h, plus l
   await aller(page, '#/reglages/planning');
   const frise = page.locator('[data-frise]');
   await expect(frise).toHaveAttribute('data-frise', '8-22');
-  await expect(frise.locator('[data-frise-jour]')).toHaveCount(7);
-  await expect(frise.locator('[data-frise-jour="Lundi"]')).toHaveAttribute('aria-label', 'Lundi : 14 h à 18 h');
-  await expect(frise.locator('[data-frise-jour="Lundi"] [data-plage="840-1080"]')).toHaveCSS('background-color', 'rgb(143, 220, 255)');
+  await expect(page.locator('[data-frise-jour]')).toHaveCount(7);
+  await expect(page.locator('[data-frise-jour="Lundi"]')).toHaveAttribute('aria-label', 'Lundi : 14 h à 18 h');
+  await expect(page.locator('[data-frise-jour="Lundi"] [data-plage="840-1080"]')).toHaveText('14 h à 18 h');
   // La plage est à sa place : de 6/14 à 10/14 de la piste.
-  const [piste, barre] = await Promise.all(['.frise-piste', '.frise-plage'].map((c) => frise.locator(`[data-frise-jour="Lundi"] ${c}`).boundingBox()));
+  const [piste, barre] = await Promise.all(['.piste', '[data-plage]'].map((c) => page.locator(`[data-frise-jour="Lundi"] ${c}`).boundingBox()));
   expect(barre!.x - piste!.x).toBeCloseTo(piste!.width * 6 / 14, 0); expect(barre!.width).toBeCloseTo(piste!.width * 4 / 14, 0);
-  await expect(page.locator('[data-jour-plages]')).toHaveCount(0);
+  await expect(page.locator('[data-jour-plages]')).toBeHidden();
   await page.locator('[data-modifier-horaires]').click();
-  await page.getByLabel('Lundi à jeudi, plage 1, début, à partir du 2026-12-14').fill('06:30');
-  await page.getByLabel('Lundi à jeudi, plage 1, début, à partir du 2026-12-14').blur();
+  await page.getByLabel('Lundi, plage 1, début, à partir du 2026-12-14').fill('06:30');
+  await page.getByLabel('Lundi, plage 1, début, à partir du 2026-12-14').blur();
+  await page.locator('[data-copier-semaine]').click();
   await expect(frise).toHaveAttribute('data-frise', '6-22');
   await expect(page.locator('[data-fenetre="horaires"]')).toBeVisible(); // un dessin ne ferme pas la fenêtre
-  await page.locator('[data-fermer-fenetre]').click();
-  await expect(page.locator('[data-fenetre]')).toHaveCount(0);
-  await expect(frise.locator('[data-frise-jour="Jeudi"]')).toHaveAttribute('aria-label', 'Jeudi : 6 h 30 à 18 h');
-  await expect(frise.locator('[data-frise-jour="Vendredi"]')).toHaveAttribute('aria-label', 'Vendredi : 14 h à 18 h');
+  await fermerReglage(page);
+  await expect(page.locator('[data-frise-jour="Jeudi"]')).toHaveAttribute('aria-label', 'Jeudi : 6 h 30 à 18 h');
+  await expect(page.locator('[data-frise-jour="Vendredi"]')).toHaveAttribute('aria-label', 'Vendredi : 14 h à 18 h');
 });
 test('réglages : explication cachée, montrée en touchant le nom ; ce qui touche à mes données toujours écrit ; corbeilles en une ligne', async ({ page }) => {
   await preparer(page, MARDI, SUPPRIMES());
   await aller(page, '#/reglages/planning');
-  const texte = page.locator('[data-reglage="limite-rattrapage"] .reglage-explication');
+  const texte = page.locator('#explication-limite-rattrapage');
   await expect(texte).toBeHidden();
   await page.locator('[data-expliquer="limite-rattrapage"]').click();
   await expect(texte).toBeVisible();
@@ -1338,24 +1363,40 @@ test('réglages : explication cachée, montrée en touchant le nom ; ce qui touc
   await expect(texte).toBeVisible(); // reste ouverte après un dessin
   await page.locator('[data-expliquer="limite-rattrapage"]').click();
   await expect(texte).toBeHidden();
-  expect((await page.locator('[data-reglage="limite-rattrapage"]').boundingBox())!.height).toBeGreaterThanOrEqual(66);
+  expect((await page.locator('[data-reglage="limite-rattrapage"]').boundingBox())!.height).toBeGreaterThanOrEqual(62);
   await aller(page, '#/reglages/compte');
-  await expect(page.locator('[data-reglage="cle-secours"] .reglage-explication')).toContainText('facturation');
+  await ouvrirReglage(page, 'cle-secours');
+  await expect(page.locator('.fen[data-fenetre="cle-secours"] .fen-explication p')).toContainText('facturation');
   await aller(page, '#/reglages/diagnostic');
-  await expect(page.locator('[data-reglage="effacer-local"] .reglage-explication')).toBeVisible();
+  await ouvrirReglage(page, 'effacer-local');
+  await expect(page.locator('.fen[data-fenetre="effacer-local"] .fen-explication p')).toBeVisible();
   await aller(page, '#/reglages/sauvegardes');
-  for (const id of ['copie-nommee', 'restaurer', 'importer', 'corbeille', 'corbeille-tableau']) await expect(page.locator(`[data-reglage="${id}"] .reglage-explication`)).toBeVisible();
-  await expect(page.locator('[data-reglage="corbeille"]')).toContainText('3 cartes');
-  await expect(page.locator('[data-reglage="corbeille-tableau"]')).toContainText('1 cours');
-  await expect(page.locator('[data-supprimee], [data-ligne-supprimee]')).toHaveCount(0);
+  for (const id of ['copie-nommee', 'restaurer', 'importer', 'corbeille', 'corbeille-tableau']) { await ouvrirReglage(page, id); await expect(page.locator(`.fen[data-fenetre="${id}"] .fen-explication p`).first()).toBeVisible(); }
+  await fermerReglage(page);
+  await expect(page.locator('[data-voir-corbeille="corbeille"]')).toContainText('3, gardées 30 jours');
+  await expect(page.locator('[data-voir-corbeille="corbeille-tableau"]')).toContainText('1, gardé 30 jours');
+  await expect(page.locator('[data-supprimee]').first()).toBeHidden();
   await page.locator('[data-voir-corbeille="corbeille"]').click();
   await expect(page.locator('[data-supprimee]')).toHaveCount(3);
   await page.locator('[data-supprimee="s1"] button').click();
   await expect(page.locator('[data-supprimee]')).toHaveCount(2); // la fenêtre reste ouverte pour la suivante
   for (const n of [2, 3]) await page.locator(`[data-supprimee="s${n}"] button`).click();
-  await expect(page.locator('[data-fenetre]')).toHaveCount(0); // plus rien à restaurer
-  await expect(page.locator('[data-reglage="corbeille"]')).toContainText('Vide');
-  await expect(page.locator('[data-voir-corbeille="corbeille"]')).toHaveCount(0);
+  await expect(page.locator('.fen[data-fenetre="corbeille"]')).toContainText('Aucune carte supprimée.');
+  await expect(page.locator('[data-voir-corbeille="corbeille"]')).toContainText('aucune');
+});
+// Relecture du 27/12/2026 : la période ouverte était retrouvée par son rang ; avancée avant une autre, la fenêtre montrait l'autre.
+test('vacances : une période avancée avant une autre reste celle que je modifie', async ({ page }) => {
+  await preparer(page, MARDI, { reglages: [{ id: 'vacances', valeur: [{ debut: '2027-02-01', fin: '2027-02-05' }, { debut: '2027-03-01', fin: '2027-03-05' }] }] });
+  await aller(page, '#/reglages/planning');
+  await ouvrirReglage(page, 'vacances');
+  await page.locator('[data-changer-periode="vacances"]').nth(1).click();
+  await page.locator('.fen:visible input[type="date"]').first().fill('2027-01-20');
+  await page.locator('.fen:visible input[type="date"]').first().blur();
+  await expect(page.locator('[data-periode="2027-01-20/2027-03-05"]')).toBeVisible();
+  await page.locator('.fen:visible input[type="date"]').nth(1).fill('2027-01-25');
+  await page.locator('.fen:visible input[type="date"]').nth(1).blur();
+  await expect(page.locator('[data-periode="2027-01-20/2027-01-25"]')).toBeVisible();
+  expect((await lireBase(page, 'reglages')).find((x) => x.id === 'vacances')).toEqual({ id: 'vacances', valeur: [{ debut: '2027-01-20', fin: '2027-01-25' }, { debut: '2027-02-01', fin: '2027-02-05' }] });
 });
 test('zones de toucher 2 B : réglages, heures de révision et corbeilles', async ({ page }) => {
   test.setTimeout(180_000);
@@ -1363,18 +1404,17 @@ test('zones de toucher 2 B : réglages, heures de révision et corbeilles', asyn
   (p.valeur.periodes[0]!.jours as Record<string, unknown>[])[1] = { plages: [{ debut: 840, fin: 1080 }], anatomie: { plages: [{ debut: 840, fin: 960 }], soir: { debut: 1170, fin: 1410 } } };
   await preparer(page, MARDI, { ...SUPPRIMES(), reglages: [p] });
   await aller(page, '#/reglages/planning');
-  await expect(page.locator('[data-frise]')).toHaveAttribute('data-frise', '7-24');
-  await page.locator('[data-expliquer="horaires"]').click();
+  await expect(page.locator('[data-frise]')).toHaveAttribute('data-frise', '7-22');
   await verifierZones(page, 'Réglages, frise élargie');
   await page.locator('[data-modifier-horaires]').click();
   await verifierZones(page, 'Réglages, fenêtre des heures');
-  await page.locator('[data-fermer-fenetre]').click();
+  await fermerReglage(page);
   await aller(page, '#/reglages/sauvegardes');
   await expect(page.locator('[data-voir-corbeille]')).toHaveCount(2);
   await verifierZones(page, 'Réglages, corbeilles');
   await page.locator('[data-voir-corbeille="corbeille"]').click();
   await verifierZones(page, 'Réglages, cartes supprimées');
-  await page.locator('[data-fermer-fenetre]').click();
+  await fermerReglage(page);
   await page.locator('[data-voir-corbeille="corbeille-tableau"]').click();
   await verifierZones(page, 'Réglages, cours supprimés');
 });

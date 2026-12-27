@@ -95,7 +95,6 @@ button, input, textarea { font: inherit; color: inherit; }
 @media (hover: hover) {
   .bouton-icone:hover, .nav-lien:not([aria-current]):hover, .rubrique-lien:hover { background: var(--element); color: var(--titre); }
   .bouton:not(:disabled, .principal):hover { border-color: var(--secondaire); }
-  .resultats a:hover { background: var(--element); }
 }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -133,32 +132,15 @@ button, input, textarea { font: inherit; color: inherit; }
 .rubrique-lien[aria-current='page'] { color: var(--accent); background: var(--accent-discret); font-weight: 500; }
 .reglages-version { margin-top: auto; color: var(--secondaire); font-size: 14px; padding: 0 8px; }
 .reglages-contenu { overflow: auto; padding: 22px 28px 24px; min-width: 0; }
-.rubrique { max-width: 900px; }
-.rubrique h2 { font-size: 24px; }
-.rubrique .intro { color: var(--secondaire); margin: 6px 0 14px; padding-bottom: 14px; border-bottom: 1px solid var(--bordure); }
-.groupe { font-size: 18px; margin: 8px 0; }
-.reglage { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 24px; padding: 13px 0; border-bottom: 1px solid var(--bordure); }
-.reglage-nom { color: var(--titre); display: flex; align-items: center; gap: 8px; }
-.reglage-explication { color: var(--secondaire); font-size: 14px; }
-.reglage-texte { flex: 1 1 260px; min-width: 0; }
-/* La valeur garde sa largeur naturelle tant qu'elle tient ; trop large (listes, tableaux), elle passe sous le texte et peut rétrécir. */
-.reglage-valeur { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; flex: 0 1 auto; min-width: 0; max-width: 100%; }
-.reglage-valeur > * { min-width: 0; max-width: 100%; }
 .mention { font-size: 12px; color: var(--secondaire); border: 1px solid var(--bordure); border-radius: 6px; padding: 0 6px; }
-.rubrique-pied { margin-top: 22px; }
 .defaut { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .defaut-question { color: var(--secondaire); font-size: 14px; }
 .message { color: var(--secondaire); font-size: 14px; margin: 10px 0 0; }
 .message:empty { display: none; }
-.journal-bloc { padding: 6px 0; }
-.journal { list-style: none; margin: 0; padding: 0; font-size: 13px; }
-.journal li { padding: 5px 0; border-bottom: 1px solid var(--bordure); overflow-wrap: anywhere; }
 .journal-date { color: var(--secondaire); }
 .journal-source { color: var(--accent); }
 .secours { width: 100%; margin-top: 10px; background: var(--bloc); border: 1px solid var(--bordure); border-radius: 8px; padding: 8px; font-size: 12px; }
 .secours[hidden] { display: none; }
-.resultats { list-style: none; margin: 0; padding: 0; }
-.resultats a { display: flex; flex-direction: column; padding: 12px 8px; border-bottom: 1px solid var(--bordure); border-radius: 8px; }
 
 @media (max-width: 900px) { .ecran { padding: 16px; } .ecran.reglages { grid-template-columns: 230px minmax(0, 1fr); } .reglages-contenu { padding: 16px; } }
 @media (prefers-reduced-motion: no-preference) { .nav-lien, .bouton { transition: background-color .12s, color .12s, border-color .12s; } }
@@ -167,21 +149,14 @@ button, input, textarea { font: inherit; color: inherit; }
 .bandeau-google, .bandeau-info { display: block; width: 100%; border: 0; border-bottom: 1px solid var(--erreur, var(--accent)); background: var(--accent-discret); color: var(--accent); font-weight: 500; min-height: 44px; padding: 8px 12px; cursor: pointer; flex: none; }
 .bandeau-google[hidden], .bandeau-info[hidden] { display: none; }
 .champ { font: inherit; color: inherit; background: var(--fond-carte, transparent); border: 1px solid var(--bordure, #8884); border-radius: 8px; padding: 8px 10px; min-width: 260px; max-width: 100%; }
-.bloc-google .message.alerte { color: var(--erreur); }
-.compte-lie { font-weight: 500; word-break: break-all; }
-.compte-statut { color: var(--secondaire); font-size: 14px; }
+.message.alerte { color: var(--erreur); }
 .confirmation { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
 .confirmation p { margin: 0; flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
 .confirmation[hidden] { display: none; }
 .autorisations { margin: 14px 0; font-size: 14px; color: var(--secondaire); }
 .autorisations summary { cursor: pointer; min-height: 32px; }
-.dossiers { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 8px; }
-.dossiers li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .etat-liste { font-size: 14px; color: var(--secondaire); }
-.fichiers ul { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
-.fichier { display: grid; gap: 2px; padding: 6px 0; border-bottom: 1px solid var(--bordure, #8882); }
 .fichier-nom { word-break: break-word; }
-.fichier-chemin { font-size: 13px; color: var(--secondaire); word-break: break-word; }
 
 /* Sauvegarde (étape 3) : nuage de la barre du bas, panneau, rubrique « Sauvegardes et données » */
 button.nav-lien { border: 0; background: transparent; cursor: pointer; }
@@ -208,28 +183,18 @@ button.nav-lien { border: 0; background: transparent; cursor: pointer; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0; }
 .alertes ul { margin: 6px 0; padding-left: 18px; font-size: 14px; }
 .deux-versions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.copies { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 10px; }
-.copies li { min-width: 0; border: 1px solid var(--bordure); border-radius: 10px; padding: 10px 12px; }
-.copie-titre { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 
 /* Étape 4 : rangement des fiches, Gemini, diagnostic */
 .tableau { border-collapse: collapse; width: 100%; font-size: 14px; margin: 8px 0; }
 .tableau th, .tableau td { border-bottom: 1px solid var(--bordure); padding: 6px 8px; text-align: left; vertical-align: top; }
 .tableau th { color: var(--secondaire); font-weight: 500; }
-.liste-simple, .liste-modeles { margin: 6px 0; padding-left: 20px; }
-.liste-simple li, .liste-modeles li { margin: 4px 0; }
-.liste-modeles li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.liste-modeles li > span { flex: 1 1 12ch; }
+.liste-simple { margin: 6px 0; padding-left: 20px; }
+.liste-simple li { margin: 4px 0; }
 .detail { color: var(--secondaire); font-size: 14px; margin: 4px 0; }
 .alerte-texte { color: var(--faux); }
 .champ.court { width: 9ch; min-width: 0; }
-.tableau .champ, .liste-modeles .champ { min-width: 0; }
-.modeles h4 { margin: 14px 0 4px; color: var(--titre); font-weight: 500; font-size: 15px; }
-.modeles label, .bloc-gemini label { display: block; margin: 6px 0; }
 .diagnostic-resultat { overflow-x: auto; margin: 8px 0 18px; }
 .tableau td { overflow-wrap: anywhere; }
-.tableau .champ.court { width: 7ch; }
-.tableau .champ.jetons { width: 13ch; }
 .repli > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
 
 /* Étape 5 : onglet Cours (matières, chapitres, vidéos, fonds de schéma) et lecteur PDF */
@@ -297,10 +262,6 @@ a.lecteur-chapitre { display: inline-flex; align-items: center; gap: 8px; flex: 
 .encadre > :last-child { margin-bottom: 0; }
 .lien { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 .liste-manquantes { margin: 6px 0; padding-left: 18px; font-size: 14px; }
-.curseur-ligne { display: inline-flex; align-items: center; gap: 12px; }
-.curseur { width: 150px; accent-color: var(--accent); }
-.curseur-nom { min-width: 13ch; }
-.interrupteur { width: 24px; height: 24px; accent-color: var(--accent); }
 .flashcards { list-style: none; margin: 8px 0 18px; padding: 0; display: grid; gap: 12px; }
 .flashcard { padding: 14px 16px; min-width: 0; overflow-wrap: anywhere; }
 .flashcard-marques { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
