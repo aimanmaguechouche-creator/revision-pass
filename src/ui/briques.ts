@@ -1,4 +1,5 @@
 // Éléments des Réglages (docs/style.md, « Réglages ») : panneau, case, interrupteur, « − valeur + », grand état, petite fenêtre. Toutes les rubriques n'utilisent qu'eux.
+import { garderBoutons } from './garderBoutons';
 import { REGLAGES } from '../domain/reglages';
 import { bouton } from './bouton';
 import { h } from './dom';
@@ -41,12 +42,17 @@ export function fenetreReglage(o: OptionsFenetre): HTMLElement {
 }
 // Redessiner sans remonter en haut de la fenêtre ouverte ; revenir d'un détail retrouve la liste où je l'ai laissée.
 const hauteurs = new Map<string, number>();
-export function remplacer(zone: HTMLElement, ...enfants: Contenu[]): void {
+export const remplacer = (zone: HTMLElement, ...enfants: Contenu[]): void => poser(zone, enfants, false);
+// Pareil, mais les boutons qui n'ont pas changé restent les mêmes : pour une rubrique redessinée pendant que je m'en sers.
+export const remplacerEnGardant = (zone: HTMLElement, ...enfants: Contenu[]): void => poser(zone, enfants, true);
+function poser(zone: HTMLElement, enfants: Contenu[], garder: boolean): void {
   const y = (): HTMLElement | null => zone.querySelector<HTMLElement>('[data-fenetre-reglage]:not([hidden]) .fenetre-corps');
   const titreDe = (e: HTMLElement | null): string => e?.parentElement?.getAttribute('aria-label') ?? '';
   const avant = y();
   if (avant) hauteurs.set(titreDe(avant), avant.scrollTop);
-  zone.replaceChildren(...enfants.filter((x): x is Node | string => x !== null));
+  const neufs = enfants.filter((x): x is Node | string => x !== null);
+  if (garder) garderBoutons(zone, neufs.filter((x): x is HTMLElement => x instanceof HTMLElement));
+  zone.replaceChildren(...neufs);
   const apres = y();
   if (!apres) return;
   apres.scrollTop = hauteurs.get(titreDe(apres)) ?? 0;

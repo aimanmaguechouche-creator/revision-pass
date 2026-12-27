@@ -20,7 +20,7 @@ import { consigner } from '../services/journal';
 import { PAGE_ILLISIBLE } from '../services/rangement';
 import { lignesPages } from './parties';
 import { bouton } from './bouton';
-import { boutonChoix, boutonFort, caseBouton, caseCommande, caseListe, confirmation, detailsTechniques, explication, faits, fenetreOuverte, fenetreReglage, grandEtat, groupe, interrupteur, montrerFenetre, paire, panneau, remplacer, rien, surFenetre, toutEnSavoirPlus, valeursParDefaut, type Fait } from './briques';
+import { boutonChoix, boutonFort, caseBouton, caseCommande, caseListe, confirmation, detailsTechniques, explication, faits, fenetreOuverte, fenetreReglage, grandEtat, groupe, interrupteur, montrerFenetre, paire, panneau, remplacerEnGardant, rien, surFenetre, toutEnSavoirPlus, valeursParDefaut, type Fait } from './briques';
 import { h, vider } from './dom';
 import { enregistrement } from './enregistre';
 import { texteDossier } from './dossiers';
@@ -69,6 +69,7 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
   let combien = PAR_PAGE, filtre = '';
   const remplacees = { ouvert: false }; // liste « Remplacées par la fiche 2026-2027 » : repliée par défaut
   const etatDefaut = h('p', { class: 'message', role: 'status', 'data-etat-defaut': '' });
+  const defaut = valeursParDefaut(async () => { const oui = await remettre(); prudent.apresAction(); return oui; }, etatDefaut); // gardé d'un dessin à l'autre : sa question reste posée
   const ouvrir = (cle: string | null): void => { detail = cle; corrige = false; dessiner(); };
   const ecrireFichier = async (f: FichierSuivi, patch: Partial<FichierSuivi>, texte: string, memeProposition = false): Promise<void> => {
     try {
@@ -79,7 +80,7 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
       consigner('fichiers du Drive', e);
       message = e instanceof Error ? e.message : 'Enregistrement impossible.';
     }
-    dessiner();
+    prudent.apresAction(); // l'écriture a pu durer : mon doigt est peut-être déjà ailleurs
   };
 
   const phraseVerification = (r: 'fait' | 'passagere'): string => {
@@ -162,14 +163,15 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
       h('p', { class: 'fen-phrase' }, ((t) => (/^\d/.test(t) ? `${t} dans ce dossier.` : `${t[0]!.toUpperCase()}${t.slice(1)}${t.endsWith('…') ? '' : '.'}`))(fichiersDe(d))), messageDans('dossier'),
       groupe('Matières', explication('association-matieres'), ...(liste.length ? liste.map(([cle, x]) => h('div', { class: 'case', 'data-dossier-matiere': cle }, h('span', { class: 'case-texte' }, h('span', { class: 'case-nom deux-lignes' }, x.nom), h('small', {}, x.source)),
         selectMatiere(matiereDuDossier(r, cle, x.nom), (v) => {
-          void enregistrement(modifierReglagesMatieres((y) => { y.associations[cle] = v; })).then((ok) => { message = ok ? 'Association enregistrée : elle sert dès la prochaine vérification.' : ''; dessiner(); });
+          void enregistrement(modifierReglagesMatieres((y) => { y.associations[cle] = v; })).then((ok) => { message = ok ? 'Association enregistrée : elle sert dès la prochaine vérification.' : ''; prudent.apresAction(); });
         }, `Matière du dossier ${x.nom}`))) : [rien('Les dossiers de matières apparaissent après la lecture du Drive.')])),
       aRetirer ? confirmation('Ne plus suivre ce dossier ? Rien n\'est modifié sur ton Drive, et tes cours déjà rangés restent dans le site.', 'Ne plus suivre ce dossier', () => { signer(retirerDossier(d.id)); message = 'Dossier retiré de la liste. Rien n\'a été modifié sur ton Drive.'; aRetirer = false; montrerFenetre(null); dessiner(); }, () => { aRetirer = false; dessiner(); }, 'effacer-danger')
         : bouton('Ne plus suivre', () => { aRetirer = true; dessiner(); }, 'large rouge')] });
   };
 
   // ---- liste des fichiers ------------------------------------------------------------------------------------------------------------------------------
-  const liste = h('div', { class: 'fen-liste fichiers', 'data-liste': '' });
+  const nouvelleListe = (): HTMLElement => h('div', { class: 'fen-liste fichiers', 'data-liste': '' });
+  let liste = nouvelleListe();
   const cheminDe = (x: FichierDrive): string[] => [getReglagesGoogle().dossiers.find((d) => d.id === x.racine)?.nom, ...x.chemin.split('/')].map((t) => t?.trim()).filter((t): t is string => !!t);
   const dessinerListe = (): void => {
     vider(liste);
@@ -187,6 +189,7 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
       faits([['Nom', vu.nom], ...cheminDe(vu).map((t, i): Fait => [i ? '' : 'Dossiers', `${'› '.repeat(i ? 1 : 0)}${t}`]), ['Modifié le', new Date(vu.modifie).toLocaleDateString('fr-FR')]])] });
     const f = h('input', { class: 'champ grand', type: 'search', placeholder: 'Filtrer par nom…', 'aria-label': 'Filtrer les fichiers', value: filtre, autocomplete: 'off' });
     f.addEventListener('input', () => { filtre = f.value; combien = PAR_PAGE; dessinerListe(); });
+    liste = nouvelleListe(); // jamais vider celle qui est à l'écran : ses lignes inchangées sont gardées (garderBoutons.ts)
     dessinerListe();
     return fenetreReglage({ id: 'liste-fichiers', titre: 'Liste des fichiers', contenu: [explication('liste-fichiers'), h('p', { class: 'etat-liste', 'data-etat': lireListe().etat, role: 'status' }, etatListe()),
       bouton('Actualiser la liste', () => { void actualiserListe(); }, 'large', { 'data-geste': '' }), f, liste] });
@@ -322,12 +325,17 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
       const val = importDe(r, m.id);
       const un = (cle: 'cours' | 'qcm' | 'annales', nom: string): HTMLElement => boutonChoix(nom, `${m.court} : ${cle}`, val[cle], (v) => enregistrement(modifierReglagesMatieres((y) => { y.imports[m.id] = { ...importDe(y, m.id), [cle]: v }; })), { disabled: m.anatomie && cle !== 'annales' });
       return caseCommande({ nom: m.court, classe: 'import' }, h('span', { class: 'choix-trois', role: 'group', 'aria-label': m.court }, un('cours', 'Cours'), un('qcm', 'QCM sup'), un('annales', 'Annales')));
-    })), groupe('Associations et année précédente', valeursParDefaut(async () => { const oui = await remettre(); dessiner(); return oui; }, etatDefaut), etatDefaut)] });
+    })), groupe('Associations et année précédente', defaut, etatDefaut)] });
   };
 
   const dessiner = (): void => {
+    const curseur = document.activeElement;
+    toutDessiner();
+    if (curseur instanceof HTMLElement && curseur !== document.activeElement && zone.contains(curseur)) curseur.focus({ preventScroll: true }); // toujours là : le curseur y reste
+  };
+  const toutDessiner = (): void => {
     const c = etatCours(), suivis = getReglagesGoogle().dossiers;
-    if (!c.charge) return remplacer(zone, rien('Lecture de tes réglages…')); // jamais les valeurs par défaut à la place des vraies
+    if (!c.charge) return remplacerEnGardant(zone, rien('Lecture de tes réglages…')); // jamais les valeurs par défaut à la place des vraies
     const f = fichesPrincipales(fenetreOuverte() === 'fiches-principales' ? detail : null, ouvrir, remplacees);
     const principales = [caseBouton({ nom: 'Fiches principales', sous: f.resume, etiquette: f.etiquette, icone: 'FileText', couleur: '#8fdcff', ouvre: 'fiches-principales' }),
       fenetreReglage({ id: 'fiches-principales', titre: f.titre, ...(f.detail ? { retour: () => ouvrir(null), fermer: () => ouvrir(null) } : {}), contenu: [f.detail ? null : explication('fiches-principales', 'La fiche qui sert quand un cours existe pour plusieurs années.'), ...f.contenu] })];
@@ -335,7 +343,7 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
     const dire = message && fenetreOuverte() === null ? h('p', { class: 'message', role: 'status', 'data-message-cours': '' }, message) : null;
     if (!suivis.length) { // rien à vérifier ; mais c'est le seul endroit où changer de fiche principale
       const choix = chapitres().some((x) => x.choix);
-      return remplacer(zone, dire, panneauDossiers(), fenetreAjouter(), choix ? paire({}, ...principales, ...place) : null);
+      return remplacerEnGardant(zone, dire, panneauDossiers(), fenetreAjouter(), choix ? paire({}, ...principales, ...place) : null);
     }
     const e = etat();
     const actu = boutonFort('Actualiser', async () => {
@@ -350,7 +358,7 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
     const attente = enAttente(), rangees = lesDeuxVersions(), disparus = c.fichiersSuivis.filter((x) => x.disparu !== null && x.statut !== 'autre'), l = lireListe();
     const aVoir = rangees.filter((x) => x.aVerifier.length).length;
     const importees = MATIERES.filter((m) => Object.values(importDe(c.reglagesMatieres, m.id)).some(Boolean)).length;
-    remplacer(zone,
+    remplacerEnGardant(zone,
       grandEtat({ icone: e.bien ? 'Check' : c.progres.phase !== 'repos' || l.etat === 'lecture' ? 'RefreshCw' : 'CircleHelp', couleur: e.bien ? '#64b994' : c.progres.phase !== 'repos' || l.etat === 'lecture' ? '#8fdcff' : '#ff9f8c', titre: e.titre, sous: h('span', { role: 'status', 'data-etat-verif': c.progres.phase }, e.sous), action: actu, reglage: 'actualiser' }),
       dire, questionDisparus(), panneauDossiers(), fenetreAjouter(), fenetreDossier(),
       paire({}, caseBouton({ nom: 'Fichiers à confirmer', sous: attente.length ? pluriel(attente.length, 'fichier') : 'aucun', icone: 'CircleHelp', couleur: '#ff9f8c', ouvre: 'fichiers-a-confirmer' }), fenetreAttente(attente),

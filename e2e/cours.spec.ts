@@ -191,6 +191,128 @@ test('« Mes cours et le Drive » pendant une vérification : bouton tenu et cor
   for (const n of [15, 6, 10]) await expect(page.locator(`[data-chapitre="bca:${n}"]`)).toBeVisible();
 });
 
+// Une vérification lente, après un premier rangement : la rubrique se redessine à chaque fiche lue. `dessins` : combien de fois depuis le début.
+async function verificationLente(page: Page, fiches: number, attente: number): Promise<{ dessins: () => Promise<number> }> {
+  const drive = new FauxDrive();
+  const { bca, pdfDe } = coursFictifs(drive);
+  await simuler(page, drive, []);
+  let lent = 0;
+  await page.route('https://www.googleapis.com/**alt=media**', async (r) => { if (lent) await new Promise((ok) => setTimeout(ok, lent)); await r.fallback(); });
+  await page.goto('/#/reglages/compte');
+  await mettreClient(page, CLIENT);
+  await page.getByRole('button', { name: 'Se connecter à Google' }).click();
+  await page.locator('[data-nuage]').click();
+  await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
+  await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+  await page.locator('[data-nuage]').click(); // refermé : il recouvrirait des cases
+  for (const n of [5, 6]) pdfDe(`FC actu ${n} partie 2 - Chapitre fictif.pdf`, bca, pdf(fichier(n, 5, '1sur2')));
+  const parti = pdfDe('FC actu 20 - Chapitre fictif.pdf', bca, pdf(fichier(20, 3)));
+  await page.goto('/#/reglages/cours');
+  await suivreDossier(page, `https://drive.google.com/drive/folders/${RACINE}`);
+  await expect(page.locator('.fichier')).toHaveCount(5);
+  const actualiser = page.getByRole('button', { name: 'Actualiser', exact: true }), verif = page.locator('[data-etat-verif]');
+  await actualiser.click();
+  await expect(verif).toContainText('Vérifié', { timeout: 60_000 });
+  drive.fichiers.delete(parti.id); // « Fichiers disparus »
+  for (let n = 30; n < 30 + fiches; n++) pdfDe(`FC actu ${n} - Chapitre fictif.pdf`, bca, pdf(fichier(n, 3)));
+  lent = attente;
+  await page.evaluate(() => { const w = window as unknown as { __dessins: number }; w.__dessins = 0; new MutationObserver(() => { w.__dessins++; }).observe(document.querySelector('[data-bloc="cours"]')!, { childList: true }); });
+  await actualiser.click();
+  await expect(verif).toContainText(`Lecture des fiches : 1 sur ${fiches}`, { timeout: 20_000 });
+  return { dessins: () => page.evaluate(() => (window as unknown as { __dessins: number }).__dessins) };
+}
+
+// Sur l'iPad, le « clic » est envoyé à part, un peu après le doigt levé, et plus tard encore si la page travaille : un dessin qui attendait ne doit pas passer entre les deux.
+test('vérification du Drive : un appui dont le « clic » arrive après le doigt levé n\'est pas perdu', async ({ page }) => {
+  await verificationLente(page, 4, 900);
+  await ouvrirReglage(page, 'fichiers-a-confirmer');
+  const ligne = page.locator('[data-attente="a-confirmer"]').filter({ hasText: '6. Chapitre fictif' });
+  await ligne.click();
+  const recu = await page.evaluate(async () => {
+    const pause = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms));
+    const b = [...document.querySelectorAll<HTMLButtonElement>('.fen button')].find((x) => x.textContent === 'Confirmer' && x.getClientRects().length)!;
+    const doigt = (t: string): boolean => b.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerType: 'touch', isPrimary: true }));
+    doigt('pointerdown');
+    await pause(1800); // une fiche au moins finit d'être lue : un dessin attend
+    const tenu = b.isConnected;
+    doigt('pointerup');
+    await pause(250); // l'iPad occupé
+    const encore = b.isConnected; // un bouton retiré de la page ne reçoit plus rien
+    if (encore) b.click();
+    return { tenu, encore };
+  });
+  expect(recu).toEqual({ tenu: true, encore: true });
+  await expect(ligne).toHaveCount(0);
+  await expect(page.locator('[data-etat-verif]')).toContainText('Vérifié', { timeout: 60_000 }); // l'affichage reprend
+});
+
+test('vérification du Drive : dans la page et dans chaque petite fenêtre, un redessin garde les boutons qui n\'ont pas changé, et le curseur', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { dessins } = await verificationLente(page, 34, 350);
+  const vus: string[] = [], perdus: string[] = [];
+  const verifier = async (nom: string): Promise<void> => {
+    const zone = nom === 'page' ? '[data-bloc="cours"]' : '.fen';
+    await page.evaluate((z) => {
+      const l = [...document.querySelectorAll<HTMLElement>(`${z} button, ${z} a[href]`)].filter((b) => b.getClientRects().length && !(z !== '.fen' && b.closest('.fen')));
+      Object.assign(window, { __boutons: l.map((b) => ({ b, html: b.outerHTML })) });
+      l.at(-1)?.focus();
+    }, zone);
+    const avant = await dessins();
+    await expect.poll(dessins, { timeout: 10_000 }).toBeGreaterThan(avant + 1);
+    const r = await page.evaluate((z) => {
+      const l = (window as unknown as { __boutons: { b: HTMLElement; html: string }[] }).__boutons;
+      const la = new Set([...document.querySelectorAll(`${z} button, ${z} a[href]`)].map((x) => x.outerHTML));
+      const perdus = l.filter((x) => !x.b.isConnected && la.has(x.html)).map((x) => x.b.getAttribute('aria-label') ?? x.b.textContent);
+      const dernier = l.at(-1)!.b;
+      if (dernier.isConnected && document.activeElement !== dernier) perdus.push('curseur');
+      return { n: l.length, perdus };
+    }, zone);
+    expect(r.n, nom).toBeGreaterThan(0);
+    vus.push(nom);
+    perdus.push(...r.perdus.map((x) => `${nom} : ${x}`));
+  };
+  const retour = async (): Promise<void> => { await page.locator('.fen:visible [data-retour-fenetre]').click(); };
+  await verifier('page');
+  await page.locator('[data-dossier]').click();
+  await verifier('dossier');
+  await page.getByRole('button', { name: 'Ne plus suivre', exact: true }).click();
+  await verifier('dossier, question');
+  await ouvrirReglage(page, 'ajouter-dossier');
+  await verifier('ajouter-dossier');
+  await ouvrirReglage(page, 'fichiers-a-confirmer');
+  await verifier('fichiers-a-confirmer');
+  await page.locator('.fen:visible button[data-attente]').first().click();
+  await verifier('fichiers-a-confirmer, détail');
+  await page.locator('.fen:visible').getByText('Corriger', { exact: true }).click();
+  await verifier('fichiers-a-confirmer, corriger');
+  await ouvrirReglage(page, 'fiches-principales');
+  await verifier('fiches-principales');
+  await ouvrirReglage(page, 'fiches-rangees');
+  await verifier('fiches-rangees');
+  await page.locator('[data-fiches-matiere="bca"]').click();
+  await verifier('fiches-rangees, matière');
+  await page.locator('.fen:visible button[data-chapitre]').first().click();
+  await verifier('fiches-rangees, détail');
+  await retour();
+  await ouvrirReglage(page, 'place');
+  await verifier('place');
+  await ouvrirReglage(page, 'liste-fichiers');
+  await verifier('liste-fichiers');
+  await page.locator('.fen:visible .fichier').first().click();
+  await verifier('liste-fichiers, détail');
+  await ouvrirReglage(page, 'fichiers-disparus');
+  await verifier('fichiers-disparus');
+  await page.locator('.fen:visible [data-disparu]').first().click();
+  await verifier('fichiers-disparus, détail');
+  await ouvrirReglage(page, 'import-precedente');
+  await verifier('import-precedente');
+  await page.locator('.fen:visible').getByRole('button', { name: 'Valeurs par défaut' }).click();
+  await verifier('import-precedente, question');
+  await expect(page.locator('.defaut-question')).toBeVisible();
+  expect(perdus).toEqual([]);
+  expect(vus).toHaveLength(18);
+});
+
 // Relecture du lot : l'affichage attend la fin de mon geste, donc il peut dater d'avant la lecture d'une nouvelle version.
 test('fiche relue pendant que je tiens son bouton : « Confirmer » ne remet pas l\'ancienne version', async ({ page }) => {
   const drive = new FauxDrive();
