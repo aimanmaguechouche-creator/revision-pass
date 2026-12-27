@@ -90,6 +90,15 @@ Un bloc par partie : numéro, « Partie 1 », nombre de cartes, étiquette à dr
   - Tout bloc est un `BlocJour` : `ligneBloc` dessine la ligne (heures 44 px, fil 2 px #27314d, pastille 12 px, un seul bouton de 60 à 92 px), `detail()` son contenu à droite. Jamais d'action sur une ligne. `cle` garde le bloc choisi d'un dessin à l'autre.
   - **Exception voulue à « jamais de grande surface colorée »** : ces blocs sont remplis de la couleur de la matière (fond et contour du tableau ci-dessus). « Occupé » et Google Agenda : bord seul. Fait : gris. En cours, sinon prochain à faire : fond #2b2458, bord de 2 px en dégradé. Touché : contour de 3 px #8fdcff.
   - Chaque jour est calculé une fois par dessin (`calculs`). Mesuré avec 110 cours : 22 ms à l'ouverture avant la bande, 29 ms avec.
+- Corrections de l'audit du 27/12/2026 (tests : `e2e/corrections.spec.ts`), règles pour tout nouvel écran :
+  - Tant que `etatCours().charge` ou `etatFlashcards().charge` est faux, un nombre, un score ou « Vu il y a… » est inconnu : « … », jamais « Tu es à jour », « Jamais vu » ni « Aucune fiche ». L'écran suit `surChangementCours`, `surChangementFlashcards` et une minuterie de 60 s (le jour change à 4 h), par `redessinPrudent`, seulement si sa signature a changé ; il garde la saisie, la fenêtre ouverte et le défilement. Le lecteur ouvert n'est jamais redessiné. Page d'un chapitre : seule l'étiquette du J change sur place (`majEtiquette`).
+  - Page d'une matière : mêmes nombres que Flashcards (à revoir d'un côté, nouvelles à part). J prévu aujourd'hui et rien à revoir : « Aucune carte à revoir ».
+  - Erreur d'une fenêtre du Planning : `erreursFenetre` (`src/ui/erreurFenetre.ts`), sous le bouton ou le champ touché ; la valeur du champ reste, avec « Réessayer ». Sans fenêtre ouverte : en haut de l'écran.
+  - Échap : `fermerParEchap` (`src/ui/echap.ts`), où que soit le curseur, comme la croix. Double appui : le deuxième est ignoré par `fenetre` (350 ms, 30 px).
+  - « à vérifier » dans l'onglet Cours : `etiquette` beige ; phrase en `texte-a-verifier`. Rouge : erreurs seulement.
+  - Grand titre (`grandEtat`) : espace insécable avant « ? », « ! » et « : » (`insecable`), et toute la largeur.
+  - Ligne de « Mes cours » : 5 colonnes, les J dessous sous 1100 px, trois étages sous 640 px, lisible à 320 px.
+  - Ronds de score : `rondMini` et `rondScore`, un seul dessin (`src/ui/rond.ts`).
 - Petites fenêtres du Planning : `toutFermer` remet tous les états à zéro avant d'en ouvrir une ; toute nouvelle fenêtre doit y être ajoutée.
 - « Ajouter un cours » : `.form-bloc` (un nom, un champ), puces de matière 4 par ligne, champs de 52 px.
 - Planning : « Ma journée » et « Mes cours » (colonnes à largeur fixe, détail dans une fenêtre) ; le choix tient tant que l'app est ouverte.
