@@ -7,7 +7,7 @@ import { texteHeure } from '../domain/plages';
 import { dateLisible } from '../domain/revision';
 import { base } from '../services/donnees';
 import { telechargerFiches } from '../services/fichesCorrigees';
-import { emploi, tableau } from '../services/flashcards';
+import { avance, emploi, etatFlashcards, tableau } from '../services/flashcards';
 import { bouton } from './bouton';
 import { choixChapitre, choixDe, choixMatiere, remplacementDe, type ChoixCours } from './choixChapitre';
 import { h } from './dom';
@@ -16,6 +16,7 @@ import { icone } from './icones';
 import type { BlocJour } from './journee';
 import { couleurDe, iconeDeMatiere } from './tuile';
 
+const pretes = (c: Cours): HTMLElement | null => { const n = avance.pretes(etatFlashcards().cartes, c.id); return n ? h('p', { class: 'detail', 'data-cartes-pretes': String(n) }, `${n} flashcard${n > 1 ? 's' : ''} déjà prête${n > 1 ? 's' : ''} : montrée${n > 1 ? 's' : ''} dès que tu ajoutes ce cours.`) : null; };
 type Quoi = 'chapitre' | 'matiere' | 'annule';
 let change: { id: string; quoi: Quoi | null; o: ChoixCours } | null = null; // « Changer ce cours », gardé tant que l'app est ouverte
 export const fermerChange = (): void => { change = null; };
@@ -36,6 +37,7 @@ export function vueCours(c: Cours, jour: number, g: GestesCours): BlocJour {
       h('div', { class: 'dj-cours' }, h('span', { class: `tuile t58 ${couleur}`, 'aria-hidden': 'true' }, icone(nomIcone, 32)), h('div', {}, h('p', { class: 'detail', 'data-detail-heures': '' }, `${NOMS[c.genre]} · ${heures(c)}`), h('h2', {}, titre))),
       h('p', { class: 'detail' }, [annule ? 'Pas de cours : le créneau est libre.' : null, v.aChoisir ? CHOISIR_AU_CM.replace(/^./, (x) => x.toUpperCase()) : null, sous && sous !== CHOISIR_AU_CM && c.genre === 'cours' ? sous : null, c.prof || null, remplacement(c) ? `prévu : ${vuDe({ ...c, corr: undefined }).titre}` : null].filter(Boolean).join(' · ') || (c.genre === 'stage' ? 'Ni cours, ni J : le créneau est seulement occupé.' : 'Aucun J n\'est placé à ces heures-là.')),
       annule ? null : g.mention(id, c),
+      annule || ligne ? null : pretes(c),
       h('div', { class: 'dj-actions' },
         annule || c.genre !== 'cours' ? null : ligne ? bouton('Voir dans Mes cours', () => g.voir(ligne), 'large', { 'data-voir-cours': ligne })
           : jour > tableau.aujourdhui() ? null : (() => { const b = bouton('Ajouter à mes cours', () => g.ajouter(c), 'principal grand', { 'data-ajouter-depuis': c.id, ...verrou() }); b.prepend(icone('Plus', 20)); return b; })(),

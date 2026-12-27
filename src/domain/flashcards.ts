@@ -27,7 +27,8 @@ export interface Carte {
   notions: string[]; // clés des notions étoilées que cette carte couvre
   source: SourceCarte;
   // En relecture : jamais montrée. Prête : relue, mais attend la fin de « Refaire les flashcards » pour remplacer les anciennes. Archivée : gardée, jamais effacée.
-  etat: 'en-relecture' | 'prete' | 'active' | 'archivee';
+  etat: 'en-relecture' | 'prete' | 'preparee' | 'active' | 'archivee'; // preparee : écrite d'avance (étape 13 bis), invisible jusqu'au J0
+  avance?: string; // le cours importé pour lequel elle a été préparée, tant qu'elle n'a jamais été active
   signe: 'douteuse' | 'a-verifier' | null; // passe en premier au J0
   raison: string | null;
   nouvelle: boolean; // pas encore vue en révision (étape 10)
@@ -92,6 +93,7 @@ export interface Travail {
   parties: number[];
   debut: number;
   lignes?: string[]; // demandé par des lignes du tableau (étape 12) : seulement leurs pages. Absent : tout le chapitre, ou des parties entières
+  avance?: string; // préparation d'avance : le cours importé (voir domain/avance.ts)
   anciennes?: string[]; // « Refaire les flashcards » : cartes à remplacer, gardées visibles jusqu'à la fin
   manquantesAvant?: NotionManquante[]; // rendues si la réécriture est abandonnée
   pagesAvant?: string[]; // pages déjà traitées au départ de la réécriture (fichier, version, page)

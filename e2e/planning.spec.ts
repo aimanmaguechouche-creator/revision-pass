@@ -1432,7 +1432,7 @@ test('zones de toucher 2 B : réglages, heures de révision et corbeilles', asyn
   await verifierZones(page, 'Réglages, fenêtre des heures');
   await fermerReglage(page);
   await aller(page, '#/reglages/sauvegardes');
-  await expect(page.locator('[data-voir-corbeille]')).toHaveCount(2);
+  await expect(page.locator('[data-voir-corbeille]')).toHaveCount(3); // cartes, cours, tutorat (étape 13 bis)
   await verifierZones(page, 'Réglages, corbeilles');
   await page.locator('[data-voir-corbeille="corbeille"]').click();
   await verifierZones(page, 'Réglages, cartes supprimées');

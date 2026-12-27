@@ -163,7 +163,7 @@ export function blocGemini(remettre: () => Promise<boolean>): { element: HTMLEle
     };
     const limites = limiteOuverte ? fenetreReglage({ id: 'limites-gemini', titre: nomModele(limiteOuverte, dispo), ...retour, contenu: [detailLimites(limiteOuverte)] })
       : fenetreReglage({ id: 'limites-gemini', titre: 'Limites', contenu: [explication('limites-gemini', `Tes appels reviennent à zéro à ${heureParis(prochaineRemiseAZero(maintenant))}.`,
-        `Prochaine remise à zéro : minuit, heure du Pacifique. Seuil réservé aujourd'hui : ${seuil.seuil} appels du modèle principal${seuil.parDefaut ? ' (6 par défaut : emploi du temps pas encore importé)' : ''}.`,
+        `Prochaine remise à zéro : minuit, heure du Pacifique. Seuil réservé aujourd'hui : ${seuil.seuil} appels du modèle principal${seuil.parDefaut ? ' (6 par défaut : emploi du temps pas encore importé, ou aucun cours dans ton tableau)' : ''}.`,
         ...(u.historique.length ? [`Jours précédents : ${u.historique.slice(-7).map((j) => `${j.jour.slice(5)} : ${j.appels} appels`).join(' · ')}`] : [])),
       h('div', { class: 'fen-liste' }, casePas({ nom: 'Marge de sécurité', sous: 'appels gardés de côté' }, { nom: 'Marge de sécurité', valeur: r.marge, min: 0, max: LIMITE_MAX, pas: 1, texte: String, poser: (n) => enregistrerR((x) => { x.marge = n ?? 0; }) }),
         EST_TEST ? casePas({ nom: 'Version de test', sous: 'appels par jour et par modèle au plus' }, { nom: 'Plafond de la version de test', valeur: r.plafondTest, min: 0, max: LIMITE_MAX, pas: 1, texte: String, poser: (n) => enregistrerR((x) => { x.plafondTest = n ?? PLAFOND_TEST; }) }) : null),

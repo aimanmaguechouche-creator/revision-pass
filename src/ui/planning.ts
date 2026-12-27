@@ -1,4 +1,5 @@
 // Onglet Planning (étape 12) : ce que j'ai à faire aujourd'hui, dans l'ordre, puis le tableau de suivi (une ligne par CM). Tout s'écrit par services/tableau.ts.
+import type { Carte } from '../domain/flashcards';
 import { rangDe, trouverChapitre, type Chapitre } from '../domain/chapitres';
 import { matiere, MATIERES, type IdMatiere } from '../domain/matieres';
 import { idDe, texteFraicheur, type Fraicheur } from '../domain/faireJ';
@@ -12,7 +13,7 @@ import { CIBLE_ANATOMIE } from '../domain/seance';
 import { datesDesJ, nomEntree, REPORTE, texteContenu, texteDuree, texteRetard } from '../domain/tableau';
 import { base } from '../services/donnees';
 import { chapitreMontre, chapitres, surChangementCours } from '../services/cours';
-import { agenda, cartesDe as cartesDuChapitre, emploi, etatFlashcards, generationDe, laJournee, modifierJournee, revision, surChangementFlashcards, tableau, tutorat } from '../services/flashcards';
+import { generateur, agenda, cartesDe as cartesDuChapitre, emploi, etatFlashcards, generationDe, laJournee, modifierJournee, revision, surChangementFlashcards, tableau, tutorat } from '../services/flashcards';
 import type { ListeJour } from '../services/tableau';
 import { consigner } from '../services/journal';
 import { estAnnule, proposerChapitre, remplacement, vuDe, type Cours } from '../domain/emploi';
@@ -263,7 +264,9 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     h('div', { class: 'actions' }, ...c.choix!.versions.map((v) => bouton(v.version, async () => { if (await cocherFiche(c, v.version)) { if (form) { const n = chapitres().find((x) => x.matiere === c.matiere && x.numero === v.numero) ?? c; Object.assign(form, { cle: n.cle, morceau: null, fin: null }); } redessine(); } }, '', { 'data-choisir-fiche': v.version }))));
   function texteCartes(c: Chapitre, vues: ReturnType<typeof pagesDe>): string {
     if (!vues.length) return '';
-    const n = cartesDuChapitre(c.matiere, c.numero).filter((x) => x.etat === 'active' && vues.some((p) => p.fichier === x.source.fichier && p.md5 === x.source.md5 && x.source.page >= p.de && x.source.page <= p.a)).length;
+    const dans = (l: Carte[]): number => l.filter((x) => vues.some((p) => p.fichier === x.source.fichier && p.md5 === x.source.md5 && x.source.page >= p.de && x.source.page <= p.a)).length;
+    const n = dans(cartesDuChapitre(c.matiere, c.numero).filter((x) => x.etat === 'active')), prets = dans(generateur.reserve(c));
+    if (prets) return `${pluriel(prets, 'flashcard')} déjà prête${prets > 1 ? 's' : ''} d'avance pour ces pages.`;
     return n ? `${pluriel(n, 'flashcard')} déjà là pour ces pages.` : 'Ses flashcards seront préparées pour ces pages seulement.';
   }
   const vacancesJ = (): ReturnType<typeof tableau.lesVacances> => tableau.lesVacances();

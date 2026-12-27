@@ -25,7 +25,7 @@ import { phrase } from './fiches';
 export async function site(o: { tableau?: boolean; ecriture?: () => Promise<void> | void; fichiers: FichierSuivi[]; graines?: Record<string, string[]>; idb?: IDBFactory; base?: BaseLocale }) {
   const idb = o.idb ?? new IDBFactory();
   const base = o.base ?? new BaseLocale('b', idb); // `base` : celle d'un appareil du monde de test, avec sa vraie sauvegarde
-  const e = { t: Date.parse('2027-01-12T18:00:00Z'), choix: [] as ChoixVersion[], liens: [] as Lien[], vacances: [] as Plage[], pause: [] as Plage[], equilibre: false, limite: 180, plages: plagesParDefaut(), journees: new Map<number, Journee>(), agenda: new Map<number, Bloc[]>(), garde: [] as PlanGarde[], anatomie: 15, eclair: false, regles: reglesJParDefaut(), panneJ: null as null | (() => void), n: 0, travaille: true };
+  const e = { soir: false, t: Date.parse('2027-01-12T18:00:00Z'), choix: [] as ChoixVersion[], liens: [] as Lien[], vacances: [] as Plage[], pause: [] as Plage[], equilibre: false, limite: 180, plages: plagesParDefaut(), journees: new Map<number, Journee>(), agenda: new Map<number, Bloc[]>(), garde: [] as PlanGarde[], anatomie: 15, eclair: false, regles: reglesJParDefaut(), panneJ: null as null | (() => void), n: 0, travaille: true };
   let cartes = new Map<string, Carte>();
   let generations = new Map<string, Generation>();
   let fichiers = o.fichiers;
@@ -35,7 +35,7 @@ export async function site(o: { tableau?: boolean; ecriture?: () => Promise<void
   const chapitre = (m: IdMatiere, n: number): Chapitre | undefined => cours().chapitres.find((c) => c.matiere === m && c.numero === n);
   const dort = (m: IdMatiere, n: number): boolean => endormi(cours().chapitres, e.choix, m, montre(m, n));
   const attend = (g: Generation): boolean => attendMonAccord(chapitre(g.matiere, g.chapitre), g);
-  const appels: { genre: 'cartes' | 'relecture'; texte: string }[] = [];
+  const appels: { genre: 'cartes' | 'relecture'; texte: string; avance?: true }[] = [];
   const pagesLignes = new Map<string, PagesLigne[]>(); // étape 12 : pages de chaque ligne du tableau, telles que le tableau les donne au générateur
   const urgentes = new Set<string>(); // lignes du jour
   const s = {
@@ -76,7 +76,7 @@ export async function site(o: { tableau?: boolean; ecriture?: () => Promise<void
     generer: async <T,>(dem: Demande<T>) => {
       const texte = dem.parties.map((p) => ('text' in p ? p.text : '')).join('\n');
       const genre = texte.includes('=== CARTES À RELIRE') ? 'relecture' : 'cartes';
-      appels.push({ genre, texte });
+      appels.push({ genre, texte, ...(dem.avance ? { avance: true as const } : {}) });
       if (appels.length > 40) throw new Error('trop d\'appels');
       e.t += 1000;
       await s.pendant?.(genre);
@@ -89,7 +89,7 @@ export async function site(o: { tableau?: boolean; ecriture?: () => Promise<void
       return { resultat: v, modele: 'modele-1', niveau: 1 as const };
     },
     cartes: () => [...vues().cartes.values()], generations: () => [...vues().generations.values()], ecrire,
-    profil: () => 'cours', relecture: () => true, peutTravailler: () => e.travaille, modelesChoisis: () => true, horloge: () => e.t, nouvelId: () => crypto.randomUUID(),
+    profil: () => 'cours', relecture: () => true, peutTravailler: () => e.travaille, avancePossible: () => e.soir, modelesChoisis: () => true, horloge: () => e.t, nouvelId: () => crypto.randomUUID(),
     pagesLignes: (ids) => (o.tableau ? tableau.pagesDesLignes(ids) : ids.flatMap((id) => pagesLignes.get(id) ?? [])), duJour: (ids) => (o.tableau ? tableau.duJour(ids) : ids.some((id) => urgentes.has(id))),
     revisee: (id) => revision.revisee(id), commencee: (m, n, p) => revision.commencee(m, n, p), journal: (_c, x) => { throw x; }, notifier: () => undefined,
   });

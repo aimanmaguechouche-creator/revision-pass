@@ -67,6 +67,22 @@ export const REGLAGES: Reglage[] = [
     mots: ['maximum', 'répétition espacée', 'intervalle'],
   },
   {
+    id: 'cartes-avance',
+    rubrique: 'fonctions',
+    nom: 'Préparation à l\'avance',
+    explication: 'Le soir, à partir de 18 h et app ouverte, Gemini prépare les flashcards de tes prochains cours, dans les matières que tu coches. Elles restent cachées jusqu\'à ce que tu ajoutes le cours, puis arrivent sans attendre. Rien n\'est coché au départ. Désactivée : celles déjà prêtes servent quand même.',
+    gemini: true,
+    mots: ['flashcards', 'avance', 'préparer', 'stable', 'demain', 'cours', 'matières', 'jours'],
+  },
+  {
+    id: 'matieres-stables',
+    rubrique: 'flashcards',
+    nom: 'Matières stables et jours d\'avance',
+    explication: 'Coche une matière si ses cours suivent d\'habitude ta fiche. Les cartes des cours importés des prochains jours y sont préparées le soir, avec le quota qui reste une fois tes cours du jour servis (marge : Compte et Gemini, « Limites »). Un cours dont le chapitre n\'est pas sûr attend que tu le corriges avec « Changer ce cours ». L\'anatomie n\'est jamais préparée d\'avance.',
+    gemini: true,
+    mots: ['avance', 'préparer', 'stable', 'demain', 'jours', 'matières', 'marge', 'quota'],
+  },
+  {
     id: 'j-eclair',
     rubrique: 'fonctions',
     nom: 'J éclair',

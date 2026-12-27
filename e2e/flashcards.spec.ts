@@ -6,6 +6,7 @@ import { fichier } from '../tests/aides/fiches';
 import { creerPdf } from '../tests/aides/pdf';
 import { bilanGarde, dansOptions, fermerFenetre, options, voirBilan } from '../tests/aides/chapitre';
 import { montrerBoutons, verifierZones } from '../tests/aides/zones';
+import { ecrireBase, lireBase } from '../tests/aides/planning';
 import { ouvrirDetail, fermerReglage, mettreCle, mettreClient, ouvrirReglage, suivreDossier } from '../tests/aides/reglages';
 
 // Étape 9 : génération des flashcards, dans le vrai navigateur. Google, le Drive et Gemini sont simulés ; fiches fictives.
@@ -879,4 +880,63 @@ test('cartes déjà signalées « réponse longue » à tort : le message s\'en 
   await expect(page.locator('[data-carte="courte"] [data-signe]')).toHaveCount(0);
   expect(await ouvrirBase(null)).toEqual(avant); // rien n'est réécrit : pas de fausse « modification en attente »
   expect(appels).toBe(0);
+});
+
+// Étape 13 bis, partie 3.
+test('cartes préparées d\'avance : rien tout seul en version de test, cachées jusqu\'au cours, puis montrées sans aucun appel, même après avoir rouvert l\'app', async ({ page }, info) => {
+  test.setTimeout(150_000);
+  const { g, erreurs } = await preparer(page);
+  const jour = (n: number): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(Date.now() + (n * 24 - 4) * 3_600_000);
+  const lundi = (iso: string): string => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
+  const cours = (iso: string) => ({ id: `edt:${lundi(iso)}`, valeur: { cours: [{ id: `${iso}T480`, jour: Math.round(Date.parse(`${iso}T00:00:00Z`) / 86_400_000), debut: 480, fin: 600, genre: 'cours', ue: 'UE inventée', sous: 'Cours', titre: 'Chapitre fictif', prof: '', m: 'bca', ag: true }] } });
+  await ecrireBase(page, { reglages: [cours(jour(1))] });
+  await calme(page);
+  await page.reload();
+  await aller(page, '#/reglages/flashcards');
+  await ouvrirReglage(page, 'matieres-stables');
+  const fen = page.locator('[data-fenetre="matieres-stables"]');
+  await expect(fen).toContainText('Coche d\'abord une matière.');
+  await fen.locator('[data-stable="bca"]').click();
+  await expect(fen.locator('[data-preparation="a-faire"]')).toContainText('Chapitre fictif');
+  await page.waitForTimeout(1500);
+  expect(g.appels).toHaveLength(0); // version de test : jamais tout seul
+  await expect(fen.locator('[data-preparer]')).toBeEnabled({ timeout: 15_000 });
+  await fen.locator('[data-preparer]').click();
+  await expect(fen.locator('[data-preparation="prete"]')).toBeVisible({ timeout: 30_000 });
+  await fen.locator('[data-preparation]').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('avance.png') });
+  await fen.locator('[data-stable]').first().scrollIntoViewIfNeeded();
+  await fen.evaluate((f) => { for (const e of [f, ...f.querySelectorAll('*')]) e.scrollTop = 0; }); // comme à l'ouverture
+  await verifierZones(page, 'cartes préparées d\'avance');
+  await fermerReglage(page);
+  const appels = g.appels.length;
+  const n = (await lireBase(page, 'flashcards')).filter((c) => c.etat === 'preparee').length;
+  expect(n).toBeGreaterThan(3);
+  await aller(page, '#/flashcards');
+  await expect(page.locator('[data-ecran="flashcards"], [data-onglet-flashcards]').first()).not.toContainText(`${n} nouvelles`);
+  await aller(page, '#/cours/bca/3');
+  await expect(page.locator('[data-pages-a-creer]')).toContainText('prêtes d\'avance');
+  await expect(page.locator('[data-nb-cartes]')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('avance-chapitre.png') });
+  await verifierZones(page, 'chapitre, cartes prêtes d\'avance');
+  // Le jour du cours, l'app rouverte.
+  await expect(page.locator('[data-nuage]')).toHaveAttribute('data-etat', 'ok', { timeout: 15_000 });
+  const demain = cours(jour(1)), auj = cours(jour(0));
+  auj.valeur.cours[0]!.id = demain.valeur.cours[0]!.id; // le même cours, avancé à aujourd'hui
+  await ecrireBase(page, { reglages: demain.id === auj.id ? [auj] : [{ id: demain.id, valeur: { cours: [] } }, auj] });
+  await calme(page);
+  await page.reload();
+  await aller(page, '#/planning');
+  await page.locator('[data-cours-edt]').locator('[data-choisir]').click();
+  await expect(page.locator('[data-cartes-pretes]')).toHaveAttribute('data-cartes-pretes', String(n));
+  await page.screenshot({ path: info.outputPath('avance-jour.png') });
+  await verifierZones(page, 'Ma journée, cartes prêtes');
+  await page.locator('[data-ajouter-depuis]').click();
+  await expect(page.locator('body')).toContainText('déjà prêtes d\'avance pour ces pages');
+  await page.screenshot({ path: info.outputPath('avance-ajout.png') });
+  await page.locator('[data-valider-cours]').click();
+  await expect.poll(async () => (await lireBase(page, 'flashcards')).filter((c) => c.etat === 'active').length).toBe(n);
+  expect((await lireBase(page, 'flashcards')).some((c) => c.avance)).toBe(false);
+  expect(g.appels).toHaveLength(appels);
+  expect(erreurs).toEqual([]);
 });

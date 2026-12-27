@@ -11,6 +11,7 @@ import { blocSauvegardes } from './sauvegardes';
 import { icone } from './icones';
 import { blocCours } from './cours';
 import { blocGemini } from './gemini';
+import { blocAvance, blocAvanceFonction } from './reglageAvance';
 import { blocMatieresUE } from './reglageEmploi';
 import { blocAnatomieJour, blocEquilibre, blocHoraires, blocIntervalles, blocJoursCM, blocPlafond, blocRattrapage, blocReglageFin, blocReglesJ, blocVacances } from './reglagesRevision';
 import { blocCorbeille, blocCorbeilleTableau, blocCorbeilleTutorat, blocEclairReglage, blocReglagesFlashcards, blocRelecture, remettreParDefaut } from './flashcards';
@@ -31,7 +32,7 @@ const nomAffiche = (id: string): string => AFFICHAGE.find((a) => a.id === id)?.n
 // La petite fenêtre où se trouve chaque réglage (absent : il est directement dans la page). Après elle, ce qu'il faut toucher dedans.
 const segmentJ = (v: string): string => `[data-fenetre="regles-j"] [data-segment="${v}"]`;
 const FENETRE_DE: Record<string, [string, string?]> = {
-  'agenda-google': ['agenda'], 'agenda-ignores': ['agenda'], vacances: ['vacances'], 'pause-pedagogique': ['vacances'], horaires: ['horaires'], 'jours-de-cours': ['jours-cm'], 'matieres-ue': ['matieres-ue'],
+  'agenda-google': ['agenda'], 'agenda-ignores': ['agenda'], vacances: ['vacances'], 'pause-pedagogique': ['vacances'], horaires: ['horaires'], 'jours-de-cours': ['jours-cm'], 'matieres-ue': ['matieres-ue'], 'matieres-stables': ['matieres-stables'],
   'durees-j': ['regles-j', segmentJ('durees')], 'seuils-contenu': ['regles-j', segmentJ('contenu')], renforts: ['regles-j', segmentJ('renforts')],
   'association-matieres': ['dossier'], 'liste-fichiers': ['liste-fichiers'], 'import-precedente': ['import-precedente'], 'fiches-principales': ['fiches-principales'], 'fiches-rangees': ['fiches-rangees'], 'fichiers-a-confirmer': ['fichiers-a-confirmer'], 'fichiers-disparus': ['fichiers-disparus'], 'place-archive': ['place'],
   'google-client': ['connexion-avancee'], 'google-methode': ['connexion-avancee'], 'cle-gemini': ['cle-gemini'], 'modeles-gemini': ['modeles-gemini'], 'niveaux-taches': ['niveaux-taches'], 'limites-gemini': ['limites-gemini'], 'cle-secours': ['cle-secours'],
@@ -59,7 +60,7 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
   if (id === 'planning') {
     corps.push(mettre(blocHoraires()), paire({}, ...[blocAgenda(), blocJoursCM(), blocMatieresUE(), blocRattrapage(), blocAnatomieJour(), blocVacances(), blocEquilibre(), blocReglesJ()].map(mettre)));
   } else if (id === 'flashcards') {
-    corps.push(mettre(blocReglagesFlashcards()), mettre(blocIntervalles()), paire({}, ...[blocPlafond(), blocEclairReglage(), blocReglageFin()].map(mettre)));
+    corps.push(mettre(blocReglagesFlashcards()), mettre(blocIntervalles()), paire({}, ...[blocPlafond(), blocEclairReglage(), blocAvance(), blocReglageFin()].map(mettre)));
   } else if (id === 'cours') {
     corps.push(mettre(blocCours(() => remettreParDefaut('cours'))));
   } else if (id === 'compte') {
@@ -71,7 +72,7 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
   } else if (id === 'diagnostic') {
     corps.push(mettre(blocAide()));
   } else if (id === 'fonctions' && (!onglet || onglet === 'flashcards')) {
-    corps.push(panneau('Flashcards', null, paire({}, mettre(blocEclairReglage()), mettre(blocRelecture()))));
+    corps.push(panneau('Flashcards', null, paire({}, mettre(blocEclairReglage()), mettre(blocRelecture()), mettre(blocAvanceFonction()))));
   } else {
     const vide = rien('Aucun réglage ici pour l\'instant : ils arrivent avec les fonctions correspondantes.');
     corps.push(id === 'fonctions' ? panneau(ONGLETS.find((o) => o.id === onglet)!.titre, null, vide) : vide);

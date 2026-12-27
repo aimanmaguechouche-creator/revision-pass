@@ -110,6 +110,12 @@ export function choisirModele(d: DemandeModele): Choix {
   return { attendre: true };
 }
 
+// Préparation d'avance (section 9.1) : seulement un modèle principal gratuit, et jamais sous le seuil réservé. Sinon elle attend, sans descendre le classement.
+export function pourAvance(d: DemandeModele): DemandeModele {
+  const libre = restePrincipal(d) - d.cout >= d.seuil;
+  return { ...d, secours: undefined, classement: libre ? d.classement.filter((m) => m.niveau === 1) : [] };
+}
+
 // ---- erreur 429 ---------------------------------------------------------------------------------------------------
 // Format (google/rpc/error_details.proto, et vraies erreurs publiées) : error.details contient « google.rpc.QuotaFailure »
 // (violations[].quotaId, ex. « GenerateRequestsPerDayPerProjectPerModel-FreeTier », et quotaValue) et « google.rpc.RetryInfo »

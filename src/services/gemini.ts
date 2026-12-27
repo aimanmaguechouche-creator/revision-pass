@@ -5,7 +5,7 @@
 // compté, chaque échec va au journal (jamais la clé, ni la demande, ni la réponse).
 import {
   analyser429, appelsComptes, attenteAvantEssai, choisirModele, detailErreur, enPause, essaisPermis, etatQuota, jourQuota, leverPause, mettreEnPause, noterAppel, noterEchec, noterEpuise, noterJetons,
-  pourEssaiEspace, prochaineRemiseAZero, RESERVE_ESSAIS, TEXTES_PANNE, usageDuJour, type DemandeModele, type Niveau, type Priorite, type RaisonPanne, type TypeTache, type UsageGemini,
+  pourAvance, pourEssaiEspace, prochaineRemiseAZero, RESERVE_ESSAIS, TEXTES_PANNE, usageDuJour, type DemandeModele, type Niveau, type Priorite, type RaisonPanne, type TypeTache, type UsageGemini,
 } from '../domain/gemini';
 import { modelesPourCartes, type ModeleDispo, type ReglagesGemini } from '../domain/modeles';
 
@@ -38,6 +38,7 @@ export interface Demande<T> {
   apresCoupure?: boolean; // reprise automatique après une coupure du réseau : un seul envoi pour voir
   echecsPermis?: number; // appels ratés au plus pour cette demande, tous modèles confondus (hors coupures du réseau)
   essaiEspace?: boolean; // déjà trop d'appels ratés : un seul envoi, sauf s'il ne reste que la réserve (voir `pourEssaiEspace`)
+  avance?: boolean; // cartes préparées d'avance : un modèle principal, au-dessus du seuil réservé, sinon rien
   principaux?: boolean; // seulement les meilleurs modèles : les autres attendent mon accord
   autreModele?: readonly string[]; // première page d'une fiche : réponse inutilisable, un seul autre essai, avec un autre modèle (ici : ceux déjà essayés pour elle)
   sansLeger?: boolean; // écriture et relecture des cartes : jamais un modèle Flash-Lite, mieux vaut attendre
@@ -325,7 +326,8 @@ export class ClientGemini {
       const espace = pourEssaiEspace(options, u);
       if (tropDeRates() && r.classement.length && 'attendre' in choisirModele(espace)) throw this.reserveAtteinte(r, u); // la suite serait un essai espacé : impossible aujourd'hui
       if (tropDeRates()) throw new ErreurGemini(derniere, this.raisons(r, u, r.classement.map((m) => m.id)).texte || 'Gemini n\'a pas répondu.');
-      const choix = choisirModele(dem.essaiEspace ? espace : options);
+      if (dem.avance && 'attendre' in choisirModele(pourAvance(options))) throw new ErreurGemini('attente', 'Le quota restant est réservé à tes cours du jour : la préparation d\'avance attend.', prochaineRemiseAZero(this.d.horloge()));
+      const choix = choisirModele(dem.avance ? pourAvance(options) : dem.essaiEspace ? espace : options);
       if ('attendre' in choix) throw dem.essaiEspace && r.classement.length ? this.reserveAtteinte(r, u) : this.aucunModele(r, u, !!dem.principaux && modelesPourCartes(tous).length > r.classement.length);
       const { modele } = choix;
       const rang = r.classement.findIndex((m) => m.id === modele);

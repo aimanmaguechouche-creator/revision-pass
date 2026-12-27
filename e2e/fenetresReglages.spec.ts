@@ -125,7 +125,7 @@ const RUBRIQUES: [string, string, Fenetre[]][] = [
     ['agenda'], ['jours-cm'], ['matieres-ue']]],
   ['planning', '2', [['vacances', ['ajouter', toucher('vacances', '[data-ouvrir-ajout="vacances"]')], ['une periode', toucher('vacances', '[data-changer-periode]')]],
     ['regles-j', ['court ou complet', toucher('regles-j', '[data-segment="contenu"]')], ['renforts', toucher('regles-j', '[data-segment="renforts"]')]]]],
-  ['flashcards', '', [['detail-matiere'], ['reglage-fin']]],
+  ['flashcards', '', [['detail-matiere'], ['matieres-stables'], ['reglage-fin']]],
   ['cours', '1', [['ajouter-dossier'], ['dossier', ['ne plus suivre', texte('dossier', 'Ne plus suivre')]], ['fichiers-a-confirmer', ['detail', toucher('fichiers-a-confirmer', '[data-attente="a-confirmer"]')], ['technique', toucher('fichiers-a-confirmer', '[data-savoir-plus] > summary')], ['corriger', texte('fichiers-a-confirmer', 'Corriger')]],
     ['fiches-principales', ['remplacees', toucher('fiches-principales', '[data-repli] > summary')], ['changer', toucher('fiches-principales', '[data-changer-fiche]')]]]],
   ['cours', '2', [['fiches-rangees', ['a verifier', toucher('fiches-rangees', '[data-a-verifier] [data-chapitre]')], ['technique', toucher('fiches-rangees', '[data-savoir-plus] > summary')],
