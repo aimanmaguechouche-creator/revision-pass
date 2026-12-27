@@ -215,6 +215,7 @@ test('modifier et supprimer pendant la séance ; la carte supprimée sort, « Re
   await page.locator('[data-carte="c1"] [data-supprimer]').click();
   await expect(page.locator('[data-carte="c1"]')).toHaveCount(0);
   await aller(page, '#/reglages/sauvegardes');
+  await page.locator('[data-voir-corbeille="corbeille"]').click();
   await page.locator('[data-supprimee="c1"]').getByRole('button', { name: 'Restaurer' }).click();
   await aller(page, '#/flashcards/bca/1');
   await expect(page.locator('[data-carte="c1"] [data-maitrise="3"]')).toBeVisible();

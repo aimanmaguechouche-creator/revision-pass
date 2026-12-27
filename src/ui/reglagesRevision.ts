@@ -12,10 +12,11 @@ import { agenda, etatFlashcards, lesPlages, lesReglagesAgenda, lesReglagesTablea
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement } from './enregistre';
+import { fenetreEtat } from './fenetreEtat';
 import { champHeure } from './heure';
 import { heures } from './journee';
 import { redessinPrudent } from './redessin';
-import { ligneReglage } from './sauvegardes';
+import { ligneReglage } from './ligneReglage';
 
 export interface Bloc { element: HTMLElement; nettoyer: () => void }
 const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`;
@@ -27,7 +28,10 @@ export function bloc(nom: string, cle: () => unknown, contenu: () => HTMLElement
     const k = etatFlashcards().charge ? JSON.stringify(cle()) : 'lecture';
     if (k === avant) return;
     avant = k;
+    const defilement = zone.querySelector('.fenetre-corps')?.scrollTop ?? 0;
     zone.replaceChildren(...(k === 'lecture' ? [h('p', { class: 'vide' }, 'Lecture de tes réglages…')] : contenu()));
+    const corps = zone.querySelector('.fenetre-corps');
+    if (corps) corps.scrollTop = defilement;
   };
   dessiner();
   const prudent = redessinPrudent(zone, dessiner);
@@ -122,7 +126,23 @@ const SEMAINE = [0, 1, 2, 3];
 const SOIR: Horaire = { debut: 19 * 60 + 30, fin: 21 * 60 + 30 }; // proposé quand j'ajoute d'autres heures pour les jours d'anatomie
 const textePlages = (l: Horaire[]): string => l.map((x) => `${texteHeure(x.debut)} à ${texteHeure(x.fin)}`).join(', ') || 'rien';
 const texteJour = (j: JourPlages): string => `${textePlages(j.plages)}${j.anatomie ? ` ; jour d'anatomie : ${textePlages(j.anatomie.plages)}, puis J0 de ${textePlages([j.anatomie.soir])}` : ''}`;
+// La semaine d'une période en un coup d'œil : une ligne par jour, de 8 h à 22 h, plus large si une plage commence avant ou finit après.
+const ABREGES = ['Lun.', 'Mar.', 'Mer.', 'Jeu.', 'Ven.', 'Sam.', 'Dim.'];
+function frise(p: PeriodePlages): HTMLElement {
+  const toutes = p.jours.flatMap((j) => [...j.plages, ...(j.anatomie ? [...j.anatomie.plages, j.anatomie.soir] : [])]);
+  const de = Math.min(8, ...toutes.map((x) => Math.floor(x.debut / 60))) * 60, a = Math.max(22, ...toutes.map((x) => Math.ceil(x.fin / 60))) * 60;
+  const place = (m: number): string => `${(100 * (m - de) / (a - de)).toFixed(3)}%`;
+  const barre = (x: Horaire, soir = false): HTMLElement => h('span', { class: `frise-plage${soir ? ' soir' : ''}`, 'data-plage': `${x.debut}-${x.fin}`, style: `left: ${place(x.debut)}; right: calc(100% - ${place(x.fin)})` }, x.fin - x.debut >= (a - de) / 6 ? h('span', { class: 'frise-heures' }, `${texteHeure(x.debut)} à ${texteHeure(x.fin)}`) : null);
+  const ligne = (nom: string, texte: string, attrs: Record<string, string>, ...barres: HTMLElement[]): HTMLElement => h('div', { class: 'frise-jour', role: 'img', 'aria-label': texte, ...attrs }, h('span', { class: 'frise-nom' }, nom), h('span', { class: 'frise-piste' }, ...barres));
+  const reperes: number[] = [];
+  for (let m = de; m <= a; m += 120) reperes.push(m);
+  return h('div', { class: 'frise', 'data-frise': `${de / 60}-${a / 60}` },
+    h('div', { class: 'frise-jour frise-echelle', 'aria-hidden': 'true' }, h('span', { class: 'frise-nom' }), h('span', { class: 'frise-piste' }, ...reperes.map((m) => h('span', { class: m === a ? 'frise-repere fin' : 'frise-repere', style: `left: ${place(m)}` }, `${(m / 60) % 24} h`)))),
+    ...p.jours.flatMap((j, k) => [ligne(ABREGES[k]!, `${JOURS[k]} : ${textePlages(j.plages)}`, { 'data-frise-jour': JOURS[k]! }, ...j.plages.map((x) => barre(x))),
+      ...(j.anatomie ? [ligne('CM anat.', `${JOURS[k]}, jour de CM d'anatomie : ${textePlages(j.anatomie.plages)}, puis J0 de ${textePlages([j.anatomie.soir])}`, { 'data-frise-anatomie': JOURS[k]! }, ...j.anatomie.plages.map((x) => barre(x)), barre(j.anatomie.soir, true))] : [])]));
+}
 export function blocHoraires(): Bloc {
+  let modifiee: string | null = null; // la période dont les champs sont ouverts dans la petite fenêtre
   let nouvelle = '';
   const separes = new Set<string>(); // périodes où « un jour à part » est ouvert
   const b = bloc('horaires', () => [lesPlages(), lesReglagesTableau().limite, lesReglagesTableau().anatomie], () => {
@@ -160,15 +180,20 @@ export function blocHoraires(): Bloc {
     const periode = (p: PeriodePlages): HTMLElement => {
       const pareils = SEMAINE.every((k) => JSON.stringify(p.jours[k]) === JSON.stringify(p.jours[0]));
       const ouvert = !pareils || separes.has(p.des);
-      return h('div', { class: 'horaires', 'data-horaires': p.des },
-        h('div', { class: 'actions' }, h('strong', {}, `À partir du ${dateLisible(jourDe(p.des)!, { day: 'numeric', month: 'long', year: 'numeric' })}`),
+      const nom = `À partir du ${dateLisible(jourDe(p.des)!, { day: 'numeric', month: 'long', year: 'numeric' })}`;
+      const fermer = (): void => { modifiee = null; b.refaire(); };
+      return h('div', { class: 'horaires bloc-interieur', 'data-horaires': p.des },
+        h('div', { class: 'horaires-haut' }, h('strong', {}, nom), bouton('Modifier', () => { modifiee = p.des; b.refaire(); }, 'petit', { 'data-modifier-horaires': p.des, 'aria-label': `Modifier les heures à partir du ${p.des}` }),
           periodes.length > 1 ? bouton('Supprimer', () => enregistrement(modifierPlages((x) => { x.periodes = x.periodes.filter((y) => y.des !== p.des); })), 'petit', { 'aria-label': `Supprimer les heures à partir du ${p.des}` }) : null),
+        frise(p),
+        modifiee !== p.des ? null : fenetreEtat(nom, 'horaires', [h('p', { class: 'detail' }, 'Chaque heure est enregistrée dès qu\'elle est valable.'),
         ...(ouvert ? SEMAINE.map((k) => jour(p, [k], JOURS[k]!)) : [jour(p, SEMAINE, 'Lundi à jeudi')]),
         h('div', { class: 'actions' }, ouvert
           ? bouton('Lundi à jeudi : les mêmes heures que le lundi', async () => { separes.delete(p.des); await poser(p.des, SEMAINE, lesPlages().periodes.find((x) => x.des === p.des)!.jours[0]!); b.refaire(); }, 'petit', { 'data-ensemble': p.des })
           : bouton('Corriger un jour à part', () => { separes.add(p.des); b.refaire(); }, 'petit', { 'data-a-part': p.des })),
-        ...[4, 5, 6].map((k) => jour(p, [k], JOURS[k]!)));
+        ...[4, 5, 6].map((k) => jour(p, [k], JOURS[k]!)), h('div', { class: 'actions' }, bouton('Fermer', fermer))], fermer));
     };
+    if (modifiee !== null && !periodes.some((p) => p.des === modifiee)) modifiee = null; // supprimée ailleurs
     const date = h('input', { class: 'champ petit', type: 'date', value: nouvelle, 'aria-label': 'Date de début des nouvelles heures' });
     date.addEventListener('input', () => { nouvelle = date.value; });
     const message = h('span', { class: 'message alerte-texte', role: 'status' });

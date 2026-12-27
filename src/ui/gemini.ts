@@ -9,7 +9,7 @@ import { EST_TEST } from '../services/version';
 import { h, vider } from './dom';
 import { enregistrement } from './enregistre';
 import { redessinPrudent } from './redessin';
-import { ligneReglage } from './sauvegardes';
+import { ligneReglage } from './ligneReglage';
 
 const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false, attrs: Record<string, string> = {}): HTMLButtonElement => {
   const b = h('button', { class: accent ? 'bouton accent' : 'bouton', type: 'button', ...attrs }, texte);

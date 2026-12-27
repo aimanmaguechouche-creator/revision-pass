@@ -1,6 +1,5 @@
 // Blocs des réglages liés à Google : connexion (rubrique « Compte et Gemini ») et dossiers suivis (« Mes cours et le Drive »).
 import { AUTORISATIONS, MESSAGE_SESSION_EXPIREE } from '../domain/google';
-import { REGLAGES } from '../domain/reglages';
 import { messageIllisibles } from '../domain/verification';
 import { ajouterDossier, actualiserListe, lireListe, retirerDossier, surChangementFichiers } from '../services/fichiers';
 import {
@@ -8,17 +7,11 @@ import {
 } from '../services/google';
 import { h, vider } from './dom';
 import { enregistrement } from './enregistre';
+import { ligneReglage } from './ligneReglage';
 import { redessinPrudent } from './redessin';
 
 // Ces boutons demandent eux-mêmes le jeton dans leur geste : le renouvellement automatique doit leur laisser la place.
 const GESTE = { 'data-geste': '' };
-const par = (id: string) => REGLAGES.find((r) => r.id === id)!;
-function ligne(id: string, valeur: Node | string, ...actions: (Node | null)[]): HTMLElement {
-  const g = par(id);
-  return h('div', { class: 'reglage', 'data-reglage': id },
-    h('div', { class: 'reglage-texte' }, h('div', { class: 'reglage-nom' }, g.nom), h('div', { class: 'reglage-explication' }, g.explication)),
-    h('div', { class: 'reglage-valeur' }, valeur, ...actions));
-}
 const bouton = (texte: string, f: () => void, accent = false, attrs: Record<string, string> = {}): HTMLButtonElement => {
   const b = h('button', { class: accent ? 'bouton accent' : 'bouton', type: 'button', ...attrs }, texte);
   b.addEventListener('click', f); // aucun await avant l'appel : la fenêtre de connexion doit partir dans le geste
@@ -40,14 +33,14 @@ export function blocConnexion(): { element: HTMLElement; nettoyer: () => void } 
     const garderId = (): void => { if (champ.value.trim() !== getReglagesGoogle().clientId) signer(modifierReglagesGoogle((r) => { r.clientId = champ.value.trim(); })); };
     champ.addEventListener('change', garderId);
     champ.addEventListener('input', () => { if (/^[\w-]+\.apps\.googleusercontent\.com$/.test(champ.value.trim())) garderId(); }); // collé en entier : gardé sans attendre de quitter le champ
-    zone.append(ligne('google-client', champ));
+    zone.append(ligneReglage('google-client', champ));
 
     const selecteur = h('select', { class: 'champ', 'aria-label': 'Méthode de connexion' },
       h('option', { value: 'fenetre' }, 'Fenêtre de connexion'),
       h('option', { value: 'redirection' }, 'Redirection (secours)'));
     selecteur.value = s.methode;
     selecteur.addEventListener('change', () => signer(modifierReglagesGoogle((r) => { r.methode = selecteur.value === 'redirection' ? 'redirection' : 'fenetre'; })));
-    zone.append(ligne('google-methode', selecteur));
+    zone.append(ligneReglage('google-methode', selecteur));
 
     let statut: string;
     if (s.etat === 'connecte') statut = 'Connecté';
@@ -63,7 +56,7 @@ export function blocConnexion(): { element: HTMLElement; nettoyer: () => void } 
       if (!confirmation) actions.push(bouton('Changer de compte', () => { confirmation = true; dessiner(); }, false, GESTE));
       if (s.methode === 'fenetre') actions.push(bouton('Tester un autre compte', () => { essayerUnAutreCompte(); }, false, GESTE));
     }
-    zone.append(ligne('google-compte', h('div', {}, h('div', { class: 'compte-lie', 'data-compte': '' }, compte), h('div', { class: 'compte-statut', 'data-statut': s.etat }, statut)), ...actions));
+    zone.append(ligneReglage('google-compte', h('div', {}, h('div', { class: 'compte-lie', 'data-compte': '' }, compte), h('div', { class: 'compte-statut', 'data-statut': s.etat }, statut)), ...actions));
     if (confirmation) {
       zone.append(h('div', { class: 'confirmation', role: 'alertdialog' },
         h('p', {}, 'Le compte lié sera remplacé par celui que tu choisis dans la fenêtre Google. Tes données du site ne sont pas effacées. Continuer ?'),
@@ -102,7 +95,7 @@ export function blocDossiers(): { element: HTMLElement; nettoyer: () => void } {
       if (r.ok) { champ.value = ''; signer(r.garde !== false); }
       dessiner();
     }, true);
-    zone.append(ligne('dossiers-suivis', champ, ajouter));
+    zone.append(ligneReglage('dossiers-suivis', champ, ajouter));
     if (message) zone.append(h('p', { class: 'message', role: 'status' }, message));
 
     if (!reg.dossiers.length) zone.append(h('p', { class: 'vide' }, 'Aucun dossier suivi pour l\'instant. Colle le lien d\'un dossier du Drive ci-dessus.'));
@@ -122,7 +115,7 @@ export function blocDossiers(): { element: HTMLElement; nettoyer: () => void } {
       : l.etat === 'a-jour' && l.derniere ? `Lu à ${l.derniere.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} : ${l.fichiers.length} fichier${l.fichiers.length > 1 ? 's' : ''}${l.illisibles.length ? `. ${messageIllisibles(l.illisibles)}` : ''}`
       : '';
     const actu = bouton('Actualiser la liste', () => { void actualiserListe(); }, false, { 'data-geste': '' });
-    if (reg.dossiers.length) zone.append(ligne('liste-fichiers', h('span', { class: 'etat-liste', 'data-etat': l.etat, role: 'status' }, texteEtat), actu));
+    if (reg.dossiers.length) zone.append(ligneReglage('liste-fichiers', h('span', { class: 'etat-liste', 'data-etat': l.etat, role: 'status' }, texteEtat), actu));
 
     if (l.fichiers.length) {
       const f = h('input', { class: 'champ', type: 'search', placeholder: 'Filtrer par nom…', 'aria-label': 'Filtrer les fichiers', value: filtre, autocomplete: 'off' });

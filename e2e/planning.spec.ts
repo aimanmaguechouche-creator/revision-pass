@@ -161,6 +161,8 @@ test('supprimer un cours : confirmation, cartes en sommeil, restauré depuis les
   await expect(page.getByText('Question c1 ?')).toHaveCount(0);
   await expect(page.locator('[data-cartes-dormantes="1"]')).toBeVisible();
   await aller(page, '#/reglages/sauvegardes');
+  await expect(page.locator('[data-reglage="corbeille-tableau"]')).toContainText('1 cours');
+  await page.locator('[data-voir-corbeille="corbeille-tableau"]').click();
   await expect(page.locator('[data-ligne-supprimee]')).toContainText('1 J fait');
   await page.locator('[data-ligne-supprimee] button').click();
   await expect(page.locator('[data-ligne-supprimee]')).toHaveCount(0);
@@ -1295,4 +1297,84 @@ test('zones de toucher 2 B : Ma journée, Mes cours, détail, ajouter un cours, 
   await page.locator('[data-fenetre="repos"] [data-fermer-fenetre]').click();
   await page.locator('[data-ouvrir-saisie]').click();
   await verifierZones(page, 'Planning, saisie du soir');
+});
+
+// ---- Refonte du style, livraison 2 B, Réglages : la mise en page seulement ------------------------------------------------------------------------------
+const SUPPRIMES = (): Lignes => ({
+  corbeille: [...[1, 2, 3].map((n) => { const c = carteDe(`s${n}`, { matiere: 'bca', chapitre: 3, recto: `Question supprimée ${n} ?` }); return { id: `flashcards:s${n}`, magasin: 'flashcards', idOrigine: `s${n}`, enregistrement: c, date: Date.parse('2027-01-10T12:00:00Z') + n }; }),
+    { id: 'lignes:z', magasin: 'lignes', idOrigine: 'z', enregistrement: LIGNE('z', '2027-01-05'), jours: [FAIT('z', 0, '2027-01-05')], date: Date.parse('2027-01-10T12:00:00Z') }],
+});
+test('réglages, heures de révision : une ligne par jour de 8 h à 22 h, plus large si besoin ; « Modifier » ouvre les champs, la frise suit', async ({ page }) => {
+  await preparer(page, MARDI, { reglages: [PLAGES([[14, 18]])] });
+  await aller(page, '#/reglages/planning');
+  const frise = page.locator('[data-frise]');
+  await expect(frise).toHaveAttribute('data-frise', '8-22');
+  await expect(frise.locator('[data-frise-jour]')).toHaveCount(7);
+  await expect(frise.locator('[data-frise-jour="Lundi"]')).toHaveAttribute('aria-label', 'Lundi : 14 h à 18 h');
+  await expect(frise.locator('[data-frise-jour="Lundi"] [data-plage="840-1080"]')).toHaveCSS('background-color', 'rgb(143, 220, 255)');
+  // La plage est à sa place : de 6/14 à 10/14 de la piste.
+  const [piste, barre] = await Promise.all(['.frise-piste', '.frise-plage'].map((c) => frise.locator(`[data-frise-jour="Lundi"] ${c}`).boundingBox()));
+  expect(barre!.x - piste!.x).toBeCloseTo(piste!.width * 6 / 14, 0); expect(barre!.width).toBeCloseTo(piste!.width * 4 / 14, 0);
+  await expect(page.locator('[data-jour-plages]')).toHaveCount(0);
+  await page.locator('[data-modifier-horaires]').click();
+  await page.getByLabel('Lundi à jeudi, plage 1, début, à partir du 2026-12-14').fill('06:30');
+  await page.getByLabel('Lundi à jeudi, plage 1, début, à partir du 2026-12-14').blur();
+  await expect(frise).toHaveAttribute('data-frise', '6-22');
+  await expect(page.locator('[data-fenetre="horaires"]')).toBeVisible(); // un dessin ne ferme pas la fenêtre
+  await page.locator('[data-fermer-fenetre]').click();
+  await expect(page.locator('[data-fenetre]')).toHaveCount(0);
+  await expect(frise.locator('[data-frise-jour="Jeudi"]')).toHaveAttribute('aria-label', 'Jeudi : 6 h 30 à 18 h');
+  await expect(frise.locator('[data-frise-jour="Vendredi"]')).toHaveAttribute('aria-label', 'Vendredi : 14 h à 18 h');
+});
+test('réglages : explication cachée, montrée en touchant le nom ; ce qui touche à mes données toujours écrit ; corbeilles en une ligne', async ({ page }) => {
+  await preparer(page, MARDI, SUPPRIMES());
+  await aller(page, '#/reglages/planning');
+  const texte = page.locator('[data-reglage="limite-rattrapage"] .reglage-explication');
+  await expect(texte).toBeHidden();
+  await page.locator('[data-expliquer="limite-rattrapage"]').click();
+  await expect(texte).toBeVisible();
+  await page.getByLabel('Rattrapage par jour, en minutes').fill('75'); await page.getByLabel('Rattrapage par jour, en minutes').blur();
+  await expect(page.getByLabel('Rattrapage par jour, en minutes')).toHaveValue('75');
+  await expect(texte).toBeVisible(); // reste ouverte après un dessin
+  await page.locator('[data-expliquer="limite-rattrapage"]').click();
+  await expect(texte).toBeHidden();
+  expect((await page.locator('[data-reglage="limite-rattrapage"]').boundingBox())!.height).toBeGreaterThanOrEqual(66);
+  await aller(page, '#/reglages/compte');
+  await expect(page.locator('[data-reglage="cle-secours"] .reglage-explication')).toContainText('facturation');
+  await aller(page, '#/reglages/diagnostic');
+  await expect(page.locator('[data-reglage="effacer-local"] .reglage-explication')).toBeVisible();
+  await aller(page, '#/reglages/sauvegardes');
+  for (const id of ['copie-nommee', 'restaurer', 'importer', 'corbeille', 'corbeille-tableau']) await expect(page.locator(`[data-reglage="${id}"] .reglage-explication`)).toBeVisible();
+  await expect(page.locator('[data-reglage="corbeille"]')).toContainText('3 cartes');
+  await expect(page.locator('[data-reglage="corbeille-tableau"]')).toContainText('1 cours');
+  await expect(page.locator('[data-supprimee], [data-ligne-supprimee]')).toHaveCount(0);
+  await page.locator('[data-voir-corbeille="corbeille"]').click();
+  await expect(page.locator('[data-supprimee]')).toHaveCount(3);
+  await page.locator('[data-supprimee="s1"] button').click();
+  await expect(page.locator('[data-supprimee]')).toHaveCount(2); // la fenêtre reste ouverte pour la suivante
+  for (const n of [2, 3]) await page.locator(`[data-supprimee="s${n}"] button`).click();
+  await expect(page.locator('[data-fenetre]')).toHaveCount(0); // plus rien à restaurer
+  await expect(page.locator('[data-reglage="corbeille"]')).toContainText('Vide');
+  await expect(page.locator('[data-voir-corbeille="corbeille"]')).toHaveCount(0);
+});
+test('zones de toucher 2 B : réglages, heures de révision et corbeilles', async ({ page }) => {
+  test.setTimeout(180_000);
+  const p = PLAGES([[7, 12], [14, 18]]);
+  (p.valeur.periodes[0]!.jours as Record<string, unknown>[])[1] = { plages: [{ debut: 840, fin: 1080 }], anatomie: { plages: [{ debut: 840, fin: 960 }], soir: { debut: 1170, fin: 1410 } } };
+  await preparer(page, MARDI, { ...SUPPRIMES(), reglages: [p] });
+  await aller(page, '#/reglages/planning');
+  await expect(page.locator('[data-frise]')).toHaveAttribute('data-frise', '7-24');
+  await page.locator('[data-expliquer="horaires"]').click();
+  await verifierZones(page, 'Réglages, frise élargie');
+  await page.locator('[data-modifier-horaires]').click();
+  await verifierZones(page, 'Réglages, fenêtre des heures');
+  await page.locator('[data-fermer-fenetre]').click();
+  await aller(page, '#/reglages/sauvegardes');
+  await expect(page.locator('[data-voir-corbeille]')).toHaveCount(2);
+  await verifierZones(page, 'Réglages, corbeilles');
+  await page.locator('[data-voir-corbeille="corbeille"]').click();
+  await verifierZones(page, 'Réglages, cartes supprimées');
+  await page.locator('[data-fermer-fenetre]').click();
+  await page.locator('[data-voir-corbeille="corbeille-tableau"]').click();
+  await verifierZones(page, 'Réglages, cours supprimés');
 });

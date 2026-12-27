@@ -15,7 +15,7 @@ import { sommairePages } from './parties';
 import { h, vider } from './dom';
 import { enregistrement } from './enregistre';
 import { redessinPrudent } from './redessin';
-import { ligneReglage } from './sauvegardes';
+import { ligneReglage } from './ligneReglage';
 import { listeFichesPrincipales } from './versionCours';
 
 const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false): HTMLButtonElement => {

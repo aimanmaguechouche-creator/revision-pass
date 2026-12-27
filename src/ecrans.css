@@ -240,6 +240,7 @@ button.chap-bloc:disabled { opacity: .6; cursor: default; }
 @media (max-width: 640px) { .form-bloc .puces-matieres { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .fenetre-etat-racine .fenetre { width: min(700px, calc(100% - var(--marge-gauche) - var(--marge-droite) - 24px)); }
 .fenetre-etat-racine .fenetre-corps .encadre { border: 0; padding: 0; background: transparent; margin: 0; }
+.fenetre-etat-racine .suivi-detail { padding: 0; background: none; }
 
 /* ---- Mes cours : colonnes à largeur fixe, alignées d'une ligne à l'autre ---- */
 .sr-seul { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -285,3 +286,23 @@ button.chap-bloc:disabled { opacity: .6; cursor: default; }
 .reglages-contenu label:has(> input[type='checkbox']), .reglages-contenu label:has(> input[type='radio']) { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; }
 .reglages-contenu input[type='range'] { min-height: 44px; width: 100%; max-width: 260px; }
 .reglages-contenu summary, .reglages-contenu a:not(.bouton) { display: inline-flex; align-items: center; min-height: 44px; }
+/* Une ligne de réglage : 66 px, le nom à gauche (le toucher montre l'explication), la valeur à droite */
+.reglages-contenu .reglage { min-height: 66px; padding: 10px 0; }
+button.reglage-nom { min-height: 46px; padding: 0 8px 0 0; border: 0; background: transparent; font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
+button.reglage-nom > svg { flex: none; color: var(--secondaire); } button.reglage-nom[aria-expanded='true'] > svg { transform: rotate(180deg); }
+.reglage-explication { padding-bottom: 4px; } .reglage-explication[hidden] { display: none; }
+.reglage-nombre { color: var(--titre); }
+/* Mes heures de révision : la frise */
+.reglages-contenu .horaires { gap: 10px; padding: 14px 16px; margin: 10px 0; }
+.horaires-haut { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .horaires-haut > strong { flex: 1 1 200px; color: var(--titre); }
+.frise { display: grid; gap: 4px; container-type: inline-size; }
+.frise-jour { display: grid; grid-template-columns: 66px minmax(0, 1fr); align-items: center; gap: 8px; }
+.frise-nom { font-size: 14px; color: var(--titre); white-space: nowrap; } [data-frise-anatomie] .frise-nom { font-size: 13px; color: var(--secondaire-bloc); }
+.frise-piste { position: relative; height: 28px; border-radius: 8px; background: #141a2c; }
+[data-frise-anatomie] .frise-piste { height: 22px; }
+.frise-plage { position: absolute; top: 3px; bottom: 3px; border-radius: 6px; background: #8fdcff; display: grid; place-items: center; min-width: 4px; } .frise-plage.soir { background: transparent; border: 2px solid #8fdcff; } .frise-plage.soir .frise-heures { color: #8fdcff; }
+.frise-heures { font-size: 12px; font-weight: 600; line-height: 1; color: #0b0f1c; white-space: nowrap; }
+.frise-echelle .frise-piste { height: 18px; background: transparent; margin: 0 14px 0 0; } .frise-echelle .frise-piste { margin: 0; }
+.frise-repere { position: absolute; transform: translateX(-50%); font-size: 12px; color: var(--secondaire-bloc); white-space: nowrap; } .frise-repere:first-child { transform: none; } .frise-repere.fin { transform: translateX(-100%); }
+@container (max-width: 560px) { .frise-heures { display: none; } }
+@container (max-width: 400px) { .frise-repere:nth-child(even) { display: none; } }

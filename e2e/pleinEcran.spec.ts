@@ -339,6 +339,7 @@ test('formules : « Dernière réponse » et la corbeille les dessinent, sur une
     await expect(x).not.toContainText('$');
     expect(await x.evaluate((e) => ({ coupee: e.scrollWidth > e.clientWidth, h: e.getBoundingClientRect().height < 40 ? 'une ligne' : e.getBoundingClientRect().height, l: [e.scrollWidth, e.clientWidth] }))).toMatchObject({ coupee: true, h: 'une ligne' }); // coupée, une ligne
   };
+  await page.locator('[data-voir-corbeille="corbeille"]').click();
   await uneLigne('[data-supprimee] .coupe');
   await aller(page, '#/flashcards');
   await lancer(page);

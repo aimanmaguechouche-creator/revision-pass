@@ -5,7 +5,7 @@ Livraison 1 : couleurs et police partout, mise en page de la page d'un chapitre 
 
 ## Principes
 - Une chose principale par écran, presque pas de phrases. Les explications longues sont derrière « En savoir plus » ou « Options » ; ce qui attend une réponse de moi reste visible.
-- Jamais de grande surface remplie de la couleur d'une matière : elle va sur l'icône, le nom de la matière et les petits numéros.
+- Jamais de grande surface remplie de la couleur d'une matière : elle va sur l'icône, le nom de la matière et les petits numéros. Seule exception : les blocs de « Ma journée » (plus bas).
 - Pas d'orange. Aucun nombre inventé.
 
 ## Couleurs
@@ -93,5 +93,5 @@ Un bloc par partie : numéro, « Partie 1 », nombre de cartes, étiquette à dr
 - Petites fenêtres du Planning : `toutFermer` remet tous les états à zéro avant d'en ouvrir une ; toute nouvelle fenêtre doit y être ajoutée.
 - « Ajouter un cours » : `.form-bloc` (un nom, un champ), puces de matière 4 par ligne, champs de 52 px.
 - Planning : « Ma journée » et « Mes cours » (colonnes à largeur fixe, détail dans une fenêtre) ; le choix tient tant que l'app est ouverte.
-- Réglages : liste à gauche (316 px, ordre et couleurs de `AFFICHAGE`, `src/ui/reglages.ts`), rubriques vides cachées ; les cases à cocher sont des interrupteurs de 56 × 44.
+- Réglages : liste à gauche (316 px, ordre et couleurs de `AFFICHAGE`, `src/ui/reglages.ts`), rubriques vides cachées ; les cases à cocher sont des interrupteurs de 56 × 44. Une ligne de 66 px par réglage, toujours par `ligneReglage` (`src/ui/ligneReglage.ts`) : nom à gauche, valeur à droite ; l'explication est cachée, toucher le nom la montre, sauf si elle parle de mes données ou d'une dépense (`TOUJOURS` : toute nouvelle explication de ce genre doit y être ajoutée). Heures de révision : `frise` (`src/ui/reglagesRevision.ts`), 8 h à 22 h, plus large si une plage dépasse ; les champs sont dans la fenêtre « Modifier ». Corbeilles : une ligne, le nombre, « Voir » (`corbeilleEnFenetre`, `src/ui/flashcards.ts`).
 - Test des zones : le point d'essai d'un coin arrondi est rentré d'un tiers du rayon (au moins 4 px) ; `e2e/zones2a.spec.ts`, fin de `e2e/planning.spec.ts` et de `e2e/reglages.spec.ts`.

@@ -1,12 +1,13 @@
 // Page Réglages (section 13) : deux colonnes, rubriques à gauche, contenu à droite, recherche en haut à gauche.
 import { blocAgenda } from './agenda';
-import { chercherReglages, IDS_RUBRIQUES, REGLAGES, RUBRIQUES, type Reglage } from '../domain/reglages';
+import { chercherReglages, IDS_RUBRIQUES, REGLAGES, RUBRIQUES } from '../domain/reglages';
 import { ONGLETS, type IdOnglet } from '../domain/routes';
 import { lireJournal, surChangementJournal, texteDuJournal } from '../services/journal';
 import { BUILD, MODE, texteVersion } from '../services/version';
 import { h, vider } from './dom';
 import { blocConnexion, blocDossiers } from './google';
-import { blocSauvegardes, ligneReglage as ligneBloc } from './sauvegardes';
+import { ligneReglage } from './ligneReglage';
+import { blocSauvegardes } from './sauvegardes';
 import { effacerDonneesLocalesDeCetteVersion } from '../services/donnees';
 import { sauvegarde } from '../services/donnees';
 import { EST_TEST } from '../services/version';
@@ -51,20 +52,7 @@ function preparerTexte(): void {
   textePret = texteDuJournal(contexteDuJournal());
 }
 
-function ligneReglage(g: Reglage, valeur: Node | string, action?: Node): HTMLElement {
-  return h(
-    'div',
-    { class: 'reglage', 'data-reglage': g.id },
-    h('div', { class: 'reglage-texte' },
-      h('div', { class: 'reglage-nom' }, g.nom, g.gemini ? h('span', { class: 'mention' }, 'Gemini') : null),
-      h('div', { class: 'reglage-explication' }, g.explication),
-    ),
-    h('div', { class: 'reglage-valeur' }, valeur, action),
-  );
-}
-
 function blocDiagnostic(): HTMLElement[] {
-  const par = (id: string) => REGLAGES.find((r) => r.id === id)!;
   const nb = lireJournal().length;
   const compteur = h('span', {}, nb === 0 ? 'Aucune erreur' : nb === 1 ? '1 erreur' : `${nb} erreurs`);
   const message = h('p', { class: 'message', role: 'status' });
@@ -111,14 +99,14 @@ function blocDiagnostic(): HTMLElement[] {
     effacer.addEventListener('click', () => { confirmation.hidden = false; effacer.hidden = true; });
     annuler.addEventListener('click', () => { confirmation.hidden = true; effacer.hidden = false; });
     confirmer.addEventListener('click', () => { void effacerDonneesLocalesDeCetteVersion(); });
-    outilsTest.push(ligneBloc('copie-stable', copier), ligneBloc('effacer-local', effacer), confirmation, etat);
+    outilsTest.push(ligneReglage('copie-stable', copier), ligneReglage('effacer-local', effacer), confirmation, etat);
   }
   return [
-    ligneReglage(par('version'), texteVersion()),
+    ligneReglage('version', texteVersion()),
     ...outilsTest,
-    ligneReglage(par('journal'), compteur),
+    ligneReglage('journal', compteur),
     h('div', { class: 'journal-bloc' }, liste),
-    ligneReglage(par('signaler'), bouton),
+    ligneReglage('signaler', bouton),
     message,
     secours,
   ];

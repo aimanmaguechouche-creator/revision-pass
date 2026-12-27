@@ -5,7 +5,7 @@ import { diagnostiquer, etatCours, surChangementCours, testerCopieArchive, type 
 import { consigner } from '../services/journal';
 import { EST_TEST } from '../services/version';
 import { h } from './dom';
-import { ligneReglage } from './sauvegardes';
+import { ligneReglage } from './ligneReglage';
 
 const NOMS_TYPES = { tapee: 'tapée', scannee: 'scannée', image: 'image', blanche: 'blanche' } as const;
 const NOMS_LECTURE = { texte: 'par le texte (sans Gemini)', gemini: 'par Gemini', mixte: 'texte et Gemini' } as const;

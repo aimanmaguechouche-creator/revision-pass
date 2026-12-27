@@ -29,7 +29,8 @@ import { pagesPartie, sommairePages } from './parties';
 import { redessinPrudent } from './redessin';
 import { remettreRevisionParDefaut } from './reglagesRevision';
 import { cibleDe, lancerSeance, texteReprendre } from './seance';
-import { ligneReglage } from './sauvegardes';
+import { fenetreEtat } from './fenetreEtat';
+import { ligneReglage } from './ligneReglage';
 import { tuileNumero, couleurDe, iconeDeMatiere } from './tuile';
 import { decor, numeroChapitre } from './blocMatiere';
 import { boutonReglages } from './boutonReglages';
@@ -694,6 +695,16 @@ export async function remettreParDefaut(rubrique: string): Promise<boolean> {
   if (rubrique === 'cours') return remettreMatieresParDefaut();
   return false;
 }
+// Une corbeille : une ligne avec son nombre et « Voir », qui ouvre la liste dans une petite fenêtre. Elle reste ouverte tant qu'il y a quelque chose à restaurer.
+function corbeilleEnFenetre(zone: HTMLElement, id: string, titre: string, nombre: string, liste: HTMLElement | null): void {
+  const defilement = zone.querySelector('.fenetre-corps')?.scrollTop ?? 0;
+  const ouverte = zone.dataset.ouverte === 'oui' && liste !== null;
+  zone.dataset.ouverte = ouverte ? 'oui' : 'non';
+  const montrer = (oui: boolean): void => { zone.dataset.ouverte = oui ? 'oui' : 'non'; corbeilleEnFenetre(zone, id, titre, nombre, liste); };
+  zone.replaceChildren(ligneReglage(id, h('span', { class: 'reglage-nombre' }, nombre), liste ? bouton('Voir', () => montrer(true), '', { 'data-voir-corbeille': id, 'aria-label': `Voir : ${titre.toLowerCase()}` }) : null), ...(ouverte ? [fenetreEtat(titre, id, [liste], () => montrer(false))] : []));
+  const corps = zone.querySelector('.fenetre-corps');
+  if (corps) corps.scrollTop = defilement;
+}
 // Cours supprimés du tableau de suivi (étape 12), avec leurs J.
 export function blocCorbeilleTableau(): Bloc {
   const zone = h('div', { 'data-bloc': 'corbeille-tableau' });
@@ -701,13 +712,13 @@ export function blocCorbeilleTableau(): Bloc {
   const dessiner = async (): Promise<void> => {
     const l = await tableau.supprimees();
     if (!vivant) return;
-    zone.replaceChildren(ligneReglage('corbeille-tableau', l.length ? `${l.length} cours` : 'Vide'),
-      ...(l.length ? [h('ul', { class: 'copies' }, ...l.map((x) => {
+    corbeilleEnFenetre(zone, 'corbeille-tableau', 'Cours supprimés', l.length ? `${l.length} cours` : 'Vide',
+      l.length ? h('ul', { class: 'copies' }, ...l.map((x) => {
         const faits = x.jours.filter((j) => j.etat === 'fait').length;
         return h('li', { 'data-ligne-supprimee': x.idOrigine }, h('div', {}, x.enregistrement.titre),
           h('div', { class: 'detail' }, `${matiere(x.enregistrement.m)?.court ?? ''}, cours du ${dateLisible(x.enregistrement.j0)}, ${faits} J fait${faits > 1 ? 's' : ''}, supprimé le ${new Date(x.date).toLocaleDateString('fr-FR')}`),
           h('div', { class: 'actions' }, bouton('Restaurer', () => tableau.restaurer(x.id).catch((e) => { throw new Error(`Pas restauré : ${e instanceof Error ? e.message : 'réessaie.'}`); }), 'petit')));
-      }))] : []));
+      })) : null);
   };
   const lancer = (): void => void dessiner().catch((e) => consigner('corbeille', e));
   lancer();
@@ -721,11 +732,11 @@ export function blocCorbeille(): Bloc {
   const dessiner = async (): Promise<void> => {
     const l = await cartesSupprimees();
     if (!vivant) return;
-    zone.replaceChildren(ligneReglage('corbeille', l.length ? pluriel(l.length, 'carte') : 'Vide'),
-      ...(l.length ? [h('ul', { class: 'copies' }, ...l.map((x) => h('li', { 'data-supprimee': x.carte.id },
+    corbeilleEnFenetre(zone, 'corbeille', 'Cartes supprimées', l.length ? pluriel(l.length, 'carte') : 'Vide',
+      l.length ? h('ul', { class: 'copies' }, ...l.map((x) => h('li', { 'data-supprimee': x.carte.id },
         texteCarte(x.carte.recto, 'coupe'),
         h('div', { class: 'detail' }, `${matiere(x.carte.matiere)?.court ?? ''}, ${nomChapitre(x.carte.chapitre).toLowerCase()}, supprimée le ${new Date(x.date).toLocaleDateString('fr-FR')}`),
-        h('div', { class: 'actions' }, bouton('Restaurer', () => restaurerCarte(x.cle), 'petit')))))] : []));
+        h('div', { class: 'actions' }, bouton('Restaurer', () => restaurerCarte(x.cle), 'petit'))))) : null);
   };
   const lancer = (): void => void dessiner().catch((e) => consigner('corbeille', e));
   lancer();

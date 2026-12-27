@@ -186,6 +186,8 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
   await expect(page.locator('[data-carte]')).toHaveCount(4);
   await expect(page.locator('[data-message-cartes]')).toContainText('30 jours');
   await aller(page, '#/reglages/sauvegardes');
+  await expect(page.locator('[data-reglage="corbeille"]')).toContainText('1 carte');
+  await page.locator('[data-voir-corbeille="corbeille"]').click();
   await expect(page.locator('[data-supprimee]')).toHaveCount(1);
   await page.locator('[data-supprimee]').getByRole('button', { name: 'Restaurer' }).click();
   await expect(page.locator('[data-reglage="corbeille"]')).toContainText('Vide');
@@ -301,6 +303,8 @@ test('carte remplacée pendant que je la modifie : « Enregistrer » ne fait jam
 
   // La carte restaurée depuis la corbeille retrouve mon texte.
   await aller(page, '#/reglages/sauvegardes');
+  if (await page.locator('[data-panneau-sauvegarde]').isVisible()) await page.locator('[data-nuage]').click(); // le panneau de la sauvegarde cache le bas de la page
+  await page.locator('[data-voir-corbeille="corbeille"]').click();
   await page.locator(`[data-supprimee="${id}"]`).getByRole('button', { name: 'Restaurer' }).click();
   await expect(page.locator(`[data-supprimee="${id}"]`)).toHaveCount(0);
   await aller(page, '#/flashcards/bca/3');
@@ -471,6 +475,7 @@ test('« Refaire les cartes » : confirmation, anciennes cartes en place jusqu\'
   await aller(page, '#/flashcards/bca/3');
   await expect(page.locator('[data-carte]', { hasText: 'Réponse revue par moi' })).toHaveCount(1);
   await aller(page, '#/reglages/sauvegardes');
+  await page.locator('[data-voir-corbeille="corbeille"]').click();
   await expect(page.locator('[data-supprimee]')).toHaveCount(4);
   expect(erreurs).toEqual([]);
 });

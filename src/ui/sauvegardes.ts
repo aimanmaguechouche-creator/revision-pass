@@ -1,19 +1,12 @@
 // Rubrique « Sauvegardes et données » : état, copie nommée, « Restaurer une sauvegarde », export et import.
 import { libelleGenre, nomCopieAffiche, type InfoCopie } from '../domain/sauvegarde';
-import { REGLAGES } from '../domain/reglages';
 import { base, sauvegarde } from '../services/donnees';
 import { h, vider } from './dom';
 import { ExportPret } from './exportPret';
+import { ligneReglage } from './ligneReglage';
 import { redessinPrudent } from './redessin';
 import { dateLongue, phraseEnvoi, texteApercu } from './indicateur';
 
-const par = (id: string) => REGLAGES.find((r) => r.id === id)!;
-export function ligneReglage(id: string, valeur: Node | string, ...actions: (Node | null)[]): HTMLElement {
-  const g = par(id);
-  return h('div', { class: 'reglage', 'data-reglage': id },
-    h('div', { class: 'reglage-texte' }, h('div', { class: 'reglage-nom' }, g.nom), h('div', { class: 'reglage-explication' }, g.explication)),
-    h('div', { class: 'reglage-valeur' }, valeur, ...actions));
-}
 const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false, extra = ''): HTMLButtonElement => {
   const b = h('button', { class: `${accent ? 'bouton accent' : 'bouton'}${extra ? ' ' + extra : ''}`, type: 'button' }, texte);
   b.addEventListener('click', () => { void f(); });

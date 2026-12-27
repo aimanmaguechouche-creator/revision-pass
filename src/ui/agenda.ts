@@ -16,7 +16,7 @@ import { enregistrement } from './enregistre';
 import { icone } from './icones';
 import { heuresPassage, neplusCompter } from './journee';
 import { bloc, type Bloc } from './reglagesRevision';
-import { ligneReglage } from './sauvegardes';
+import { ligneReglage } from './ligneReglage';
 
 const JOURS = 7;
 const ACTIVER = 'https://console.cloud.google.com/apis/library/calendar-json.googleapis.com';
