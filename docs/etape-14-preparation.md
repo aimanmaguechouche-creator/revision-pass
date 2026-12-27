@@ -2,6 +2,7 @@
 
 Préparation écrite le 27/12/2026, à partir de la branche `claude/elegant-goldberg-p131ol` (étape 13 bis, pas encore fusionnée).
 Rien n'est codé. Aucun fichier du site n'est modifié. Toutes les données citées en exemple sont inventées.
+Mis à jour le 27/12/2026 avec tes cinq décisions (partie 1.7).
 
 Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calculs · 4. Cas limites et risques · 5. Questions · 6. Découpage · 7. Tests.
 
@@ -92,6 +93,14 @@ Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calc
 | Sans place / « toute la journée » | « Pas de place » | comme « à faire », plus « Placer ce soir » s'il y a lieu |
 | Renfort | « Renfort du J7 », au chronomètre | « Commencer », « Lire le cours » |
 
+### 1.7 Tes décisions du 27/12 pour l'onglet Agenda
+Elles l'emportent sur le cahier et sur la maquette.
+
+**1. Deux vues au choix**
+- Un bouton « Liste / Grille » en haut de l'onglet. La vue touchée s'affiche tout de suite.
+- Le choix est gardé à la réouverture de l'app. Il est propre à l'appareil : jamais dans la sauvegarde.
+- Les deux vues montrent **les mêmes choses**, tirées du même calcul. Seule la disposition change.
+
 ---
 
 ## 2. Ce qui existe déjà et se réutilise
@@ -124,6 +133,7 @@ Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calc
 - Importer un PDF : `boutonImporter` / `ecranImporter` (`src/ui/planning.ts`, `importer.ts`).
 - Route et barre : `agenda` est déjà un des 8 onglets (`src/domain/routes.ts`) ; l'écran est vide (`src/ui/ecrans.ts`).
 - Dernière page rouverte : `src/main.ts` (`CLE_PAGE`) rouvre l'onglet tout seul.
+- Vue choisie (Liste ou Grille) : une petite clé locale de plus, `cleLocale('pass.agenda.vue')`, déclarée « jamais » (jamais sauvegardée) dans `src/domain/classement.ts`, comme `pass.page`. Le test `tests/classement.test.ts` l'exige.
 
 ### 2.4 Faire un J
 - Séance de J : `lancerSeance({ g: 'j', j })` (`src/ui/seance.ts`), adresse `#/planning/j/<ligne>/<rang>`. Elle fait la relecture puis les cartes (`src/domain/faireJ.ts`).
@@ -131,7 +141,7 @@ Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calc
 - Lire la bonne fiche : `ancreCours` avec la première page du cours (`lienCours`, `src/ui/planning.ts`).
 
 ### 2.5 Ce qui n'existe pas encore, et qui coûte le plus
-1. La **vue semaine** elle-même (7 colonnes, leurs blocs dans l'ordre des heures).
+1. La **vue semaine** elle-même, en deux présentations (Liste et Grille) d'un même calcul.
 2. La logique du détail d'un J est **enfermée dans `src/ui/planning.ts`** (fonction `vueEntree`, avec ses actions). Il faut la sortir dans un fichier commun (`src/ui/ficheJ.ts`) sans changer le comportement du Planning. C'est le point le plus risqué de l'étape ; les tests `e2e/planning.spec.ts` le protègent.
 3. Le **retour à l'Agenda** après une séance ou après « Lire le cours » : aujourd'hui la séance ramène au Planning, le lecteur à l'onglet Cours.
 4. La **période lue dans Google** : aujourd'hui seulement vers l'avant.
@@ -189,7 +199,7 @@ Attendu sur l'iPad : bien moins que la demi-seconde demandée (12 bis). **Non me
 À surveiller au codage : la semaine en cours recalcule `liste()` et `demain()`. Il faut un seul calcul par dessin, comme dans « Ma journée ».
 
 ### 3.5 Place prise sur l'appareil
-- **Aucune nouvelle donnée enregistrée** pour la vue semaine et la fiche : tout est recalculé. Rien de plus dans la sauvegarde.
+- **Une seule nouvelle donnée** : la vue choisie (quelques octets, sur l'appareil). La semaine et la fiche sont recalculées. Rien de plus dans la sauvegarde.
 - Événements Google gardés sur l'iPad (recréables) : environ 2 Ko pour 20 événements, 60 Ko pour 500 (mesuré sur des événements inventés).
 - Code du site : environ +20 à 30 Ko avant compression (**estimation**, non mesurée), à côté des 743 Ko actuels.
 
@@ -228,7 +238,7 @@ Attendu sur l'iPad : bien moins que la demi-seconde demandée (12 bis). **Non me
 | **Semaine passée** | Ce qui a eu lieu : J faits, cours, tutorat, Occupé. Les événements Google seulement si Q1 = oui, et pour la semaine en cours. |
 | **Base en lecture seule** (version plus ancienne) | Tous les boutons d'action grisés ; la consultation marche. |
 | **App ouverte : données pas encore lues** | « Chargement… », jamais une semaine vide. |
-| **Réouverture de l'app** | L'onglet Agenda revient sur **la semaine du jour**, pas sur une semaine feuilletée il y a trois jours. La fiche ouverte n'est pas rouverte. Une séance de J interrompue propose « Reprendre ». |
+| **Réouverture de l'app** | L'onglet Agenda revient sur **la semaine du jour**, dans **la vue choisie**, pas sur une semaine feuilletée il y a trois jours. La fiche ouverte n'est pas rouverte. Une séance de J interrompue propose « Reprendre ». |
 | **Un J change pendant que la fiche est ouverte** (autre appareil, minuit, plan refait) | La fiche se redessine ; si le J n'existe plus, elle se ferme. Une action périmée affiche « Tes données ont changé entre-temps… » (déjà là). |
 | **Écran étroit** (portrait, Split View) | La semaine défile de côté, jamais de texte coupé sans fin. L'iPad est utilisé en paysage (section 1) : pas de mise en page spéciale à l'étape 14. |
 
@@ -242,10 +252,8 @@ Les plus utiles d'abord. Si tu ne réponds pas, je prendrai la proposition. Tu p
 Proposition : **oui, pour la semaine en cours** : le site lirait Google à partir du lundi au lieu d'aujourd'hui.
 Pourquoi : un mercredi, lundi et mardi vides donnent une fausse image. Cela ne coûte aucun appel de plus. Les semaines plus anciennes ne seraient pas lues.
 
-**Q2. Quelle forme pour la semaine ?**
-- A (proposée) : **7 listes** côte à côte, les blocs dans l'ordre, les heures écrites sur chacun (`apercu-14/01-semaine.png`).
-- B : une **grille à l'échelle des heures**, comme un agenda papier et comme ta maquette (`02-variante-grille.png`, `03-variante-grille-soir.png`).
-Pourquoi A, après avoir vu les deux : sur une journée chargée, A montre presque tout d'un coup, sans texte coupé. B en cache environ un tiers (il faut faire défiler), coupe des titres et serre les petits J. Ce que tu perds avec A : on voit moins bien les trous entre deux blocs.
+**Q2. Liste ou Grille : décidé, les deux.** Reste une question : laquelle à la toute première ouverture ?
+Proposition : **la Liste**. Pourquoi : une semaine chargée y tient presque en entier, sans défiler.
 
 **Q3. Les cours : en contour (cahier) ou remplis comme dans « Ma journée » ?**
 Proposition : **en contour**. Pourquoi : dans la semaine, il faut voir tout de suite ce qui est un cours et ce qui est à toi (un J).
@@ -282,7 +290,7 @@ Proposition : **plus tard**. Pourquoi : les couleurs ont été validées avec le
 Chaque lot a son commit et ses tests.
 
 1. **La semaine, calcul pur** (`src/domain/semaine.ts`) : à partir du plan, des cours, du tutorat et des événements, la liste des blocs de chaque jour, triés par heure de début. Aucun écran.
-2. **La vue semaine** (`src/ui/agendaSemaine.ts`) : en-tête (‹ › « Cette semaine », dates), les 7 colonnes, légende, ligne « journée », pastille « en attente », état de Google, chargement et vide.
+2. **La vue semaine** (`src/ui/agendaSemaine.ts`) : en-tête (‹ › « Cette semaine », dates, bouton « Liste / Grille »), les 7 colonnes en Liste et en Grille, légende, ligne « journée », pastille « en attente », état de Google, chargement et vide.
 3. **La fiche de J commune** : sortir le détail d'un J de `planning.ts` dans `src/ui/ficheJ.ts`, sans changer le Planning, puis l'ouvrir depuis la semaine.
 4. **Retour à l'Agenda** après une séance ou « Lire le cours ».
 5. **Détails des autres blocs** : cours (« Changer ce cours »), tutorat, événement Google (« Ne pas compter »), Occupé. Réutilise ce qui existe.
@@ -324,6 +332,7 @@ Chaque lot a son commit et ses tests.
 **Écran** (`e2e/agenda.spec.ts`, format iPad)
 - Les blocs ont la couleur de leur matière ; les J remplis, les cours en contour ; la légende est là.
 - ‹ ›, « Cette semaine », dates en français.
+- « Liste / Grille » : mêmes blocs dans les deux vues ; le choix est gardé après rechargement de la page.
 - Toucher un J ouvre sa fiche ; « Commencer » lance la séance ; le retour revient à l'Agenda, sur la même semaine.
 - « Déjà fait » puis « Annuler » depuis la fiche : le Planning montre la même chose.
 - Deux appuis rapprochés sur un bloc ne déclenchent aucune action.
@@ -342,6 +351,6 @@ Chaque lot a son commit et ses tests.
 4. Comparer 3 événements avec l'app Google Agenda : mêmes heures, rien en double.
 5. Ajouter un événement dans Google Agenda, revenir 5 minutes après (ou « Actualiser ») : il apparaît, les J se déplacent, ton événement est intact.
 6. Mode avion : la semaine reste là, avec l'heure de la dernière lecture.
-7. Fermer complètement l'app, la rouvrir : on est sur l'Agenda, semaine du jour.
+7. Choisir « Grille », fermer complètement l'app, la rouvrir : on est sur l'Agenda, semaine du jour, en Grille.
 8. Après 1 h : le bandeau de session, puis tout revient après un appui.
 9. Temps d'ouverture de l'onglet : à l'œil, sans attente.

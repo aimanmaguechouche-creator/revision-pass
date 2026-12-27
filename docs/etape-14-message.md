@@ -12,7 +12,7 @@
 
 ## Message à copier
 
-Code l'étape 14 (onglet Agenda).
+Code l'étape 14 (onglet Agenda), avec deux vues au choix : Liste et Grille.
 
 Lis d'abord `docs/etape-14-preparation.md` (branche `claude/preparation-14`) et regarde les captures de `docs/apercu-14/`. Reprends ce document et ces captures dans ta branche. Vérifie que l'étape 13 bis est dans `main` ; sinon, arrête-toi et dis-le-moi. Vérifie aussi que le document correspond encore au code.
 
@@ -24,7 +24,7 @@ Mes réponses : Q1 … · Q2 … · Q3 … · Q4 … · Q5 … · Q6 … · Q7 �
 - Tu ne simplifies, ne repousses et ne retires **aucun point** sans me le demander. Si un point est trop compliqué ou coûte trop, continue les autres et pose la question dans le compte rendu.
 - Chaque point a **sa preuve** : un test nommé qui passe, ou une capture que tu as regardée. Un point sans preuve est marqué « pas fait ».
 - Je ne déplace jamais un J à la main : aucun glisser-déposer, aucune heure modifiable.
-- L'onglet Agenda **n'écrit rien dans Google Agenda** et n'enregistre aucune nouvelle donnée. Si tu penses devoir le faire, arrête-toi et demande.
+- L'onglet Agenda **n'écrit rien dans Google Agenda**. La seule donnée nouvelle est la vue choisie (clé locale « jamais » sauvegardée). Si tu penses devoir écrire ou enregistrer autre chose, arrête-toi et demande.
 - L'agenda est fait pour un humain : mots simples, pas d'identifiant, pas de code d'erreur à l'écran.
 - Dépôt public : données inventées seulement.
 - Un commit par point (ou par petit groupe), poussé à chaque fois. Bug trouvé : d'abord le test qui le reproduit.
@@ -41,8 +41,8 @@ Mes réponses : Q1 … · Q2 … · Q3 … · Q4 … · Q5 … · Q6 … · Q7 �
    Preuve : test d'écran.
 5. **Rien en double** : un cours importé et son événement Google font un seul bloc ; les événements de « Révisions » du site ne sont jamais dessinés.
    Preuve : test avec le faux Google.
-6. **La vue semaine** : 7 jours du lundi au dimanche (ou la forme choisie en Q2), ‹ ›, « Cette semaine », dates en français, légende, ligne « journée », « midi », couleurs des matières, J remplis et cours en contour, tutorat avec son étiquette, Repos et vacances.
-   Preuve : `e2e/agenda.spec.ts` et des captures iPad en paysage comparées à `docs/apercu-14/01-semaine.png`.
+6. **La vue semaine, en deux présentations** : 7 jours du lundi au dimanche, ‹ ›, « Cette semaine », dates en français, légende, ligne « journée », couleurs des matières, J remplis et cours en contour, tutorat avec son étiquette, Repos et vacances. Un bouton « Liste / Grille » ; les deux vues viennent du même calcul (partie 1.7 du document).
+   Preuve : `e2e/agenda.spec.ts` (mêmes blocs dans les deux vues) et des captures iPad en paysage des deux vues, comparées à `docs/apercu-14/`.
 7. **Fiche de J commune** : sors le détail d'un J de `src/ui/planning.ts` dans `src/ui/ficheJ.ts`, sans rien changer au Planning, dans son propre commit.
    Preuve : `e2e/planning.spec.ts` passe **sans être modifié**.
 8. **Fiche dans l'Agenda** : toucher un J l'ouvre (aujourd'hui, à venir, prévu, fait, sans place, renfort), avec les boutons de la partie 1.6 du document.
@@ -61,7 +61,8 @@ Mes réponses : Q1 … · Q2 … · Q3 … · Q4 … · Q5 … · Q6 … · Q7 �
     a. rouverte sur l'Agenda, elle montre la semaine **du jour**, pas celle que je regardais, sans fiche ouverte ;
     b. une séance de J interrompue propose « Reprendre » ;
     c. les J sont de nouveau affichés ;
-    d. hors connexion, la semaine s'affiche avec l'heure de la dernière lecture.
+    d. hors connexion, la semaine s'affiche avec l'heure de la dernière lecture ;
+    e. la vue choisie (Liste ou Grille) est toujours là.
     Preuve : un test par cas, avec rechargement de la page.
 15. **Messages d'erreur et d'attente**, une phrase simple chacun, et jamais une semaine « vide » à tort :
     a. données en cours de lecture (« Chargement… ») ;
