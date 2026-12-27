@@ -504,6 +504,9 @@ test('aucun modèle choisi : dit clairement avec un lien ; les modèles retrouv�
   const { g } = await preparer(page);
   await ouvrirReglage(page, 'modeles-gemini');
   await page.getByRole('button', { name: 'Retirer' }).click();
+  await expect(page.locator('[data-suppression]')).toContainText('Tu pourras l\'ajouter de nouveau');
+  await expect(page.locator('[data-modele]')).toHaveCount(1); // rien n'est retiré avant ma réponse
+  await page.locator('[data-suppression] .effacer-danger').click();
   await expect(page.locator('[data-modele]')).toHaveCount(0);
   await expect(page.locator('[data-sans-modele]')).toContainText('Aucun modèle choisi');
   await page.waitForTimeout(4500); // le temps d'une sauvegarde : retiré par moi, le modèle n'est pas remis tout seul

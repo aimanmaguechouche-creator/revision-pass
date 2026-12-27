@@ -173,6 +173,7 @@ test('sauvegarde qui se bloque en pleine séance : l\'en-tête et la barre revie
   await connecter(page);
   await ouvrirPanneau(page);
   await expect(etat(page)).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+  await page.locator('[data-panneau-sauvegarde]').getByRole('button', { name: 'Fermer' }).click(); // resté ouvert, il couvrait la carte quand le blocage arrivait vite
   await page.goto('/#/flashcards');
   await page.locator('[data-lancer-chapitre]').first().click();
   await expect(page.locator('[data-carte-seance]')).toBeVisible();
