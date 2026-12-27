@@ -11,7 +11,7 @@ export function ligneReglage(id: string, valeur: Node | string, ...actions: (Nod
   const explication = h('div', { class: 'reglage-explication', id: `explication-${id}`, hidden: !TOUJOURS.has(id) && !ouvertes.has(id) }, g.explication);
   const droite = h('div', { class: 'reglage-valeur' }, valeur, ...actions);
   if (TOUJOURS.has(id)) return h('div', { class: 'reglage', 'data-reglage': id }, h('div', { class: 'reglage-texte' }, h('div', { class: 'reglage-nom' }, g.nom), explication), droite);
-  const b = h('button', { class: 'reglage-nom', type: 'button', 'data-expliquer': id, 'aria-expanded': String(ouvertes.has(id)), 'aria-controls': `explication-${id}` }, h('span', {}, g.nom), icone('ChevronDown', 16));
+  const b = h('button', { class: 'reglage-nom', type: 'button', 'data-expliquer': id, 'aria-label': `Explication : ${g.nom}`, 'aria-expanded': String(ouvertes.has(id)), 'aria-controls': `explication-${id}` }, h('span', {}, g.nom), icone('ChevronDown', 16));
   b.addEventListener('click', () => {
     const ouvrir = !ouvertes.has(id);
     if (ouvrir) ouvertes.add(id); else ouvertes.delete(id);

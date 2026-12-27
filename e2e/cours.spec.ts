@@ -86,7 +86,7 @@ test('« Actualiser » : fiches lues par pdf.js et rangées ; la partie 2 ne com
   await page.getByLabel('Fichier à lire').selectOption({ label: 'FC actu 1 - Chapitre fictif.pdf' });
   await page.getByRole('button', { name: 'Lire le fichier' }).click();
   await expect(page.locator('[data-diagnostic]')).toContainText('Lecture : par le texte (sans Gemini). 9 pages.');
-  await expect(page.getByRole('button', { name: 'Tester la copie d\'archive' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tester la copie d\'archive', exact: true })).toBeVisible();
   expect(erreurs.filter((e) => !/favicon/.test(e))).toEqual([]);
 });
 

@@ -179,7 +179,7 @@ test.describe('journal d\'erreurs et « Signaler un problème »', () => {
     await page.goto('/#/reglages/diagnostic');
     await expect(page.locator('.journal-bloc .vide')).toHaveText('Aucune erreur enregistrée pour l\'instant.');
     await expect(page.locator('[data-reglage="journal"]')).toContainText('Aucune erreur');
-    await page.getByRole('button', { name: 'Signaler un problème' }).click();
+    await page.getByRole('button', { name: 'Signaler un problème', exact: true }).click();
     await expect(page.locator('.message').first()).toContainText('Journal copié');
     const copie = await page.evaluate(() => (window as unknown as { __copie: string }).__copie);
     expect(copie).toContain('Version 0.1.0');
@@ -193,7 +193,7 @@ test.describe('journal d\'erreurs et « Signaler un problème »', () => {
     await page.goto('/#/reglages/diagnostic');
     await expect(page.locator('[data-reglage="journal"]')).toContainText('1 erreur');
     await expect(page.locator('.journal li')).toContainText('essai : échec');
-    await page.getByRole('button', { name: 'Signaler un problème' }).click();
+    await page.getByRole('button', { name: 'Signaler un problème', exact: true }).click();
     const copie = (await page.evaluate(() => (window as unknown as { __copie: string }).__copie))!;
     expect(copie).toContain('essai : échec');
     expect(copie).not.toContain(FAUSSE_CLE);
@@ -212,7 +212,7 @@ test.describe('journal d\'erreurs et « Signaler un problème »', () => {
   test('si la copie est refusée, le journal s\'affiche pour être copié à la main', async ({ page }) => {
     await espionnerPressePapiers(page, true);
     await page.goto('/#/reglages/diagnostic');
-    await page.getByRole('button', { name: 'Signaler un problème' }).click();
+    await page.getByRole('button', { name: 'Signaler un problème', exact: true }).click();
     await expect(page.locator('.message').first()).toContainText('copie automatique n\'a pas marché');
     await expect(page.getByLabel('Journal à copier à la main')).toBeVisible();
     await expect(page.getByLabel('Journal à copier à la main')).toHaveValue(/Version 0\.1\.0/);
