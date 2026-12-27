@@ -116,7 +116,7 @@ export class Rangement {
       const a = await this.actuel(f, vu);
       if (a && decision(a) !== decision(vu)) return 'change';
       // Un nom lisible, un rattachement ou « la dernière partie » saisi pendant la lecture n'empêche rien : il est repris.
-      const saisi = a && { ...(a.dernierePartie !== undefined ? { dernierePartie: a.dernierePartie } : {}), ...(a.nomAffiche !== undefined ? { nomAffiche: a.nomAffiche } : {}), ...(a.rattache !== undefined ? { rattache: a.rattache } : {}) };
+      const saisi = a && { ...(a.dernierePartie !== undefined ? { dernierePartie: a.dernierePartie } : {}), ...(a.nomAffiche !== undefined ? { nomAffiche: a.nomAffiche } : {}), ...(a.rattache !== undefined ? { rattache: a.rattache } : {}), ...(a.verifie !== undefined ? { verifie: a.verifie } : {}) };
       await this.d.ecrire([{ store: 'fichiers-drive', put: { ...r, ...saisi } as unknown as Record<string, unknown> }]);
       return 'fait';
     });
@@ -307,10 +307,11 @@ export class Rangement {
       genre: 'autre', matiere: null, annee: null, statut: 'autre', raison: null, identification: null, confirme: false, lecture: null, modele: null, pages: null,
       couverture: false, disparu: null, archive: ancien?.archive ?? null, anciennes: ancien?.anciennes ?? [], ajoute: ancien?.ajoute ?? this.d.horloge(),
       regles: REGLES,
-      // Ce que j'ai saisi moi-même (nom lisible, rattachement d'une vidéo, dernière partie) survit à toute relecture du Drive.
+      // Ce que j'ai saisi moi-même (nom lisible, rattachement d'une vidéo, dernière partie, fiche vérifiée) survit à toute relecture du Drive.
       ...(ancien?.nomAffiche !== undefined ? { nomAffiche: ancien.nomAffiche } : {}),
       ...(ancien?.rattache !== undefined ? { rattache: ancien.rattache } : {}),
       ...(ancien?.dernierePartie !== undefined ? { dernierePartie: ancien.dernierePartie } : {}),
+      ...(ancien?.verifie !== undefined ? { verifie: ancien.verifie } : {}),
     };
   }
 
