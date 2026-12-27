@@ -165,6 +165,13 @@ export const REGLAGES: Reglage[] = [
     mots: ['score', 'seuil', 'chronomètre', 'raté', 'rattrapage'],
   },
   {
+    id: 'corbeille-tutorat',
+    rubrique: 'sauvegardes',
+    nom: 'Colles et séances supprimées',
+    explication: 'Une colle ou une séance du tutorat supprimée reste ici 30 jours. Restaurée, elle revient à son heure, aussi dans Google Agenda.',
+    mots: ['restaurer', 'supprimer', 'tutorat', 'colle', 'séance', 'corbeille'],
+  },
+  {
     id: 'corbeille-tableau',
     rubrique: 'sauvegardes',
     nom: 'Cours supprimés du tableau',

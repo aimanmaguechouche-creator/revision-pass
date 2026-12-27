@@ -34,6 +34,7 @@ export interface Voulu {
   couleur: string;
   description?: string; // cours : enseignant et sous-partie
   perso?: true; // dans mon agenda personnel : créneau occupé, rappel un jour avant
+  rappel?: true; // colle ou séance dans l'agenda de la version de test : le rappel seulement
   fait?: true;
   siDeja?: true; // plus de place aujourd'hui : gardé seulement s'il y avait déjà un créneau
   commence?: true; // séance en cours : pendant qu'elle dure, le plan déplace ce qui reste à faire, l'événement garde son créneau
@@ -114,7 +115,7 @@ const RAPPEL = { method: 'popup', minutes: 24 * 60 }; // un jour avant
 // agenda personnel (`perso`).
 export function corps(v: Voulu, version: Edition): Record<string, unknown> {
   return {
-    status: 'confirmed', summary: v.titre, colorId: v.couleur, transparency: v.perso ? 'opaque' : 'transparent', reminders: { useDefault: false, overrides: v.perso ? [RAPPEL] : [] }, ...(v.description ? { description: v.description } : {}),
+    status: 'confirmed', summary: v.titre, colorId: v.couleur, transparency: v.perso ? 'opaque' : 'transparent', reminders: { useDefault: false, overrides: v.perso || v.rappel ? [RAPPEL] : [] }, ...(v.description ? { description: v.description } : {}),
     start: v.heures ? instant(v.jour, v.heures.debut) : { date: isoDe(v.jour) }, end: v.heures ? instant(v.jour, v.heures.fin) : { date: isoDe(v.jour + 1) },
     extendedProperties: { private: { [ETIQUETTE.version]: version, [ETIQUETTE.type]: v.type, [ETIQUETTE.objet]: v.objet, ...ecrirePlace(v) } },
   };
@@ -131,16 +132,16 @@ export function lireEnvoye(b: EvenementSite, version: Edition): Envoye | null {
   const jour = de ?? (Number.isNaN(debut) ? 0 : jourRevision(debut));
   const heures = de !== null || Number.isNaN(debut) || Number.isNaN(fin) ? null : { debut: minuteDuJour(debut), fin: minuteDuJour(debut) + Math.round((fin - debut) / 60_000) };
   const rappels = (b.reminders?.overrides ?? []) as { method?: string; minutes?: number }[], fixe = estFixe(type);
-  const perso = fixe && b.transparency !== 'transparent' && rappels.length === 1 && rappels[0]!.method === RAPPEL.method && rappels[0]!.minutes === RAPPEL.minutes;
-  const intact = (de !== null ? a === de + 1 : heures !== null) && b.reminders?.useDefault === false && (perso || (b.transparency === 'transparent' && !rappels.length)) && !b.recurrence?.length && !b.recurringEventId;
+  const rappele = fixe && rappels.length === 1 && rappels[0]!.method === RAPPEL.method && rappels[0]!.minutes === RAPPEL.minutes, libre = b.transparency === 'transparent', perso = rappele && !libre;
+  const intact = (de !== null ? a === de + 1 : heures !== null) && b.reminders?.useDefault === false && (perso || (libre && (rappele || !rappels.length))) && !b.recurrence?.length && !b.recurringEventId;
   const place = lirePlace(p[HEURES]);
-  return { id: b.id, ...(place ? { place } : {}), v: { objet, type: type as TypeEnvoi, jour, heures, titre, couleur: b.colorId ?? '', ...(fixe && b.description ? { description: b.description } : {}), ...(perso ? { perso: true as const } : {}), ...(titre.startsWith(FAIT) ? { fait: true } : {}) }, ...(intact ? {} : { abime: true }) };
+  return { id: b.id, ...(place ? { place } : {}), v: { objet, type: type as TypeEnvoi, jour, heures, titre, couleur: b.colorId ?? '', ...(fixe && b.description ? { description: b.description } : {}), ...(perso ? { perso: true as const } : rappele ? { rappel: true as const } : {}), ...(titre.startsWith(FAIT) ? { fait: true } : {}) }, ...(intact ? {} : { abime: true }) };
 }
 
 // ---- les différences -----------------------------------------------------------------------------------------------------------------------------------------
 export function pareil(e: Envoye, v: Voulu): boolean {
   const x = e.v;
-  if (e.abime || x.jour !== v.jour || x.titre !== v.titre || x.couleur !== v.couleur || x.type !== v.type || !!x.perso !== !!v.perso || (x.description ?? '') !== (v.description ?? '')) return false;
+  if (e.abime || x.jour !== v.jour || x.titre !== v.titre || x.couleur !== v.couleur || x.type !== v.type || !!x.perso !== !!v.perso || !!x.rappel !== !!v.rappel || (x.description ?? '') !== (v.description ?? '')) return false;
   if (v.sansHeure && x.fait) return true;
   return x.heures === null || v.heures === null ? x.heures === v.heures : x.heures.debut === Math.round(v.heures.debut) && x.heures.fin === Math.round(v.heures.fin);
 }

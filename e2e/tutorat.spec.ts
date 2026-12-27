@@ -1,0 +1,96 @@
+import { expect, test, type Page } from '@playwright/test';
+import { carteDe } from '../tests/aides/cartes';
+import { erreurs, FICHES, lireBase, preparer } from '../tests/aides/planning';
+import { verifierZones } from '../tests/aides/zones';
+
+// Étape 13 bis, partie 2 : colles et séances du tutorat. Tout est inventé. Aujourd'hui : mercredi 13 janvier 2027, 13 h 30 à Paris.
+test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
+test.afterEach(() => { expect(erreurs).toEqual([]); });
+const MERCREDI = '2027-01-13T12:30:00Z', J = Math.floor(Date.parse(MERCREDI) / 86_400_000);
+const message = (page: Page): Promise<void> => expect(page.locator('[data-message-annulable]:visible, [data-message-discret]:visible')).toHaveCount(0, { timeout: 12_000 });
+const creneaux = async (page: Page) => (await lireBase(page, 'reglages')).filter((l) => String(l.id).startsWith('tutorat:')).map((l) => l.valeur as Record<string, unknown>);
+const CARTES = { flashcards: [carteDe('b1', { matiere: 'biostat' }), carteDe('p1', { matiere: 'biophysique', chapitre: 1 }), carteDe('p2', { matiere: 'biophysique', chapitre: 2 })] as never,
+  'niveaux-cartes': [{ id: 'b1', h: [[J - 1, 1, 1]] }, { id: 'p1', h: [[J - 20, 4, 7]] }, { id: 'p2', h: [[J - 20, 4, 7]] }] };
+
+test('ajouter une colle et une séance, les changer, les supprimer et les retrouver ; tout reste après une réouverture hors ligne', async ({ page, context }, info) => {
+  test.setTimeout(90_000); // deux fois 8 s d'attente que le message parte
+  await preparer(page, MERCREDI, { 'fichiers-drive': FICHES });
+  await page.locator('[data-tutorat-bouton]').click();
+  await expect(page.locator('h2')).toHaveText('Tutorat · semaine du 11 janvier');
+  await verifierZones(page, 'tutorat, vide');
+  await page.locator('[data-ajouter-tutorat]').click();
+  await verifierZones(page, 'tutorat, ajouter');
+  await page.locator('[data-valider-tutorat]').click();
+  await expect(page.locator('[data-fenetre="tutorat"]')).toContainText('Choisis la matière.');
+  await page.locator('[data-fenetre="tutorat"] [data-puce-matiere="biophysique"]').click();
+  await page.locator('[data-jour-tutorat="4"]').click();
+  await page.getByLabel('Début').fill('17:15');
+  await expect(page.locator('[data-duree-tutorat]')).toHaveText('1 h 30');
+  await expect(page.locator('[data-fin-tutorat]')).toHaveText('jusqu\'à 18 h 45');
+  await page.screenshot({ path: info.outputPath('ajouter.png') });
+  await page.locator('[data-valider-tutorat]').click();
+  await expect(page.locator('[data-tutorat="1"]')).toContainText('17 h 15 – 18 h 45 · tous les chapitres vus');
+  await expect(page.locator('[data-veille]')).toHaveText('J éclair jeudi soir');
+  await page.locator('[data-ajouter-tutorat]').click();
+  await page.locator('[data-fenetre="tutorat"] [data-segment="seance"]').click();
+  await expect(page.getByText('Chapitres de la colle')).toHaveCount(0);
+  await page.locator('[data-fenetre="tutorat"] [data-puce-matiere="bca"]').click();
+  await page.locator('[data-jour-tutorat="2"]').click();
+  await page.getByLabel('Un quart d\'heure de plus').click();
+  await page.getByLabel('Début').fill('18:00');
+  await page.locator('[data-valider-tutorat]').click();
+  await expect(page.locator('[data-creneau]').first()).toContainText('18 h – 19 h 45 · exercices');
+  await message(page);
+  await verifierZones(page, 'tutorat, deux créneaux');
+  await page.screenshot({ path: info.outputPath('tutorat.png') });
+  // Choisir les chapitres.
+  await page.locator('[data-creneau]').nth(1).click();
+  await page.locator('[data-fenetre="tutorat"] [data-segment="choix"]').click();
+  await expect(page.locator('[data-chapitres-colle]')).toHaveAttribute('data-chapitres-colle', '2');
+  await page.locator('[data-chapitre-colle="biophysique:2"]').click();
+  await verifierZones(page, 'tutorat, mes chapitres');
+  await page.screenshot({ path: info.outputPath('chapitres.png') });
+  await page.locator('[data-valider-tutorat]').click();
+  await expect(page.locator('[data-creneau]').nth(1)).toContainText('1 chapitre');
+  expect((await creneaux(page)).find((c) => c.genre === 'colle')).toEqual({ genre: 'colle', m: 'biophysique', jour: J + 2, debut: 1035, duree: 90, chapitres: [2] });
+  await context.route('**/*', (r) => (r.request().url().includes('localhost') ? r.continue() : r.abort()));
+  await page.reload();
+  await expect(page.locator('[data-tutorat="2"]')).toBeVisible();
+  // Supprimer, annuler, supprimer, restaurer depuis les réglages.
+  await page.locator('[data-creneau]').nth(1).click();
+  await page.locator('[data-supprimer-tutorat]').click();
+  await expect(page.locator('[data-tutorat="1"]')).toBeVisible();
+  await page.locator('[data-message-annulable] button').click();
+  await expect(page.locator('[data-tutorat="2"]')).toBeVisible();
+  await page.locator('[data-creneau]').nth(1).click();
+  await page.locator('[data-supprimer-tutorat]').click();
+  await expect(page.locator('[data-tutorat="1"]')).toBeVisible();
+  await message(page);
+  await page.evaluate(() => { location.hash = '#/reglages/sauvegardes'; });
+  await page.locator('[data-voir-corbeille="corbeille-tutorat"]').click();
+  await verifierZones(page, 'corbeille du tutorat');
+  await page.locator('[data-tutorat-supprime] button').click();
+  await expect(page.locator('.fen[data-fenetre="corbeille-tutorat"]')).toContainText('Aucun créneau supprimé.');
+  expect(await creneaux(page)).toHaveLength(2);
+});
+
+test('Ma journée : la colle bloque le temps, la bande dit « colle », la veille le J éclair porte sur ses chapitres', async ({ page }, info) => {
+  const valeur = { genre: 'colle', m: 'biophysique', jour: J + 1, debut: 1020, duree: 90, chapitres: null };
+  await preparer(page, MERCREDI, { 'fichiers-drive': FICHES, ...CARTES, reglages: [{ id: 'tutorat:t1', valeur }] });
+  await expect(page.locator('[data-bande] [data-jour="2027-01-14"]')).toContainText('colle');
+  await expect(page.locator('[data-journee] [data-place-eclair]')).toContainText('Biophysique');
+  await page.locator('[data-bande] [data-jour="2027-01-14"]').click();
+  await page.locator('[data-creneau-jour="t1"] [data-choisir]').click();
+  await expect(page.locator('[data-detail-jour]')).toContainText('Tous les chapitres déjà vus');
+  await expect(page.locator('[data-detail-jour]')).toContainText('J éclair ce soir');
+  await verifierZones(page, 'Ma journée, une colle');
+  await page.screenshot({ path: info.outputPath('journee.png') });
+  await page.locator('[data-modifier-creneau]').click();
+  await expect(page.locator('[data-supprimer-tutorat]')).toBeVisible();
+  await verifierZones(page, 'Ma journée, modifier une colle');
+  await page.evaluate(() => { location.hash = '#/flashcards'; });
+  await expect(page.locator('[data-eclair="pret"]')).toContainText('Colle demain, Biophysique : 2 cartes de ses chapitres');
+  await page.locator('[data-reviser-eclair]').click();
+  await expect(page.locator('[data-ecran="seance"]')).toContainText('veille de colle');
+  expect((await lireBase(page, 'seances')).find((s) => s.g === 'eclair')).toMatchObject({ vc: true, m: 'biophysique' });
+});

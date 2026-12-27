@@ -184,7 +184,8 @@ export function autresPlaces(places: Place[], jour: number, sauf: Place['genre']
   return places.filter((p) => p.genre !== 'j' && !sauf.includes(p.genre)).map((p) => {
     const n = rangs.get(p.genre) ?? 0;
     rangs.set(p.genre, n + 1);
-    const e = p.genre === 'eclair' && jour === tableau.aujourdhui() ? revision.eclair(jour) : null; // demain : sa matière dépend de ce que je fais d'ici là
+    const x = p.genre === 'eclair' && jour <= tableau.aujourdhui() + 1 ? revision.eclair(jour) : null, veille = x?.etat === 'pret' && !!x.veille;
+    const e = jour === tableau.aujourdhui() || veille ? x : null; // demain : sa matière dépend de ce que je fais d'ici là, sauf la veille d'une colle
     // Aujourd'hui seulement : la même séance que « Lancer » dans l'onglet Flashcards, et le chemin vers les cartes à revoir.
     const action = jour !== tableau.aujourdhui() ? null : p.genre === 'cartes' ? () => actions(h('a', { class: 'bouton principal grand', href: '#/flashcards', 'data-ouvrir-flashcards': '' }, 'Ouvrir Flashcards'))
       : p.genre === 'eclair' ? () => { const s = revision.eclair(jour).etat; return s === 'pret' || s === 'encours' ? actions(bouton(s === 'encours' ? 'Reprendre' : 'Commencer', () => lancerSeance({ g: 'eclair' }), 'principal grand', { [s === 'encours' ? 'data-reprendre-eclair' : 'data-commencer-eclair']: '', 'aria-label': `${s === 'encours' ? 'Reprendre' : 'Commencer'} : J éclair`, disabled: base.lectureSeule !== null })) : null; } : null;

@@ -132,7 +132,7 @@ const RUBRIQUES: [string, string, Fenetre[]][] = [
       ['matiere', async (p) => { await toucher('fiches-rangees', '[data-retour-fenetre]')(p); await toucher('fiches-rangees', '[data-fiches-matiere="bca"]')(p); }], ['fiche', toucher('fiches-rangees', '[data-chapitre="bca:1"]')]],
     ['place'], ['liste-fichiers', ['un fichier', toucher('liste-fichiers', '.fichier')]], ['fichiers-disparus', ['un disparu', toucher('fichiers-disparus', '[data-disparu]')]], ['import-precedente', ['savoir plus', toucher('import-precedente', 'summary')]]]],
   ['compte', '', [['cle-gemini'], ['modeles-gemini', ['un modele', toucher('modeles-gemini', '[data-modele]')]], ['niveaux-taches', ['contenu', toucher('niveaux-taches', 'summary')]], ['limites-gemini', ['un modele', toucher('limites-gemini', '[data-limites]')]], ['cle-secours'], ['connexion-avancee']]],
-  ['sauvegardes', '', [['copie-nommee'], ['restaurer', ['une copie', toucher('restaurer', '[data-copie]')], ['confirmer', async (p) => { await texte('restaurer', 'Voir le contenu')(p); await texte('restaurer', 'Restaurer')(p); }]], ['importer'], ['corbeille'], ['corbeille-tableau']]],
+  ['sauvegardes', '', [['copie-nommee'], ['restaurer', ['une copie', toucher('restaurer', '[data-copie]')], ['confirmer', async (p) => { await texte('restaurer', 'Voir le contenu')(p); await texte('restaurer', 'Restaurer')(p); }]], ['importer'], ['corbeille'], ['corbeille-tableau'], ['corbeille-tutorat']]],
   ['fonctions', '', []],
   ['diagnostic', '', [['version'], ['journal', ['une erreur', toucher('journal', '.ligne-liste')]], ['diagnostic-lecture'], ['copie-stable'], ['simuler-date'], ['effacer-local', ['confirmer', toucher('effacer-local', '[data-effacer-local]')]]]],
 ];

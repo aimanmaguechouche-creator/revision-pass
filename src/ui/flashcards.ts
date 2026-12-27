@@ -16,11 +16,12 @@ import { COURTS_MAITRISE, dateLisible, isoDe, retour } from '../domain/revision'
 import type { PaquetMatiere } from '../domain/seance';
 import { chapitreMontre, dort, etatCours, lesDeuxVersions, remettreGeminiParDefaut, remettreMatieresParDefaut, surChangementCours } from '../services/cours';
 import {
-  attendContinuer, cartesDe, cartesSupprimees, cocherPrincipale, etatFlashcards, generateur, generationDe, modifierReglagesFlashcards, pretAGenerer, reglerEclair, reglerRelecture, restaurerCarte, revision, supprimerCarte, surChangementFlashcards, tableau,
+  attendContinuer, cartesDe, cartesSupprimees, cocherPrincipale, etatFlashcards, generateur, generationDe, modifierReglagesFlashcards, pretAGenerer, reglerEclair, reglerRelecture, restaurerCarte, revision, supprimerCarte, surChangementFlashcards, tableau, tutorat,
 } from '../services/flashcards';
 import { brouillons, garderBrouillon, type Brouillon } from '../services/brouillons';
 import { base } from '../services/donnees';
 import { consigner } from '../services/journal';
+import { heuresTutorat, titreTutorat } from '../domain/tutorat';
 import { bouton } from './bouton';
 import { h, vider } from './dom';
 import { editeurCarte } from './editeurCarte';
@@ -476,6 +477,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
       : e.etat === 'repos' ? 'Jour de repos : pas de J éclair aujourd\'hui.'
       : e.etat === 'vide' ? 'Rien pour l\'instant : il reprend les cartes notées « Pas du tout » ou « Partiellement ».'
       : e.etat === 'fait' ? `${nom} : fait aujourd'hui.`
+      : e.etat === 'pret' && e.veille ? `Colle demain, ${e.veille.map((m) => matiere(m)!.court).join(' et ')} : ${pluriel(e.cartes.length, 'carte')} de ses chapitres`
       : e.etat === 'pret' ? `${nom}, ${pluriel(e.cartes.length, 'carte')}` : `${nom} : séance commencée.`;
     const lance = e.etat === 'pret' || e.etat === 'encours';
     return [h('section', { class: `grand-bloc eclair-bloc${'m' in e ? ` ${couleurDe(e.m)}` : ''}`, 'data-eclair': e.etat, 'data-eclair-matiere': 'm' in e ? e.m : undefined },
@@ -679,6 +681,11 @@ export const blocCorbeilleTableau = (): Bloc => blocSupprimees('corbeille-tablea
   return { nom: x.enregistrement.titre, attrs: { 'data-ligne-supprimee': x.idOrigine }, sous: `${matiere(x.enregistrement.m)?.court ?? ''}, cours du ${isoDe(x.enregistrement.j0).slice(5).split('-').reverse().join('/')}, ${faits} J fait${faits > 1 ? 's' : ''}, supprimé le ${leJour(x.date).slice(0, 5)}`,
     restaurer: () => tableau.restaurer(x.id).catch((e) => { throw new Error(`Pas restauré : ${e instanceof Error ? e.message : 'réessaie.'}`); }) };
 }));
+// Colles et séances supprimées du tutorat (étape 13 bis).
+export const blocCorbeilleTutorat = (): Bloc => blocSupprimees('corbeille-tutorat', 'Tutorat supprimé', '#b7a6f7', 'Aucun créneau supprimé.', async () => (await tutorat.supprimes()).map((x) => ({
+  nom: titreTutorat(x.creneau), attrs: { 'data-tutorat-supprime': x.creneau.id }, sous: `${dateLisible(x.creneau.jour)}, ${heuresTutorat(x.creneau)}, supprimé le ${leJour(x.date).slice(0, 5)}`,
+  restaurer: () => tutorat.restaurer(x.cle),
+})));
 // Corbeille (section 13.2, « Sauvegardes et données ») : cartes supprimées depuis moins de 30 jours.
 export const blocCorbeille = (): Bloc => blocSupprimees('corbeille', 'Cartes supprimées', '#ff9cc9', 'Aucune carte supprimée.', async () => (await cartesSupprimees()).map((x) => ({
   nom: texteCarte(x.carte.recto, 'coupe'), attrs: { 'data-supprimee': x.carte.id }, sous: `${matiere(x.carte.matiere)?.court ?? ''}, ${nomChapitre(x.carte.chapitre).toLowerCase()}, supprimée le ${leJour(x.date)}`, restaurer: () => restaurerCarte(x.cle),

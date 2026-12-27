@@ -13,7 +13,7 @@ import { blocCours } from './cours';
 import { blocGemini } from './gemini';
 import { blocMatieresUE } from './reglageEmploi';
 import { blocAnatomieJour, blocEquilibre, blocHoraires, blocIntervalles, blocJoursCM, blocPlafond, blocRattrapage, blocReglageFin, blocReglesJ, blocVacances } from './reglagesRevision';
-import { blocCorbeille, blocCorbeilleTableau, blocEclairReglage, blocReglagesFlashcards, blocRelecture, remettreParDefaut } from './flashcards';
+import { blocCorbeille, blocCorbeilleTableau, blocCorbeilleTutorat, blocEclairReglage, blocReglagesFlashcards, blocRelecture, remettreParDefaut } from './flashcards';
 
 // Ce que montre la liste de gauche : l'ordre, le nom court, la couleur et l'icône de chaque rubrique. Les rubriques encore vides ne sont pas montrées (les anciennes
 // adresses fonctionnent toujours). Le domaine garde ses noms longs : ils servent à la recherche.
@@ -35,7 +35,7 @@ const FENETRE_DE: Record<string, [string, string?]> = {
   'durees-j': ['regles-j', segmentJ('durees')], 'seuils-contenu': ['regles-j', segmentJ('contenu')], renforts: ['regles-j', segmentJ('renforts')],
   'association-matieres': ['dossier'], 'liste-fichiers': ['liste-fichiers'], 'import-precedente': ['import-precedente'], 'fiches-principales': ['fiches-principales'], 'fiches-rangees': ['fiches-rangees'], 'fichiers-a-confirmer': ['fichiers-a-confirmer'], 'fichiers-disparus': ['fichiers-disparus'], 'place-archive': ['place'],
   'google-client': ['connexion-avancee'], 'google-methode': ['connexion-avancee'], 'cle-gemini': ['cle-gemini'], 'modeles-gemini': ['modeles-gemini'], 'niveaux-taches': ['niveaux-taches'], 'limites-gemini': ['limites-gemini'], 'cle-secours': ['cle-secours'],
-  'copie-nommee': ['copie-nommee'], restaurer: ['restaurer'], importer: ['importer'], corbeille: ['corbeille'], 'corbeille-tableau': ['corbeille-tableau'],
+  'copie-nommee': ['copie-nommee'], restaurer: ['restaurer'], importer: ['importer'], corbeille: ['corbeille'], 'corbeille-tableau': ['corbeille-tableau'], 'corbeille-tutorat': ['corbeille-tutorat'],
   version: ['version'], journal: ['journal'], 'diagnostic-lecture': ['diagnostic-lecture'], 'tester-archive': ['diagnostic-lecture'], 'copie-stable': ['copie-stable'], 'simuler-date': ['simuler-date'], 'effacer-local': ['effacer-local'],
 };
 function montrerReglage(id: string): void {
@@ -67,7 +67,7 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
     corps.push(paire({}, google.element, gemini.element), gemini.usage, paire({}, gemini.cases, google.avancee));
   } else if (id === 'sauvegardes') {
     const b = prendre(blocSauvegardes());
-    corps.push(b.element, paire({}, b.cases, mettre(blocCorbeille()), mettre(blocCorbeilleTableau())));
+    corps.push(b.element, paire({}, b.cases, mettre(blocCorbeille()), mettre(blocCorbeilleTableau()), mettre(blocCorbeilleTutorat())));
   } else if (id === 'diagnostic') {
     corps.push(mettre(blocAide()));
   } else if (id === 'fonctions' && (!onglet || onglet === 'flashcards')) {

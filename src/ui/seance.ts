@@ -166,7 +166,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   const nomJ = (j: string): string => { const x = lireIdJ(j); return x ? nomEntree({ renfort: x.renfort, r: x.r, regroupes: [] }) : 'J'; };
   const ceJ = (): string => (route.g === 'j' && lireIdJ(route.j)?.renfort ? 'ce renfort' : 'ce J');
   const titreLigne = (l: Ligne | undefined): string => (l ? tableau.chapitreDe(l)?.titre ?? l.titre : 'Cours supprimé');
-  const sousTitre = (s: Cible): string => (s.g === 'anatomie' ? 'Cartes à revoir des 3 anatomies' : s.g === 'j' ? `${nomJ(s.j!)} · ${matiere(s.m)!.court}` : '') || `Flashcards · ${matiere(s.m)!.court}${s.g === 'matiere' ? ' · cartes à revoir aujourd\'hui' : s.g === 'eclair' ? ' · 20 minutes au plus' : ''}`;
+  const sousTitre = (s: Cible): string => (s.g === 'anatomie' ? 'Cartes à revoir des 3 anatomies' : s.g === 'j' ? `${nomJ(s.j!)} · ${matiere(s.m)!.court}` : '') || `Flashcards · ${matiere(s.m)!.court}${s.g === 'matiere' ? ' · cartes à revoir aujourd\'hui' : s.g === 'eclair' ? `${(s as Partial<Seance>).vc ? ' · veille de colle' : ''} · 20 minutes au plus` : ''}`;
   const titre = (s: Cible & { max?: number }): string => (s.g === 'anatomie' ? `${texteDuree(s.max ?? tableau.anatomie()?.min ?? lesReglagesTableau().anatomie)} d'anatomie` : s.g === 'j' ? titreLigne(tableau.ligne(s.l!)) : s.g === 'eclair' ? 'J éclair' : s.g === 'matiere' ? 'Paquet par matière' : `${numeroFiche(s.m, s.c!)}. ${titreChapitre(s.m, s.c!)}${s.p !== null ? `, partie ${s.p}` : ''}`);
   const entete = (s: Cible | null, ...droite: (Node | null)[]): HTMLElement => h('header', { class: 'entete-seance hors-plein-ecran' },
     lienRetour(), plein.bouton, s ? tuileMatiere(s.m, 48) : tuileOutil('cartes', 'Layers', 48),

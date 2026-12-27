@@ -258,3 +258,32 @@ describe('J éclair (section 9.7)', () => {
     expect(terminee(seance(), ['c1'], 5)).toMatchObject({ file: [], fin: 5 });
   });
 });
+
+describe('J éclair, veille de colle (sections 9.7 et 10.6)', () => {
+  const bio = (id: string, chapitre: number, plus: Partial<Carte> = {}) => carteDe(id, { matiere: 'biophysique', chapitre, ...plus });
+  const l = [carteDe('c1'), carteDe('b1', { matiere: 'biostat' }), bio('p1', 1), bio('p2', 1, { etoiles: 2 }), bio('p3', 2), bio('p4', 3)];
+  const suivis: Record<string, Entree[]> = { c1: [[J - 1, 1, 1]], b1: [[J - 1, 1, 1]], p1: [[J - 30, 4, 7]], p2: [[J - 30, 2, 2]], p3: [[J - 3, 1, 1]] };
+  const colles = (chapitres: number[] | null) => (jour: number) => (jour === J + 1 ? [{ m: 'biophysique' as const, chapitres }] : []);
+  const fini = (m: Seance['m'], jour: number, plus: Partial<Seance> = {}): Seance => seance({ id: `e${jour}${m}`, g: 'eclair', m, c: null, jour, debut: jour, fin: jour + 1, faits: 3, file: [], ...plus });
+  it('tous les chapitres déjà vus : anciennes cartes comprises, les ratées d\'abord, jamais celles d\'un chapitre pas vu', () => {
+    const x = eclairDuJour(etat(l, suivis, { colles: colles(null) }), J);
+    expect(x).toMatchObject({ etat: 'pret', m: 'biophysique', veille: ['biophysique'] });
+    expect(ids((x as { cartes: Carte[] }).cartes)).toEqual(['p2', 'p3', 'p1']);
+  });
+  it('mes chapitres seulement', () => { expect(ids((eclairDuJour(etat(l, suivis, { colles: colles([2]) }), J) as { cartes: Carte[] }).cartes)).toEqual(['p3']); });
+  it('cours dont le J0 est fait : ses cartes jamais vues viennent en dernier', () => {
+    const e = etat(l, suivis, { colles: colles(null), ligneDe: (c) => (c.id === 'p4' ? 'L' : null), lignesCommencees: new Set(['L']) } as Partial<Etat>);
+    expect(ids((eclairDuJour(e, J) as { cartes: Carte[] }).cartes)).toEqual(['p2', 'p3', 'p1', 'p4']);
+  });
+  it('la rotation ne bouge pas : la matière sautée revient le lendemain', () => {
+    const avant = [fini('bca', J - 1)], faite = fini('biophysique', J, { vc: true });
+    expect(eclairDuJour(etat(l, suivis, { seances: avant }), J)).toMatchObject({ m: 'biostat' });
+    expect(eclairDuJour(etat(l, suivis, { seances: [...avant, faite], colles: colles(null) }), J)).toEqual({ etat: 'fait', m: 'biophysique' });
+    expect(eclairDuJour(etat(l, suivis, { seances: [...avant, faite], colles: colles(null) }), J + 1)).toMatchObject({ etat: 'pret', m: 'biostat' });
+  });
+  it('déjà fait avant d\'ajouter la colle : pas de deuxième ; colle sans carte vue ou vacances : comme d\'habitude', () => {
+    expect(eclairDuJour(etat(l, suivis, { seances: [fini('bca', J)], colles: colles(null) }), J)).toEqual({ etat: 'fait', m: 'bca' });
+    expect(eclairDuJour(etat(l, suivis, { colles: colles([3]) }), J)).toMatchObject({ m: 'biostat' });
+    expect(eclairDuJour(etat(l, suivis, { colles: colles(null), vacances: [[J - 1, J + 1]] }), J)).toEqual({ etat: 'vacances' });
+  });
+});

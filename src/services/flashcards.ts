@@ -29,10 +29,12 @@ import { EDITION } from './espace';
 import { Revision } from './revision';
 import { Tableau } from './tableau';
 import { Emploi } from './emploi';
-import { estFixe } from '../domain/envoiAgenda';
+import { Tutorat } from './tutorat';
+import { voulusTutorat, type Creneau } from '../domain/tutorat';
+import { estFixe, type Voulu } from '../domain/envoiAgenda';
 import { voulusCours } from '../domain/fixes';
 import { lireReglagesTableau, reglagesTableauParDefaut, type ReglagesTableau } from '../domain/tableau';
-import { trouverChapitre } from '../domain/chapitres';
+import { nomDuChapitre, trouverChapitre } from '../domain/chapitres';
 
 // ---- état en mémoire ---------------------------------------------------------------------------------------------------
 // `cartes` et `generations` : exactement ce qui est dans la base. Tout le reste du site lit `vues()`, où deux fiches d'un même cours (« C'est le même
@@ -83,6 +85,7 @@ const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   reglagesPlages = lirePlages(await valeur('plages'));
   const lignesReglages = await base.lireTout('reglages');
   emploi.charger(lignesReglages);
+  tutorat.charger(lignesReglages);
   journees = new Map(lignesReglages.flatMap((r) => { const jour = String(r.id).startsWith(REGLAGE_JOURNEE) ? jourDe(String(r.id).slice(REGLAGE_JOURNEE.length)) : null; return jour === null ? [] : [[jour, lireJournee(r.valeur)] as const]; }));
   reglagesAgenda = lireReglagesAgenda(await valeur(REGLAGE_AGENDA));
   await agenda.charger(); // avant le premier plan
@@ -123,6 +126,7 @@ export const revision = new Revision({
   paquets: (m, n) => paquetsDe(profilDe(reglages, m, n)),
   intervalles: () => intervalles,
   vacances: () => sansJ,
+  colles: (jour) => tutorat.colles(jour).map((c) => ({ m: c.m, chapitres: c.chapitres?.map((n) => chapitreMontre(c.m, n)) ?? null })),
   eclair: () => jEclair,
   repos: (jour) => tableau.repos(jour),
   peutEcrire: () => charge && !base.lectureSeule,
@@ -170,9 +174,21 @@ export const emploi = new Emploi({
   peutEcrire: () => charge && !base.lectureSeule,
   notifier,
 });
+// Mes colles et mes séances (étape 13 bis) : `tutorat` est le seul à écrire leurs lignes.
+export const tutorat = new Tutorat({
+  lire: async (id) => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur,
+  ecrire: (ops) => enregistrer(ops),
+  enFile: (f) => reglagesBase.enFile(f),
+  corbeille: () => base.lireTout('corbeille'),
+  restaurer: async (cle) => { const oui = await base.restaurerDeCorbeille(cle); if (oui) sauvegarde.apresModification(); return oui; },
+  peutEcrire: () => charge && !base.lectureSeule,
+  horloge: () => Date.now(),
+  notifier,
+});
 // Ce que Google Agenda montre à heure fixe. Version de test : avec les J, dans « Révisions (TEST) » ; version stable : dans mon agenda principal.
-const connu = (objet: string): boolean => objet.startsWith('edt:') && !!emploi.cours(objet.slice(4));
-const fixes = (): ReturnType<typeof voulusCours> => voulusCours(emploi.pourAgenda(), EDITION);
+const connu = (objet: string): boolean => (objet.startsWith('edt:') && !!emploi.cours(objet.slice(4))) || (objet.startsWith('tut:') && !!tutorat.un(objet.slice(4)));
+export const nomsChapitres = (c: Creneau): string => (c.chapitres === null ? 'Tous les chapitres déjà vus' : c.chapitres.map((n) => nomDuChapitre(chapitres(), c.m, chapitreMontre(c.m, n))).join('\n'));
+const fixes = (): Voulu[] => [...voulusCours(emploi.pourAgenda(), EDITION), ...voulusTutorat(tutorat.tous(), EDITION === 'stable', nomsChapitres)];
 // Google Agenda, en lecture seule (étape 13, livraison 2) : mes choix sont sauvegardés, ce qui est lu reste sur l'iPad (`agenda-lu`).
 let reglagesAgenda: ReglagesAgenda = lireReglagesAgenda(undefined);
 export const lesReglagesAgenda = (): ReglagesAgenda => reglagesAgenda;
@@ -212,7 +228,7 @@ export const tableau = new Tableau({
   pause: () => plages(reglagesTableau.pause),
   plages: () => reglagesPlages,
   journee: laJournee,
-  agenda: (jour) => [...agenda.bloque(jour), ...emploi.blocs(jour)],
+  agenda: (jour) => [...agenda.bloque(jour), ...emploi.blocs(jour), ...tutorat.blocs(jour)],
   // Dans ce magasin : le plan du jour (ceux des jours passés s'en vont) et ce qui a été envoyé à Google Agenda. Une panne n'empêche rien, il se recalcule.
   garder: (p) => { const envoyes = [envoi.ligne(), envoiPerso?.ligne()].filter((l) => !!l); if (!base.lectureSeule) void base.ecrire([{ store: 'placements', vider: true }, ...[p as unknown as Record<string, unknown>, ...envoyes].map((put) => ({ store: 'placements' as const, put }))]).catch((e) => consigner('placement', e)); prevoirEnvois(); },
   pret: () => charge && etatCours().charge,
@@ -248,7 +264,7 @@ const depsEnvoi = (nom: string): Omit<DepsEnvoi, 'voulus'> => ({
 });
 export const envoi = new EnvoiAgenda({
   ...depsEnvoi('agenda-envoi'),
-  voulus: () => [...evenementsVoulus({ tableau, heuresDuJ: revision.heuresDuJ, eclairsFaits: revision.eclairsFaits, eclair: (jour) => { const x = revision.eclair(jour); return 'm' in x ? x.m : null; }, enSeance: revision.enSeance, nomMatiere: (m) => matiere(m)!.nom }), ...(EDITION === 'test' ? fixes() : [])],
+  voulus: () => [...evenementsVoulus({ tableau, heuresDuJ: revision.heuresDuJ, eclairsFaits: revision.eclairsFaits, eclair: (jour) => { const x = revision.eclair(jour); return 'm' in x ? x.m : null; }, veille: (jour) => { const x = revision.eclair(jour); return x.etat === 'pret' && !!x.veille; }, enSeance: revision.enSeance, nomMatiere: (m) => matiere(m)!.nom }), ...(EDITION === 'test' ? fixes() : [])],
 });
 // Mes cours et mon tutorat, dans mon agenda principal : jamais dans la version de test.
 export const envoiPerso: EnvoiAgenda | null = EDITION === 'stable' ? new EnvoiAgenda({ ...depsEnvoi('agenda-envoi-personnel'), personnel: true, voulus: fixes }) : null;

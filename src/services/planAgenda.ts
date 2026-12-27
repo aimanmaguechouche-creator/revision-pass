@@ -11,6 +11,7 @@ export interface SourcesPlan {
   heuresDuJ: (id: string, jour: number) => Heures | null; // séance faite dans le site
   eclairsFaits: () => { jour: number; m: IdMatiere; heures: Heures | null }[];
   eclair: (jour: number) => IdMatiere | null; // la matière du J éclair de ce jour-là
+  veille?: (jour: number) => boolean; // veille de colle : sa matière ne dépend pas du J éclair d'aujourd'hui
   enSeance?: (objet: string) => boolean; // une séance de ce J, de ce renfort ou de ce J éclair est en cours
   nomMatiere: (m: IdMatiere) => string;
 }
@@ -29,7 +30,7 @@ function numerosDesParties(tableau: SourcesPlan['tableau']): Map<string, number>
     return ordre.map((l, i): [string, number] => [l.id, i + 1]);
   }));
 }
-export function evenementsVoulus({ tableau, heuresDuJ, eclairsFaits, eclair, enSeance, nomMatiere }: SourcesPlan): Voulu[] {
+export function evenementsVoulus({ tableau, heuresDuJ, eclairsFaits, eclair, veille, enSeance, nomMatiere }: SourcesPlan): Voulu[] {
   const auj = tableau.aujourdhui(), r = new Map<string, Voulu>();
   const poser = (v: Voulu): void => { if (!r.has(v.objet)) r.set(v.objet, v); };
   const nom = (l: Ligne): string => tableau.chapitreDe(l)?.titre ?? l.titre, parties = numerosDesParties(tableau);
@@ -52,7 +53,7 @@ export function evenementsVoulus({ tableau, heuresDuJ, eclairsFaits, eclair, enS
   for (const [k, plan] of [x, y].entries()) {
     for (const e of plan.aujourdhui) seance(e.ligne, e.r, e.renfort, e.regroupes, auj + k, { debut: e.place.debut, fin: e.place.fin }, null, encours(e.id));
     const p = plan.places.find((z) => z.genre === 'eclair'), ouvert = k ? {} : encours(idEclair(auj), !p);
-    const m = (p || ouvert.commence) && (k && x.places.some((z) => z.genre === 'eclair') ? null : eclair(auj + k)); // celui de demain passe à la matière suivante une fois celui d'aujourd'hui fait
+    const m = (p || ouvert.commence) && (k && !veille?.(auj + 1) && x.places.some((z) => z.genre === 'eclair') ? null : eclair(auj + k)); // celui de demain passe à la matière suivante une fois celui d'aujourd'hui fait
     if (p || ouvert.commence) poser({ objet: idEclair(auj + k), type: 'eclair', jour: auj + k, heures: p ? { debut: p.debut, fin: p.fin } : null, ...ouvert, couleur: m ? COULEURS[m] : SANS_MATIERE, titre: titreEnvoi({ type: 'eclair', nom: m ? nomMatiere(m) : null, fait: false }) });
   }
   // Sans place : « toute la journée » seulement à sa date. En retard et sans place : seulement dans le site, sauf pendant sa séance, s'il avait un créneau aujourd'hui.
