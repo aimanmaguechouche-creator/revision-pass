@@ -115,6 +115,13 @@ Elles l'emportent sur le cahier et sur la maquette.
 - La durée est écrite sur chaque J : « 14:30 · 35 min ».
 - Les bornes (12 h et 19 h) sont mon choix : dis-le-moi si tu en veux d'autres.
 
+**3. Grille : à l'échelle des heures**
+- **1 heure = 120 px.** La hauteur d'un bloc est sa durée : un J de 30 min fait 60 px, un J de 1 h 30 fait 180 px.
+- **44 px au minimum** pour pouvoir toucher. Seuls les blocs de moins de 22 min dépassent leur vraie durée (15 min d'anatomie, J éclair de 20 min, renfort de 10 min, quelques cartes). La durée écrite reste la vraie. Les pauses de 15 min (30 px) absorbent ce supplément ; sinon le bloc suivant descend de quelques pixels.
+- **Titres lisibles** : deux lignes dans le plus petit bloc, davantage dans les grands. Un titre très long finit par « … » ; il est entier dans la fiche.
+- **Défilement accepté** : de 8 h à 23 h cela fait 1 800 px ; on en voit environ 4 h 20 à la fois. Les jours et la ligne « journée » restent en haut.
+- **Ouverture sur l'heure utile** : sur la semaine en cours, 30 min avant maintenant ou avant la première chose pas encore faite d'aujourd'hui (la plus tôt des deux), jamais avant 8 h. Sur une autre semaine : 8 h. Un événement avant 8 h fait commencer la grille plus tôt.
+
 ---
 
 ## 2. Ce qui existe déjà et se réutilise
@@ -229,7 +236,7 @@ Attendu sur l'iPad : bien moins que la demi-seconde demandée (12 bis). **Non me
 | **Doublons à l'écran** | Un cours vu deux fois (importé + ton agenda Google), un J vu deux fois (plan + « Révisions ») | L'agenda « Révisions » n'est jamais lu ; les événements que le site reconnaît comme siens sont écartés (`double`) ; les copies de J portent l'étiquette du site et ne sont pas dessinées. |
 | **Doublons dans Google** | Deux « Révisions », deux événements pour un J | Rien ne change à l'écriture (étape 13) : identifiant calculé, marque de l'agenda. |
 | **Casser « Ma journée »** en sortant la fiche de J de `planning.ts` | Un bouton qui ne marche plus | Déplacer le code sans le réécrire, dans son propre commit ; tous les tests du Planning avant et après. |
-| **Petits blocs impossibles à toucher** | Dans une grille à l'échelle, un J de 20 min fait 24 px de haut (il en faut 44) | Des listes sans échelle : chaque bloc fait au moins 44 px (question Q2). Test des zones (`verifierZones`) sur la semaine chargée. |
+| **Petits blocs impossibles à toucher** | Dans la Grille, un bloc de 10 min ferait 20 px de haut (il en faut 44) | 1 h = 120 px et 44 px au minimum (1.7). En Liste, chaque bloc fait au moins 44 px. Test des zones (`verifierZones`) sur les deux vues. |
 | **Deux appuis rapprochés** | Le 2ᵉ appui tombe sur « Commencer » dans la fiche qui vient de s'ouvrir sous le doigt | La fiche ignore les appuis pendant 350 ms (règle déjà utilisée pour les cartes). |
 | **Croire qu'une semaine est libre** | Google pas lu, et la semaine paraît vide | Dire l'heure de la lecture, ou « pas encore lu » ; jamais « rien » sans cette ligne. |
 
@@ -347,6 +354,7 @@ Chaque lot a son commit et ses tests.
 - Les blocs ont la couleur de leur matière ; les J remplis, les cours en contour ; la légende est là.
 - ‹ ›, « Cette semaine », dates en français.
 - « Liste / Grille » : mêmes blocs dans les deux vues ; le choix est gardé après rechargement de la page.
+- Grille : la hauteur de chaque bloc de 22 min et plus est proportionnelle à sa durée ; aucun bloc sous 44 px ; deux blocs qui ne se chevauchent pas en heures ne se recouvrent pas à l'écran ; titre visible sur deux lignes ; à l'ouverture, l'heure utile est à l'écran.
 - Liste : dans toute la semaine, aucun bloc d'une bande n'est à la hauteur d'un bloc d'une autre bande (positions mesurées à l'écran) ; chaque J porte sa durée.
 - Toucher un J ouvre sa fiche ; « Commencer » lance la séance ; le retour revient à l'Agenda, sur la même semaine.
 - « Déjà fait » puis « Annuler » depuis la fiche : le Planning montre la même chose.
@@ -361,7 +369,8 @@ Chaque lot a son commit et ses tests.
 
 ### 7.2 Sur l'iPad (ce que les tests ne prouvent pas)
 1. Ouvrir « Agenda » : la semaine est lisible sans zoomer, les couleurs se reconnaissent.
-2. Toucher un petit J (20 min) du premier coup, au doigt et au Pencil.
+2. En Liste puis en Grille, toucher un petit bloc (20 min) du premier coup, au doigt et au Pencil.
+2 bis. En Grille, défiler d'un doigt sans ouvrir de fiche par erreur.
 3. Toucher un J : la fiche s'ouvre ; « Commencer » ; revenir à l'Agenda.
 4. Comparer 3 événements avec l'app Google Agenda : mêmes heures, rien en double.
 5. Ajouter un événement dans Google Agenda, revenir 5 minutes après (ou « Actualiser ») : il apparaît, les J se déplacent, ton événement est intact.
