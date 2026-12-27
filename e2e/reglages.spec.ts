@@ -207,7 +207,7 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await plage(page, 'Lundi, plage 2, début').blur();
   await changer(() => page.getByRole('button', { name: 'Autres heures les jours de CM d\'anatomie : Lundi, à partir du 2026-12-14' }).click());
   await expect(plage(page, 'Lundi, soir du J0 d\'anatomie, début')).toHaveValue('19:30');
-  await changer(() => page.getByRole('button', { name: 'Supprimer : Lundi, jour d\'anatomie, plage 1, à partir du 2026-12-14' }).click());
+  await changer(() => page.getByRole('button', { name: 'Supprimer : Lundi, jour d\'anatomie, plage 1, à partir du 2026-12-14' }).click().then(() => page.locator('[data-suppression] .effacer-danger').click()));
   await changer(() => page.locator('[data-copier-semaine]').click());
   await jour(page, 1);
   await changer(() => plage(page, 'Mardi, plage 1, début').fill('14:15'));

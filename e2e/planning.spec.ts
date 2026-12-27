@@ -1389,6 +1389,24 @@ test('réglages : explication cachée, montrée en touchant le nom ; ce qui touc
   await expect(page.locator('[data-voir-corbeille="corbeille"]')).toContainText('aucune');
 });
 // Relecture du 27/12/2026 : la période ouverte était retrouvée par son rang ; avancée avant une autre, la fenêtre montrait l'autre.
+test('corbeille des vacances et des heures : une confirmation d\'abord, « Annuler » garde tout', async ({ page }) => {
+  await preparer(page, MARDI, { reglages: [{ id: 'vacances', valeur: [{ debut: '2027-02-01', fin: '2027-02-05' }] }] });
+  await aller(page, '#/reglages/planning');
+  await ouvrirReglage(page, 'horaires');
+  const plages = page.locator('.fen:visible .plage');
+  const avant = await plages.count();
+  await page.locator('.fen:visible .poubelle').first().click();
+  await verifierZones(page, 'Réglages, supprimer une plage');
+  await page.locator('[data-suppression]').getByRole('button', { name: 'Annuler' }).click();
+  await expect(page.locator('[data-suppression]')).toHaveCount(0);
+  await expect(plages).toHaveCount(avant);
+  await ouvrirReglage(page, 'vacances');
+  await page.getByRole('button', { name: 'Supprimer la période 1' }).click();
+  await expect(page.locator('[data-suppression]')).toContainText('1er au 5 février');
+  await expect(page.locator('.fen:visible [data-periode]')).toHaveCount(1);
+  await page.locator('[data-suppression] .effacer-danger').click();
+  await expect(page.locator('.fen:visible [data-periode]')).toHaveCount(0);
+});
 test('vacances : une période avancée avant une autre reste celle que je modifie', async ({ page }) => {
   await preparer(page, MARDI, { reglages: [{ id: 'vacances', valeur: [{ debut: '2027-02-01', fin: '2027-02-05' }, { debut: '2027-03-01', fin: '2027-03-05' }] }] });
   await aller(page, '#/reglages/planning');

@@ -15,7 +15,7 @@ import { enregistrement } from './enregistre';
 import { champHeure } from './heure';
 import { heures } from './journee';
 import { redessinPrudent } from './redessin';
-import { caseBouton, caseCommande, casePas, corbeille, explication, fenetreReglage, groupe, interrupteur, montrerFenetre, paire, panneau, panneauExplique, pas, remplacer, rien } from './briques';
+import { caseBouton, caseCommande, casePas, corbeille, demander, explication, fenetreReglage, groupe, interrupteur, montrerFenetre, paire, panneau, panneauExplique, pas, remplacer, rien } from './briques';
 import { segments } from './segments';
 
 export interface Bloc { element: HTMLElement; nettoyer: () => void }
@@ -114,7 +114,7 @@ export function blocVacances(): Bloc {
         const nom = h('button', { type: 'button', class: 'case-texte', 'data-changer-periode': o.nom }, h('span', { class: 'case-nom' }, textePeriode(p)), h('small', {}, `${p.fin.slice(0, 4)}${enCours ? ', en cours' : ''}, toucher pour changer les dates`));
         nom.addEventListener('click', () => ouvrir({ nom: o.nom, de: p, vers: p }));
         return h('div', { class: 'case', [o.nom === 'vacances' ? 'data-periode' : 'data-pause']: `${p.debut}/${p.fin}` }, nom,
-          corbeille(`${o.textes.supprimer} ${i + 1}`, () => enregistrement(o.modifier((x) => x.filter((y) => y.debut !== p.debut || y.fin !== p.fin)))));
+          corbeille(`${o.textes.supprimer} ${i + 1}`, `${o.textes.supprimer} : ${textePeriode(p)} ?`, () => enregistrement(o.modifier((x) => x.filter((y) => y.debut !== p.debut || y.fin !== p.fin)))));
       }) : [rien(o.vide)]),
       ajout === o.nom ? h('div', { [`data-nouvelle-${o.nom === 'vacances' ? 'periode' : 'pause'}`]: '' }, deuxDates(champDate(o.textes.debutNeuf, neuve.debut, (v) => { neuve.debut = v; }), champDate(o.textes.finNeuf, neuve.fin, (v) => { neuve.fin = v; })), message,
         bouton(o.textes.ajouter, async () => {
@@ -181,15 +181,16 @@ export function blocHoraires(): Bloc {
       const refaire = (f: (j: JourPlages) => void): Promise<void> => { const j = copieJour(relue()); f(j); return (jourValable(j) ? poser([k], j) : Promise.resolve(false)).then(() => b.refaire()); };
       const champ = (x: Horaire, quoi: string, c: 'debut' | 'fin'): HTMLElement => { const y = champHeure(`${nom}, ${quoi}, ${c === 'debut' ? 'début' : 'fin'}, à partir du ${p.des}`, x[c], (m) => { if (m !== null) { x[c] = c === 'fin' && m === 0 ? MINUIT : m; essayer(); } }); y.className = 'champ grand'; return y; };
       const ligne = (x: Horaire, quoi: string, retirer: HTMLElement | null): HTMLElement => h('div', { class: 'plage' }, champ(x, quoi, 'debut'), h('span', {}, 'à'), champ(x, quoi, 'fin'), retirer);
-      const lignes = (l: Horaire[], avant: string, de: (j: JourPlages) => Horaire[]): HTMLElement[] => (l.length ? l.map((x, i) => ligne(x, `${avant}plage ${i + 1}`, corbeille(`Supprimer : ${nom}, ${avant}plage ${i + 1}, à partir du ${p.des}`, () => refaire((j) => { de(j).splice(i, 1); })))) : [rien('Pas de révision ce jour-là.')]);
+      const lignes = (l: Horaire[], avant: string, de: (j: JourPlages) => Horaire[]): HTMLElement[] => (l.length ? l.map((x, i) => ligne(x, `${avant}plage ${i + 1}`, corbeille(`Supprimer : ${nom}, ${avant}plage ${i + 1}, à partir du ${p.des}`, 'Supprimer cette plage ?', () => refaire((j) => { de(j).splice(i, 1); })))) : [rien('Pas de révision ce jour-là.')]);
       // La nouvelle plage se met après la dernière, une heure au plus ; il ne reste qu'à changer ses heures.
       const ajouter = (l: Horaire[], de: (j: JourPlages) => Horaire[], max: number, anatomie: boolean): HTMLElement | null => (l.length < PLAGES_MAX && (l.at(-1)?.fin ?? 0) + 30 < max
         ? bouton('+ Ajouter une plage', () => refaire((j) => { const y = de(j), debut = y.length ? y.at(-1)!.fin + 15 : 14 * 60; y.push({ debut, fin: Math.min(max, debut + 60) }); }), '', { 'aria-label': `Ajouter une plage : ${nom}${anatomie ? ', jour d\'anatomie' : ''}, à partir du ${p.des}` }) : null);
       const a = saisie.anatomie;
+      let sansAnatomie: HTMLElement;
       return h('div', { 'data-jour-plages': nom }, ...lignes(saisie.plages, '', (j) => j.plages),
         paire({ class: 'gr fen-paire' }, ajouter(saisie.plages, (j) => j.plages, MINUIT, false), k > 3 ? null : bouton('Copier sur lun. à jeu.', async () => { await poser(SEMAINE, relue()); b.refaire(); }, '', { 'data-copier-semaine': '' })), note,
         k > 4 ? null : groupe('Les jours de CM d\'anatomie', ...(a ? [...lignes(a.plages, 'jour d\'anatomie, ', (j) => j.anatomie!.plages), h('p', { class: 'plage-nom' }, 'Puis le soir, gardé pour le J0 d\'anatomie'), ligne(a.soir, 'soir du J0 d\'anatomie', null),
-          paire({ class: 'gr fen-paire' }, ajouter(a.plages, (j) => j.anatomie!.plages, a.soir.debut, true), bouton('Retirer ces heures', () => refaire((j) => { delete j.anatomie; }), '', { 'aria-label': `Retirer les heures d'anatomie : ${nom}, à partir du ${p.des}` }))]
+          paire({ class: 'gr fen-paire' }, ajouter(a.plages, (j) => j.anatomie!.plages, a.soir.debut, true), sansAnatomie = bouton('Retirer ces heures', () => demander(sansAnatomie.parentElement, 'Retirer les heures des jours de CM d\'anatomie ?', 'Retirer', () => refaire((j) => { delete j.anatomie; })), '', { 'aria-label': `Retirer les heures d'anatomie : ${nom}, à partir du ${p.des}` }))]
           : [bouton('Mettre d\'autres heures ces jours-là', () => refaire((j) => { j.anatomie = { plages: retirer(j.plages, [{ debut: SOIR.debut - 30, fin: 2 * MINUIT }]), soir: { ...SOIR } }; }), 'large', { 'aria-label': `Autres heures les jours de CM d'anatomie : ${nom}, à partir du ${p.des}` })])));
     };
     const montrer = (x: string): void => { des = x; b.refaire(); };
@@ -204,7 +205,7 @@ export function blocHoraires(): Bloc {
     const autres = periodes.length > 1 ? periodes.map((x) => {
       const nom = h('button', { type: 'button', class: 'case-texte', 'data-montrer-horaires': x.des, 'aria-pressed': String(x === p) }, h('span', { class: 'case-nom' }, `À partir du ${longue(x.des)}`), h('small', {}, x === p ? 'affichée au-dessus' : x === actuelle ? 'en ce moment' : 'toucher pour la voir'));
       nom.addEventListener('click', () => montrer(x.des));
-      return h('div', { class: `case${x === p ? ' choisie' : ''}`, 'data-horaires': x.des }, nom, corbeille(`Supprimer les heures à partir du ${x.des}`, () => enregistrement(modifierPlages((y) => { y.periodes = y.periodes.filter((z) => z.des !== x.des); }))));
+      return h('div', { class: `case${x === p ? ' choisie' : ''}`, 'data-horaires': x.des }, nom, corbeille(`Supprimer les heures à partir du ${x.des}`, `Supprimer les heures à partir du ${longue(x.des)} ?`, () => enregistrement(modifierPlages((y) => { y.periodes = y.periodes.filter((z) => z.des !== x.des); }))));
     }) : [];
     return [panneau('Mes heures de révision', bouton('Modifier', () => { des = null; message = ''; b.refaire(); montrerFenetre('horaires'); }, '', { 'data-modifier-horaires': actuelle.des, 'data-ouvre': 'horaires', 'aria-label': 'Modifier mes heures de révision' }), ...frise(actuelle)),
       fenetreReglage({ id: 'horaires', titre: 'Mes heures de révision', contenu: [explication('horaires'), periodes.length > 1 ? h('p', { class: 'plage-nom' }, `À partir du ${longue(p.des)}`) : null,

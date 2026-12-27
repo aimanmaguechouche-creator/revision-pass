@@ -102,7 +102,16 @@ export function grandEtat(o: { icone: string; couleur: string; titre: string; so
   return h('section', { class: 'pan etat', 'data-reglage': o.reglage }, tuile(o.icone, o.couleur, 32), h('div', { class: 'etat-texte' }, x.bouton, h('span', { class: 'etat-sous' }, o.sous)), o.action, x.texte);
 }
 export const boutonFort = (texte: string, f: () => void | Promise<unknown>, attrs: Attrs = {}): HTMLButtonElement => bouton(texte, f, 'principal fort', attrs);
-export const corbeille = (nom: string, f: () => void | Promise<unknown>, attrs: Attrs = {}): HTMLButtonElement => { const b = bouton('', f, 'icone poubelle', { 'aria-label': nom, ...attrs }); b.append(icone('Trash2', 20)); return b; };
+// Demande une confirmation juste sous la ligne touchée ; toucher de nouveau, ou tout nouveau dessin, l'annule.
+export function demander(ligne: Element | null, question: string, oui: string, f: () => void | Promise<unknown>): void {
+  const la = ligne?.nextElementSibling;
+  if (la?.matches('[data-suppression]')) return la.remove();
+  for (const x of document.querySelectorAll('[data-suppression]')) x.remove(); // une seule question à la fois
+  const c = confirmation(question, oui, async () => { await f(); c.remove(); }, () => c.remove(), 'effacer-danger', { 'data-suppression': '' });
+  ligne?.after(c);
+  c.scrollIntoView({ block: 'nearest' });
+}
+export const corbeille = (nom: string, question: string, f: () => void | Promise<unknown>, oui = 'Supprimer'): HTMLButtonElement => { const b: HTMLButtonElement = bouton('', () => demander(b.closest('.plage, .case'), question, oui, f), 'icone poubelle', { 'aria-label': nom }); b.append(icone('Trash2', 20)); return b; };
 
 // ---- commandes --------------------------------------------------------------------------------------------------------------------------------------------
 // `changer` rend faux si ce n'est pas enregistré : l'interrupteur revient alors à sa place.

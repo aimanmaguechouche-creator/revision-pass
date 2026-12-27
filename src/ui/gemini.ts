@@ -23,7 +23,7 @@ let verifiee: boolean | null = null;
 function listeOrdonnee(ids: string[], dispo: ModeleDispo[], changer: (f: (l: string[]) => string[]) => void, extra?: (id: string, i: number) => Node | null): HTMLElement {
   const fleche = (nom: string, tourne: boolean, f: () => void): HTMLElement => { const b = bouton('', f, 'icone', { 'aria-label': nom }); const i = icone('ChevronDown', 20); if (tourne) i.style.transform = 'rotate(180deg)'; b.append(i); return b; };
   const lignes = ids.map((id, i) => h('div', { class: 'case modele', 'data-modele': id }, h('span', { class: 'case-texte' }, h('span', { class: 'case-nom deux-lignes' }, nomModele(id, dispo))), extra?.(id, i) ?? null,
-    fleche(`Monter ${id}`, true, () => changer((l) => deplacer(l, l.indexOf(id), -1))), fleche(`Descendre ${id}`, false, () => changer((l) => deplacer(l, l.indexOf(id), 1))), corbeille(`Retirer ${id}`, () => changer((l) => l.filter((x) => x !== id)))));
+    fleche(`Monter ${id}`, true, () => changer((l) => deplacer(l, l.indexOf(id), -1))), fleche(`Descendre ${id}`, false, () => changer((l) => deplacer(l, l.indexOf(id), 1))), corbeille(`Retirer ${id}`, `Retirer ${nomModele(id, dispo)} de la liste ? Tu pourras l'ajouter de nouveau.`, () => changer((l) => l.filter((x) => x !== id)), 'Retirer')));
   const restants = dispo.filter((m) => !ids.includes(m.id));
   const choix = h('select', { class: 'champ grand', 'aria-label': 'Modèle à ajouter' }, ...restants.map((m) => h('option', { value: m.id }, m.nom)));
   return h('div', { class: 'fen-liste' }, ...(lignes.length ? lignes : [rien('Aucun modèle.')]), restants.length ? h('div', { class: 'plage-date' }, choix, bouton('Ajouter', () => changer((l) => (l.includes(choix.value) ? l : [...l, choix.value])))) : null);
