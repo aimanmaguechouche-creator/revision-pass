@@ -155,7 +155,7 @@ button.chap-bloc:disabled { opacity: .6; cursor: default; }
 
 /* ---- Planning (2 B) ---- */
 .entete-planning { flex-wrap: wrap; gap: 12px 18px; }
-.entete-planning .segments { margin-left: 8px; }
+.entete-planning .segments { margin-left: 8px; } @media (max-width: 760px) { .entete-planning .segments { margin-left: 0; width: 100%; } .entete-planning .segments > button { flex: 1 1 auto; padding: 0 6px; } }
 .entete-planning .entete-droite { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 .bouton.ajouter-grand { min-height: 50px; padding: 0 20px; font-size: 16px; display: inline-flex; align-items: center; gap: 8px; }
 .planning-colonnes { margin-top: 16px; display: grid; grid-template-columns: minmax(0, 1fr) 364px; gap: 20px; align-items: start; }
@@ -207,7 +207,7 @@ button.chap-bloc:disabled { opacity: .6; cursor: default; }
 .dj-actions > .principal + :last-child { grid-column: 1 / -1; } .dj-question { color: var(--titre); font-weight: 600; }
 .ressenti-bouton { min-height: 56px; border-width: 1.5px; font-size: 16px; }
 /* Les quatre gestes, puis ce qui passe à demain */
-.quatre-boutons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.quatre-boutons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .quatre-boutons > :last-child:nth-child(odd) { grid-column: 1 / -1; justify-content: center; }
 .quatre-boutons .bouton { min-height: 60px; font-size: 15px; justify-content: flex-start; text-align: left; gap: 10px; padding: 6px 12px; }
 .quatre-boutons .bouton > svg { color: var(--accent); } .quatre-boutons .bouton:disabled > svg { color: inherit; }
 .fin-cm { display: grid; line-height: 1.25; } .fin-cm .detail { margin: 0; font-size: 13px; font-weight: 500; }

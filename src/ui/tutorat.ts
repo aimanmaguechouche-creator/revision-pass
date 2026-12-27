@@ -4,7 +4,6 @@ import { rangDe } from '../domain/chapitres';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { MINUIT, texteHeure } from '../domain/plages';
 import { dateLisible, vacancesLe } from '../domain/revision';
-import { ANCRE_TUTORAT } from '../domain/routes';
 import { texteDuree } from '../domain/tableau';
 import { DUREE_MAX, DUREE_MIN, DUREE_PAS, DUREE_TUTORAT, heuresTutorat, NOM_GENRE, objetTutorat, titreTutorat, type Creneau } from '../domain/tutorat';
 import { chapitreMontre, chapitres } from '../services/cours';
@@ -121,4 +120,3 @@ export function vueCreneau(c: Creneau, g: GestesCours): BlocJour {
       h('div', { class: 'dj-actions' }, bouton('Modifier', () => { g.avant(); saisie = modifier(c); g.redessine(); }, 'large', { 'data-modifier-creneau': c.id, ...verrou() }), g.fini(id, { ...(b as object), jour: c.jour } as never))],
   };
 }
-export const boutonTutorat = (classe = 'petit'): HTMLElement => { const b = bouton('Tutorat', () => { location.hash = ANCRE_TUTORAT; }, classe, { 'data-tutorat-bouton': '' }); b.prepend(icone('GraduationCap', 20)); return b; };

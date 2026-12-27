@@ -8,7 +8,7 @@ import type { Place } from '../domain/placement';
 import { texteHeure } from '../domain/plages';
 import { borneMax, nbPages, pagesDe, textePages, type Etendue } from '../domain/pagesLigne';
 import { dateLisible, isoDe, jourDe, vacancesLe } from '../domain/revision';
-import { ancreCours, type VuePlanning } from '../domain/routes';
+import { ANCRE_TUTORAT, ancreCours, type VuePlanning } from '../domain/routes';
 import { CIBLE_ANATOMIE } from '../domain/seance';
 import { datesDesJ, nomEntree, REPORTE, texteContenu, texteDuree, texteRetard } from '../domain/tableau';
 import { base } from '../services/donnees';
@@ -19,7 +19,7 @@ import { consigner } from '../services/journal';
 import { estAnnule, proposerChapitre, remplacement, vuDe, type Cours } from '../domain/emploi';
 import { fermerChange, vueAAjouter, vueChange, vueCours, type GestesCours } from './coursImportes';
 import { choisirPdf } from './importer';
-import { boutonTutorat, fenetreTutorat, fermerTutorat, vueCreneau, vueTutorat } from './tutorat';
+import { fenetreTutorat, fermerTutorat, vueCreneau, vueTutorat } from './tutorat';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement, erreursDans, messageAnnulable, messageDiscret } from './enregistre';
@@ -107,7 +107,11 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     const pret = etatFlashcards().charge && tableau.charge;
     const lecture = base.lectureSeule !== null;
     ecran.replaceChildren(h('header', { class: 'entete entete-planning' }, h('h1', {}, 'Planning'),
-      segments([{ valeur: 'journee', texte: 'Ma journée', attrs: { 'data-vue-planning': 'journee' } }, { valeur: 'cours', texte: 'Mes cours', attrs: { 'data-vue-planning': 'cours' } }], vue === 'tutorat' ? '' as 'cours' : vuePlanning, (v) => { vuePlanning = v as 'journee' | 'cours'; if (vue === 'tutorat') { toutFermer(); location.hash = '#/planning'; } else redessine(); }, 'Vue du Planning'),
+      segments([{ valeur: 'journee', texte: 'Ma journée', attrs: { 'data-vue-planning': 'journee' } }, { valeur: 'cours', texte: 'Mes cours', attrs: { 'data-vue-planning': 'cours' } }, { valeur: 'tutorat', texte: 'Tutorat', attrs: { 'data-vue-planning': 'tutorat' } }], vue === 'tutorat' ? vue : vuePlanning, (v) => {
+        if (v === 'tutorat') { toutFermer(); location.hash = ANCRE_TUTORAT; return; }
+        vuePlanning = v as 'journee' | 'cours';
+        if (vue === 'tutorat') { toutFermer(); location.hash = '#/planning'; } else redessine();
+      }, 'Vue du Planning'),
       h('div', { class: 'entete-droite' },
         ajouterCours(pret && !lecture),
         boutonReglages('#/reglages/planning', 'Réglages de l\'onglet Planning', 46))));
@@ -118,7 +122,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     if (vue === 'tutorat') ecran.append(...vueTutorat(gestes));
     else if (!aDesCours() && (vuePlanning === 'cours' || !(emploi.importe || tutorat.tous().length))) {
       ecran.append(...present([google.semaine, google.etat]));
-      if (!form) ecran.append(h('p', { class: 'vide', 'data-tableau-vide': '' }, 'Aucun cours suivi pour l\'instant. Après un CM, touche « + Ajouter un cours » : le site calcule ses J et prépare ses flashcards.'), h('div', { class: 'actions' }, boutonImporter(''), boutonTutorat('')));
+      if (!form) ecran.append(h('p', { class: 'vide', 'data-tableau-vide': '' }, 'Aucun cours suivi pour l\'instant. Après un CM, touche « + Ajouter un cours » : le site calcule ses J et prépare ses flashcards.'), h('div', { class: 'actions' }, boutonImporter('')));
       const a = anatomieSeule();
       ecran.append(...(a.length && revision.enVacances() ? [h('div', { 'data-facultatif': '0' }, h('h3', { class: 'sous-groupe' }, 'Si tu veux avancer'), ...a)] : a));
     } else if (vuePlanning === 'cours') ecran.append(...present([google.semaine, google.etat]), ...vueAVerifier(), ...vueSansRessenti(), vueTableau());
@@ -483,7 +487,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     const avec = (b: HTMLElement, nom: string): HTMLElement => { b.prepend(icone(nom, 20)); return b; };
     const fin = bouton('', () => { toutFermer(); matinOuvert = true; redessine(); }, 'petit', { 'data-fin-cm': '', disabled: libre || base.lectureSeule !== null });
     fin.append(h('span', { class: 'fin-cm' }, 'Fin des CM', h('span', { class: 'detail', 'data-fin-cm-heure': '' }, libre ? 'pas aujourd\'hui' : typeof matin === 'number' ? texteHeure(matin) : matin === 'aucun' ? 'pas de cours' : 'comme d\'habitude')));
-    return h('div', { class: 'quatre-boutons' }, avec(boutonOccupe(redessine, toutFermer), 'Ban'), avec(boutonRepos(redessine, toutFermer), 'Moon'), avec(bouton('Saisie du soir', () => { toutFermer(); saisie = new Map(); redessine(); }, 'petit', { 'data-ouvrir-saisie': '', 'aria-pressed': String(saisie !== null) }), 'ClipboardCheck'), avec(fin, 'Clock'), boutonTutorat(), boutonImporter());
+    return h('div', { class: 'quatre-boutons' }, avec(boutonOccupe(redessine, toutFermer), 'Ban'), avec(boutonRepos(redessine, toutFermer), 'Moon'), avec(bouton('Saisie du soir', () => { toutFermer(); saisie = new Map(); redessine(); }, 'petit', { 'data-ouvrir-saisie': '', 'aria-pressed': String(saisie !== null) }), 'ClipboardCheck'), avec(fin, 'Clock'), boutonImporter());
   }
   // Occupé, repos, saisie du soir, fin des CM : chacun dans sa petite fenêtre, tant que son état existe.
   function fenetresDuJour(): (HTMLElement | null)[] {

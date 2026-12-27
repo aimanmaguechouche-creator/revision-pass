@@ -15,7 +15,9 @@ const CARTES = { flashcards: [carteDe('b1', { matiere: 'biostat' }), carteDe('p1
 test('ajouter une colle et une séance, les changer, les supprimer et les retrouver ; tout reste après une réouverture hors ligne', async ({ page, context }, info) => {
   test.setTimeout(90_000); // deux fois 8 s d'attente que le message parte
   await preparer(page, MERCREDI, { 'fichiers-drive': FICHES });
-  await page.locator('[data-tutorat-bouton]').click();
+  await expect(page.locator('[data-tutorat-bouton]')).toHaveCount(0);
+  await page.locator('[data-vue-planning="tutorat"]').click();
+  await expect(page.locator('[data-vue-planning][aria-pressed="true"]')).toHaveText('Tutorat');
   await expect(page.locator('h2')).toHaveText('Tutorat · semaine du 11 janvier');
   await verifierZones(page, 'tutorat, vide');
   await page.locator('[data-ajouter-tutorat]').click();
@@ -84,6 +86,15 @@ test('Ma journée : la colle bloque le temps, la bande dit « colle », la veill
   const valeur = { genre: 'colle', m: 'biophysique', jour: J + 1, debut: 1020, duree: 90, chapitres: null };
   await preparer(page, MERCREDI, { 'fichiers-drive': FICHES, ...CARTES, reglages: [{ id: 'tutorat:t1', valeur }] });
   await expect(page.locator('[data-bande] [data-jour="2027-01-14"]')).toContainText('colle');
+  await expect(page.locator('.quatre-boutons')).not.toContainText('Tutorat');
+  // Les trois onglets, dans les deux sens.
+  await page.locator('[data-vue-planning="tutorat"]').click();
+  await expect(page.locator('[data-creneau="t1"]')).toBeVisible();
+  await page.locator('[data-vue-planning="cours"]').click();
+  await expect(page.locator('[data-tutorat]')).toHaveCount(0);
+  await expect(page.locator('[data-vue-planning][aria-pressed="true"]')).toHaveText('Mes cours');
+  await page.locator('[data-vue-planning="tutorat"]').click();
+  await page.locator('[data-vue-planning="journee"]').click();
   await expect(page.locator('[data-journee] [data-place-eclair]')).toContainText('Biophysique');
   await page.locator('[data-bande] [data-jour="2027-01-14"]').click();
   await page.locator('[data-creneau-jour="t1"] [data-choisir]').click();
