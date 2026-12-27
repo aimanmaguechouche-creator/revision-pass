@@ -155,8 +155,8 @@ function frise(p: PeriodePlages): HTMLElement[] {
     const minutes = x.fin - x.debut, large = (a - de) / 7;
     return h('i', { 'data-plage': `${x.debut}-${x.fin}`, style: `left: ${part(x.debut - de)}; width: ${part(minutes)}` }, minutes >= 1.6 * large ? `${texteHeure(x.debut)} à ${texteHeure(x.fin)}` : minutes >= 0.7 * large ? serree(x) : null);
   };
-  return [h('div', { class: 'heures', 'aria-hidden': 'true', 'data-frise': `${de / 60}-${a / 60}` }, ...reperes.map((m) => h('span', { style: `left: ${part(m - de)}` }, `${(m / 60) % 24} h`))),
-    ...p.jours.map((j, k) => h('div', { class: 'jour', role: 'img', 'aria-label': `${JOURS[k]} : ${textePlages(j.plages)}`, 'data-frise-jour': JOURS[k]! }, h('b', {}, ABREGES[k]!), h('div', { class: 'piste' }, ...j.plages.map(barre))))];
+  return [h('div', { class: 'frise-heures', 'aria-hidden': 'true', 'data-frise': `${de / 60}-${a / 60}` }, ...reperes.map((m) => h('span', { style: `left: ${part(m - de)}` }, `${(m / 60) % 24} h`))),
+    ...p.jours.map((j, k) => h('div', { class: 'frise-jour', role: 'img', 'aria-label': `${JOURS[k]} : ${textePlages(j.plages)}`, 'data-frise-jour': JOURS[k]! }, h('b', {}, ABREGES[k]!), h('div', { class: 'frise-piste' }, ...j.plages.map(barre))))];
 }
 const periodeEnCours = (l: PeriodePlages[]): PeriodePlages => { const auj = isoDe(revision.aujourdhui()); return l.filter((p) => p.des <= auj).at(-1) ?? l[0]!; };
 export function blocHoraires(): Bloc {

@@ -158,7 +158,7 @@ export function texteHeuresDetail(b: BlocJour, jour: number): string {
 // Ce qui n'est ni un J ni la séance d'anatomie. `rang` : plusieurs blocs de cartes le même jour.
 export function vueAutrePlace(p: Place, rang = 0, m: IdMatiere | null = null, action: (() => HTMLElement | null) | null = null): BlocJour {
   const texte = { cartes: 'Cartes à revoir', eclair: 'J éclair', reserve: 'Gardé pour les J0 de tes cours du jour', anatomie: 'Anatomie, au chronomètre', j: '' }[p.genre], duree = texteDuree(p.fin - p.debut);
-  const ou = { cartes: 'Elles se révisent dans l\'onglet Flashcards, « À réviser aujourd\'hui ».', eclair: 'Il se lance dans l\'onglet Flashcards, « J éclair ».', reserve: 'Aucun autre J n\'est placé à ces heures-là.', anatomie: '', j: '' }[p.genre];
+  const ou = { cartes: 'Elles se révisent dans l\'onglet Flashcards, « À réviser aujourd\'hui ».', eclair: 'Il se lance d\'ici ou dans l\'onglet Flashcards, « J éclair ».', reserve: 'Aucun autre J n\'est placé à ces heures-là.', anatomie: '', j: '' }[p.genre];
   const nom = m ? matiere(m)!.court : null;
   return {
     cle: `${p.genre}:${rang}`, debut: p.debut, fin: p.fin, genre: p.genre === 'reserve' ? 'libre' : 'travail', attrs: { [`data-place-${p.genre}`]: `${p.debut}` },

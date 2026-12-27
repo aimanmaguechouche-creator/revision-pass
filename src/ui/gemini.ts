@@ -92,7 +92,8 @@ export function blocGemini(remettre: () => Promise<boolean>): { element: HTMLEle
     const etatModele = (id: string): string => (u.epuises.includes(id) ? 'épuisé jusqu\'à la remise à zéro' : pauses[id] ? `mis de côté jusqu'à ${heureParis(pauses[id].jusqua)} (${TEXTES_PANNE[pauses[id].raison]})` : '');
     const barre = (id: string): HTMLElement => {
       const n = u.parModele[id]?.appels ?? 0, max = lim(id).parJour, part = u.epuises.includes(id) ? 100 : max ? Math.min(100, (100 * appelsComptes(u.parModele[id])) / max) : 0;
-      return h('div', { class: 'usage', 'data-usage': id }, h('span', {}, nomModele(id, dispo)), h('div', { 'aria-hidden': 'true' }, h('i', { style: `width: ${part.toFixed(1)}%` })), h('b', {}, `${n} appel${n > 1 ? 's' : ''}`), etatModele(id) ? h('small', { class: 'alerte-texte' }, etatModele(id)) : null);
+      const rates = u.parModele[id]?.echecs ?? 0, ennuis = [rates ? `dont ${rates} en échec` : '', etatModele(id)].filter(Boolean);
+      return h('div', { class: 'usage', 'data-usage': id }, h('span', {}, nomModele(id, dispo)), h('div', { 'aria-hidden': 'true' }, h('i', { style: `width: ${part.toFixed(1)}%` })), h('b', {}, `${n} appel${n > 1 ? 's' : ''}`), ennuis.length ? h('small', { class: 'alerte-texte' }, ` ${ennuis.join(', ')}`) : null);
     };
     const montres = tousModeles.filter((id) => r.classement.some((m) => m.id === id) || u.parModele[id]);
     remplacer(usage, panneau('Gemini aujourd\'hui', null, ...(montres.length ? montres.map(barre) : [rien(c.aCle ? 'Aucun modèle choisi.' : 'Ajoute d\'abord ta clé Gemini.')])));

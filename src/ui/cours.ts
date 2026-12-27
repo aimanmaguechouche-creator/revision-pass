@@ -357,7 +357,7 @@ function formulaireCorrection(f: FichierSuivi, valider: (patch: Partial<FichierS
   const derniere = interrupteur(SEULE_PARTIE, f.dernierePartie != null || finSansNumero, () => Promise.resolve(true));
   const erreur = h('p', { class: 'message alerte-texte', role: 'alert' });
   const entier = (x: HTMLInputElement): number | null => (x.value.trim() && Number.isInteger(Number(x.value)) ? Number(x.value) : null);
-  return h('div', { class: 'formulaire' }, avecNom(titre, true), avecNom(numero), avecNom(edition), avecNom(partie), avecNom(total), caseCommande({ nom: SEULE_PARTIE, classe: 'large' }, derniere),
+  return h('div', { class: 'fiche-champs' }, avecNom(titre, true), avecNom(numero), avecNom(edition), avecNom(partie), avecNom(total), caseCommande({ nom: SEULE_PARTIE, classe: 'large' }, derniere),
     boutonFort('Enregistrer la correction', () => {
       const n = Number(numero.value);
       const ed = /^(20\d\d)-(20\d\d)$/.exec(edition.value.trim());

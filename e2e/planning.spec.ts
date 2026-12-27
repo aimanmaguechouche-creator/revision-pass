@@ -1253,6 +1253,10 @@ test('Ma journée : le J éclair se lance d\'ici, la même séance que dans l\'o
   await page.goBack();
   await page.locator('[data-journee] [data-place-eclair] [data-choisir]').click();
   await verifierZones(page, 'Ma journée, J éclair choisi');
+  // Un style des Réglages s'appliquait aussi ici (27/12/2026) : heures l'une sur l'autre et hors de l'écran.
+  const heures = await page.locator('[data-journee] [data-heures]').evaluateAll((l) => l.map((x) => { const e = [...x.children].map((y) => y.getBoundingClientRect()); return { gauche: Math.min(...e.map((r) => r.left)), dessus: e.every((r, k) => !k || r.top >= e[k - 1]!.bottom - 2 || r.left >= e[k - 1]!.right - 1) }; }));
+  expect(heures.length).toBeGreaterThan(2);
+  expect(heures.filter((x) => x.gauche < 0 || !x.dessus)).toEqual([]);
   await page.locator('[data-commencer-eclair]').click();
   await expect(page).toHaveURL(/#\/flashcards\/eclair/);
   await expect(page.locator('.carte-seance')).toBeVisible();
@@ -1338,7 +1342,7 @@ test('réglages, heures de révision : une ligne par jour de 8 h à 22 h, plus l
   await expect(page.locator('[data-frise-jour="Lundi"]')).toHaveAttribute('aria-label', 'Lundi : 14 h à 18 h');
   await expect(page.locator('[data-frise-jour="Lundi"] [data-plage="840-1080"]')).toHaveText('14 h à 18 h');
   // La plage est à sa place : de 6/14 à 10/14 de la piste.
-  const [piste, barre] = await Promise.all(['.piste', '[data-plage]'].map((c) => page.locator(`[data-frise-jour="Lundi"] ${c}`).boundingBox()));
+  const [piste, barre] = await Promise.all(['.frise-piste', '[data-plage]'].map((c) => page.locator(`[data-frise-jour="Lundi"] ${c}`).boundingBox()));
   expect(barre!.x - piste!.x).toBeCloseTo(piste!.width * 6 / 14, 0); expect(barre!.width).toBeCloseTo(piste!.width * 4 / 14, 0);
   await expect(page.locator('[data-jour-plages]')).toBeHidden();
   await page.locator('[data-modifier-horaires]').click();
