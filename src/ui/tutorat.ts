@@ -44,6 +44,9 @@ const quels = (c: Creneau): string => (c.genre === 'seance' ? 'exercices' : c.ch
 const neuve = (lundi: number): Saisie => { const auj = tableau.aujourdhui(); return { id: crypto.randomUUID(), genre: 'colle', m: null, jour: Math.min(lundi + DERNIER_JOUR, Math.max(lundi, auj)), debut: 17 * 60, duree: DUREE_TUTORAT, tous: true, choisis: new Set(), avant: null }; };
 const modifier = (c: Creneau): Saisie => ({ ...c, tous: c.chapitres === null, choisis: new Set((c.chapitres ?? []).map((n) => chapitreMontre(c.m, n))), avant: c });
 
+// Dans la semaine comme dans « Ma journée » : ce qui distingue une colle ou une séance d'un J de la même matière.
+const etiquetteTutorat = (): HTMLElement => { const e = h('span', { class: 'etiquette-tutorat', 'data-etiquette-tutorat': '' }, 'TUTORAT'); e.prepend(icone('GraduationCap', 15)); return e; };
+
 export function vueTutorat(g: Gestes): HTMLElement[] {
   const auj = tableau.aujourdhui(), lundi = lundiVu ?? semaineDuMoment(), l = tutorat.tous().filter((c) => c.jour >= lundi && c.jour < lundi + 7);
   const aller = (n: number): void => { lundiVu = lundi + n; g.redessine(); };
@@ -54,7 +57,7 @@ export function vueTutorat(g: Gestes): HTMLElement[] {
       l.length ? h('ul', { class: 'liste-tutorat' }, ...l.map((c) => {
         const v = veille(c), b = h('button', { type: 'button', class: `rang-tutorat ${couleurDe(c.m)}${c.jour < auj ? ' passe' : ''}`, 'data-creneau': c.id, 'aria-label': `Modifier : ${titreTutorat(c)}, ${jourNom(c.jour, { weekday: 'long', day: 'numeric', month: 'long' })}, ${heuresTutorat(c)}` },
           h('span', { class: 'rang-date' }, h('span', {}, jourNom(c.jour)), h('strong', {}, String(new Date(c.jour * 86_400_000).getUTCDate()))), tuileMatiere(c.m, 58),
-          h('span', { class: 'rang-textes' }, h('strong', {}, titreTutorat(c)), h('span', {}, `${heuresTutorat(c)} · ${quels(c)}`)), v ? h('span', { class: 'badge-eclair', 'data-veille': '' }, icone('Zap', 18), v) : null);
+          h('span', { class: 'rang-textes' }, etiquetteTutorat(), h('strong', {}, titreTutorat(c)), h('span', {}, `${heuresTutorat(c)} · ${quels(c)}`)), v ? h('span', { class: 'badge-eclair', 'data-veille': '' }, icone('Zap', 18), v) : null);
         b.addEventListener('click', () => { g.avant(); saisie = modifier(c); g.redessine(); });
         return h('li', {}, b);
       })) : h('p', { class: 'vide' }, 'Rien cette semaine. Ajoute tes colles et tes séances : le site garde leurs heures, et te fait réviser la veille d\'une colle.'),
@@ -114,8 +117,8 @@ export function fenetreTutorat(g: Gestes): { titre: string; contenu: HTMLElement
 export function vueCreneau(c: Creneau, g: GestesCours): BlocJour {
   const id = objetTutorat(c.id), b = { ...c, id, fin: c.debut + c.duree } as never, v = veille(c), fini = g.mention(id, b);
   return {
-    cle: id, debut: c.debut, fin: c.debut + c.duree, genre: 'libre', attrs: { 'data-creneau-jour': c.id }, couleur: couleurDe(c.m), icone: iconeDeMatiere(c.m), titre: titreTutorat(c), sous: ['Tutorat', quels(c), fini], aFaire: false, actif: !fini, sansHeuresEnTete: true,
-    detail: () => [h('div', { class: 'dj-cours' }, tuileMatiere(c.m, 58), h('div', {}, h('p', { class: 'detail', 'data-detail-heures': '' }, `Tutorat · ${heuresTutorat(c)}`), h('h2', {}, `${NOM_GENRE[c.genre]} · ${matiere(c.m)!.court}`))),
+    cle: id, debut: c.debut, fin: c.debut + c.duree, genre: 'libre', attrs: { 'data-creneau-jour': c.id }, couleur: `${couleurDe(c.m)} du-tutorat`, icone: iconeDeMatiere(c.m), titre: titreTutorat(c), sous: [etiquetteTutorat(), quels(c), fini], aFaire: false, actif: !fini, sansHeuresEnTete: true,
+    detail: () => [h('div', { class: 'dj-cours' }, tuileMatiere(c.m, 58), h('div', {}, etiquetteTutorat(), h('p', { class: 'detail', 'data-detail-heures': '' }, heuresTutorat(c)), h('h2', {}, `${NOM_GENRE[c.genre]} · ${matiere(c.m)!.court}`))),
       c.genre === 'colle' ? h('ul', { class: 'chapitres-colle' }, ...nomsChapitres(c).split('\n').map((x) => h('li', {}, x))) : null, h('p', { class: 'detail' }, `Puis 15 min de pause.${v ? ` ${v}.` : ''}`), g.mention(id, b),
       h('div', { class: 'dj-actions' }, bouton('Modifier', () => { g.avant(); saisie = modifier(c); g.redessine(); }, 'large', { 'data-modifier-creneau': c.id, ...verrou() }), g.fini(id, { ...(b as object), jour: c.jour } as never))],
   };

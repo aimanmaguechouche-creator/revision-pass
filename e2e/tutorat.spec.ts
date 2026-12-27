@@ -89,7 +89,9 @@ test('Ma journée : la colle bloque le temps, la bande dit « colle », la veill
   await expect(page.locator('.quatre-boutons')).not.toContainText('Tutorat');
   // Les trois onglets, dans les deux sens.
   await page.locator('[data-vue-planning="tutorat"]').click();
-  await expect(page.locator('[data-creneau="t1"]')).toBeVisible();
+  await expect(page.locator('[data-creneau="t1"] [data-etiquette-tutorat]')).toHaveText('TUTORAT');
+  await expect(page.locator('[data-creneau="t1"]')).toHaveCSS('background-color', 'rgb(22, 27, 46)');
+  await expect(page.locator('[data-creneau="t1"]')).toHaveCSS('border-top-width', '4px');
   await page.locator('[data-vue-planning="cours"]').click();
   await expect(page.locator('[data-tutorat]')).toHaveCount(0);
   await expect(page.locator('[data-vue-planning][aria-pressed="true"]')).toHaveText('Mes cours');
@@ -97,6 +99,9 @@ test('Ma journée : la colle bloque le temps, la bande dit « colle », la veill
   await page.locator('[data-vue-planning="journee"]').click();
   await expect(page.locator('[data-journee] [data-place-eclair]')).toContainText('Biophysique');
   await page.locator('[data-bande] [data-jour="2027-01-14"]').click();
+  const aspect = (x: string) => page.locator(x).evaluate((e) => { const s = getComputedStyle(e); const t = document.createElement('i'); t.style.color = 'var(--c)'; e.append(t); const c = getComputedStyle(t).color; t.remove(); return [s.backgroundColor, s.borderTopWidth, s.borderTopColor === c]; }); // le bord : la couleur de la matière
+  expect(await aspect('[data-creneau-jour="t1"] .bj-bloc')).toEqual(['rgb(22, 27, 46)', '4px', true]);
+  await expect(page.locator('[data-creneau-jour="t1"] [data-etiquette-tutorat]')).toHaveText('TUTORAT');
   await page.locator('[data-creneau-jour="t1"] [data-choisir]').click();
   await expect(page.locator('[data-detail-jour]')).toContainText('Tous les chapitres déjà vus');
   await expect(page.locator('[data-detail-jour]')).toContainText('J éclair ce soir');
