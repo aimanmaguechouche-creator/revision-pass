@@ -135,3 +135,60 @@ Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calc
 2. La logique du détail d'un J est **enfermée dans `src/ui/planning.ts`** (fonction `vueEntree`, avec ses actions). Il faut la sortir dans un fichier commun (`src/ui/ficheJ.ts`) sans changer le comportement du Planning. C'est le point le plus risqué de l'étape ; les tests `e2e/planning.spec.ts` le protègent.
 3. Le **retour à l'Agenda** après une séance ou après « Lire le cours » : aujourd'hui la séance ramène au Planning, le lecteur à l'onglet Cours.
 4. La **période lue dans Google** : aujourd'hui seulement vers l'avant.
+
+---
+
+## 3. Les calculs
+
+Mesuré le 27/12/2026 sur des données **inventées** : le semestre simulé des tests (`tests/aides/semestre.ts`, 14 semaines de cours, 8 à 9 cours par semaine, tout J qui a une place est fait). La machine est celle de la session, **pas ton iPad**.
+
+### 3.1 Combien de choses dans une semaine
+| Quoi | Semaine la plus chargée | Comment je le sais |
+|---|---|---|
+| J et renforts à dessiner (avec heure, ou « toute la journée » à leur date) | **46** (moyenne : 32 à 37) | mesuré |
+| Cours de la fac importés | environ 9, plus 1 mineure | hypothèse |
+| Tutorat (colles, séances) | 2 à 3 | hypothèse |
+| Tes événements Google, « Occupé » | environ 10 | hypothèse |
+| Cartes à revoir, J éclair, anatomie (aujourd'hui et demain seulement) | 11 au plus | mesuré |
+| **Total de blocs** | **environ 70 à 80** | |
+| J en retard **sans place** | jusqu'à **40**, moyenne 14 à 22 | mesuré |
+
+Conséquence pour l'écran : les J en retard sans place ne se dessinent **pas** un par un. Une seule pastille « 40 en attente » ouvre leur liste. Sinon la semaine est illisible.
+
+Ces retards viennent du scénario (tous les cours ajoutés le jour même, 3 h de rattrapage par jour au plus). Ce n'est pas une prévision de ta charge.
+
+### 3.2 Sur un semestre
+| Quoi | Nombre |
+|---|---|
+| Cours suivis | 100 à 116 |
+| J faits | 500 à 545 |
+| Renforts faits | 20 à 35 |
+| Tout compris (cours, mineure, tutorat, J éclair) | environ 850 éléments |
+
+L'écran ne montre qu'une semaine à la fois : le semestre ne pèse que sur le calcul, pas sur l'affichage.
+
+### 3.3 Appels à Google
+| Action | Appels |
+|---|---|
+| Ouvrir l'onglet Agenda, changer de semaine (en avant), toucher un J | **0** nouveau : tout vient de ce qui est déjà en mémoire |
+| Lecture habituelle de Google (ouverture, retour après 5 min) | 1 liste d'agendas + 1 par agenda coché (par tranche de 2 500 événements) : inchangé |
+| Lire depuis le lundi de la semaine en cours (question Q1) | le même nombre d'appels, quelques événements de plus |
+| Lire une semaine plus ancienne en la feuilletant | 1 + 1 par agenda coché, à chaque semaine : **je ne le propose pas** |
+| Écriture dans « Révisions » | inchangée (déjà mesurée à l'étape 13 : 33 écritures par jour en moyenne, 72 le pire jour) |
+
+### 3.4 Temps d'affichage attendu
+| Étape | Mesuré ici |
+|---|---|
+| Calculer la semaine en cours (aujourd'hui, demain, 5 jours), 100 à 116 cours suivis | 14 à 18 ms au pire |
+| Calculer une semaine 6 semaines plus loin | 3 à 5 ms |
+| Dessiner 80 blocs (essai à part, navigateur Chromium sans écran) | environ 1 ms |
+| Dessiner 200 blocs | environ 3 ms |
+
+Attendu sur l'iPad : bien moins que la demi-seconde demandée (12 bis). **Non mesuré sur l'iPad** : à vérifier.
+
+À surveiller au codage : la semaine en cours recalcule `liste()` et `demain()`. Il faut un seul calcul par dessin, comme dans « Ma journée ».
+
+### 3.5 Place prise sur l'appareil
+- **Aucune nouvelle donnée enregistrée** pour la vue semaine et la fiche : tout est recalculé. Rien de plus dans la sauvegarde.
+- Événements Google gardés sur l'iPad (recréables) : environ 2 Ko pour 20 événements, 60 Ko pour 500 (mesuré sur des événements inventés).
+- Code du site : environ +20 à 30 Ko avant compression (**estimation**, non mesurée), à côté des 743 Ko actuels.
