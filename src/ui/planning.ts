@@ -588,6 +588,6 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
   etroit.addEventListener('change', prudent.redessiner);
   const minute = setInterval(() => prudent.redessiner(), 60_000); // le temps qui reste avance, et le jour change à 4 h
   const arrets = [erreursDans(erreurs), surChangementFlashcards(prudent.redessiner), agenda.surChangement(prudent.redessiner), suivreEnvoi(ecran), surChangementCours(prudent.redessiner), prudent.nettoyer, () => clearInterval(minute), () => etroit.removeEventListener('change', prudent.redessiner)];
-  // Le cours ouvert dans « Mes cours » est retenu (« Lire le cours », puis retour) ; une question ou un ressenti en attente, non.
-  return { element: ecran, nettoyer: () => { aNoter = aSupprimer = null; erreurs.nettoyer(); arrets.forEach((f) => f()); } };
+  // Le cours ouvert dans « Mes cours » est retenu (« Lire le cours », puis retour) ; une question ou un ressenti en attente, non. Un J commencé : sa fenêtre a servi, elle ne revient pas après.
+  return { element: ecran, nettoyer: () => { aNoter = aSupprimer = null; if (location.hash.startsWith('#/planning/j/')) ouverte = null; erreurs.nettoyer(); arrets.forEach((f) => f()); } };
 }

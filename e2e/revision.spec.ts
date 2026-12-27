@@ -670,7 +670,7 @@ test('chapitre en plusieurs parties, paquet par matière et cartes jamais vues c
   const [aujourdhui, aPart] = [page.locator('[data-bloc-aujourdhui]'), page.locator('[data-a-part="bca"]')];
   await expect(aujourdhui).toContainText('Tu es à jour');
   await expect(aujourdhui).toContainText('Aucune carte à revoir aujourd\'hui');
-  await expect(aPart).toHaveText('7 nouvelles à part (chapitre ou partie pas encore commencé).');
+  await expect(aPart).toHaveText('Biologie cellulaire : 7 nouvelles à part (chapitre ou partie pas encore commencé).');
   await aller(page, '#/cours/bca/1');
   await expect(page.locator('[data-reviser-partie]')).toHaveText(['Réviser', 'Réviser']);
   await expect(page.locator('[data-bloc-partie] .partie-nom strong')).toHaveText(['Partie 1', 'Partie 2']);
@@ -688,12 +688,12 @@ test('chapitre en plusieurs parties, paquet par matière et cartes jamais vues c
   await aller(page, '#/flashcards');
   await expect(paquet).toContainText('2cartes');
   await expect(paquet).toContainText('0 à revoir, 2 nouvelles');
-  await expect(aPart).toHaveText('4 nouvelles à part (chapitre ou partie pas encore commencé).');
+  await expect(aPart).toHaveText('Biologie cellulaire : 4 nouvelles à part (chapitre ou partie pas encore commencé).');
   await page.clock.setFixedTime(new Date('2027-01-13T08:00:00Z'));
   await page.reload();
   await expect(paquet).toContainText('3cartes');
   await expect(paquet).toContainText('1 à revoir, 2 nouvelles');
-  await expect(aPart).toHaveText('4 nouvelles à part (chapitre ou partie pas encore commencé).');
+  await expect(aPart).toHaveText('Biologie cellulaire : 4 nouvelles à part (chapitre ou partie pas encore commencé).');
   await page.screenshot({ path: info.outputPath('onglet.png') });
   await page.locator('[data-reviser-matiere="bca"]').click();
   await expect(page.locator('h1')).toHaveText('Paquet par matière');
@@ -719,7 +719,7 @@ test('séance sur tout le chapitre arrêtée avant la partie 2 : ses cartes, mê
   const paquet = page.locator('[data-paquet-jour="bca"]');
   await expect(paquet).toContainText('1carte');
   await expect(paquet).toContainText('0 à revoir, 1 nouvelle');
-  await expect(page.locator('[data-a-part="bca"]')).toHaveText('2 nouvelles à part (chapitre ou partie pas encore commencé).');
+  await expect(page.locator('[data-a-part="bca"]')).toHaveText('Biologie cellulaire : 2 nouvelles à part (chapitre ou partie pas encore commencé).');
   await aller(page, '#/cours/bca/1');
   await page.locator('[data-reviser]').click();
   await repondre(page, 4);
