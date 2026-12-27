@@ -25,7 +25,11 @@ test('ajouter une colle et une séance, les changer, les supprimer et les retrou
   await page.locator('[data-fenetre="tutorat"] [data-puce-matiere="biophysique"]').click();
   await expect(page.locator('[data-jour-tutorat]')).toHaveText([/^Lun/, /^Mar/, /^Mer/, /^Jeu/]); // ni vendredi, ni samedi, ni dimanche
   await page.locator('[data-jour-tutorat="3"]').click();
-  await page.getByLabel('Début').fill('17:15');
+  await expect(page.locator('[data-heure]')).toHaveText(['13 h', '14 h', '15 h', '16 h', '17 h', '18 h']);
+  await expect(page.locator('[data-minute]')).toHaveText(['pile', '15', '30']);
+  await expect(page.locator('[data-fenetre="tutorat"] input[type="time"]')).toHaveCount(0); // plus de minute libre
+  await page.locator('[data-heure="17"]').click();
+  await page.locator('[data-minute="15"]').click();
   await expect(page.locator('[data-duree-tutorat]')).toHaveText('1 h 30');
   await expect(page.locator('[data-fin-tutorat]')).toHaveText('jusqu\'à 18 h 45');
   await page.screenshot({ path: info.outputPath('ajouter.png') });
@@ -38,7 +42,7 @@ test('ajouter une colle et une séance, les changer, les supprimer et les retrou
   await page.locator('[data-fenetre="tutorat"] [data-puce-matiere="bca"]').click();
   await page.locator('[data-jour-tutorat="2"]').click();
   await page.getByLabel('Un quart d\'heure de plus').click();
-  await page.getByLabel('Début').fill('18:00');
+  await page.locator('[data-heure="18"]').click();
   await page.locator('[data-valider-tutorat]').click();
   await expect(page.locator('[data-creneau]').first()).toContainText('18 h – 19 h 45 · exercices');
   await message(page);
@@ -49,6 +53,7 @@ test('ajouter une colle et une séance, les changer, les supprimer et les retrou
   await page.locator('[data-fenetre="tutorat"] [data-segment="choix"]').click();
   await expect(page.locator('[data-chapitres-colle]')).toHaveAttribute('data-chapitres-colle', '2');
   await page.locator('[data-chapitre-colle="biophysique:2"]').click();
+  await page.locator('[data-fenetre="tutorat"] .fenetre-corps').evaluate((e) => { e.scrollTop = 0; }); // docs/style.md : fenêtre remise en haut avant la mesure
   await verifierZones(page, 'tutorat, mes chapitres');
   await page.screenshot({ path: info.outputPath('chapitres.png') });
   await page.locator('[data-valider-tutorat]').click();
@@ -102,6 +107,7 @@ test('une séance déjà enregistrée un vendredi : elle garde son jour quand je
   await page.locator('[data-creneau="v"]').click();
   await expect(page.locator('[data-jour-tutorat]')).toHaveCount(5);
   await expect(page.locator('[data-jour-tutorat="4"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-ancienne-heure]')).toContainText('16 h 40');
   await verifierZones(page, 'tutorat, ancien créneau');
   await page.getByLabel('Un quart d\'heure de plus').click();
   await page.locator('[data-valider-tutorat]').click();

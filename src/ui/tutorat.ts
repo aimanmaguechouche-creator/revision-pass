@@ -15,7 +15,6 @@ import { dejaVu } from './choixChapitre';
 import type { GestesCours } from './coursImportes';
 import { h } from './dom';
 import { messageAnnulable, messageDiscret } from './enregistre';
-import { champHeure } from './heure';
 import { icone } from './icones';
 import type { BlocJour } from './journee';
 import { nomChap } from './nomChapitre';
@@ -23,6 +22,7 @@ import { pucesMatieres, segments } from './segments';
 import { couleurDe, iconeDeMatiere, tuileMatiere } from './tuile';
 
 type Gestes = Pick<GestesCours, 'redessine' | 'avant' | 'agir'>;
+const HEURES = [13, 14, 15, 16, 17, 18], MINUTES: [number, string][] = [[0, 'pile'], [15, '15'], [30, '30']];
 const DERNIER_JOUR = 3; // le tutorat a lieu du lundi au jeudi
 let lundiVu: number | null = null; // la semaine montrée ; null : celle du moment
 interface Saisie extends Omit<Creneau, 'm' | 'debut' | 'chapitres'> { m: IdMatiere | null; debut: number | null; tous: boolean; choisis: Set<number>; avant: Creneau | null }
@@ -90,13 +90,18 @@ export function fenetreTutorat(g: Gestes): { titre: string; contenu: HTMLElement
   const pas = (n: number): void => { s.duree = Math.min(DUREE_MAX, Math.max(DUREE_MIN, s.duree + n)); g.redessine(); };
   const fin = (): string => (s.debut === null ? '' : s.debut + s.duree > MINUIT ? 'finit après minuit' : `jusqu'à ${texteHeure(s.debut + s.duree)}`);
   const finit = h('span', { class: 'detail', 'data-fin-tutorat': '' }, fin());
-  const debut = champHeure('Début', s.debut, (v) => { s.debut = v; finit.textContent = fin(); });
-  debut.className = 'champ';
+  // L'heure, puis « pile », « 15 » ou « 30 ». Un ancien créneau à une autre heure la garde, et l'écran le dit, tant que je n'en choisis pas une.
+  const h0 = s.debut === null ? null : Math.floor(s.debut / 60), m0 = s.debut === null ? null : s.debut % 60, connue = h0 !== null && HEURES.includes(h0) && MINUTES.some(([m]) => m === m0);
+  const poser = (heure: number, minute: number): void => { s.debut = heure * 60 + minute; g.redessine(); };
+  const debut = h('div', { class: 'heure-tutorat', 'data-heure-tutorat': s.debut === null ? '' : String(s.debut) },
+    segments(HEURES.map((x) => ({ valeur: String(x), texte: `${x} h`, attrs: { 'data-heure': String(x) } })), connue ? String(h0) : '', (v) => poser(Number(v), connue ? m0! : 0), 'Heure de début'),
+    segments(MINUTES.map(([m, texte]) => ({ valeur: String(m), texte, attrs: { 'data-minute': String(m) } })), connue ? String(m0) : '', (v) => poser(connue ? h0! : HEURES.includes(h0 ?? 0) ? h0! : 17, Number(v)), 'Minutes'),
+    connue || s.debut === null ? null : h('p', { class: 'detail', 'data-ancienne-heure': '' }, `Heure enregistrée : ${texteHeure(s.debut)}. Elle reste tant que tu n'en choisis pas une autre.`));
   return { titre: s.avant ? `Modifier · ${NOM_GENRE[s.avant.genre].toLowerCase()}` : 'Ajouter au tutorat', contenu: h('section', { class: 'formulaire form-tutorat', 'data-formulaire-tutorat': '' },
     segments([{ valeur: 'colle', texte: 'Colle' }, { valeur: 'seance', texte: 'Séance' }], s.genre, (v) => { s.genre = v; g.redessine(); }, 'Colle ou séance'),
     bloc('Matière', pucesMatieres(m, (v) => { s.m = v; s.choisis = new Set(s.avant && s.avant.m === v ? modifier(s.avant).choisis : []); g.redessine(); })),
     bloc(`Jour, semaine du ${dateLisible(lundi, { day: 'numeric', month: 'long' })}`, h('div', { class: 'jours-tutorat', role: 'group', 'aria-label': 'Jour' }, ...jours)),
-    h('div', { class: 'debut-duree' }, bloc('Début', debut), bloc('Durée', h('span', { class: 'pages-cadre' }, bouton('−', () => pas(-DUREE_PAS), 'petit pas', { 'aria-label': 'Un quart d\'heure de moins', disabled: s.duree <= DUREE_MIN }), h('span', { class: 'pages-texte' }, h('strong', { 'data-duree-tutorat': '' }, texteDuree(s.duree)), finit), bouton('+', () => pas(DUREE_PAS), 'petit pas', { 'aria-label': 'Un quart d\'heure de plus', disabled: s.duree >= DUREE_MAX })))),
+    bloc('Début', debut), bloc('Durée', h('span', { class: 'pages-cadre' }, bouton('−', () => pas(-DUREE_PAS), 'petit pas', { 'aria-label': 'Un quart d\'heure de moins', disabled: s.duree <= DUREE_MIN }), h('span', { class: 'pages-texte' }, h('strong', { 'data-duree-tutorat': '' }, texteDuree(s.duree)), finit), bouton('+', () => pas(DUREE_PAS), 'petit pas', { 'aria-label': 'Un quart d\'heure de plus', disabled: s.duree >= DUREE_MAX }))),
     colle ? bloc('Chapitres de la colle', segments([{ valeur: 'tous', texte: 'Tous ceux déjà vus' }, { valeur: 'choix', texte: 'Je choisis' }], s.tous ? 'tous' : 'choix', (v) => { s.tous = v === 'tous'; g.redessine(); }, 'Chapitres de la colle'),
       s.tous ? null : !m ? h('p', { class: 'detail' }, 'Choisis d\'abord la matière.') : liste.length ? h('ul', { class: 'liste-chapitres', 'data-chapitres-colle': String(liste.length) }, ...liste.map((c) => {
         const oui = s.choisis.has(c.numero), b = h('button', { type: 'button', class: `choix-chapitre ${couleurDe(m)}`, role: 'checkbox', 'aria-checked': String(oui), 'data-chapitre-colle': c.cle }, h('span', { class: `rond-choix${oui ? ' oui' : ''}`, 'aria-hidden': 'true' }, icone('Check', 18)), h('span', { class: 'choix-textes' }, h('strong', {}, nomChap(c)), dejaVu(c).vu ? h('span', {}, 'déjà vu') : null));
