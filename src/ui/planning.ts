@@ -82,6 +82,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
   const ecran = h('section', { class: 'ecran', 'data-ecran': 'planning' });
   const dessiner = (): void => {
     const defilement = ecran.parentElement?.scrollTop;
+    const defilementFenetre = ecran.querySelector('.fenetre-corps')?.scrollTop ?? 0;
     const pret = etatFlashcards().charge && tableau.charge;
     const lecture = base.lectureSeule !== null;
     ecran.replaceChildren(h('header', { class: 'entete entete-planning' }, h('h1', {}, 'Planning'),
@@ -95,15 +96,17 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
       if (!form) ecran.append(h('p', { class: 'vide', 'data-tableau-vide': '' }, 'Aucun cours suivi pour l\'instant. Après un CM, touche « + Ajouter un cours » : le site calcule ses J et prépare ses flashcards.'));
       const a = vueAnatomie();
       ecran.append(...(a.length && revision.enVacances() ? [h('div', { 'data-facultatif': '0' }, h('h3', { class: 'sous-groupe' }, 'Si tu veux avancer'), ...a)] : a));
-    } else if (vuePlanning === 'cours') ecran.append(...vueAVerifier(), vueTableau());
+    } else if (vuePlanning === 'cours') ecran.append(...vueAVerifier(), ...vueSansRessenti(), vueTableau());
     else ecran.append(...vueAVerifier(), ...vueSansRessenti(), h('div', { class: 'planning-colonnes' }, h('div', { class: 'planning-gauche' }, vueJour(), vueSuite((x) => titreDe(x.ligne), redessine)), h('aside', { class: 'planning-droite', 'data-actions-jour': '' }, boutonsDuJour())));
     // Une seule petite fenêtre à la fois : en ouvrir une ferme l'autre avant que son bouton agisse.
     ecran.append(...[ouverte !== null && vuePlanning === 'cours' && tableau.ligne(ouverte) ? fenetreEtat(titreDe(tableau.ligne(ouverte)!), 'detail-cours', [detail(tableau.ligne(ouverte)!)], () => { ouverte = null; aSupprimer = null; redessine(); }) : null, form ? fenetreEtat('Ajouter un cours', 'ajouter-cours', [vueFormulaire(form)], () => { form = null; redessine(); }) : null, ...fenetresDuJour()].filter((x): x is HTMLElement => x !== null).slice(0, 1));
     if (defilement !== undefined && ecran.parentElement) ecran.parentElement.scrollTop = defilement;
+    const corpsFenetre = ecran.querySelector('.fenetre-corps');
+    if (corpsFenetre && defilementFenetre) corpsFenetre.scrollTop = defilementFenetre;
   };
   const redessine = (): void => dessiner();
   const ajouterCours = (actif: boolean): HTMLElement => {
-    const b = bouton('Ajouter un cours', () => { form ??= neuf(isoDe(tableau.aujourdhui())); redessine(); }, 'accent grand', { 'data-ajouter-cours': '', disabled: !actif });
+    const b = bouton('Ajouter un cours', () => { form ??= neuf(isoDe(tableau.aujourdhui())); redessine(); }, 'accent ajouter-grand', { 'data-ajouter-cours': '', disabled: !actif });
     b.prepend(icone('Plus', 20));
     return b;
   };

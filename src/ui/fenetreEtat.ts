@@ -10,7 +10,7 @@ export function fenetreEtat(titre: string, id: string, contenu: Node[], fermer: 
   const boite = h('div', { class: 'fenetre fenetre-etat', role: 'dialog', 'aria-label': titre, 'data-fenetre': id },
     h('div', { class: 'fenetre-haut' }, h('h2', {}, titre), croix), h('div', { class: 'fenetre-corps' }, ...contenu));
   croix.addEventListener('click', fermer);
-  voile.addEventListener('click', fermer);
+  // Le voile ne ferme rien : un toucher à côté ne doit jamais faire perdre ce qui est tapé. Seules la croix et Échap ferment.
   boite.addEventListener('keydown', (e) => { if (e.key === 'Escape') fermer(); });
   return h('div', { class: 'fenetre-etat-racine' }, voile, boite);
 }
