@@ -48,7 +48,7 @@ const LONG = 'Un titre de chapitre inventé, volontairement très long, pour vé
 
 test('zones de toucher 2 A : accueil, onglet Cours, matière, chapitre, Flashcards, Gérer les cartes', async ({ page }) => {
   test.setTimeout(240_000);
-  const fiches = [fiche('bca', 1, null, null, 'Un chapitre'), fiche('bca', 2, 1, 2, LONG), fiche('bca', 2, 2, 2, LONG), fiche('biostat', 1, null, null, 'Autre chapitre'), { ...video('v1', 'bca', 'Une vidéo'), rattache: null }, { ...fiche('abdomen', 1, null, null, 'Fond'), genre: 'fond', nomAffiche: 'Un fond' }];
+  const fiches = [fiche('bca', 1, null, null, 'Un chapitre'), fiche('bca', 2, 1, 2, LONG), fiche('bca', 2, 2, 2, LONG), fiche('biostat', 1, null, null, 'Autre chapitre'), { ...video('v1', 'bca', 'Une vidéo'), rattache: null }, { ...fiche('anat-abdomen', 1, null, null, 'Fond'), genre: 'fond', nomAffiche: 'Un fond' }];
   const cartes = [1, 2].flatMap((p) => [1, 2, 3].map((i) => carte(`b${p}c${i}`, 'bca', p, { chapitre: 2 }))).concat([carte('s1', 'biostat', 1)]);
   await preparer(page, { 'fichiers-drive': fiches as never, flashcards: cartes as never });
   await aller(page, '#/');
@@ -65,7 +65,7 @@ test('zones de toucher 2 A : accueil, onglet Cours, matière, chapitre, Flashcar
   await page.keyboard.press('Escape');
   await aller(page, '#/cours/bca/2');
   await verifierZones(page, 'page chapitre');
-  await aller(page, '#/cours/abdomen');
+  await aller(page, '#/cours/anat-abdomen');
   await verifierZones(page, 'page matière sans carte');
   await aller(page, '#/flashcards');
   await verifierZones(page, 'Flashcards');

@@ -544,4 +544,3 @@ select.champ { min-height: 44px; }
 .entree-j.fixe { padding: 8px 6px; }
 .entree-j.indicative { color: var(--secondaire); opacity: .8; }
 .matin { align-items: center; }
-@media (max-width: 800px) { .suivi-ligne { grid-template-columns: minmax(0, 1fr) auto; } .suivi-ligne .suivi-etat { grid-column: 1 / -1; grid-row: 2; } }

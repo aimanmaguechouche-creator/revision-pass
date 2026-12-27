@@ -16,7 +16,7 @@ import { apercuDuFond, lecture } from '../services/lectureCours';
 import { ErreurLecture } from '../services/lecturePdf';
 import { h, vider } from './dom';
 import { blocFlashcards, boutonSeance } from './flashcards';
-import { retourSeance } from './seance';
+import { cibleDe, retourSeance } from './seance';
 import { redessinPrudent } from './redessin';
 import { icone } from './icones';
 import { partager, preparerPdf } from './partage';
@@ -26,10 +26,12 @@ import { fenetre, type Fenetre } from './fenetre';
 import { couleurDe, tuileMatiere, tuileOutil, type Outil } from './tuile';
 import { blocMatiere, NOM_BLOC, nomComplet, numeroChapitre } from './blocMatiere';
 import { boutonReglages } from './boutonReglages';
-import { etiquetteJ, infosChapitre, texteAFaire, texteVu, dateCourteJ } from './infosChapitre';
+import { etiquetteJ, infosChapitre, type InfosChapitre, texteAFaire, texteVu, dateCourteJ } from './infosChapitre';
 import { rondMini } from './rond';
 import { segments } from './segments';
-import { revision } from '../services/flashcards';
+import { etatFlashcards, revision, surChangementFlashcards } from '../services/flashcards';
+import { etiquette } from './briques';
+import { boutonVerifie } from './ficheVerifiee';
 
 export interface EcranCours { element: HTMLElement; nettoyer: () => void }
 const titreChapitre = (c: Chapitre): string => `${ficheDe(c)}. ${c.titre}`; // l'année est à côté (`libelleEdition`)
@@ -39,19 +41,24 @@ const routeFonds = (m: IdMatiere): RouteCours => ({ vue: 'fonds', matiere: m, ch
 
 // Ce qui change l'affichage : sans changement, rien n'est redessiné (une saisie en cours n'est jamais interrompue).
 function signature(f: FichierSuivi[]): string {
-  return f.map((x) => [x.id, x.statut, x.genre, x.matiere, x.disparu, x.nomAffiche, x.rattache, x.md5, x.modifie, x.nom, x.identification?.numero, x.identification?.titre, x.identification?.partie.n, x.dernierePartie, x.identification?.edition, x.pages?.length, x.couverture, nouvellePasLue(x)].join('|')).join('\n');
+  return f.map((x) => [x.id, x.statut, x.genre, x.matiere, x.disparu, x.nomAffiche, x.rattache, x.md5, x.verifie, x.modifie, x.nom, x.identification?.numero, x.identification?.titre, x.identification?.partie.n, x.dernierePartie, x.identification?.edition, x.pages?.length, x.couverture, nouvellePasLue(x)].map((y) => (typeof y === 'object' ? JSON.stringify(y) : y)).join('|')).join('\n');
 }
 
 export function ecranCours(route: RouteCours | undefined): EcranCours {
   const ecran = h('section', { class: 'ecran ecran-cours', 'data-ecran': 'cours' });
   let nettoyerVue: (() => void) | null = null;
-  let sig = '';
+  let sig = '', sigJour = '';
   let absente: { charge: boolean } | null = null; // lecteur sans sa fiche : la liste n'était pas encore lue (app rouverte sur cette page), ou elle n'y est plus
   let saisie = false; // un nom en cours de saisie : pas de redessin
+  let annulerSaisie: (() => void) | null = null; // comme « Annuler » : fermer la fenêtre qui contient le champ l'appelle
+  let dessin = false; // en train de dessiner
+  let majEtiquette: (() => void) | null = null; // page d'un chapitre : l'étiquette du J change sur place
   let fenetreOuverte: string | null = null; // petite fenêtre de la page d'un chapitre : rouverte après un redessin
   const fenetres = new Map<string, Fenetre>();
   let chapitres: Chapitre[] = [];
   let fichiers: FichierSuivi[] = [];
+  // Tant que mes fiches, mes cartes et mes J ne sont pas tous lus, les nombres sont inconnus : « … », jamais « Tu es à jour » ni « Jamais vu ».
+  const pret = (): boolean => etatCours().charge && etatFlashcards().charge;
   const arretsObservateurs: (() => void)[] = []; // tout ce qu'il faut arrêter avant de redessiner (observateurs, préparations, lecteur)
 
   const entete = (titre: string, retour: { route: RouteCours | null; texte: string } | null, plus: (Node | string | null)[] = []): HTMLElement => h('header', { class: 'entete' },
@@ -62,17 +69,20 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
   const pasDeFiches = (): HTMLElement => h('p', { class: 'vide' }, 'Aucune fiche pour l\'instant. Suis ton dossier de cours (Réglages > Compte et Gemini, puis Mes cours et le Drive) et touche « Actualiser » : les fiches apparaissent ici.');
 
   // ---- 1. liste des matières ----------------------------------------------------------------------------------------------
-  const nbAReviser = (m: IdMatiere): number => { const p = revision.matiere(m); return p.dues.length + p.nouvelles.length; };
+  // Les mêmes nombres que l'onglet Flashcards : les cartes à revoir d'un côté, les nouvelles (parties commencées) à part.
+  const nombres = (m: IdMatiere): { dues: number; nouvelles: number } => { const p = revision.matiere(m); return { dues: p.dues.length, nouvelles: p.nouvelles.length }; };
+  const nouvellesDe = (n: number): string => `${n} nouvelle${n > 1 ? 's' : ''}`;
   function vueMatieres(): void {
     ecran.classList.add('ecran-matieres');
     ecran.append(entete('Cours', null), h('ul', { class: 'grille-matieres', 'data-matieres': '' },
       ...MATIERES.map((m) => {
-        const n = nbAReviser(m.id), [nom, suite] = NOM_BLOC[m.id], nb = chapitresDe(chapitres, m.id).length;
+        const { dues, nouvelles } = nombres(m.id), [nom, suite] = NOM_BLOC[m.id], nb = chapitresDe(chapitres, m.id).length;
+        const badge = !pret() ? '…' : dues ? `${dues} à revoir` : nouvelles ? nouvellesDe(nouvelles) : null;
         return h('li', {}, blocMatiere(m.id, 'a', '', { href: `#/cours/${m.id}`, 'data-matiere': m.id },
-          h('span', { class: 'bm-haut' }, h('span', { class: 'bm-icone' }, icone(iconeDeMatiere(m.id), 50)), n ? h('span', { class: 'bm-arevoir', 'data-a-revoir-matiere': String(n) }, `${n} à revoir`) : null),
-          h('span', { class: 'bm-bas' }, h('span', { class: 'bm-nom' }, nom), suite ? h('span', { class: 'bm-suite' }, suite) : null, h('span', { class: 'bm-nb' }, nb ? `${nb} chapitre${nb > 1 ? 's' : ''}` : 'Aucune fiche'))));
+          h('span', { class: 'bm-haut' }, h('span', { class: 'bm-icone' }, icone(iconeDeMatiere(m.id), 50)), badge ? h('span', { class: 'bm-arevoir', 'data-a-revoir-matiere': pret() ? String(dues) : '' }, badge) : null),
+          h('span', { class: 'bm-bas' }, h('span', { class: 'bm-nom' }, nom), suite ? h('span', { class: 'bm-suite' }, suite) : null, h('span', { class: 'bm-nb' }, nb ? `${nb} chapitre${nb > 1 ? 's' : ''}` : etatCours().charge ? 'Aucune fiche' : '…'))));
       })));
-    if (!chapitres.length) ecran.append(pasDeFiches());
+    if (!chapitres.length && etatCours().charge) ecran.append(pasDeFiches());
   }
 
   // ---- 2. page d'une matière ----------------------------------------------------------------------------------------------
@@ -86,36 +96,44 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
       ], actif, (v) => { location.hash = ancreCours(v === 'fonds' ? routeFonds(m) : routeMatiere(m)); }, 'Parties de la matière') : null,
       boutonReglages('#/reglages/cours', 'Réglages de l\'onglet Cours')));
 
+  // En beige, comme dans les Réglages : le rouge reste pour les erreurs.
+  const marqueAVerifier = (c: Chapitre): HTMLElement | null => { if (!c.aVerifier.length) return null; const e = etiquette('à vérifier'); e.dataset.aVerifierCours = ''; return e; };
   const marquesChapitre = (c: Chapitre): HTMLElement[] => [
     c.incomplete === true ? h('span', { class: 'mention', 'data-incomplete': '' }, 'incomplète') : null,
     c.parties.length > 1 ? h('span', { class: 'mention' }, `${new Set(c.parties.map((p) => p.n)).size} parties`) : null,
     libelleEdition(c) ? h('span', { class: 'mention' }, libelleEdition(c)!) : null,
     c.choix && !fichePrincipale(c) ? h('span', { class: 'mention', 'data-version-a-choisir': '' }, 'fiche principale à cocher') : null,
-    c.aVerifier.length ? h('span', { class: 'mention alerte-texte', 'data-a-verifier-cours': '' }, 'à vérifier') : null,
+    marqueAVerifier(c),
   ].filter((x): x is HTMLElement => !!x);
   const numeroDe = (c: Chapitre): string => String(ficheDe(c));
   // Un chapitre de la liste : bloc intérieur, numéro, nom, « Vu il y a… », rond du score.
+  const vuDe = (i: InfosChapitre): string => (pret() ? texteVu(i.fraicheur) : '…');
+  const rondDe = (i: InfosChapitre): HTMLElement => rondMini(i.score, 58, pret() ? {} : { 'aria-label': 'Score en cours de lecture' });
   function ligneChapitre(c: Chapitre): HTMLElement {
     const i = infosChapitre(c);
     return h('li', {}, lien(ouvrirChapitre(c), [numeroChapitre(numeroDe(c), c.matiere, i.fraicheur), h('span', { class: 'chap-textes' }, h('span', { class: 'chap-nom chapitre-titre', 'data-titre': c.titre }, c.titre),
-      h('span', { class: 'chap-sous' }, h('span', {}, texteVu(i.fraicheur)), ...marquesChapitre(c))), rondMini(i.score, 58)],
+      h('span', { class: 'chap-sous' }, h('span', {}, vuDe(i)), ...marquesChapitre(c))), rondDe(i)],
     { class: `chap-bloc bloc-interieur ${couleurDe(c.matiere)}`, 'data-chapitre-cours': String(c.numero) }));
   }
   // Un grand bloc : un chapitre qui a un J à faire ou des cartes à revoir.
   function grandBloc(c: Chapitre, detail: string): HTMLElement {
     const i = infosChapitre(c);
     return h('li', {}, blocMatiere(c.matiere, 'a', 'bloc-chapitre', { href: ancreCours(ouvrirChapitre(c)), 'data-chapitre-cours': String(c.numero), 'data-grand-bloc': '' },
-      h('span', { class: 'bm-haut' }, numeroChapitre(numeroDe(c), c.matiere, i.fraicheur), h('span', { class: 'bm-vu' }, texteVu(i.fraicheur)), rondMini(i.score, 58)),
+      h('span', { class: 'bm-haut' }, numeroChapitre(numeroDe(c), c.matiere, i.fraicheur), h('span', { class: 'bm-vu' }, vuDe(i)), rondDe(i)),
       h('span', { class: 'bm-bas' }, h('span', { class: 'bm-nom chapitre-titre', 'data-titre': c.titre }, c.titre), detail ? h('span', { class: 'bm-suite', 'data-a-faire': '' }, detail) : null,
         ...marquesChapitre(c).length ? [h('span', { class: 'chap-sous' }, ...marquesChapitre(c))] : [])));
   }
 
-  function colonneDroite(m: IdMatiere): HTMLElement[] {
-    const n = nbAReviser(m);
-    const reviser = boutonSeance({ g: 'matiere', m }, 'Réviser', 'la matière', 'principal grand', { 'data-reviser-matiere': m });
-    const bloc = n
-      ? h('section', { class: 'grand-bloc bloc-revoir', 'data-bloc-revoir': String(n) }, h('p', { class: 'revoir-nombre' }, String(n)), h('p', { class: 'revoir-texte' }, `carte${n > 1 ? 's' : ''} à revoir aujourd'hui`), reviser)
-      : h('section', { class: 'grand-bloc bloc-revoir', 'data-bloc-revoir': '0' }, h('span', { class: 'coche-verte' }, icone('Check', 30)), h('div', { class: 'a-jour' }, h('strong', {}, 'Tu es à jour'), h('p', { class: 'revoir-texte' }, 'Aucune carte aujourd\'hui')));
+  function colonneDroite(m: IdMatiere, jAFaire: boolean): HTMLElement[] {
+    const { dues, nouvelles } = nombres(m);
+    const blocRevoir = (n: string, ...x: (Node | null)[]): HTMLElement => h('section', { class: 'grand-bloc bloc-revoir', 'data-bloc-revoir': n }, ...x);
+    const reviser = (): HTMLElement => boutonSeance({ g: 'matiere', m }, 'Réviser', 'la matière', 'principal grand', { 'data-reviser-matiere': m });
+    const bloc = !pret() ? blocRevoir('', h('p', { class: 'revoir-nombre' }, '…'))
+      : dues ? blocRevoir(String(dues), h('p', { class: 'revoir-nombre' }, String(dues)), h('p', { class: 'revoir-texte' }, `carte${dues > 1 ? 's' : ''} à revoir aujourd'hui`), nouvelles ? h('p', { class: 'revoir-texte', 'data-nouvelles-matiere': String(nouvelles) }, `et ${nouvellesDe(nouvelles)}`) : null, reviser())
+      : nouvelles ? blocRevoir('0', h('p', { class: 'revoir-nombre' }, String(nouvelles)), h('p', { class: 'revoir-texte', 'data-nouvelles-matiere': String(nouvelles) }, nouvelles > 1 ? 'nouvelles cartes' : 'nouvelle carte'), reviser())
+      // Un J prévu aujourd'hui sur cette page : je ne suis pas « à jour », il n'y a seulement aucune carte à revoir.
+      : jAFaire ? blocRevoir('0', h('div', { class: 'a-jour' }, h('strong', {}, 'Aucune carte à revoir')))
+      : blocRevoir('0', h('span', { class: 'coche-verte' }, icone('Check', 30)), h('div', { class: 'a-jour' }, h('strong', {}, 'Tu es à jour'), h('p', { class: 'revoir-texte' }, 'Aucune carte aujourd\'hui')));
     const v = videosDeMatiere(fichiers, m, chapitres);
     const videos = v.aClasser.length ? h('section', { class: 'grand-bloc' }, h('h2', {}, 'Vidéos à classer'),
       h('ul', { class: 'liste-videos', 'data-videos': '' }, ...v.aClasser.map((f) => ligneVideo(f, chapitresDe(chapitres, m))))) : null;
@@ -126,18 +144,18 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     ecran.classList.add('ecran-chapitre');
     ecran.append(enteteMatiere(m, 'chapitres'));
     const tous = sectionsDeMatiere(m, chapitres).flatMap((s) => s.chapitres);
-    if (!tous.length) ecran.append(pasDeFiches());
+    if (!tous.length && etatCours().charge) ecran.append(pasDeFiches());
     const infos = new Map(tous.map((c) => [c, infosChapitre(c)] as const));
-    const aRevoir = tous.filter((c) => infos.get(c)!.aFaire || infos.get(c)!.dues > 0);
+    const aRevoir = !pret() ? [] : tous.filter((c) => infos.get(c)!.aFaire || infos.get(c)!.dues > 0);
     // Rien à revoir : le prochain chapitre dont un J est prévu, seul ; aucun J prévu : pas de bloc.
-    const prochain = aRevoir.length ? null : tous.filter((c) => infos.get(c)!.prochain).sort((a, b) => infos.get(a)!.prochain!.date - infos.get(b)!.prochain!.date)[0] ?? null;
+    const prochain = aRevoir.length || !pret() ? null : tous.filter((c) => infos.get(c)!.prochain).sort((a, b) => infos.get(a)!.prochain!.date - infos.get(b)!.prochain!.date)[0] ?? null;
     const haut = prochain ? [prochain] : aRevoir;
     const gauche = h('div', { class: 'matiere-gauche' });
     if (haut.length) gauche.append(h('h2', { class: 'groupe' }, prochain ? 'Prochain chapitre à revoir' : 'À revoir aujourd\'hui'), h('ul', { class: 'grille-2', 'data-chapitres': 'revoir' },
       ...haut.map((c) => { const i = infos.get(c)!; return grandBloc(c, prochain ? `J${i.prochain!.r} le ${dateCourteJ(i.prochain!.date)}` : texteAFaire(i)); })));
     const autres = tous.filter((c) => !haut.includes(c));
     if (autres.length) gauche.append(h('h2', { class: 'groupe' }, haut.length ? 'Les autres chapitres' : 'Chapitres'), h('ul', { class: 'grille-2', 'data-chapitres': '' }, ...autres.map(ligneChapitre)));
-    ecran.append(h('div', { class: 'matiere-colonnes' }, gauche, h('div', { class: 'matiere-droite' }, ...colonneDroite(m))));
+    ecran.append(h('div', { class: 'matiere-colonnes' }, gauche, h('div', { class: 'matiere-droite' }, ...colonneDroite(m, tous.some((c) => infos.get(c)!.aFaire)))));
   }
 
   // ---- vidéos : nom lisible, rattachement ----------------------------------------------------------------------------------
@@ -152,6 +170,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
   // Champ du nom lisible, avec « Enregistrer » et « Annuler », à la place de ce que `zone` montrait ; `afficher` le remet.
   function saisirNom(f: FichierSuivi, zone: HTMLElement, afficher: () => void): void {
     saisie = true;
+    annulerSaisie = afficher;
     vider(zone);
     const champ = h('input', { class: 'champ', type: 'text', value: nomLisible(f), 'aria-label': 'Nom lisible', 'data-champ-nom': '', maxlength: '200' });
     const ok = h('button', { class: 'bouton accent petit', type: 'button', 'data-enregistrer-nom': '' }, 'Enregistrer');
@@ -231,7 +250,10 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
   // ---- 4. page d'un chapitre ----------------------------------------------------------------------------------------------
   // Une petite fenêtre ouverte le reste quand la page se redessine (fiche arrivée, vidéo renommée).
   function petiteFenetre(declencheur: HTMLElement, titre: string, id: string, contenu: Node[], sousLeBouton = false): Fenetre {
-    const f = fenetre(declencheur, titre, id, contenu, (ouverte) => { fenetreOuverte = ouverte ? id : null; }, sousLeBouton);
+    const f = fenetre(declencheur, titre, id, contenu, (ouverte) => {
+      fenetreOuverte = ouverte ? id : null;
+      if (!ouverte && saisie && f.element.querySelector('[data-champ-nom]')) annulerSaisie?.(); // sinon la page ne se redessinerait plus jamais
+    }, sousLeBouton);
     arretsObservateurs.push(f.nettoyer);
     fenetres.set(id, f);
     return f;
@@ -295,11 +317,22 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
   function vueChapitre(m: IdMatiere, numero: number, annee?: string): void {
     const c = chapitreRegarde(m, numero, annee);
     if (!c) {
-      ecran.append(entete(matiere(m)!.court, { route: null, texte: 'Cours' }), h('p', { class: 'vide' }, `Le ${nomChapitre(numero).toLowerCase()} n'existe pas (ou plus) dans cette matière.`), h('p', {}, lien(routeMatiere(m), ['Retour à la matière'], { class: 'bouton' })));
+      ecran.append(entete(matiere(m)!.court, { route: null, texte: 'Cours' }), h('p', { class: 'vide' }, etatCours().charge ? `Le ${nomChapitre(numero).toLowerCase()} n'existe pas (ou plus) dans cette matière.` : '…'), h('p', {}, lien(routeMatiere(m), ['Retour à la matière'], { class: 'bouton' })));
       return;
     }
     retenirAnnee(c);
     ecran.classList.add('ecran-chapitre');
+
+    // L'étiquette du J, seule à changer quand une réponse, un J ou le jour change : le reste de la page (téléchargements prêts, fenêtre) ne bouge pas.
+    const etiquetteDuJ = h('span', { class: 'etiquette-j' });
+    majEtiquette = (): void => {
+      const e = pret() ? etiquetteJ(c) : { fort: '…', suite: null };
+      etiquetteDuJ.hidden = !e;
+      if (e && pret()) etiquetteDuJ.dataset.etiquetteJ = ''; else delete etiquetteDuJ.dataset.etiquetteJ;
+      const x = e ? [h('strong', {}, e.fort), ...(e.suite ? [h('span', {}, e.suite)] : [])] : [];
+      if (etiquetteDuJ.textContent !== x.map((y) => y.textContent).join('')) etiquetteDuJ.replaceChildren(...x);
+    };
+    majEtiquette();
 
     // En-tête : matière, titre, année de la fiche et « Options ».
     const options = h('button', { class: 'bouton', type: 'button', 'data-options': '' }, icone('SlidersHorizontal', 18), 'Options');
@@ -308,9 +341,9 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
         h('a', { class: 'retour', href: ancreCours(routeMatiere(m)), 'data-retour': '' }, icone('ChevronLeft', 18), matiere(m)!.court),
         h('div', { class: 'entete-ligne' }, h('h1', {}, titreChapitre(c)),
           c.incomplete === true ? h('span', { class: 'mention', 'data-incomplete': '' }, 'incomplète') : null,
-          c.aVerifier.length ? h('span', { class: 'mention alerte-texte', 'data-a-verifier-cours': '' }, 'à vérifier') : null)),
+          marqueAVerifier(c))),
       h('div', { class: 'entete-outils' }, h('span', { class: 'annee', 'data-edition': '' }, `édition ${editionMontree(c)}`),
-        (() => { const e = etiquetteJ(c); return e ? h('span', { class: 'etiquette-j', 'data-etiquette-j': '' }, h('strong', {}, e.fort), e.suite ? h('span', {}, e.suite) : null) : null; })(), options)));
+        etiquetteDuJ, options)));
 
     // Ce qui attend une réponse de moi reste sur la page ; le reste (arrivée d'une fiche, cours réunis) est dans « Options ».
     const version = blocVersion(c), reunir = blocMemeCours(c, () => wOptions.fermer());
@@ -328,7 +361,8 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
       reunir && !reunirAttend ? reunir.element : null,
       version && !versionAttend ? version.element : null,
       c.incomplete === true ? h('p', { class: 'detail', 'data-detail-incomplete': '' }, 'Cette fiche est incomplète : la dernière partie n\'est pas encore arrivée.') : null,
-      ...c.aVerifier.map((a) => h('p', { class: 'detail alerte-texte', 'data-detail-a-verifier': '' }, `À vérifier : ${a}`)),
+      ...c.aVerifier.map((a) => h('p', { class: 'detail texte-a-verifier', 'data-detail-a-verifier': '' }, `À vérifier : ${a}`)),
+      boutonVerifie(c),
       c.decoupage ? h('p', { class: 'detail', 'data-decoupage': '' }, `Si la fiche ${ANNEE_COURANTE} est déjà complète, dis-le dans Réglages > Mes cours et le Drive > Fiches rangées, « Corriger » : coche « C'est la seule partie (ou la dernière) ». Les anciennes pages ne seront plus montrées.`) : null,
       h('a', { class: 'bouton', href: '#/reglages/cours', 'aria-label': 'Réglages de l\'onglet Cours' }, icone('Settings', 18), 'Réglages de l\'onglet Cours'),
     ]) if (x) zoneOptions.append(x);
@@ -419,8 +453,23 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
   }
 
   // ---- affichage -----------------------------------------------------------------------------------------------------------
+  // Ce que la révision et le tableau changent dans cette page : les nombres, « Vu il y a… », les scores, les J, une séance commencée.
+  function signatureJour(): string {
+    if (!route) return JSON.stringify([pret(), pret() && MATIERES.map((m) => nombres(m.id))]);
+    if (route.vue === 'matiere' || (route.vue === 'fonds' && !aDesFonds(route.matiere))) {
+      const m = route.matiere;
+      return JSON.stringify([pret(), pret() && [nombres(m), chapitresDe(chapitresMontres(), m).map(infosChapitre), revision.enCours(cibleDe({ g: 'matiere', m })!)?.place]]);
+    }
+    return '';
+  }
+  const signatureCours = (): string => { const e = etatCours(); return signature(e.fichiersSuivis) + JSON.stringify([e.choixVersions, e.liens, e.charge]); };
   function dessiner(): void {
     const rouvrir = fenetreOuverte;
+    const defilement = ecran.parentElement?.scrollTop;
+    const corps = (): HTMLElement | null | undefined => (rouvrir ? fenetres.get(rouvrir)?.element.querySelector<HTMLElement>('.fenetre-corps') : null);
+    const defilementFenetre = corps()?.scrollTop ?? 0;
+    dessin = true;
+    majEtiquette = null;
     for (const a of arretsObservateurs.splice(0)) a();
     fenetres.clear();
     for (const u of urlsApercu.splice(0)) URL.revokeObjectURL(u);
@@ -428,33 +477,38 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     nettoyerVue = null;
     vider(ecran);
     ecran.className = 'ecran ecran-cours';
-    const etat = etatCours();
-    fichiers = etat.fichiersSuivis;
+    fichiers = etatCours().fichiersSuivis;
     chapitres = chapitresMontres();
-    sig = signature(fichiers) + JSON.stringify([etat.choixVersions, etat.liens]);
+    [sig, sigJour] = [signatureCours(), signatureJour()];
     absente = null;
-    if (!route) vueMatieres();
-    else if (route.vue === 'matiere') vueMatiere(route.matiere);
-    else if (route.vue === 'fonds') (aDesFonds(route.matiere) ? vueFonds(route.matiere) : vueMatiere(route.matiere));
-    else if (route.vue === 'chapitre') vueChapitre(route.matiere, route.chapitre ?? 0, route.version);
-    else vueLecteur(route);
+    try {
+      if (!route) vueMatieres();
+      else if (route.vue === 'matiere') vueMatiere(route.matiere);
+      else if (route.vue === 'fonds') (aDesFonds(route.matiere) ? vueFonds(route.matiere) : vueMatiere(route.matiere));
+      else if (route.vue === 'chapitre') vueChapitre(route.matiere, route.chapitre ?? 0, route.version);
+      else vueLecteur(route);
+    } finally { dessin = false; }
     fenetreOuverte = null;
     if (rouvrir) fenetres.get(rouvrir)?.ouvrir();
+    if (defilement && ecran.parentElement) ecran.parentElement.scrollTop = defilement;
+    const c = corps();
+    if (c && defilementFenetre) c.scrollTop = defilementFenetre;
   }
   function majSiBesoin(): void {
-    if (saisie) return;
+    if (saisie || dessin) return;
     if (route?.vue === 'lecteur' && !absente) return; // le lecteur ouvert n'est jamais redessiné sous mes yeux
     if (absente && absente.charge !== etatCours().charge) return dessiner();
-    if (signature(etatCours().fichiersSuivis) + JSON.stringify([etatCours().choixVersions, etatCours().liens]) === sig) return;
-    dessiner();
+    if (signatureCours() !== sig || signatureJour() !== sigJour) return dessiner();
+    majEtiquette?.();
   }
   dessiner();
   const prudent = redessinPrudent(ecran, majSiBesoin); // jamais sous mon doigt (audit du 22/12/2026, n° 13)
-  const arret = surChangementCours(prudent.redessiner);
+  const minute = setInterval(prudent.redessiner, 60_000); // le jour change à 4 h, l'écran resté allumé
+  const arrets = [surChangementCours(prudent.redessiner), surChangementFlashcards(prudent.redessiner), () => clearInterval(minute)];
   return {
     element: ecran,
     nettoyer: () => {
-      arret();
+      arrets.forEach((f) => f());
       prudent.nettoyer();
       for (const a of arretsObservateurs.splice(0)) a();
       for (const u of urlsApercu.splice(0)) URL.revokeObjectURL(u);

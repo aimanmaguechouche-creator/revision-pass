@@ -2,7 +2,8 @@
 // fichiers en attente (à confirmer, signalés, Gemini), fiches principales, fiches rangées, place, liste des fichiers, fichiers disparus, import de l'année précédente.
 // Tout texte venu du Drive ou de Gemini s'affiche comme du texte (textContent), jamais comme du HTML.
 import { ficheDe, nombreDeFichiers, nouvellePasLue, type FichierSuivi } from '../domain/chapitres';
-import { nomLisible } from '../domain/cours';
+import { nomLisible, premierePage } from '../domain/cours';
+import { ancreCours } from '../domain/routes';
 import { indicesDuNom } from '../domain/fiches';
 import { MESSAGE_SESSION_EXPIREE, type FichierDrive } from '../domain/google';
 import { ANNEE_COURANTE, dossiersDe, EDITIONS, matiere, MATIERES, situer, type IdMatiere } from '../domain/matieres';
@@ -22,6 +23,8 @@ import { bouton } from './bouton';
 import { boutonChoix, boutonFort, caseBouton, caseCommande, caseListe, confirmation, detailsTechniques, explication, faits, fenetreOuverte, fenetreReglage, grandEtat, groupe, interrupteur, montrerFenetre, paire, panneau, remplacer, rien, surFenetre, toutEnSavoirPlus, valeursParDefaut, type Fait } from './briques';
 import { h, vider } from './dom';
 import { enregistrement } from './enregistre';
+import { texteDossier } from './dossiers';
+import { boutonVerifie } from './ficheVerifiee';
 import { redessinPrudent } from './redessin';
 import { fichesPrincipales } from './versionCours';
 
@@ -118,11 +121,14 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
 
   // ---- dossiers suivis ---------------------------------------------------------------------------------------------------------------------------------
   const nomDossier = (d: { nom?: string | null }): string => d.nom ?? 'Dossier (nom lu à la prochaine lecture)';
-  const fichiersDe = (id: string): number => lireListe().fichiers.filter((f) => f.racine === id).length;
+  const fichiersDe = (d: { id: string; nom: string | null }): string => {
+    const { fichiers, etat, derniere, illisibles } = lireListe();
+    return texteDossier(fichiers.filter((f) => f.racine === d.id).length, etat, derniere !== null && d.nom !== null && !illisibles.some((x) => x.racine === d.id));
+  };
   const panneauDossiers = (): HTMLElement => {
     const { dossiers } = getReglagesGoogle();
     return panneau('Dossiers suivis', bouton('+ Ajouter', () => { message = ''; montrerFenetre('ajouter-dossier'); }, '', { 'data-ouvre': 'ajouter-dossier', 'aria-label': 'Ajouter un dossier' }),
-      dossiers.length ? h('div', { class: 'fen-liste dossiers' }, ...dossiers.map((d) => caseBouton({ nom: nomDossier(d), sous: pluriel(fichiersDe(d.id), 'fichier'), etiquette: aChoisir(d) ? `${pluriel(aChoisir(d), 'matière')} à choisir` : null, icone: 'Folder', couleur: '#e9c06a', ouvre: 'dossier', attrs: { 'data-dossier': d.id }, appui: () => { dossier = d.id; aRetirer = false; message = ''; dessiner(); } })))
+      dossiers.length ? h('div', { class: 'fen-liste dossiers' }, ...dossiers.map((d) => caseBouton({ nom: nomDossier(d), sous: fichiersDe(d), etiquette: aChoisir(d) ? `${pluriel(aChoisir(d), 'matière')} à choisir` : null, icone: 'Folder', couleur: '#e9c06a', ouvre: 'dossier', attrs: { 'data-dossier': d.id }, appui: () => { dossier = d.id; aRetirer = false; message = ''; dessiner(); } })))
         : rien('Aucun dossier suivi pour l\'instant. Touche « Ajouter » et colle le lien d\'un dossier du Drive.'));
   };
   const messageDans = (id: string): HTMLElement | null => (message && fenetreOuverte() === id ? h('p', { class: 'message', role: 'status' }, message) : null);
@@ -153,7 +159,7 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
     if (!d) return null;
     const r = etatCours().reglagesMatieres, liste = matieresDe(d);
     return fenetreReglage({ id: 'dossier', titre: nomDossier(d), contenu: [
-      h('p', { class: 'fen-phrase' }, `${pluriel(fichiersDe(d.id), 'fichier')} dans ce dossier.`), messageDans('dossier'),
+      h('p', { class: 'fen-phrase' }, ((t) => (/^\d/.test(t) ? `${t} dans ce dossier.` : `${t[0]!.toUpperCase()}${t.slice(1)}${t.endsWith('…') ? '' : '.'}`))(fichiersDe(d))), messageDans('dossier'),
       groupe('Matières', explication('association-matieres'), ...(liste.length ? liste.map(([cle, x]) => h('div', { class: 'case', 'data-dossier-matiere': cle }, h('span', { class: 'case-texte' }, h('span', { class: 'case-nom deux-lignes' }, x.nom), h('small', {}, x.source)),
         selectMatiere(matiereDuDossier(r, cle, x.nom), (v) => {
           void enregistrement(modifierReglagesMatieres((y) => { y.associations[cle] = v; })).then((ok) => { message = ok ? 'Association enregistrée : elle sert dès la prochaine vérification.' : ''; dessiner(); });
@@ -257,6 +263,7 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
       return fenetreReglage({ id: 'fiches-rangees', titre: titreDe(seule), retour: () => ouvrir(null), fermer: () => { matiereRangee = null; ouvrir(null); }, contenu: [messageDans('fiches-rangees'),
         h('div', { class: 'fen-liste', 'data-chapitre': seule.cle },
           seule.aVerifier.length ? h('p', { class: 'a-faire-texte', 'data-a-faire': '' }, pages(seule) ? 'Vérifie que ces pages sont les bonnes.' : 'Vérifie que ces deux fiches sont bien le même cours.') : null,
+          seule.aVerifier.length ? h('div', { class: 'actions' }, boutonVerifie(seule, 'accent'), h('a', { class: 'bouton', href: ancreCours(premierePage(seule)), 'data-ouvrir-fiche': '' }, 'Ouvrir la fiche')) : null,
           h('p', { class: 'fen-phrase' }, `${matiere(seule.matiere)!.court}, fiche ${seule.document.edition}.${seule.incomplete ? ' Elle est incomplète : une partie manque encore.' : ''}`),
           faits(seule.parties.length ? lignesPages(seule) : [['Fiche entière', pluriel(seule.document.pages, 'page')]], { 'data-sommaire': '' }),
           x?.remplace ? h('p', { class: 'fen-phrase', 'data-remplace-annee': '' }, `Elle remplace la fiche ${x.remplace}.`) : null,

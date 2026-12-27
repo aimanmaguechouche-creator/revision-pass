@@ -34,6 +34,7 @@ import { tuileNumero, couleurDe, iconeDeMatiere } from './tuile';
 import { decor, numeroChapitre } from './blocMatiere';
 import { boutonReglages } from './boutonReglages';
 import { infosChapitre } from './infosChapitre';
+import { rondScore } from './rond';
 import { NOM_PUCE, pucesMatieres, segments } from './segments';
 import { fenetre, type Fenetre } from './fenetre';
 import { enregistrement } from './enregistre';
@@ -69,24 +70,6 @@ const iconeCartes = (): HTMLElement => h('span', { class: 'icone-cartes' }, icon
 const lireFiche = (c: Chapitre): HTMLElement => h('a', { class: 'bouton grand', href: ancreCours(premierePage(c)), 'data-lire': '' }, icone('FileText', 20), 'Lire la fiche');
 // À revoir aujourd'hui et jamais vues ; rien des deux : à jour.
 const texteAFaire = (dues: number, neuves: number): string => (dues ? `${dues} à revoir aujourd'hui${neuves ? `, ${pluriel(neuves, 'nouvelle')}` : ''}` : neuves ? pluriel(neuves, 'nouvelle') : 'À jour aujourd\'hui');
-// Rond du score (tableau de suivi) : le trait fait le tour à 100. Sans score, il reste vide.
-function rondScore(c: Chapitre): HTMLElement {
-  const x = tableau.scoreDuChapitre(c);
-  const NS = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 116 116');
-  svg.setAttribute('aria-hidden', 'true');
-  const TOUR = 2 * Math.PI * 53;
-  for (const classe of ['rond-fond', ...(x && x.score > 0 ? ['rond-trait'] : [])]) {
-    const r = document.createElementNS(NS, 'circle');
-    for (const [k, v] of Object.entries({ class: classe, cx: '58', cy: '58', r: '53', ...(classe === 'rond-trait' ? { 'stroke-dasharray': `${(TOUR * Math.min(100, x!.score)) / 100} ${TOUR}` } : {}) })) r.setAttribute(k, v);
-    svg.append(r);
-  }
-  const moyenne = x && x.cours > 1 ? `moyenne de ${x.cours} cours` : '';
-  return h('div', { class: `rond${x ? ` score-${x.score < 40 ? 1 : x.score < 60 ? 2 : x.score < 80 ? 3 : 4}` : ''}`, role: 'img', 'data-resultats': x ? String(x.score) : '', 'aria-label': x ? `Score du chapitre : ${x.score} sur 100${moyenne ? `, ${moyenne}` : ''}` : 'Pas encore de score pour ce chapitre' },
-    h('div', { class: 'rond-dessin' }, svg, x ? h('strong', {}, String(x.score)) : null), h('span', {}, x ? 'Score sur 100' : 'Pas encore de score'), moyenne ? h('span', {}, moyenne) : null);
-}
-
 export interface BlocChapitre extends Bloc { parties: HTMLElement; options: HTMLElement }
 export function blocFlashcards(c: Chapitre, fermerOptions: () => void = () => undefined): BlocChapitre {
   const zone = h('section', { class: 'grand-bloc bloc-flashcards', 'data-flashcards-chapitre': '' });
@@ -265,7 +248,8 @@ export function blocFlashcards(c: Chapitre, fermerOptions: () => void = () => un
     seance?.prepend(icone('Play', 20));
     const dues = seance ? revision.duesChapitre(c.matiere, c.numero) : 0;
     const neuves = seance ? revision.nouvellesChapitre(c.matiere, c.numero) : 0;
-    const haut = enSommeil ? ['Cartes en sommeil', h('p', { class: 'message', 'data-en-sommeil': '' }, 'Les flashcards de cette fiche sont en sommeil. Coche « Fiche principale » ci-dessus pour les réviser ou en créer.')] as const
+    const haut = !etatFlashcards().charge ? ['…', null] as const // mes cartes ne sont pas encore lues : rien n'est affirmé
+      : enSommeil ? ['Cartes en sommeil', h('p', { class: 'message', 'data-en-sommeil': '' }, 'Les flashcards de cette fiche sont en sommeil. Coche « Fiche principale » ci-dessus pour les réviser ou en créer.')] as const
       : seance ? [pluriel(visibles.length, 'carte'), h('p', { class: 'a-revoir-jour', 'data-a-revoir': String(dues) }, texteAFaire(dues, neuves))] as const
       : actives.length ? ['Aucune carte à ce niveau', h('p', { class: 'message' }, `${pluriel(actives.length, 'carte')} au total : choisis un autre niveau dans « Options ».`)] as const
       : toutes.length ? ['Cartes en sommeil', dormantes(toutes.length)] as const
@@ -274,7 +258,7 @@ export function blocFlashcards(c: Chapitre, fermerOptions: () => void = () => un
       h('div', { class: 'chapitre-principal' },
         h('p', { class: 'grand-nombre', ...(actives.length && !enSommeil ? { 'data-nb-cartes': String(actives.length), 'data-nb-visibles': String(visibles.length) } : {}) }, haut[0]), haut[1],
         h('div', { class: 'grands-boutons' }, seance ?? (aCreer && !actives.length ? boutonCreer('principal grand') : null), lireFiche(c))),
-      (actives.length && !enSommeil) || score ? rondScore(c) : null)];
+      (actives.length && !enSommeil) || score ? rondScore(score) : null)];
 
     if (enSommeil) {
       zone.replaceChildren(...contenu.filter((x): x is Node => !!x));
@@ -346,11 +330,13 @@ export function blocFlashcards(c: Chapitre, fermerOptions: () => void = () => un
   const prudent = redessinPrudent(zone, dessiner, [zoneParties, zoneOptions]); // jamais sous mon doigt (audit du 22/12/2026, n° 13)
   const maj = (): void => { const k = cleAffichage(); if (k !== avant) { avant = k; prudent.redessiner(); } };
   const arrets = [surChangementFlashcards(maj), surChangementCours(maj), prudent.nettoyer];
-  minuteur = setInterval(() => { if (generationDe(c.matiere, c.numero)?.travail) prudent.redessiner(); }, 30_000); // temps restant
+  minuteur = setInterval(() => { if (generationDe(c.matiere, c.numero)?.travail) prudent.redessiner(); else maj(); }, 30_000); // temps restant, et le jour qui change à 4 h
   return { element: zone, parties: zoneParties, options: zoneOptions, nettoyer: () => { arrets.forEach((f) => f()); if (minuteur) clearInterval(minuteur); } };
 }
 
 // ---- onglet Flashcards ----------------------------------------------------------------------------------------------------------
+// La matière choisie dans l'onglet et dans « Gérer les cartes » : retenue tant que l'app est ouverte, comme les choix du Planning.
+const matieresChoisies: { onglet: IdMatiere | null; gerer: IdMatiere | null } = { onglet: null, gerer: null };
 export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = false): Bloc {
   const ecran = h('section', { class: 'ecran', 'data-ecran': 'flashcards' });
   let masquees = false; // montrer aussi les cartes masquées par le curseur
@@ -379,7 +365,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
   const parMatiere = (actives: Carte[]): { m: IdMatiere; nom: string; numeros: number[] }[] => MATIERES.map((m) => ({ m: m.id, nom: m.court, numeros: [...new Set(actives.filter((c) => c.matiere === m.id).map((c) => c.chapitre))].sort((a, b) => rang(m.id, a) - rang(m.id, b)) })).filter((x) => x.numeros.length);
 
   // L'onglet sert à lancer des séances : ce qui est commencé, le J éclair, ce qui est à réviser aujourd'hui, puis tous les chapitres. La liste des cartes est à part.
-  let matiereChoisie: IdMatiere | null | undefined; // « Tous les chapitres » : la matière choisie ; au départ, la première qui a des cartes à revoir
+  let matiereDepart: IdMatiere | null = null; // tant que je n'ai rien choisi : la première matière qui a des cartes à revoir
   let fenetreOuverte: string | null = null; // petite fenêtre d'un chapitre en plusieurs parties : rouverte après un redessin
   const fenetres = new Map<string, Fenetre>();
   function vueOnglet(chapitres: Chapitre[]): void {
@@ -393,7 +379,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
       return;
     }
     const liste = parMatiere(actives).map((x) => ({ ...x, paquet: revision.matiere(x.m) }));
-    if (matiereChoisie === undefined) matiereChoisie = (liste.find((x) => x.paquet.dues.length + x.paquet.nouvelles.length > 0) ?? liste[0])?.m ?? null;
+    matiereDepart ??= (liste.find((x) => x.paquet.dues.length + x.paquet.nouvelles.length > 0) ?? liste[0])?.m ?? null;
     ecran.append(h('div', { class: 'fc-haut' }, h('div', { class: 'fc-gauche' }, ...blocCommence(chapitres), ...blocEclair()), blocAujourdhui(liste)),
       ...derniereReponse(), blocTous(chapitres, actives, liste), ...fenetres.size ? [...fenetres.values()].map((f) => f.element) : []);
   }
@@ -440,17 +426,17 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
   // Cartes jamais vues qui n'entrent pas dans « À réviser aujourd'hui » : comptées à part.
   function aPart(m: IdMatiere, n: number): HTMLElement | null {
     const vacances = revision.enVacances();
-    return n ? h('p', { class: 'detail', 'data-a-part': m }, `${pluriel(n, 'nouvelle')} ${vacances ? `à partir du ${dateLisible(vacances[1] + 1, { day: 'numeric', month: 'long' })}, ou en révisant ${n > 1 ? 'leur' : 'son'} chapitre` : 'à part (chapitre ou partie pas encore commencé)'}.`) : null;
+    return n ? h('p', { class: 'detail', 'data-a-part': m }, `${matiere(m)!.court}\u00a0: ${pluriel(n, 'nouvelle')} ${vacances ? `à partir du ${dateLisible(vacances[1] + 1, { day: 'numeric', month: 'long' })}, ou en révisant ${n > 1 ? 'leur' : 'son'} chapitre` : 'à part (chapitre ou partie pas encore commencé)'}.`) : null;
   }
 
   // « Tous les chapitres » : une puce par matière, puis ses chapitres en blocs. Un chapitre en plusieurs parties ouvre une petite fenêtre.
   function blocTous(chapitres: Chapitre[], actives: Carte[], liste: { m: IdMatiere; nom: string; numeros: number[]; paquet: PaquetMatiere }[]): HTMLElement {
-    const m = matiereChoisie ?? null;
+    const m = matieresChoisies.onglet ?? matiereDepart;
     const x = liste.find((y) => y.m === m);
     const nombres: Partial<Record<IdMatiere, number>> = {};
     for (const y of liste) { const n = y.paquet.dues.length + y.paquet.nouvelles.length; if (n) nombres[y.m] = n; }
     return h('section', { class: 'fc-bas', 'data-bloc-chapitres': '' }, h('h2', {}, 'Tous les chapitres'),
-      pucesMatieres(m, (v) => { matiereChoisie = v; avant = ''; maj(); }, { nombres }),
+      pucesMatieres(m, (v) => { matieresChoisies.onglet = v; avant = ''; maj(); }, { nombres }),
       x ? h('ul', { class: 'liste-4', 'data-chapitres-matiere': x.m }, ...x.numeros.map((n) => ligneChapitre(chapitres, x.m, n, actives.filter((c) => c.matiere === x.m && c.chapitre === n))))
         : h('p', { class: 'detail', 'data-aucune-carte-matiere': '' }, 'Aucune carte dans cette matière pour l\'instant.'));
   }
@@ -466,7 +452,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
     const b = bouton('', () => (plusieurs ? undefined : lancerSeance(route(null))), `chap-bloc bloc-interieur ${couleurDe(m)}`, { 'data-lancer-chapitre': `${m}:${n}`, 'data-seance': x ? 'reprendre' : 'commencer', disabled: !visibles.length || base.lectureSeule !== null });
     b.append(numeroChapitre(ch ? ficheDe(ch) : String(lireNumero(n).fiche), m, ch ? infosChapitre(ch).fraicheur : null), h('span', { class: 'chap-textes' }, h('span', { class: 'chap-nom' }, titreDe(chapitres, m, n).replace(/^\S+\.\s/, '')),
       h('span', { class: 'chap-sous' }, h('span', { class: 'mention' }, visibles.length ? `${pluriel(visibles.length, 'carte')}${plusieurs ? `, ${parties.length} parties` : ''}` : 'aucune carte au niveau choisi'),
-        signes ? h('span', { class: 'mention alerte-texte' }, `${signes} à vérifier`) : null, visibles.length && !plusieurs ? h('span', { class: 'ligne-action' }, x ? texteReprendre('', x.place) : '') : null)));
+        signes ? h('span', { class: 'mention alerte-texte' }, `${signes} à vérifier`) : null, visibles.length && x ? h('span', { class: 'ligne-action' }, texteReprendre('', x.place)) : null)));
     if (!plusieurs) return h('li', {}, b);
     const lignes = parties.map((p) => {
       const r = route(p), nb = visibles.filter((c) => c.partie === p).length;
@@ -508,7 +494,6 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
   }
 
   // « Gérer les cartes » : je choisis la matière, puis le chapitre dont je veux voir, modifier ou supprimer les cartes.
-  let matiereGerer: IdMatiere | null | undefined;
   let paquetChoisi: Paquet | undefined;
   function vueGerer(chapitres: Chapitre[]): void {
     const { cartes, charge } = etatFlashcards();
@@ -517,9 +502,8 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
     if (!charge) { ecran.append(h('p', { class: 'vide' }, 'Chargement…')); return; }
     if (!actives.length) { ecran.append(h('p', { class: 'vide', 'data-aucune-carte': '' }, 'Aucune flashcard pour l\'instant.')); return; }
     const liste = parMatiere(actives);
-    if (matiereGerer === undefined) matiereGerer = liste[0]?.m ?? null;
-    const x = liste.find((y) => y.m === matiereGerer) ?? liste[0]!;
-    ecran.append(pucesMatieres(x.m, (v) => { matiereGerer = v; avant = ''; maj(); }, { seulement: liste.map((y) => y.m) }),
+    const x = liste.find((y) => y.m === matieresChoisies.gerer) ?? liste[0]!;
+    ecran.append(pucesMatieres(x.m, (v) => { matieresChoisies.gerer = v; avant = ''; maj(); }, { seulement: liste.map((y) => y.m) }),
       h('ul', { class: 'grille-2', 'data-chapitres': '' }, ...x.numeros.map((n) => {
         const ch = chapitres.find((y) => y.matiere === x.m && y.numero === n), nb = actives.filter((c) => c.matiere === x.m && c.chapitre === n).length;
         return h('li', {}, h('a', { class: `chap-bloc bloc-interieur ${couleurDe(x.m)}`, href: ancreFiltre('flashcards', { matiere: x.m, chapitre: n }), 'data-cartes-chapitre': `${x.m}:${n}` },
@@ -624,7 +608,8 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
   }
   maj();
   const prudent = redessinPrudent(ecran, maj);
-  const arrets = [surChangementFlashcards(prudent.redessiner), surChangementCours(prudent.redessiner), prudent.nettoyer];
+  const minute = setInterval(prudent.redessiner, 60_000); // le jour change à 4 h, l'écran resté allumé
+  const arrets = [surChangementFlashcards(prudent.redessiner), surChangementCours(prudent.redessiner), prudent.nettoyer, () => clearInterval(minute)];
   return { element: ecran, nettoyer: () => { arrets.forEach((f) => f()); for (const f of fenetres.values()) f.nettoyer(); } };
 }
 

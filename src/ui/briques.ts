@@ -2,6 +2,7 @@
 import { REGLAGES } from '../domain/reglages';
 import { bouton } from './bouton';
 import { h } from './dom';
+import { fermerParEchap } from './echap';
 import { icone } from './icones';
 import { enSavoirPlus, replierTexte } from './savoirPlus';
 
@@ -33,9 +34,10 @@ export function fenetreReglage(o: OptionsFenetre): HTMLElement {
   const retour = o.retour ? h('button', { class: 'bouton icone', type: 'button', 'aria-label': 'Retour', 'data-retour-fenetre': '' }, icone('ChevronLeft', 20)) : null;
   retour?.addEventListener('click', o.retour!);
   const boite = h('div', { class: 'fenetre fen', role: 'dialog', tabindex: '-1', 'aria-label': o.titre, 'data-fenetre': o.id }, h('div', { class: 'fenetre-haut' }, retour, h('h2', {}, o.titre), croix), h('div', { class: 'fenetre-corps' }, ...o.contenu));
-  boite.addEventListener('keydown', (e) => { if (e.key === 'Escape') fermer(); });
   // Le voile ne ferme rien : un toucher à côté ne fait jamais perdre ce qui est tapé.
-  return h('div', { class: 'fenetre-etat-racine', 'data-fenetre-reglage': o.id, hidden: ouverte !== o.id }, h('div', { class: 'voile', 'data-voile': '' }), boite);
+  const racine = h('div', { class: 'fenetre-etat-racine', 'data-fenetre-reglage': o.id, hidden: ouverte !== o.id }, h('div', { class: 'voile', 'data-voile': '' }), boite);
+  fermerParEchap(racine, fermer);
+  return racine;
 }
 // Redessiner sans remonter en haut de la fenêtre ouverte ; revenir d'un détail retrouve la liste où je l'ai laissée.
 const hauteurs = new Map<string, number>();
@@ -113,9 +115,11 @@ export function caseCommande(o: Case & { reglage?: string }, ...commandes: Conte
   const x = o.reglage ? expliquer(o.reglage, o.nom, o.sous) : null;
   return h('div', { class: `case ${o.classe ?? ''}`.trim(), 'data-reglage': o.reglage, ...o.attrs }, tuileCase(o), x?.bouton ?? texteCase(o), ...commandes, x?.texte ?? null);
 }
+// « ? », « ! » et « : » ne passent jamais seuls à la ligne.
+const insecable = (t: string): string => t.replace(/ (?=[?!:;»])/g, '\u00a0').replace(/« /g, '«\u00a0');
 // Grand état d'une rubrique : ce qui est vrai maintenant, et une seule action.
 export function grandEtat(o: { icone: string; couleur: string; titre: string; sous: Contenu; action: Node | null; reglage: string }): HTMLElement {
-  const x = expliquer(o.reglage, o.titre, null, 'etat-titre');
+  const x = expliquer(o.reglage, insecable(o.titre), null, 'etat-titre');
   return h('section', { class: 'pan etat', 'data-reglage': o.reglage }, tuile(o.icone, o.couleur, 32), h('div', { class: 'etat-texte' }, x.bouton, h('span', { class: 'etat-sous' }, o.sous)), o.action, x.texte);
 }
 export const boutonFort = (texte: string, f: () => void | Promise<unknown>, attrs: Attrs = {}): HTMLButtonElement => bouton(texte, f, 'principal fort', attrs);

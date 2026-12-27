@@ -17,7 +17,7 @@ import type { ListeJour } from '../services/tableau';
 import { consigner } from '../services/journal';
 import { bouton } from './bouton';
 import { h } from './dom';
-import { enregistrement, messageAnnulable, messageDiscret } from './enregistre';
+import { enregistrement, erreursDans, messageAnnulable, messageDiscret } from './enregistre';
 import { champHeure } from './heure';
 import { icone } from './icones';
 import { agendaEnErreur, suivreEnvoi, vueAgenda } from './agenda';
@@ -27,6 +27,7 @@ import { boutonRepos, fermerChoixRepos, titreChoixRepos, vueChoixRepos, vueRepos
 import { lancerSeance } from './seance';
 import { cocherFiche } from './versionCours';
 import { fenetreEtat } from './fenetreEtat';
+import { erreursFenetre } from './erreurFenetre';
 import { boutonReglages } from './boutonReglages';
 import { pucesMatieres, segments } from './segments';
 import { rondMini } from './rond';
@@ -117,7 +118,9 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     if (defilement !== undefined && ecran.parentElement) ecran.parentElement.scrollTop = defilement;
     const corpsFenetre = ecran.querySelector('.fenetre-corps');
     if (corpsFenetre && defilementFenetre) corpsFenetre.scrollTop = defilementFenetre;
+    erreurs.poser();
   };
+  const erreurs = erreursFenetre(ecran);
   const redessine = (): void => dessiner();
   const fermer = (): void => { toutFermer(); redessine(); };
   const ajouterCours = (actif: boolean): HTMLElement => {
@@ -125,8 +128,9 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     b.prepend(icone('Plus', 20));
     return b;
   };
-  // Une action : rien si elle est refusée ou ignorée (double appui) ; ce qui échoue est dit en haut de l'écran.
+  // Une action : rien si elle est refusée ou ignorée (double appui) ; ce qui échoue est dit dans la fenêtre ouverte, sous ce que j'ai touché ; sans fenêtre, en haut de l'écran.
   async function agir(f: () => Promise<unknown>): Promise<boolean> {
+    const ou = erreurs.reperer();
     try {
       const r = await f();
       redessine();
@@ -135,6 +139,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
       consigner('planning', e);
       redessine();
       const texte = e instanceof Error ? e.message : 'Enregistrement impossible.';
+      if (erreurs.montrer(ou, texte)) return false;
       ecran.querySelector('.entete')?.after(h('p', { class: 'message alerte-texte', role: 'alert', 'data-erreur-planning': '' }, `Pas enregistré : ${texte}`));
       ecran.querySelector('[data-erreur-planning]')?.scrollIntoView({ block: 'nearest' });
       return false;
@@ -181,10 +186,8 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     titre.addEventListener('input', () => { f.titre = titre.value; });
     const deja = f.m && j0 !== null && f.cle ? tableau.memeJour(f.m, c ?? null, f.titre, j0) : [];
     const valider = async (suivant: boolean): Promise<void> => {
-      if (!f.m) throw new Error('choisis la matière.');
-      if (!f.cle) throw new Error('choisis le chapitre.');
-      if (j0 === null) throw new Error('choisis la date du cours.');
-      if (c && aCocher(c)) throw new Error('coche d\'abord la fiche à suivre.');
+      const manque = !f.m ? 'choisis la matière.' : !f.cle ? 'choisis le chapitre.' : j0 === null ? 'choisis la date du cours.' : c && aCocher(c) ? 'coche d\'abord la fiche à suivre.' : null;
+      if (!f.m || j0 === null || manque) { await agir(() => Promise.reject(new Error(manque!))); return; }
       if (tableau.memeJour(f.m, c ?? null, f.titre, j0).length && !f.memeCm) { redessine(); ecran.querySelector('[data-meme-cm]')?.scrollIntoView({ block: 'nearest' }); return; }
       const reponses = Object.fromEntries(passesJ.map((r) => [r, reponse(r) === 'non' ? null : reponse(r)])) as Reponses;
       const ok = await agir(async () => {
@@ -570,8 +573,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
       aSupprimer === l.id
         ? h('div', { class: 'confirmation', role: 'alertdialog', 'data-confirmer-suppression': '' }, h('p', {}, `Supprimer ce cours du tableau ? ${faits ? `${pluriel(faits, 'J fait part', 'J faits partent')} avec lui` : 'Ses J partent avec lui'}${siennes ? `, et ${siennes > 1 ? `ses ${siennes} flashcards sont mises` : 'sa flashcard est mise'} en sommeil, jamais effacée${siennes > 1 ? 's' : ''}` : ''}. Tu peux le restaurer pendant 30 jours.`),
           h('div', { class: 'actions' }, bouton('Supprimer', async () => {
-            aSupprimer = null;
-            if (await agir(async () => { const r = await tableau.supprimer(l.id); if (r) ouverte = null; return r; })) messageAnnulable('Cours supprimé', () => agir(() => tableau.restaurer(`lignes:${l.id}`)));
+            if (await agir(async () => { const r = await tableau.supprimer(l.id); if (r) ouverte = aSupprimer = null; return r; })) messageAnnulable('Cours supprimé', () => agir(() => tableau.restaurer(`lignes:${l.id}`)));
           }, 'effacer-danger', { 'data-supprimer-oui': '' }), bouton('Annuler', () => { aSupprimer = null; redessine(); })))
         : h('div', { class: 'actions' },
           jid ? boutonJ(jid, `${jid.includes(':R') ? 'renfort du ' : ''}J${jid.split(':').at(-1)!.replace('R', '')}, ${titreDe(l)}`) : null,
@@ -585,6 +587,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
   const prudent = redessinPrudent(ecran, dessiner);
   etroit.addEventListener('change', prudent.redessiner);
   const minute = setInterval(() => prudent.redessiner(), 60_000); // le temps qui reste avance, et le jour change à 4 h
-  const arrets = [surChangementFlashcards(prudent.redessiner), agenda.surChangement(prudent.redessiner), suivreEnvoi(ecran), surChangementCours(prudent.redessiner), prudent.nettoyer, () => clearInterval(minute), () => etroit.removeEventListener('change', prudent.redessiner)];
-  return { element: ecran, nettoyer: () => { aNoter = aSupprimer = ouverte = null; arrets.forEach((f) => f()); } };
+  const arrets = [erreursDans(erreurs), surChangementFlashcards(prudent.redessiner), agenda.surChangement(prudent.redessiner), suivreEnvoi(ecran), surChangementCours(prudent.redessiner), prudent.nettoyer, () => clearInterval(minute), () => etroit.removeEventListener('change', prudent.redessiner)];
+  // Le cours ouvert dans « Mes cours » est retenu (« Lire le cours », puis retour) ; une question ou un ressenti en attente, non.
+  return { element: ecran, nettoyer: () => { aNoter = aSupprimer = null; erreurs.nettoyer(); arrets.forEach((f) => f()); } };
 }

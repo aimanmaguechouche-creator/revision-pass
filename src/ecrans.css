@@ -256,7 +256,18 @@ button.chap-bloc:disabled { opacity: .6; cursor: default; }
 .suivi-etat { display: grid; gap: 4px; width: 168px; min-width: 0; }
 .suivi-rond { width: 54px; display: grid; place-items: center; }
 .suivi-rond .score { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-@media (max-width: 1100px) { .suivi-ligne.bloc-interieur { grid-template-columns: 46px minmax(0, 1fr) 168px 54px; } .suivi-ligne .puces { grid-column: 2 / 5; grid-row: 2; width: auto; } }
+@media (max-width: 1100px) { .suivi-ligne.bloc-interieur { grid-template-columns: 46px minmax(0, 1fr) 168px 54px; } .suivi-ligne .puces { grid-column: 2 / 5; grid-row: 2; width: auto; flex-wrap: wrap; } }
+/* Écran étroit : le nom et le rond en haut, « Vu il y a… » et le prochain J dessous, puis les J sur toute la largeur. */
+@media (max-width: 640px) {
+  .suivi-ligne.bloc-interieur { grid-template-columns: 46px minmax(0, 1fr) 54px; padding: 10px 12px; }
+  .suivi-ligne .suivi-etat { grid-column: 1 / -1; grid-row: 2; width: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+  .suivi-ligne .puces { grid-column: 1 / -1; grid-row: 3; flex-wrap: wrap; }
+}
+/* « À vérifier » dans l'onglet Cours : beige, comme l'étiquette des Réglages. */
+.detail.texte-a-verifier { color: #efdcc0; }
+/* Erreur dans une petite fenêtre du Planning, sous ce que j'ai touché. */
+.erreur-fenetre { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0; }
+.etiquette-j[hidden] { display: none; }
 .tuile.t46 { width: 46px; height: 46px; border-radius: 12px; }
 
 /* ---- Réglages : liste de rubriques à gauche (316 px), à droite une page faite de panneaux et de cases (src/ui/briques.ts) ---- */
@@ -321,7 +332,7 @@ input[type='checkbox'].interrupteur { -webkit-appearance: none; appearance: none
 .r .segments.plein { padding: 4px; gap: 4px; border: 1px solid #242d48; border-radius: 14px; background: #10162a; } .r .segments.plein > button { min-height: 44px; height: 44px; border: 0; border-radius: 11px; font-size: 15px; font-weight: 600; color: #a9b3cc; } .r .segments.plein > button[aria-pressed='true'] { background: #1c3148; color: #8fdcff; }
 /* Grand état */
 .pan.etat { display: flex; align-items: center; gap: 18px; padding: 22px 24px; } .etat > .tu { width: 62px; height: 62px; border-radius: 18px; }
-.etat-texte { flex: 1 1 200px; min-width: 0; } .etat-titre { display: block; min-height: 44px !important; margin: -8px 0 -5px; font-size: 24px !important; line-height: 31px !important; font-weight: 700 !important; color: #f8f9ff !important; }
+.etat-texte { flex: 1 1 200px; min-width: 0; } .etat-titre { display: block; width: 100%; /* ajusté au texte, Safari renvoyait le « ? » à la ligne */ min-height: 44px !important; margin: -8px 0 -5px; font-size: 24px !important; line-height: 31px !important; font-weight: 700 !important; color: #f8f9ff !important; }
 .etat-sous, .etat-sous .etat-sauvegarde { font-size: 15px; font-weight: 400; color: #a9b3cc; overflow-wrap: anywhere; } .etat-sous .etat-sauvegarde.etat-bloquee { color: var(--faux-texte); }
 .bouton.fort { min-height: 54px; padding: 0 24px; border-radius: 14px; font-size: 17px; box-shadow: none; } .bouton.fort:disabled { background: #1d2540; }
 .bouton.poubelle { color: #ff9f8c; width: 52px; } .bouton.rouge { color: #ffc0c7; background: #441824; border-color: #8a3040; } .bouton.large { width: 100%; }

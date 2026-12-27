@@ -1,6 +1,6 @@
 // Rubrique « Aide » : « Un souci ? » avec « Signaler », la version, le journal d'erreurs, « Lire un fichier », puis les outils de la version de test.
 import { effacerDonneesLocalesDeCetteVersion, sauvegarde } from '../services/donnees';
-import { lireJournal, type EntreeJournal, surChangementJournal, texteDuJournal } from '../services/journal';
+import { lireJournal, type EntreeJournal, surChangementJournal, nomSource, texteDuJournal } from '../services/journal';
 import { BUILD, EST_TEST, MODE, texteVersion } from '../services/version';
 import { bouton } from './bouton';
 import { boutonFort, caseBouton, caseListe, confirmation, explication, faits, fenetreOuverte, fenetreReglage, grandEtat, paire, panneau, remplacer, rien, surFenetre } from './briques';
@@ -9,7 +9,7 @@ import { h } from './dom';
 import { redessinPrudent } from './redessin';
 import { blocSimuler } from './reglagesRevision';
 
-const nomme = (m: string): string => `${m[0]!.toUpperCase()}${m.slice(1)}`;
+const nomme = (source: string): string => { const m = nomSource(source); return `${m[0]!.toUpperCase()}${m.slice(1)}`; };
 const dateVersion = (): string => { const d = new Date(__PASS_DATE__); return Number.isNaN(d.getTime()) ? '—' : new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long', year: 'numeric' }).format(d); };
 function contexte(): Record<string, string> {
   return {

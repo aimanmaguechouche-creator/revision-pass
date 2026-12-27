@@ -1,7 +1,6 @@
 // Ce qu'un chapitre montre dans les grands écrans (page d'une matière, onglet Flashcards) : depuis quand je l'ai vu, son score, ses cartes du jour,
 // ses prochains J. Tout est lu dans le tableau de suivi et la révision, rien n'est écrit.
 import type { Chapitre } from '../domain/chapitres';
-import { texteDuree } from '../domain/tableau';
 import { dateLisible } from '../domain/revision';
 import type { Fraicheur } from '../domain/faireJ';
 import { revision, tableau } from '../services/flashcards';
@@ -38,4 +37,3 @@ export function etiquetteJ(c: Chapitre): { fort: string; suite: string | null } 
   if (!venir.length) return null;
   return { fort: un(venir[0]!), suite: venir[1] ? `puis ${un(venir[1])}` : null };
 }
-export { texteDuree };
