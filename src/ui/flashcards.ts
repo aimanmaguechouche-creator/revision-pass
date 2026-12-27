@@ -609,6 +609,9 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
       if (p !== paquetChoisi) continue;
       ecran.append(h('ul', { class: 'flashcards', 'data-paquet-liste': p }, ...trierCartes(montrees.filter((x) => x.paquet === p)).map((x) => vueCarte(x, c))));
     }
+    // Une carte en cours de modification dans un autre paquet reste à l'écran : jamais cachée par le choix du segment.
+    const ailleurs = montrees.filter((x) => x.paquet !== paquetChoisi && ouvertes.has(x.id));
+    if (ailleurs.length) ecran.append(h('ul', { class: 'flashcards', 'data-paquet-ouvertes': '' }, ...ailleurs.map((x) => vueCarte(x, c))));
     if (!montrees.length) ecran.append(h('p', { class: 'vide' }, 'Aucune carte à ce niveau de détail.'));
   }
 
