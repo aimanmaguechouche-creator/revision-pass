@@ -288,7 +288,7 @@ button.chap-bloc:disabled { opacity: .6; cursor: default; }
 .reglages-contenu summary, .reglages-contenu a:not(.bouton) { display: inline-flex; align-items: center; min-height: 44px; }
 /* Une ligne de réglage : 66 px, le nom à gauche (le toucher montre l'explication), la valeur à droite */
 .reglages-contenu .reglage { min-height: 66px; padding: 10px 0; }
-button.reglage-nom { min-height: 46px; padding: 0 8px 0 0; border: 0; background: transparent; font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
+button.reglage-nom { position: relative; min-height: 46px; padding: 0 8px 0 0; border: 0; background: transparent; font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
 button.reglage-nom > svg { flex: none; color: var(--secondaire); } button.reglage-nom[aria-expanded='true'] > svg { transform: rotate(180deg); }
 .reglage-explication { padding-bottom: 4px; } .reglage-explication[hidden] { display: none; }
 .reglage-nombre { color: var(--titre); }
