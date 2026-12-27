@@ -20,13 +20,17 @@ const bouton = (texte: string, f: () => void | Promise<unknown>, accent = false)
   return b;
 };
 
-export function creerIndicateur(): { bouton: HTMLElement; panneau: HTMLElement } {
+// Un ou deux mots pour l'accueil : l'état réel de la sauvegarde.
+const COURT = { ok: 'Sauvegardé', encours: 'Envoi…', 'hors-ligne': 'Hors ligne', bloquee: 'Bloquée', attente: 'En attente' } as const;
+
+export function creerIndicateur(): { bouton: HTMLElement; panneau: HTMLElement; placer: (parent: HTMLElement, accueil: boolean) => void } {
   const pastille = h('span', { class: 'nuage-nombre', hidden: true });
   const nuage = h('button', { class: 'nav-lien nav-nuage', type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'data-nuage': '' });
   const panneau = h('div', { class: 'panneau-sauvegarde', role: 'dialog', 'aria-label': 'Sauvegarde', hidden: true, 'data-panneau-sauvegarde': '' });
   let ouvert = false;
   let retour = '';
   let demande: number | null = null; // « Sauvegarder maintenant » demandé : nombre de séries réussies à ce moment-là
+  let surAccueil = false;
 
   const dessinerPanneau = (): void => {
     vider(panneau);
@@ -103,6 +107,7 @@ export function creerIndicateur(): { bouton: HTMLElement; panneau: HTMLElement }
     panneau.append(h('div', { class: 'actions' }, bouton('Fermer', () => basculer(false))));
   };
 
+  // Hors de l'accueil, le nuage n'est là que si une chose m'attend (sauvegarde bloquée, question, conflit, restauration, alerte pas encore vue) ou si son panneau est ouvert.
   const rafraichir = (): void => {
     const ind = sauvegarde.indicateur();
     vider(nuage);
@@ -112,7 +117,8 @@ export function creerIndicateur(): { bouton: HTMLElement; panneau: HTMLElement }
     const n = sauvegarde.alertesNonVues();
     pastille.hidden = n === 0 || ouvert;
     pastille.textContent = String(n);
-    nuage.append(icone(ICONES[ind.etat], 20), pastille);
+    nuage.hidden = !surAccueil && !ouvert && ind.etat !== 'bloquee' && ind.etat !== 'attente' && ind.etat !== 'hors-ligne' && n === 0;
+    nuage.append(icone(ICONES[ind.etat], 20), h('span', { class: 'nuage-texte' }, sauvegarde.phase === 'lecture-seule' ? 'Lecture seule' : COURT[ind.etat]), pastille);
     if (ouvert) dessinerPanneau();
   };
   const basculer = (v: boolean): void => {
@@ -126,6 +132,15 @@ export function creerIndicateur(): { bouton: HTMLElement; panneau: HTMLElement }
   sauvegarde.surChangement(rafraichir);
   surChangementBase(rafraichir); // second onglet : la lecture seule n'est annoncée que par la base
   rafraichir();
-  return { bouton: nuage, panneau };
+  // L'accueil montre l'état et ouvre le panneau dessous ; ailleurs, le nuage est à droite de la barre et le panneau au-dessus.
+  const placer = (parent: HTMLElement, accueil: boolean): void => {
+    surAccueil = accueil;
+    nuage.classList.toggle('sur-accueil', accueil);
+    nuage.classList.toggle('nav-lien', !accueil);
+    panneau.classList.toggle('sous', accueil);
+    if (accueil) parent.append(nuage, panneau); else { parent.append(nuage); document.querySelector('.coque')?.append(panneau); }
+    rafraichir();
+  };
+  return { bouton: nuage, panneau, placer };
 }
 export { dateCourte };

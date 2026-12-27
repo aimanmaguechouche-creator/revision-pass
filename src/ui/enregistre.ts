@@ -4,6 +4,7 @@ import { ErreurChoix } from '../domain/versions';
 import { ErreurBase } from '../services/base';
 import { consigner } from '../services/journal';
 import { h } from './dom';
+import type { ErreursFenetre } from './erreurFenetre';
 
 let signe: HTMLElement | null = null;
 let minuteur: ReturnType<typeof setTimeout> | null = null;
@@ -42,15 +43,20 @@ export function messageDiscret(texte: string): void {
   clearTimeout(minuteur!);
   minuteur = setTimeout(() => { signe!.hidden = true; }, DISCRET_MS);
 }
+// Un écran qui a sa petite fenêtre (le Planning) y montre lui-même l'erreur, à côté de ce que j'ai touché (ui/erreurFenetre.ts).
+let fenetreErreurs: Pick<ErreursFenetre, 'reperer' | 'montrer'> | null = null;
+export function erreursDans(x: ErreursFenetre): () => void { fenetreErreurs = x; return () => { if (fenetreErreurs === x) fenetreErreurs = null; }; }
 // Renvoie true si c'est enregistré (l'erreur est montrée et consignée ici).
 export async function enregistrement(p: Promise<unknown>, source = 'réglages'): Promise<boolean> {
+  const ou = fenetreErreurs?.reperer() ?? null;
   try {
     await p;
     montrer('Enregistré', false);
     return true;
   } catch (e) {
     consigner(source, e);
-    montrer(`Réglage non enregistré : ${e instanceof ErreurBase || e instanceof ErreurChoix ? e.message : 'réessaie.'}`, true);
+    const texte = e instanceof ErreurBase || e instanceof ErreurChoix ? e.message : 'réessaie.';
+    if (!fenetreErreurs?.montrer(ou, texte)) montrer(`Réglage non enregistré : ${texte}`, true);
     return false;
   }
 }

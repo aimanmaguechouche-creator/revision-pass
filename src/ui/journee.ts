@@ -1,33 +1,42 @@
 // Onglet Planning, étape 13 : ce que je dis d'une journée (« Occupé », « C'est fini », fin des cours du matin) et les jours suivants.
 // Rien n'est calculé ici : les heures viennent de services/tableau.ts, et chaque appui est enregistré tout de suite (réglage « journee:<date> »).
 import { nomEvenement, type Passage } from '../domain/agenda';
-import { matiere } from '../domain/matieres';
+import { matiere, type IdMatiere } from '../domain/matieres';
 import { DERNIER_TOUR, minuteDuJour } from '../domain/methodeJ';
 import type { Place, Prevue } from '../domain/placement';
 import { MINUIT, texteHeure, TYPES_BLOC, type Bloc, type TypeBloc } from '../domain/plages';
 import { dateLisible, isoDe, jourDe } from '../domain/revision';
+import { CIBLE_ANATOMIE } from '../domain/seance';
 import { nomEntree, texteDuree } from '../domain/tableau';
 import { base } from '../services/donnees';
-import { agenda, compterEvenements, laJournee, modifierJournee, tableau } from '../services/flashcards';
+import { agenda, compterEvenements, laJournee, modifierJournee, revision, tableau } from '../services/flashcards';
+import type { ListeJour } from '../services/tableau';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement, messageAnnulable } from './enregistre';
 import { champHeure } from './heure';
+import { icone } from './icones';
+import { grandRepos } from './repos';
+import { lancerSeance } from './seance';
+import { rondMini } from './rond';
+import { couleurDe, iconeDeMatiere } from './tuile';
 
 export const heures = (p: Pick<Place, 'debut' | 'fin'>): string => `${texteHeure(p.debut)} – ${texteHeure(p.fin)}`;
 const nomBloc = (t: TypeBloc): string => TYPES_BLOC.find(([x]) => x === t)![1];
 const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`;
 // Gardés tant que l'app est ouverte.
 let occupe: { iso: string; debut: number | null; fin: number | null; type: TypeBloc } | null = null;
-let regarde: number | null = null; // jour regardé dans « Les jours suivants » ; null : demain
 const verrou = (): { disabled: boolean } => ({ disabled: base.lectureSeule !== null });
 const maintenant = (): number => minuteDuJour(Date.now());
 
 // ---- « Occupé » : un jour, un début, une fin, un type -------------------------------------------------------------------------------------------
-export function boutonOccupe(redessine: () => void): HTMLElement {
+export const fermerOccupe = (): void => { occupe = null; };
+// `avant` : ferme toute autre petite fenêtre (planning.ts).
+export function boutonOccupe(redessine: () => void, avant: () => void): HTMLElement {
   return bouton('Occupé', () => {
     const des = Math.min(22 * 60, Math.ceil((maintenant() + 1) / 60) * 60);
-    occupe ??= { iso: isoDe(tableau.aujourdhui()), debut: des, fin: des + 60, type: 'cours' };
+    avant();
+    occupe = { iso: isoDe(tableau.aujourdhui()), debut: des, fin: des + 60, type: 'cours' };
     redessine();
   }, 'petit', { 'data-occupe': '', ...verrou() });
 }
@@ -52,7 +61,7 @@ export function vueOccupe(redessine: () => void): HTMLElement | null {
     redessine();
     messageAnnulable(`Occupé ajouté, ${heures(bloc)}`, () => modifierJournee(jour, (j) => { j.occupes = j.occupes.filter((x) => x.id !== bloc.id); }).then(redessine));
   };
-  return h('section', { class: 'encadre formulaire', 'data-formulaire-occupe': '', 'aria-label': 'Occupé' }, h('h3', { class: 'sous-groupe' }, 'Occupé'),
+  return h('section', { class: 'encadre formulaire', 'data-formulaire-occupe': '', 'aria-label': 'Occupé' },
     h('p', { class: 'detail' }, 'Aucun J ne sera placé à ces heures-là. Après une colle ou une séance du tutorat, 15 min de pause en plus.'),
     h('div', { class: 'actions' }, date, h('span', { class: 'detail' }, 'de'), champHeure('Début', o.debut, (m) => { o.debut = m; }), h('span', { class: 'detail' }, 'à'), champHeure('Fin', o.fin, (m) => { o.fin = m; }), type),
     message, h('div', { class: 'actions' }, bouton('Ajouter', ajouter, 'accent', { 'data-ajouter-occupe': '', ...verrou() }), bouton('Annuler', () => { occupe = null; redessine(); })));
@@ -61,8 +70,8 @@ export function vueOccupe(redessine: () => void): HTMLElement | null {
 function boutonFini(jour: number, b: Bloc, redessine: () => void): HTMLElement | null {
   const m = maintenant(), pendant = jour === tableau.aujourdhui() && m >= b.debut && m < b.fin;
   const changer = (f: Parameters<typeof modifierJournee>[1]): Promise<void> => enregistrement(modifierJournee(jour, f), 'planning').then(redessine);
-  return laJournee(jour).finis[b.id] !== undefined ? bouton('Annuler « C\'est fini »', () => changer((j) => { delete j.finis[b.id]; }), 'petit', { 'data-pas-fini': '', ...verrou() })
-    : pendant ? bouton('C\'est fini', () => changer((j) => { j.finis[b.id] = maintenant(); }), 'accent petit', { 'data-cest-fini': '', ...verrou() }) : null;
+  return laJournee(jour).finis[b.id] !== undefined ? bouton('Annuler « C\'est fini »', () => changer((j) => { delete j.finis[b.id]; }), '', { 'data-pas-fini': '', ...verrou() })
+    : pendant ? bouton('C\'est fini', () => changer((j) => { j.finis[b.id] = maintenant(); }), 'accent', { 'data-cest-fini': '', ...verrou() }) : null;
 }
 const mentionFini = (jour: number, b: Bloc): HTMLElement | null => { const fini = laJournee(jour).finis[b.id]; return fini === undefined ? null : h('span', { class: 'mention', 'data-fini': '' }, `fini à ${texteHeure(fini)}`); };
 // Un événement de Google Agenda qui bloque, à sa place dans la journée. Le site ne le modifie jamais : il peut seulement ne pas le compter.
@@ -70,23 +79,29 @@ export const heuresPassage = (p: Passage): string => (p.evenement.jours || (p.de
 export function neplusCompter(ids: string[], texte: string, redessine: () => void): Promise<void> {
   return enregistrement(compterEvenements(ids, false), 'agenda').then((ok) => { redessine(); if (ok) messageAnnulable(texte, () => compterEvenements(ids, true).then(redessine)); });
 }
-function vueEvenement(jour: number, p: Passage, redessine: () => void): HTMLElement {
-  const nom = nomEvenement(p.evenement);
-  return h('li', { class: 'entree-j fixe', 'data-evenement': p.id }, h('div', { class: 'entree-texte' }, h('span', { class: 'entree-quoi' }, h('strong', { class: 'heures' }, heuresPassage(p)), h('span', {}, nom), h('span', { class: 'mention' }, 'Google Agenda'), mentionFini(jour, p))),
-    h('div', { class: 'entree-actions' }, boutonFini(jour, p, redessine), bouton('Ne pas compter', () => neplusCompter([p.evenement.id], 'Événement non compté', redessine), 'petit', { 'data-ne-pas-compter': '', 'aria-label': `Ne pas compter : ${nom}, ${heuresPassage(p)}`, ...verrou() })));
+function vueEvenement(jour: number, p: Passage, redessine: () => void): BlocJour {
+  const nom = nomEvenement(p.evenement), entier = heuresPassage(p) === 'toute la journée';
+  return {
+    cle: `evt:${p.id}`, debut: p.debut, fin: p.fin, genre: 'libre', attrs: { 'data-evenement': p.id }, couleur: 'couleur-libre', icone: 'Calendar', titre: nom, sous: ['Google Agenda', entier ? 'toute la journée' : null, mentionFini(jour, p)],
+    ...(entier ? { sansHeures: 'Toute la journée' } : {}), aFaire: false, actif: laJournee(jour).finis[p.id] === undefined,
+    detail: () => [titreDetail(nom), h('p', { class: 'detail' }, 'Google Agenda : le site ne le modifie jamais.'), mentionFini(jour, p),
+      h('div', { class: 'dj-actions' }, boutonFini(jour, p, redessine), bouton('Ne pas compter', () => neplusCompter([p.evenement.id], 'Événement non compté', redessine), '', { 'data-ne-pas-compter': '', 'aria-label': `Ne pas compter : ${nom}, ${heuresPassage(p)}`, ...verrou() }))],
+  };
 }
 // Mes blocs « Occupé » et mes événements Google, un jour donné.
-export const vuesOccupees = (jour: number, redessine: () => void): { debut: number; element: HTMLElement }[] => [
-  ...laJournee(jour).occupes.map((b) => ({ debut: b.debut, element: vueBloc(jour, b, redessine) })), ...agenda.bloque(jour).map((p) => ({ debut: p.debut, element: vueEvenement(jour, p, redessine) })),
+export const vuesOccupees = (jour: number, redessine: () => void): BlocJour[] => [
+  ...laJournee(jour).occupes.map((b) => vueBloc(jour, b, redessine)), ...agenda.bloque(jour).map((p) => vueEvenement(jour, p, redessine)),
 ];
 // Un bloc, à sa place dans la journée.
-export function vueBloc(jour: number, b: Bloc, redessine: () => void): HTMLElement {
-  const fini = laJournee(jour).finis[b.id];
+export function vueBloc(jour: number, b: Bloc, redessine: () => void): BlocJour {
+  const fini = laJournee(jour).finis[b.id], nom = `Occupé : ${nomBloc(b.type).toLowerCase()}`;
   const changer = (f: Parameters<typeof modifierJournee>[1]): Promise<void> => enregistrement(modifierJournee(jour, f), 'planning').then(redessine);
-  return h('li', { class: 'entree-j fixe', 'data-bloc-occupe': b.id }, h('div', { class: 'entree-texte' }, h('span', { class: 'entree-quoi' }, h('strong', { class: 'heures' }, heures(b)), h('span', {}, `Occupé : ${nomBloc(b.type).toLowerCase()}`), mentionFini(jour, b))),
-    h('div', { class: 'entree-actions' },
+  return {
+    cle: `bloc:${b.id}`, debut: b.debut, fin: b.fin, genre: 'libre', attrs: { 'data-bloc-occupe': b.id }, couleur: 'couleur-libre', icone: 'Ban', titre: nom, sous: [texteDuree(b.fin - b.debut), mentionFini(jour, b)], aFaire: false, actif: fini === undefined,
+    detail: () => [titreDetail(nom), h('p', { class: 'detail' }, `${texteDuree(b.fin - b.debut)}, aucun J n'y est placé.`), mentionFini(jour, b), h('div', { class: 'dj-actions' },
       boutonFini(jour, b, redessine),
-      bouton('Supprimer', async () => { await changer((j) => { j.occupes = j.occupes.filter((x) => x.id !== b.id); delete j.finis[b.id]; }); messageAnnulable('Occupé supprimé', () => modifierJournee(jour, (j) => { j.occupes.push(b); if (fini !== undefined) j.finis[b.id] = fini; }).then(redessine)); }, 'petit', { 'aria-label': `Supprimer : occupé, ${heures(b)}`, ...verrou() })));
+      bouton('Supprimer', async () => { await changer((j) => { j.occupes = j.occupes.filter((x) => x.id !== b.id); delete j.finis[b.id]; }); messageAnnulable('Occupé supprimé', () => modifierJournee(jour, (j) => { j.occupes.push(b); if (fini !== undefined) j.finis[b.id] = fini; }).then(redessine)); }, '', { 'data-supprimer-occupe': '', 'aria-label': `Supprimer : occupé, ${heures(b)}`, ...verrou() }))],
+  };
 }
 
 // ---- fin des cours du matin, pour aujourd'hui ou demain ---------------------------------------------------------------------------------------------
@@ -102,48 +117,106 @@ export function vueMatin(jour: number, redessine: () => void): HTMLElement {
 }
 
 // ---- la journée dans l'ordre des heures ---------------------------------------------------------------------------------------------------------------
-// Ce qui n'est ni un J ni la séance d'anatomie.
-export function vueAutrePlace(p: Place, nCartes?: number): HTMLElement {
-  const texte = { cartes: 'Cartes à revoir', eclair: 'J éclair', reserve: 'Gardé pour les J0 de tes cours du jour', anatomie: 'Anatomie, au chronomètre', j: '' }[p.genre];
-  return h('li', { class: 'entree-j fixe', [`data-place-${p.genre}`]: `${p.debut}` }, h('span', { class: 'entree-quoi' }, h('strong', { class: 'heures' }, heures(p)), h('span', {}, texte), nCartes ? h('span', { class: 'detail' }, texteDuree(nCartes)) : null));
+// Un bloc de la journée : une ligne (heures, fil, grand bouton) et, à droite, son détail avec ses actions. La ligne ne porte jamais d'action.
+export interface BlocJour {
+  cle: string; // le même d'un dessin à l'autre : c'est lui qui garde le bloc choisi
+  debut: number | null; fin: number | null; // null : sans heure
+  sansHeures?: string; // dit à la place des heures dans le détail ; la ligne n'en montre pas
+  vers?: true; // heure indicative
+  genre: 'travail' | 'libre' | 'fait';
+  attrs: Record<string, string>; couleur: string; icone: string; titre: string; sous: (Node | string | null)[];
+  aFaire: boolean; // peut être « le prochain à faire »
+  actif: boolean; // pas fini : « en cours » pendant ses heures
+  detail: () => (Node | null)[];
 }
-export const dansLOrdre = (l: { debut: number; element: HTMLElement }[]): HTMLElement[] => [...l].sort((a, b) => a.debut - b.debut).map((x) => x.element);
+export const titreDetail = (texte: string, score: number | null = null): HTMLElement => h('div', { class: 'dj-haut' }, h('h2', {}, texte), score === null ? null : rondMini(score, 58, { 'data-score': String(score) }));
+// Les textes d'une ligne ou d'un détail, séparés par un point.
+export const parPoints = (l: (Node | string | null)[]): (Node | string)[] => l.filter((x): x is Node | string => x !== null && x !== '').flatMap((x, i) => (i && typeof x === 'string' ? [' · ', x] : i ? [' ', x] : [x]));
+const enDeuxLignes = (b: BlocJour): HTMLElement => {
+  if (b.debut === null || b.sansHeures) return h('span', { class: 'heures' });
+  return h('span', { class: 'heures', 'data-heures': `${b.debut}-${b.fin ?? ''}` }, b.vers ? h('span', {}, 'vers ') : null, h('strong', {}, texteHeure(b.debut)), b.fin === null ? null : h('span', { class: 'cache' }, ' – '), b.fin === null ? null : h('span', {}, texteHeure(b.fin)));
+};
+// Plus un bloc dure, plus il est haut : 60 px jusqu'à une demi-heure, 92 px à partir d'une heure et demie.
+const hauteur = (b: BlocJour): number => Math.round(Math.min(92, Math.max(60, 60 + ((b.debut === null || b.fin === null ? 30 : b.fin - b.debut) - 30) * 32 / 60)));
+export function ligneBloc(b: BlocJour, o: { vif: boolean; montre: boolean; touche: boolean }, choisir: (cle: string) => void): HTMLElement {
+  const x = h('button', { class: 'bj-bloc', type: 'button', 'data-choisir': b.cle, 'aria-pressed': String(o.montre) },
+    h('span', { class: 'bj-textes' }, h('span', { class: 'bj-titre' }, b.titre), h('span', { class: 'bj-sous' }, ...parPoints(b.sous))), icone(b.icone, 26));
+  x.style.minHeight = `${hauteur(b)}px`;
+  x.addEventListener('click', () => choisir(b.cle));
+  return h('li', { class: `bloc-jour ${b.genre} ${b.couleur}${o.vif ? ' vif' : ''}${o.touche ? ' touche' : ''}${b.vers ? ' indicative' : ''}`, ...b.attrs }, enDeuxLignes(b), h('span', { class: 'bj-fil', 'aria-hidden': 'true' }), x);
+}
+// Le bloc en cours (un travail d'abord), sinon le prochain à faire.
+export function blocDuMoment(l: BlocJour[], m = maintenant()): BlocJour | null {
+  const pendant = l.filter((b) => b.actif && b.debut !== null && b.fin !== null && !b.sansHeures && b.debut <= m && m < b.fin);
+  return pendant.find((b) => b.aFaire) ?? pendant.find((b) => !b.attrs['data-place-reserve']) ?? l.find((b) => b.aFaire) ?? null;
+}
+export function texteHeuresDetail(b: BlocJour, jour: number): string {
+  if (b.sansHeures || b.debut === null) return b.sansHeures ?? 'Sans heure';
+  const m = maintenant(), auj = jour === tableau.aujourdhui(), quand = b.vers ? `vers ${texteHeure(b.debut)}` : b.fin === null ? texteHeure(b.debut) : `${texteHeure(b.debut)} à ${texteHeure(b.fin)}`;
+  return auj ? (b.actif && b.fin !== null && b.debut <= m && m < b.fin ? `Maintenant, ${quand}` : quand.replace(/^./, (c) => c.toUpperCase())) : `${dateLisible(jour, { weekday: 'long', day: 'numeric' }).replace(/^./, (c) => c.toUpperCase())}, ${quand}`;
+}
+// Ce qui n'est ni un J ni la séance d'anatomie. `rang` : plusieurs blocs de cartes le même jour.
+export function vueAutrePlace(p: Place, rang = 0, m: IdMatiere | null = null, action: (() => HTMLElement | null) | null = null): BlocJour {
+  const texte = { cartes: 'Cartes à revoir', eclair: 'J éclair', reserve: 'Gardé pour les J0 de tes cours du jour', anatomie: 'Anatomie, au chronomètre', j: '' }[p.genre], duree = texteDuree(p.fin - p.debut);
+  const ou = { cartes: 'Elles se révisent dans l\'onglet Flashcards, « À réviser aujourd\'hui ».', eclair: 'Il se lance d\'ici ou dans l\'onglet Flashcards, « J éclair ».', reserve: 'Aucun autre J n\'est placé à ces heures-là.', anatomie: '', j: '' }[p.genre];
+  const nom = m ? matiere(m)!.court : null;
+  return {
+    cle: `${p.genre}:${rang}`, debut: p.debut, fin: p.fin, genre: p.genre === 'reserve' ? 'libre' : 'travail', attrs: { [`data-place-${p.genre}`]: `${p.debut}` },
+    couleur: p.genre === 'reserve' ? 'couleur-libre' : m ? couleurDe(m) : p.genre === 'cartes' ? 'couleur-cartes' : 'couleur-eclair', icone: { cartes: 'Layers', eclair: 'Zap', reserve: 'Lock', anatomie: iconeDeMatiere(CIBLE_ANATOMIE.m), j: '' }[p.genre],
+    titre: texte, sous: [nom, duree], aFaire: p.genre !== 'reserve', actif: true, detail: () => [titreDetail(texte), h('p', {}, ...parPoints([nom, duree])), ou ? h('p', { class: 'detail' }, ou) : null, action?.() ?? null],
+  };
+}
+const actions = (x: HTMLElement): HTMLElement => h('div', { class: 'dj-actions' }, x);
+// Les places du plan qui ne sont pas des J, avec leur rang.
+export function autresPlaces(places: Place[], jour: number, sauf: Place['genre'][] = []): BlocJour[] {
+  const rangs = new Map<string, number>();
+  return places.filter((p) => p.genre !== 'j' && !sauf.includes(p.genre)).map((p) => {
+    const n = rangs.get(p.genre) ?? 0;
+    rangs.set(p.genre, n + 1);
+    const e = p.genre === 'eclair' && jour === tableau.aujourdhui() ? revision.eclair(jour) : null; // demain : sa matière dépend de ce que je fais d'ici là
+    // Aujourd'hui seulement : la même séance que « Lancer » dans l'onglet Flashcards, et le chemin vers les cartes à revoir.
+    const action = jour !== tableau.aujourdhui() ? null : p.genre === 'cartes' ? () => actions(h('a', { class: 'bouton principal grand', href: '#/flashcards', 'data-ouvrir-flashcards': '' }, 'Ouvrir Flashcards'))
+      : p.genre === 'eclair' ? () => { const s = revision.eclair(jour).etat; return s === 'pret' || s === 'encours' ? actions(bouton(s === 'encours' ? 'Reprendre' : 'Commencer', () => lancerSeance({ g: 'eclair' }), 'principal grand', { [s === 'encours' ? 'data-reprendre-eclair' : 'data-commencer-eclair']: '', 'aria-label': `${s === 'encours' ? 'Reprendre' : 'Commencer'} : J éclair`, disabled: base.lectureSeule !== null })) : null; } : null;
+    return vueAutrePlace(p, n, e && 'm' in e ? e.m : p.genre === 'anatomie' ? CIBLE_ANATOMIE.m : null, action);
+  });
+}
+// Dans l'ordre des heures ; sans heure, à la fin.
+export const dansLOrdre = (l: BlocJour[]): BlocJour[] => [...l].sort((a, b) => (a.debut ?? Infinity) - (b.debut ?? Infinity) || 0);
 
 // ---- les jours suivants ---------------------------------------------------------------------------------------------------------------------------------
-export function vueSuite(titre: (x: { ligne: Prevue['ligne'] }) => string, redessine: () => void): HTMLElement {
-  const demain = tableau.aujourdhui() + 1;
-  if (regarde !== null && regarde <= demain) regarde = null;
-  const jour = regarde ?? demain;
-  const aller = (n: number | null): void => { regarde = n === null || n <= demain ? null : n; redessine(); };
-  const date = h('input', { class: 'champ petit', type: 'date', value: isoDe(jour), min: isoDe(demain), 'aria-label': 'Jour à regarder' });
-  date.addEventListener('change', () => { const n = jourDe(date.value); date.blur(); aller(n); });
-  const quoi = (x: { ligne: Prevue['ligne'] }, nom: string, duree: number): HTMLElement[] => [h('span', { class: 'puce' }, nom), h('span', {}, titre(x)), h('span', { class: 'detail' }, `${matiere(x.ligne.m)!.court}, ${texteDuree(duree)}`)];
-  const ligne = (attrs: Record<string, string>, ...x: (Node | null)[]): HTMLElement => h('li', { class: 'entree-j fixe', ...attrs }, h('span', { class: 'entree-quoi' }, ...x));
-  const blocs = vuesOccupees(jour, redessine);
-  const nomPrevue = (p: Prevue): string => (p.renfort ? `Renfort du J${p.r}` : `J${p.r}`);
-  const contenu = (): HTMLElement[] => {
-    if (jour === demain) {
-      const x = tableau.demain();
-      const l = dansLOrdre([...blocs, ...x.aujourdhui.map((e) => ({ debut: e.place.debut, element: ligne({ 'data-demain': e.id }, h('strong', { class: 'heures' }, heures(e.place)), ...quoi(e, nomEntree(e), e.duree)) })), ...x.places.filter((p) => p.genre !== 'j').map((p) => ({ debut: p.debut, element: vueAutrePlace(p) }))]);
-      return [
-        x.vacances ? h('p', { class: 'detail' }, 'C\'est les vacances : rien n\'est obligatoire.') : x.repos ? h('p', { class: 'detail', 'data-demain-repos': '' }, 'Jour de repos : rien n\'est prévu.') : vueMatin(demain, redessine),
-        l.length ? h('ol', { class: 'liste-j', 'data-plan-demain': String(x.aujourdhui.length) }, ...l) : x.repos ? null : h('p', { class: 'vide', 'data-plan-demain': '0' }, 'Rien de prévu.'),
-        ...(x.sansPlace.length ? [h('p', { class: 'detail', 'data-demain-sans-place': String(x.sansPlace.length) }, `Pas de place demain : ${x.sansPlace.map((e) => `${nomEntree(e)} de « ${titre(e)} »`).join(', ')}.`)] : []),
-        x.repos ? null : h('p', { class: 'detail' }, 'En supposant que tu fais tout ce qui a une place aujourd\'hui.'),
-      ].filter((y): y is HTMLElement => y !== null);
-    }
-    if (tableau.repos(jour)) return [h('p', { class: 'detail', 'data-indicatif-repos': '' }, 'Jour de repos : rien n\'est prévu.'), ...(blocs.length ? [h('ol', { class: 'liste-j' }, ...dansLOrdre(blocs))] : [])];
-    const x = tableau.aVenir(jour);
-    const l = dansLOrdre([...blocs, ...x.places.map(({ prevue: p, debut }) => ({ debut, element: ligne({ class: 'entree-j fixe indicative', 'data-indicative': p.id }, h('span', { class: 'heures' }, `vers ${texteHeure(debut)}`), ...quoi(p, nomPrevue(p), p.duree)) }))]);
-    return [
-      l.length || x.journee.length ? h('ol', { class: 'liste-j', 'data-plan-indicatif': String(x.places.length) }, ...x.journee.map((p) => ligne({ class: 'entree-j fixe indicative', 'data-toute-la-journee': p.id }, h('span', { class: 'heures' }, 'toute la journée'), ...quoi(p, nomPrevue(p), p.duree))), ...l) : h('p', { class: 'vide', 'data-plan-indicatif': '0' }, jour >= DERNIER_TOUR ? 'Depuis le 19 avril, plus aucun J.' : 'Rien de prévu pour l\'instant.'),
-      h('p', { class: 'detail' }, 'Heures indicatives : ni tes retards, ni les J0 de tes prochains cours n\'y sont.'),
-    ];
+export type VueAVenir = ReturnType<typeof tableau.aVenir>;
+export interface VueSuite { avant: HTMLElement[]; blocs: BlocJour[]; attrs: Record<string, string>; vide: HTMLElement | null; apres: HTMLElement[]; facultatif?: BlocJour[] } // facultatif : « Si tu veux avancer »
+// `vue` : ce que services/tableau.ts a calculé pour ce jour-là (demain : des heures précises, après : indicatives). Rien ne s'y commence.
+export function vueSuite(jour: number, vue: { demain: ListeJour } | { aVenir: VueAVenir }, dire: { titre: (l: Prevue['ligne']) => string; pages: (l: Prevue['ligne']) => string }, redessine: () => void): VueSuite {
+  const occupes = vuesOccupees(jour, redessine);
+  const prevu = (ligne: Prevue['ligne'], cle: string, nom: string, duree: number, attrs: Record<string, string>, plus: Partial<BlocJour>): BlocJour => {
+    const [court, groupe] = nom.split(/, (.*)/s), titre = `${court} · ${dire.titre(ligne)}`;
+    return {
+      cle: `j:${cle}`, debut: null, fin: null, genre: 'travail', attrs, couleur: couleurDe(ligne.m), icone: iconeDeMatiere(ligne.m), titre, sous: [matiere(ligne.m)!.court, texteDuree(duree), groupe ?? null, plus.sansHeures?.toLowerCase() ?? null], aFaire: true, actif: true,
+      detail: () => [titreDetail(titre), h('p', {}, ...parPoints([matiere(ligne.m)!.court, texteDuree(duree)])), h('p', { class: 'detail' }, ...parPoints([groupe ?? null, `cours du ${dateLisible(ligne.j0)}`, dire.pages(ligne)]))], ...plus,
+    };
   };
-  return h('section', { 'data-jours-suivants': isoDe(jour) },
-    h('div', { class: 'entete-tableau' }, h('h2', { class: 'groupe' }, jour === demain ? `Demain, ${dateLisible(jour)}` : dateLisible(jour, { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, (c) => c.toUpperCase())),
-      h('div', { class: 'actions' }, bouton('‹', () => aller(jour - 1), 'petit pas', { 'aria-label': 'Jour d\'avant', disabled: jour === demain }), date, bouton('›', () => aller(jour + 1), 'petit pas', { 'aria-label': 'Jour d\'après' }), jour === demain ? null : bouton('Demain', () => aller(null), 'petit'))),
-    ...contenu());
+  const nomPrevue = (p: Prevue): string => (p.renfort ? `Renfort du J${p.r}` : `J${p.r}`);
+  if ('demain' in vue) {
+    const x = vue.demain;
+    const blocs = dansLOrdre([...occupes, ...x.aujourdhui.map((e) => prevu(e.ligne, e.id, nomEntree(e), e.duree, { 'data-demain': e.id }, { debut: e.place.debut, fin: e.place.fin })), ...autresPlaces(x.places, jour)]);
+    return {
+      avant: [x.vacances ? h('p', { class: 'detail' }, 'C\'est les vacances : rien n\'est obligatoire.') : x.repos ? grandRepos({ 'data-demain-repos': '' }, null, null) : vueMatin(jour, redessine)],
+      blocs, attrs: { 'data-plan-demain': String(x.aujourdhui.length) }, vide: x.repos ? null : h('p', { class: 'vide', 'data-plan-demain': '0' }, 'Rien de prévu.'),
+      apres: [
+        x.sansPlace.length ? h('p', { class: 'detail', 'data-demain-sans-place': String(x.sansPlace.length) }, `Pas de place demain : ${x.sansPlace.map((e) => `${nomEntree(e)} de « ${dire.titre(e.ligne)} »`).join(', ')}.`) : null,
+        x.repos ? null : h('p', { class: 'detail' }, 'En supposant que tu fais tout ce qui a une place aujourd\'hui.'),
+      ].filter((y): y is HTMLParagraphElement => y !== null),
+    };
+  }
+  if (tableau.repos(jour)) return { avant: [grandRepos({ 'data-indicatif-repos': '' }, null, null)], blocs: dansLOrdre(occupes), attrs: {}, vide: null, apres: [] };
+  const x = vue.aVenir;
+  const l = dansLOrdre([...occupes, ...x.places.map(({ prevue: p, debut }) => prevu(p.ligne, p.id, nomPrevue(p), p.duree, { 'data-indicative': p.id }, { debut, vers: true }))]);
+  return {
+    avant: [], blocs: [...x.journee.map((p) => prevu(p.ligne, p.id, nomPrevue(p), p.duree, { 'data-toute-la-journee': p.id }, { sansHeures: 'Toute la journée' })), ...l], attrs: { 'data-plan-indicatif': String(x.places.length) },
+    vide: h('p', { class: 'vide', 'data-plan-indicatif': '0' }, jour >= DERNIER_TOUR ? 'Depuis le 19 avril, plus aucun J.' : 'Rien de prévu pour l\'instant.'),
+    apres: [h('p', { class: 'detail' }, 'Heures indicatives : ni tes retards, ni les J0 de tes prochains cours n\'y sont.')],
+  };
 }
 // Le total qui attend, et l'alerte seulement s'il monte deux dimanches de suite.
 export function vueRetard(sansPlace: number): HTMLElement[] {

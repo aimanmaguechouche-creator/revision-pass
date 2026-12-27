@@ -20,9 +20,9 @@ export function creerCoque(): Coque {
 
   const liens = ONGLETS.map((o) =>
     h('a', { class: 'nav-lien', href: `#/${o.id}`, 'data-nav': o.id, 'aria-label': o.titre }, icone(o.icone, 20), h('span', { class: 'nav-nom' }, o.titre)));
-  const reglages = h('a', { class: 'nav-lien nav-reglages', href: '#/reglages', 'data-nav': 'reglages', 'aria-label': 'Réglages', title: 'Réglages' }, icone('Settings', 20));
   const indicateur = creerIndicateur();
-  const nav = h('nav', { class: 'nav', 'aria-label': 'Navigation principale' }, h('div', { class: 'nav-onglets' }, ...liens), h('div', { class: 'nav-droite' }, indicateur.bouton, reglages));
+  const droite = h('div', { class: 'nav-droite' }, indicateur.bouton);
+  const nav = h('nav', { class: 'nav', 'aria-label': 'Navigation principale' }, h('div', { class: 'nav-onglets' }, ...liens), droite);
 
   // Version de test : bandeau toujours visible, pour ne jamais la confondre avec la version stable.
   const test = EST_TEST ? h('div', { class: 'bandeau-test', role: 'note' }, 'VERSION DE TEST') : null;
@@ -83,6 +83,8 @@ export function creerCoque(): Coque {
       if (a.dataset.nav === page) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     }
+    const fente = centre.querySelector<HTMLElement>('[data-fente-nuage]');
+    indicateur.placer(fente ?? droite, !!fente);
   };
   return { racine, centre, marquerActif };
 }

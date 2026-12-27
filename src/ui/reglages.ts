@@ -1,236 +1,132 @@
-// Page Réglages (section 13) : deux colonnes, rubriques à gauche, contenu à droite, recherche en haut à gauche.
+// Page Réglages (section 13) : rubriques et recherche à gauche, contenu à droite, fait seulement des éléments de `briques.ts`.
 import { blocAgenda } from './agenda';
-import { chercherReglages, IDS_RUBRIQUES, REGLAGES, RUBRIQUES, type Reglage } from '../domain/reglages';
+import { blocAide } from './aide';
+import { chercherReglages, IDS_RUBRIQUES, REGLAGES, RUBRIQUES } from '../domain/reglages';
 import { ONGLETS, type IdOnglet } from '../domain/routes';
-import { lireJournal, surChangementJournal, texteDuJournal } from '../services/journal';
-import { BUILD, MODE, texteVersion } from '../services/version';
-import { h, vider } from './dom';
-import { blocConnexion, blocDossiers } from './google';
-import { blocSauvegardes, ligneReglage as ligneBloc } from './sauvegardes';
-import { effacerDonneesLocalesDeCetteVersion } from '../services/donnees';
-import { sauvegarde } from '../services/donnees';
-import { EST_TEST } from '../services/version';
+import { EST_TEST, formaterDate } from '../services/version';
+import { montrerExplication, montrerFenetre, paire, panneau, rien, tuile, valeursParDefaut } from './briques';
+import { h } from './dom';
+import { blocConnexion } from './google';
+import { blocSauvegardes } from './sauvegardes';
 import { icone } from './icones';
 import { blocCours } from './cours';
-import { blocLectureDiagnostic } from './diagnosticCours';
 import { blocGemini } from './gemini';
-import { blocHoraires, blocIntervalles, blocPause, blocReglesJ, blocSimuler, blocVacances } from './reglagesRevision';
-import { blocCorbeille, blocCorbeilleTableau, blocFonctionsFlashcards, blocReglagesFlashcards, remettreParDefaut } from './flashcards';
+import { blocAnatomieJour, blocEquilibre, blocHoraires, blocIntervalles, blocJoursCM, blocPlafond, blocRattrapage, blocReglageFin, blocReglesJ, blocVacances } from './reglagesRevision';
+import { blocCorbeille, blocCorbeilleTableau, blocEclairReglage, blocReglagesFlashcards, blocRelecture, remettreParDefaut } from './flashcards';
+
+// Ce que montre la liste de gauche : l'ordre, le nom court, la couleur et l'icône de chaque rubrique. Les rubriques encore vides ne sont pas montrées (les anciennes
+// adresses fonctionnent toujours). Le domaine garde ses noms longs : ils servent à la recherche.
+const AFFICHAGE: { id: string; nom: string; couleur: string; icone: string }[] = [
+  { id: 'planning', nom: 'Planning et horaires', couleur: '#8fdcff', icone: 'Calendar' },
+  { id: 'flashcards', nom: 'Flashcards', couleur: '#ff9cc9', icone: 'Layers' },
+  { id: 'cours', nom: 'Mes cours et le Drive', couleur: '#e9c06a', icone: 'BookOpen' },
+  { id: 'compte', nom: 'Compte et Gemini', couleur: '#b7a6f7', icone: 'Brain' },
+  { id: 'sauvegardes', nom: 'Sauvegardes', couleur: '#64b994', icone: 'CloudCheck' },
+  { id: 'fonctions', nom: 'Fonctions', couleur: '#5fd6c4', icone: 'SlidersHorizontal' },
+  { id: 'diagnostic', nom: 'Aide', couleur: '#ff9f8c', icone: 'GraduationCap' },
+];
+const nomAffiche = (id: string): string => AFFICHAGE.find((a) => a.id === id)?.nom ?? RUBRIQUES.find((x) => x.id === id)!.titre;
+
+// La petite fenêtre où se trouve chaque réglage (absent : il est directement dans la page). Après elle, ce qu'il faut toucher dedans.
+const segmentJ = (v: string): string => `[data-fenetre="regles-j"] [data-segment="${v}"]`;
+const FENETRE_DE: Record<string, [string, string?]> = {
+  'agenda-google': ['agenda'], 'agenda-ignores': ['agenda'], vacances: ['vacances'], 'pause-pedagogique': ['vacances'], horaires: ['horaires'], 'jours-de-cours': ['jours-cm'],
+  'durees-j': ['regles-j', segmentJ('durees')], 'seuils-contenu': ['regles-j', segmentJ('contenu')], renforts: ['regles-j', segmentJ('renforts')],
+  'association-matieres': ['dossier'], 'liste-fichiers': ['liste-fichiers'], 'import-precedente': ['import-precedente'], 'fiches-principales': ['fiches-principales'], 'fiches-rangees': ['fiches-rangees'], 'fichiers-a-confirmer': ['fichiers-a-confirmer'], 'fichiers-disparus': ['fichiers-disparus'], 'place-archive': ['place'],
+  'google-client': ['connexion-avancee'], 'google-methode': ['connexion-avancee'], 'cle-gemini': ['cle-gemini'], 'modeles-gemini': ['modeles-gemini'], 'niveaux-taches': ['niveaux-taches'], 'limites-gemini': ['limites-gemini'], 'cle-secours': ['cle-secours'],
+  'copie-nommee': ['copie-nommee'], restaurer: ['restaurer'], importer: ['importer'], corbeille: ['corbeille'], 'corbeille-tableau': ['corbeille-tableau'],
+  version: ['version'], journal: ['journal'], 'diagnostic-lecture': ['diagnostic-lecture'], 'tester-archive': ['diagnostic-lecture'], 'copie-stable': ['copie-stable'], 'simuler-date': ['simuler-date'], 'effacer-local': ['effacer-local'],
+};
+function montrerReglage(id: string): void {
+  const f = FENETRE_DE[id];
+  if (f) {
+    if (f[0] === 'dossier') document.querySelector<HTMLElement>('[data-dossier]')?.click(); // l'association est dans la fenêtre de chaque dossier : le premier
+    else if (document.querySelector(`[data-fenetre-reglage="${f[0]}"]`)) montrerFenetre(f[0]);
+    if (f[1]) document.querySelector<HTMLElement>(f[1])?.click();
+  } else document.querySelector(`.reglages-contenu [data-reglage="${id}"]`)?.scrollIntoView({ block: 'center' });
+}
 
 let requete = ''; // la recherche reste affichée quand on change de rubrique
-let textePret = '';
+let demande: string | null = null; // réglage choisi dans la recherche : montré dès que sa rubrique est dessinée
 let nettoyagesBlocs: (() => void)[] = [];
-
-function contexteDuJournal(): Record<string, string> {
-  return {
-    Version: texteVersion(),
-    Édition: `${MODE} (${BUILD})`,
-    'Mode app': matchMedia('(display-mode: standalone)').matches ? 'écran d\'accueil' : 'onglet Safari',
-    Fenêtre: `${innerWidth} × ${innerHeight}`,
-    Réseau: navigator.onLine ? 'en ligne' : 'hors ligne',
-    Navigateur: navigator.userAgent,
-    Copié: new Date().toISOString(),
-  };
-}
-
-// Le texte à copier est préparé à l'avance : Safari n'autorise la copie que directement dans le geste (section 2.4).
-function preparerTexte(): void {
-  textePret = texteDuJournal(contexteDuJournal());
-}
-
-function ligneReglage(g: Reglage, valeur: Node | string, action?: Node): HTMLElement {
-  return h(
-    'div',
-    { class: 'reglage', 'data-reglage': g.id },
-    h('div', { class: 'reglage-texte' },
-      h('div', { class: 'reglage-nom' }, g.nom, g.gemini ? h('span', { class: 'mention' }, 'Gemini') : null),
-      h('div', { class: 'reglage-explication' }, g.explication),
-    ),
-    h('div', { class: 'reglage-valeur' }, valeur, action),
-  );
-}
-
-function blocDiagnostic(): HTMLElement[] {
-  const par = (id: string) => REGLAGES.find((r) => r.id === id)!;
-  const nb = lireJournal().length;
-  const compteur = h('span', {}, nb === 0 ? 'Aucune erreur' : nb === 1 ? '1 erreur' : `${nb} erreurs`);
-  const message = h('p', { class: 'message', role: 'status' });
-  const secours = h('textarea', { class: 'secours', readonly: true, rows: '8', 'aria-label': 'Journal à copier à la main', hidden: true });
-
-  const bouton = h('button', { class: 'bouton accent', type: 'button' }, 'Signaler un problème');
-  bouton.addEventListener('click', () => {
-    // Aucune attente avant l'appel : la copie doit partir directement dans le geste.
-    const texte = textePret;
-    const montrerSecours = (): void => {
-      secours.value = texte;
-      secours.hidden = false;
-      secours.select();
-      message.textContent = 'La copie automatique n\'a pas marché. Le journal est affiché ci-dessous : sélectionne-le, copie-le, puis donne-le à Claude Code.';
-    };
-    if (!navigator.clipboard?.writeText) return montrerSecours();
-    navigator.clipboard.writeText(texte).then(
-      () => {
-        secours.hidden = true;
-        message.textContent = 'Journal copié. Colle-le dans ta conversation avec Claude Code.';
-      },
-      montrerSecours,
-    );
-  });
-
-  const entrees = lireJournal();
-  const liste = entrees.length
-    ? h('ul', { class: 'journal' }, ...[...entrees].reverse().slice(0, 30).map((e) =>
-        h('li', {}, h('span', { class: 'journal-date' }, e.date.replace('T', ' ').slice(0, 19)), ' ', h('span', { class: 'journal-source' }, e.source), ' ', e.message)))
-    : h('p', { class: 'vide' }, 'Aucune erreur enregistrée pour l\'instant.');
-
-  const outilsTest: HTMLElement[] = [];
-  if (EST_TEST) {
-    const etat = h('p', { class: 'message', role: 'status' });
-    const copier = h('button', { class: 'bouton', type: 'button' }, 'Copier mes vraies données');
-    copier.addEventListener('click', async () => { etat.textContent = 'Copie en cours…'; await sauvegarde.copierDonneesStables(); etat.textContent = sauvegarde.message; });
-    const effacer = h('button', { class: 'bouton', type: 'button', 'data-effacer-local': '' }, 'Effacer les données locales de cette version');
-    // La confirmation est une ligne à part (sous le réglage), pas dans la colonne de droite : la phrase passe à la ligne et ne cache aucun bouton.
-    const confirmer = h('button', { class: 'bouton effacer-danger', type: 'button' }, 'Effacer');
-    const annuler = h('button', { class: 'bouton', type: 'button' }, 'Annuler');
-    const confirmation = h('div', { class: 'confirmation', role: 'alertdialog', hidden: true, 'data-confirmation-effacer': '' },
-      h('p', {}, 'Cela efface la base et les clés de la version de test sur cet appareil (jamais celles de la version stable). Tes sauvegardes sur le Drive ne sont pas touchées. Continuer ?'),
-      h('div', { class: 'actions' }, confirmer, annuler));
-    effacer.addEventListener('click', () => { confirmation.hidden = false; effacer.hidden = true; });
-    annuler.addEventListener('click', () => { confirmation.hidden = true; effacer.hidden = false; });
-    confirmer.addEventListener('click', () => { void effacerDonneesLocalesDeCetteVersion(); });
-    outilsTest.push(ligneBloc('copie-stable', copier), ligneBloc('effacer-local', effacer), confirmation, etat);
-  }
-  return [
-    ligneReglage(par('version'), texteVersion()),
-    ...outilsTest,
-    ligneReglage(par('journal'), compteur),
-    h('div', { class: 'journal-bloc' }, liste),
-    ligneReglage(par('signaler'), bouton),
-    message,
-    secours,
-  ];
-}
+const AVEC_DEFAUT = new Set(['planning', 'flashcards', 'fonctions']);
 
 function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
-  const rubrique = RUBRIQUES.find((r) => r.id === id)!;
-  const corps: HTMLElement[] = [];
-  if (id === 'diagnostic') {
-    preparerTexte();
-    const lecture = blocLectureDiagnostic();
-    nettoyagesBlocs.push(lecture.nettoyer);
-    corps.push(...blocDiagnostic(), lecture.element);
-    if (EST_TEST) { const simuler = blocSimuler(); nettoyagesBlocs.push(simuler.nettoyer); corps.push(simuler.element); }
+  const prendre = <T extends { nettoyer: () => void }>(b: T): T => { nettoyagesBlocs.push(b.nettoyer); return b; };
+  const mettre = (b: { element: HTMLElement; nettoyer: () => void }): HTMLElement => prendre(b).element;
+  const corps: (HTMLElement | null)[] = [];
+  if (id === 'planning') {
+    corps.push(mettre(blocHoraires()), paire({}, ...[blocAgenda(), blocJoursCM(), blocRattrapage(), blocAnatomieJour(), blocVacances(), blocEquilibre(), blocReglesJ()].map(mettre)));
+  } else if (id === 'flashcards') {
+    corps.push(mettre(blocReglagesFlashcards()), mettre(blocIntervalles()), paire({}, ...[blocPlafond(), blocEclairReglage(), blocReglageFin()].map(mettre)));
+  } else if (id === 'cours') {
+    corps.push(mettre(blocCours(() => remettreParDefaut('cours'))));
+  } else if (id === 'compte') {
+    const google = prendre(blocConnexion()), gemini = prendre(blocGemini(() => remettreParDefaut('compte')));
+    corps.push(paire({}, google.element, gemini.element), gemini.usage, paire({}, gemini.cases, google.avancee));
   } else if (id === 'sauvegardes') {
-    for (const bloc of [blocSauvegardes(), blocCorbeilleTableau(), blocCorbeille()]) {
-      nettoyagesBlocs.push(bloc.nettoyer);
-      corps.push(bloc.element);
-    }
-  } else if (id === 'compte' || id === 'cours') {
-    for (const bloc of id === 'compte' ? [blocConnexion(), blocGemini()] : [blocDossiers(), blocCours()]) {
-      nettoyagesBlocs.push(bloc.nettoyer);
-      corps.push(bloc.element);
-    }
-  } else if (id === 'flashcards' || (id === 'fonctions' && (!onglet || onglet === 'flashcards'))) {
-    for (const bloc of id === 'flashcards' ? [blocReglagesFlashcards(), blocIntervalles()] : [blocFonctionsFlashcards()]) {
-      nettoyagesBlocs.push(bloc.nettoyer);
-      corps.push(bloc.element);
-    }
-  } else if (id === 'planning') {
-    for (const bloc of [blocAgenda(), blocVacances(), blocHoraires(), blocPause(), blocReglesJ()]) {
-      nettoyagesBlocs.push(bloc.nettoyer);
-      corps.push(bloc.element);
-    }
+    const b = prendre(blocSauvegardes());
+    corps.push(b.element, paire({}, b.cases, mettre(blocCorbeille()), mettre(blocCorbeilleTableau())));
+  } else if (id === 'diagnostic') {
+    corps.push(mettre(blocAide()));
+  } else if (id === 'fonctions' && (!onglet || onglet === 'flashcards')) {
+    corps.push(panneau('Flashcards', null, paire({}, mettre(blocEclairReglage()), mettre(blocRelecture()))));
   } else {
-    if (id === 'fonctions' && onglet) {
-      const titre = ONGLETS.find((o) => o.id === onglet)!.titre;
-      corps.push(h('h3', { class: 'groupe' }, titre));
-    }
-    corps.push(h('p', { class: 'vide' }, 'Aucun réglage dans cette rubrique pour l\'instant : ils arrivent avec les fonctions correspondantes.'));
+    const vide = rien('Aucun réglage ici pour l\'instant : ils arrivent avec les fonctions correspondantes.');
+    corps.push(id === 'fonctions' ? panneau(ONGLETS.find((o) => o.id === onglet)!.titre, null, vide) : vide);
   }
-
-  // « Valeurs par défaut », avec confirmation : ne touche jamais aux données.
-  const etat = h('p', { class: 'message', role: 'status' });
-  const zone = h('div', { class: 'defaut' });
-  const afficherBouton = (): void => {
-    vider(zone);
-    const b = h('button', { class: 'bouton', type: 'button' }, 'Valeurs par défaut');
-    b.addEventListener('click', demander);
-    zone.append(b);
-  };
-  const demander = (): void => {
-    vider(zone);
-    const oui = h('button', { class: 'bouton accent', type: 'button' }, 'Confirmer');
-    const non = h('button', { class: 'bouton', type: 'button' }, 'Annuler');
-    oui.addEventListener('click', () => {
-      afficherBouton();
-      void remettreParDefaut(id).then((change) => {
-        etat.textContent = change ? 'Réglages remis à leur valeur par défaut. Tes données n\'ont pas été touchées.' : 'Aucun réglage modifié dans cette rubrique : rien à remettre. Tes données n\'ont pas été touchées.';
-      }).catch(() => { etat.textContent = 'Réglages non enregistrés : réessaie.'; });
-    });
-    non.addEventListener('click', () => {
-      afficherBouton();
-      etat.textContent = '';
-    });
-    zone.append(h('span', { class: 'defaut-question' }, 'Remettre les réglages de cette rubrique à leur valeur par défaut ? Tes données ne sont pas touchées.'), oui, non);
-  };
-  afficherBouton();
-
-  return h('div', { class: 'rubrique', 'data-rubrique': id },
-    h('h2', {}, rubrique.titre),
-    h('p', { class: 'intro' }, rubrique.intro),
-    h('div', { class: 'rubrique-corps' }, ...corps),
-    h('footer', { class: 'rubrique-pied' }, zone, etat),
-  );
+  // « Valeurs par défaut », avec confirmation, seulement où il y a quelque chose à remettre ; pour « Compte et Gemini » et « Mes cours », il est dans une petite fenêtre.
+  const etat = h('p', { class: 'message', role: 'status', 'data-etat-defaut': '' });
+  return h('div', { class: 'rubrique r', 'data-rubrique': id },
+    h('div', { class: 'rubrique-haut' }, h('h2', {}, nomAffiche(id)), AVEC_DEFAUT.has(id) ? valeursParDefaut(() => remettreParDefaut(id), etat) : null), AVEC_DEFAUT.has(id) ? etat : null, ...corps);
 }
 
-function contenuRecherche(): HTMLElement {
+function contenuRecherche(choisir: (rubrique: string) => void): HTMLElement {
   const trouves = chercherReglages(requete, REGLAGES, EST_TEST);
-  const liste = trouves.length
-    ? h('ul', { class: 'resultats' }, ...trouves.map((t) => {
-        const rub = RUBRIQUES.find((r) => r.id === t.rubrique)!;
-        return h('li', {},
-          h('a', { href: `#/reglages/${rub.id}` },
-            h('span', { class: 'reglage-nom' }, t.reglage ? t.reglage.nom : rub.titre),
-            h('span', { class: 'reglage-explication' }, t.reglage ? `${rub.titre} · ${t.reglage.explication}` : rub.intro)));
-      }))
-    : h('p', { class: 'vide' }, `Aucun réglage ne correspond à « ${requete.trim()} ». Essaie un autre mot.`);
-  const bloc = h('div', { class: 'rubrique', 'data-recherche': '' }, h('h2', {}, 'Résultats de la recherche'), liste);
-  // Choisir un résultat ferme la recherche : la rubrique choisie s'affiche.
-  bloc.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => { requete = ''; }));
-  return bloc;
+  const lien = (t: (typeof trouves)[number]): HTMLElement => {
+    const rub = RUBRIQUES.find((r) => r.id === t.rubrique)!, a = AFFICHAGE.find((x) => x.id === rub.id);
+    const x = h('a', { class: 'case ouvre', href: `#/reglages/${rub.id}` }, tuile(a?.icone ?? 'Settings', a?.couleur ?? '#8fdcff'), h('span', { class: 'case-texte' }, h('span', { class: 'case-nom' }, t.reglage ? t.reglage.nom : nomAffiche(rub.id)), h('small', { class: 'deux-lignes' }, t.reglage ? `${nomAffiche(rub.id)} · ${t.reglage.explication}` : rub.intro)), icone('ChevronRight', 20));
+    // Choisir un résultat ferme la recherche : la rubrique s'affiche, et la petite fenêtre du réglage s'ouvre.
+    x.addEventListener('click', () => { requete = ''; demande = t.reglage?.id ?? null; choisir(rub.id); });
+    return x;
+  };
+  return h('div', { class: 'rubrique r', 'data-recherche': '' }, h('div', { class: 'rubrique-haut' }, h('h2', {}, 'Résultats de la recherche')),
+    trouves.length ? h('div', { class: 'fen-liste resultats' }, ...trouves.map(lien)) : rien(`Aucun réglage ne correspond à « ${requete.trim()} ». Essaie un autre mot.`));
 }
 
 export function ecranReglages(rubriqueDemandee: string | null, onglet: IdOnglet | null): { element: HTMLElement; nettoyer: () => void } {
-  const rubrique = rubriqueDemandee && IDS_RUBRIQUES.includes(rubriqueDemandee) ? rubriqueDemandee : 'fonctions';
+  const rubrique = rubriqueDemandee && IDS_RUBRIQUES.includes(rubriqueDemandee) ? rubriqueDemandee : 'planning';
   const droite = h('div', { class: 'reglages-contenu' });
+  const ranger = (): void => { nettoyagesBlocs.forEach((f) => f()); nettoyagesBlocs = []; };
+  montrerFenetre(null);
   const dessiner = (): void => {
-    nettoyagesBlocs.forEach((f) => f());
-    nettoyagesBlocs = [];
-    vider(droite);
-    droite.append(requete.trim() ? contenuRecherche() : contenuRubrique(rubrique, onglet));
+    ranger();
+    if (requete.trim()) return droite.replaceChildren(contenuRecherche((r) => { if (r === rubrique) { champ.value = ''; dessiner(); } })); // même adresse : rien d'autre ne redessinerait
+    const id = demande;
+    demande = null;
+    if (id && !FENETRE_DE[id]) montrerExplication(id);
+    droite.replaceChildren(contenuRubrique(rubrique, onglet));
+    for (const a of liens) if (a.dataset.lien === rubrique) a.setAttribute('aria-current', 'page');
+    if (id) queueMicrotask(() => { if (droite.isConnected) montrerReglage(id); });
   };
 
-  const champ = h('input', { class: 'recherche-champ', type: 'search', placeholder: 'Chercher un réglage…', 'aria-label': 'Chercher un réglage', autocomplete: 'off', value: requete });
+  const champ = h('input', { class: 'recherche-champ', type: 'search', placeholder: 'Chercher', 'aria-label': 'Chercher un réglage', autocomplete: 'off', value: requete });
   champ.addEventListener('input', () => {
     requete = champ.value;
     dessiner();
+    if (requete.trim()) liens.forEach((a) => a.removeAttribute('aria-current'));
   });
 
-  const liens = RUBRIQUES.map((r) =>
-    h('a', { class: 'rubrique-lien', href: `#/reglages/${r.id}`, 'aria-current': !requete.trim() && r.id === rubrique ? 'page' : undefined }, r.titre));
-  liens.forEach((a) => a.addEventListener('click', () => { requete = ''; }));
+  const liens = AFFICHAGE.map((r) =>
+    h('a', { class: 'rubrique-lien', href: `#/reglages/${r.id}`, 'data-lien': r.id, style: `--rc: ${r.couleur}` }, h('span', { class: 'rubrique-tuile', 'aria-hidden': 'true' }, icone(r.icone, 20)), h('span', {}, r.nom)));
+  liens.forEach((a) => a.addEventListener('click', () => { if (requete && a.dataset.lien === rubrique) { requete = champ.value = ''; dessiner(); } requete = ''; }));
 
   const gauche = h('aside', { class: 'reglages-liste' },
     h('h1', {}, 'Réglages'),
     h('div', { class: 'recherche' }, icone('Search', 16), champ),
     h('nav', { class: 'rubriques', 'aria-label': 'Rubriques des réglages' }, ...liens),
-    h('div', { class: 'reglages-version' }, texteVersion()),
+    h('div', { class: 'reglages-version' }, `Version du ${formaterDate(__PASS_DATE__)}`),
   );
-
   dessiner();
-  // Le journal peut changer pendant que la page est ouverte : on remet à jour le texte prêt à copier et l'affichage.
-  const arret = surChangementJournal(() => {
-    if (!requete.trim() && rubrique === 'diagnostic' && droite.isConnected) dessiner();
-  });
-  return { element: h('section', { class: 'ecran reglages', 'data-ecran': 'reglages' }, gauche, droite), nettoyer: () => { arret(); nettoyagesBlocs.forEach((f) => f()); nettoyagesBlocs = []; } };
+  return { element: h('section', { class: 'ecran reglages', 'data-ecran': 'reglages' }, gauche, droite), nettoyer: () => { ranger(); montrerFenetre(null); } };
 }

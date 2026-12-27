@@ -44,7 +44,11 @@ export interface FichierSuivi {
   rattache?: number | null; // numéro du chapitre (de la même matière) auquel j'ai rattaché cette vidéo
   modelesRates?: { version: string; modeles: string[] }; // modèles Gemini qui ont mal lu la première page de cette version du fichier : plus rappelés pour elle
   dernierePartie?: number | null; // « C'est la seule partie (ou la dernière) » : le numéro de cette partie. Une partie suivante qui arrive passe avant.
+  verifie?: Verifie | null; // « C'est bon, j'ai vérifié » (27/12/2026), sur la fiche principale du chapitre : seul l'avertissement est masqué
 }
+// Ce que j'ai vérifié : les raisons (chaque nom de fichier remplacé par son identifiant, un fichier renommé ne change rien) et le contenu exact de tous les
+// fichiers du chapitre. Un seul contenu, un seul fichier ou une seule raison de plus : l'avertissement revient.
+export interface Verifie { raisons: string[]; fichiers: string[] }
 
 // Fiche rangée dont le Drive a une nouvelle version que le site n'a pas encore pu lire : l'ancienne sert en attendant.
 export const NOUVELLE_PAS_LUE = 'nouvelle version pas encore lue';
@@ -65,6 +69,7 @@ export interface Chapitre {
   editions: string[];
   remplaces: string[]; // fichiers remplacés par une version plus récente de la même partie
   aVerifier: string[];
+  avis?: Verifie; // seulement avec un avertissement : ce qu'il faut enregistrer pour « C'est bon, j'ai vérifié »
   decoupage?: number; // 2026-2027 n'est pas découpée comme l'ancienne, dont des pages restent : le numéro de la dernière partie de 2026-2027
   // Numéros (domain/versions.ts). `numero` est celui de mes cartes : il ne change pas quand 2026-2027 remplace l'ancienne fiche.
   fiche?: number; // le numéro de fiche à montrer, quand celui de `numero` n'est pas le bon (fiche 5 devenue la fiche 4)
@@ -372,6 +377,14 @@ function unChapitre(matiere: IdMatiere, numero: number, liste: FichierSuivi[]): 
     ...(decoupage ? { decoupage: Math.max(...recente.parties.map((p) => p.n)) } : {}),
   };
 }
+// L'avertissement que j'ai déjà vérifié n'est plus montré ; le reste du chapitre ne change jamais.
+function sansVerifies(c: Chapitre, liste: FichierSuivi[]): Chapitre {
+  if (!c.aVerifier.length) return c;
+  const parNom = [...liste].sort((a, b) => b.nom.length - a.nom.length || (a.id < b.id ? -1 : 1));
+  const avis: Verifie = { raisons: c.aVerifier.map((r) => parNom.reduce((t, f) => t.split(f.nom).join(f.id), r)), fichiers: liste.map((f) => `${f.id}:${f.md5 ?? f.modifie}`).sort() };
+  const vu = liste.some(({ verifie: v }) => !!v && v.fichiers.join('\n') === avis.fichiers.join('\n') && avis.raisons.every((r) => v.raisons.includes(r)));
+  return vu ? { ...c, aVerifier: [] } : { ...c, avis };
+}
 const estRangee = (f: FichierSuivi): boolean => f.statut === 'range' && f.genre === 'fiche' && !!f.identification && !!f.matiere;
 const parNumero = (l: FichierSuivi[]): Map<number, FichierSuivi[]> => {
   const r = new Map<number, FichierSuivi[]>();
@@ -558,11 +571,11 @@ function coursDe(m: IdMatiere, fichiers: FichierSuivi[], choix: ChoixVersion[], 
     };
     // Les années qui ne sont pas montrées, chacune sous son propre numéro (« Fiches rangées », réglages).
     const reste: Chapitre[] = [];
-    const ajouter = (k: number | null, y: FichierSuivi[], annee: string): void => { if (toutes && k !== null && y.length && k !== numero && !reste.some((z) => z.numero === k)) reste.push({ ...unChapitre(m, k, y), ...(versions || v.length > 1 ? { version: annee } : {}) }); };
+    const ajouter = (k: number | null, y: FichierSuivi[], annee: string): void => { if (toutes && k !== null && y.length && k !== numero && !reste.some((z) => z.numero === k)) reste.push({ ...sansVerifies(unChapitre(m, k, y), y), ...(versions || v.length > 1 ? { version: annee } : {}) }); };
     if (!neuve) { if (partage) ajouter(x.nNeuf, enOrdre([...f(n), ...f(p)]), ANNEE_COURANTE); else ajouter(x.nNeuf, f(n), ANNEE_COURANTE); }
     if (!lien || !neuve) ajouter(x.nAvant, f(p), ANNEE_PRECEDENTE);
     ajouter(x.nAncien, f(a), ANNEE_ANCIENNE);
-    return { x, actif, autres: reste };
+    return { x, actif: sansVerifies(actif, l), autres: reste };
   };
   const rang = new Map(fichiers.map((y, i) => [y.id, i])); // l'ordre d'enregistrement, comme si les années n'avaient jamais été séparées
   const enOrdre = (l: FichierSuivi[]): FichierSuivi[] => [...l].sort((y, z) => rang.get(y.id)! - rang.get(z.id)!);

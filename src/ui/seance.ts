@@ -321,7 +321,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   const verrou = (): { disabled: boolean } => ({ disabled: base.lectureSeule !== null });
   function vueConfirmer(s: Seance, n: number): void {
     const fermer = (): void => { aConfirmer = false; };
-    ecran.append(entete(s), h('div', { class: 'seance-fin', role: 'alertdialog', 'data-confirmer-j': '' }, h('h2', {}, `Compter ${ceJ()} comme fait ?`),
+    ecran.append(entete(s), h('div', { class: 'seance-fin', role: 'alertdialog', 'data-confirmer-j': '' }, h('h2', {}, `Compter ${ceJ()} comme fait\u00a0?`),
       n ? h('p', { class: 'detail' }, `${pluriel(n, 'carte')} pas encore réussie${n > 1 ? 's' : ''} : ${n > 1 ? 'elles reviendront' : 'elle reviendra'} dans les jours qui suivent.`) : null, texteErreur(),
       h('div', { class: 'actions' }, bouton('Oui', () => { if (!trop()) void agir((ms) => revision.terminerJ(s.id, ms), fermer); }, 'principal grand', { 'data-confirmer-oui': '', ...verrou() }),
         bouton('Non', () => { fermer(); avant = ''; maj(); }, '', { 'data-confirmer-non': '' }))));

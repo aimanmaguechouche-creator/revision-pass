@@ -1,3 +1,4 @@
+import { titresDesChapitres } from '../tests/aides/ecrans';
 import { expect, test, type Page } from '@playwright/test';
 import { carteDe } from '../tests/aides/cartes';
 import { couverture, tapee } from '../tests/aides/fiches';
@@ -5,6 +6,7 @@ import { FauxDrive } from '../tests/aides/fauxDrive';
 import { creerPdf } from '../tests/aides/pdf';
 import { dansOptions, fermerFenetre, options, voirBilan } from '../tests/aides/chapitre';
 import { montrerBoutons, verifierZones } from '../tests/aides/zones';
+import { mettreCle, mettreClient, ouvrirReglage, suivreDossier } from '../tests/aides/reglages';
 
 // Choisir la version du cours en biostatistique (étape à part, 23/12/2026), dans le vrai navigateur. Fiches, cartes et Drive fictifs.
 test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
@@ -61,6 +63,7 @@ const TOUT = ['reglages', 'flashcards', 'niveaux-cartes', 'seances', 'generation
 const tout = async (page: Page) => Object.fromEntries(await Promise.all(TOUT.map(async (x) => [x, await lireBase(page, x)] as const)));
 async function changerDansLesReglages(page: Page, cle: string, v: string): Promise<void> {
   await aller(page, '#/reglages/cours');
+  await ouvrirReglage(page, 'fiches-principales');
   await page.locator(`[data-fiche-principale="${cle}"] [data-changer-fiche]`).click();
   await page.locator(`[data-fiche-principale="${cle}"] [data-passer-fiche="${v}"]`).click();
   await expect(page.locator('[data-message-annulable]')).toContainText(`Fiche principale : ${v}`);
@@ -176,6 +179,7 @@ test('changer de fiche principale dans les réglages : fiche, parties et cartes 
   // La liste des réglages : une confirmation rappelle le sommeil, « Annuler » ne change rien.
   await aller(page, '#/reglages/cours');
   const ligne = page.locator('[data-fiche-principale="biostat:3"]');
+  await ouvrirReglage(page, 'fiches-principales');
   await expect(ligne).toContainText('3. Lois fictives');
   await expect(ligne).toContainText('2025-2026');
   await ligne.locator('[data-changer-fiche]').click();
@@ -201,9 +205,10 @@ test('changer de fiche principale dans les réglages : fiche, parties et cartes 
   // Onglet Flashcards : seulement les cartes de 2024-2025, nulle part les autres.
   await aller(page, '#/flashcards');
   await expect(page.locator('[data-lancer-chapitre]')).toHaveCount(1);
-  await expect(page.locator('[data-lancer-chapitre="biostat:202403"]')).toContainText('3. Loi fictive (2024-2025)');
+  await expect(page.locator('[data-lancer-chapitre="biostat:202403"]')).toContainText('Loi fictive (2024-2025)');
+  await expect(page.locator('[data-lancer-chapitre="biostat:202403"] .numero-chap')).toHaveText('3');
   await expect(page.locator('[data-a-reprendre]')).toHaveCount(0);
-  await expect(page.locator('[data-paquet-jour="biostat"]')).toContainText('2 cartes à revoir');
+  await expect(page.locator('[data-paquet-jour="biostat"]')).toContainText('2cartesà revoir'); // nombre et « cartes à revoir » sur deux lignes
   await expect(page.locator('[data-derniere-reponse]')).toHaveCount(0);
   await expect(page.locator('[data-eclair]')).toContainText('1 carte');
   await aller(page, '#/flashcards/gerer');
@@ -244,7 +249,7 @@ test('titres différents : deux chapitres séparés avec leur année ; fiche 202
     fiche('p6', 'precedente', '2025-2026', 'Mesures fictives', 6, 6), fiche('c6', 'courante', '2026-2027', 'Graphes fictifs', 6, 6)], reglages: [choix], flashcards: mes as never, 'niveaux-cartes': mes.map((c) => ({ id: c.id, h: [[jour, 3, 1]] })) });
   const avant = await tout(page);
   await aller(page, '#/cours/biostat');
-  await expect(page.locator('[data-chapitres] li .chapitre-titre')).toHaveText(['3. Lois fictives', '5. Tests fictifs', '5. Tableaux fictifs', '6. Mesures fictives', '6. Graphes fictifs']);
+  await expect.poll(() => titresDesChapitres(page)).toEqual(['3. Lois fictives', '5. Tests fictifs', '5. Tableaux fictifs', '6. Mesures fictives', '6. Graphes fictifs']);
   await expect(page.locator('[data-chapitre-cours="202606"]')).toContainText('édition 2026-2027');
   await expect(page.locator('[data-chapitre-cours="202405"]')).toContainText('édition 2024-2025');
   await expect(page.locator('[data-chapitre-cours="5"]')).toContainText('édition 2025-2026');
@@ -260,8 +265,10 @@ test('titres différents : deux chapitres séparés avec leur année ; fiche 202
 
   // En cas d'erreur de rangement : l'ancienne, dans les réglages seulement. Mon retour tient après fermeture.
   await aller(page, '#/reglages/cours');
+  await ouvrirReglage(page, 'fiches-principales');
   await page.locator('[data-repli="fiches-remplacees"] summary').click();
   const ligne = page.locator('[data-fiche-principale="biostat:3"]');
+  await ouvrirReglage(page, 'fiches-principales');
   await expect(ligne).toContainText('2026-2027 (remplace 2025-2026)');
   await ligne.locator('[data-changer-fiche]').click();
   await expect(ligne.locator('[data-retour-ancienne]')).toContainText('jusqu\'à l\'arrivée d\'un nouveau fichier 2026-2027');
@@ -294,6 +301,7 @@ test('fiche principale disparue du site : je le vois, je lis l\'autre, et je peu
   await expect(page.locator('[data-sommeil="2024-2025"]')).toContainText('tes 2 cartes de 2024-2025 sont mises en sommeil');
   await expect(page.locator('[data-sommeil="2024-2025"]')).toContainText('quand cette fiche sera de nouveau dans le site');
   await aller(page, '#/reglages/cours');
+  await ouvrirReglage(page, 'fiches-principales');
   await page.locator('[data-changer-fiche]').click();
   await expect(page.locator('[data-fiche-principale] [data-sommeil="2024-2025"]').first()).toContainText('tes 2 cartes de 2024-2025 sont mises en sommeil');
   await page.locator('[data-garder-fiche]').click();
@@ -365,8 +373,7 @@ test('de bout en bout : dossier 2024-2025 ajouté par son lien, « Générer » 
     return req.url().includes('alt=sse') ? r.fulfill({ status: 200, headers: CORS, contentType: 'text/event-stream', body: `data: ${JSON.stringify(c)}\r\n\r\n` }) : json(c);
   });
   await page.goto('/#/reglages/compte');
-  await page.getByLabel('Identifiant client Google').fill('123456789-testtesttest.apps.googleusercontent.com');
-  await page.getByLabel('Identifiant client Google').blur();
+  await mettreClient(page, '123456789-testtesttest.apps.googleusercontent.com');
   await page.getByRole('button', { name: 'Se connecter à Google' }).click();
   await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
   await page.locator('[data-nuage]').click();
@@ -374,17 +381,15 @@ test('de bout en bout : dossier 2024-2025 ajouté par son lien, « Générer » 
   await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
   await page.goto('/#/reglages/cours');
   for (const [i, id] of [RACINE, ANCIEN].entries()) {
-    await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${id}`);
-    await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+    await suivreDossier(page, `https://drive.google.com/drive/folders/${id}`);
     await expect(page.locator('.fichier')).toHaveCount(i + 1);
   }
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
-  await expect(page.locator('[data-etat-verif]')).toContainText('Dernière vérification', { timeout: 60_000 });
+  await expect(page.locator('[data-etat-verif]')).toContainText('Vérifié', { timeout: 60_000 });
   await expect(page.locator('[data-annee-ancienne]')).toHaveText('Biostatistique 2024-2025 : 1 fiche rangée.');
   await aller(page, '#/reglages/compte');
-  await page.getByLabel('Clé Gemini', { exact: true }).fill('AIza' + 'x'.repeat(35));
-  await page.getByRole('button', { name: 'Enregistrer la clé' }).first().click();
-  await expect(page.locator('[data-modele]').first()).toBeVisible();
+  await mettreCle(page, 'AIza' + 'x'.repeat(35));
+  await expect(page.locator('[data-modele]').first()).toBeAttached();
 
   await aller(page, '#/cours/biostat/3');
   await page.getByRole('button', { name: 'Créer les flashcards' }).click();
@@ -414,8 +419,7 @@ test('de bout en bout : dossier 2024-2025 ajouté par son lien, « Générer » 
   const [mesDonnees, dejaEnvoyes] = [await lignes(), appels.length];
   ajouter('FC actu 3 - Lois fictives.pdf', dossier('Cours', dossier('Biostatistiques', s2('2026-2027', NOUVEAU))), pdf('2026-2027', 'Lois fictives', 3));
   await aller(page, '#/reglages/cours');
-  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${NOUVEAU}`);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, `https://drive.google.com/drive/folders/${NOUVEAU}`);
   await expect(page.locator('.fichier')).toHaveCount(3);
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
   const message = page.locator('[data-message-discret]');
@@ -448,7 +452,7 @@ test('autre matière, titres proches : deux chapitres avec leur année ; « C\'e
   const avant = bca(cartes(3, 'p3', '2025-2026', 4)), neuves = bca(cartes(202603, 'c3', '2026-2027', 2));
   await preparer(page, { 'fichiers-drive': BCA, flashcards: [...avant, ...neuves] as never, generations: [generation(3, 'p3'), generation(202603, 'c3')], 'niveaux-cartes': [...avant, ...neuves].map((c, i) => ({ id: c.id, h: [[jour, i % 2 ? 1 : 3, 1]] })) });
   await aller(page, '#/cours/bca');
-  await expect(page.locator('[data-chapitres] li .chapitre-titre')).toHaveText(['3. Membranes fictives', '3. Les membranes inventées']);
+  await expect.poll(() => titresDesChapitres(page)).toEqual(['3. Membranes fictives', '3. Les membranes inventées']);
   await expect(page.locator('[data-chapitre-cours="3"]')).toContainText('édition 2025-2026');
   await expect(page.locator('[data-chapitre-cours="202603"]')).toContainText('édition 2026-2027');
   await page.locator('[data-chapitre-cours="202603"]').click(); // sa page, pas directement le lecteur
@@ -488,8 +492,10 @@ test('autre matière, titres proches : deux chapitres avec leur année ; « C\'e
   await expect(page.locator('[data-chapitres] li')).toHaveCount(1);
   await aller(page, '#/flashcards');
   await expect(page.locator('[data-lancer-chapitre]')).toHaveCount(1);
-  await expect(page.locator('[data-lancer-chapitre="bca:3"]')).toContainText('3. Les membranes inventées');
-  await expect(page.locator('[data-a-reprendre]')).toContainText('3. Les membranes inventées');
+  await expect(page.locator('[data-lancer-chapitre="bca:3"]')).toContainText('Les membranes inventées');
+  await expect(page.locator('[data-lancer-chapitre="bca:3"] .numero-chap')).toHaveText('3');
+  await expect(page.locator('[data-a-reprendre]')).toContainText('Les membranes inventées');
+  await expect(page.locator('[data-lancer-chapitre="bca:3"] .numero-chap')).toHaveText('3');
   await page.locator('[data-lancer-chapitre="bca:3"]').click();
   await expect(page.locator('[data-carte-seance]')).toHaveAttribute('data-carte-seance', enCours!);
   // Une carte de la fiche 2026-2027 modifiée pendant qu'elles sont réunies garde son numéro dans la base.
@@ -518,7 +524,8 @@ test('autre matière, titres proches : deux chapitres avec leur année ; « C\'e
   await page.reload();
   await expect(page.locator('[data-jumeau]')).toBeVisible();
   await aller(page, '#/flashcards');
-  await expect(page.locator('[data-lancer-chapitre] .chapitre-titre')).toHaveText(['3. Membranes fictives (2025-2026)', '3. Les membranes inventées (2026-2027)']);
+  await expect(page.locator('[data-lancer-chapitre] .chap-nom')).toHaveText(['Membranes fictives (2025-2026)', 'Les membranes inventées (2026-2027)']);
+  await expect(page.locator('[data-lancer-chapitre] .numero-chap')).toHaveText(['3', '3']);
 });
 
 test('autre matière : titres qui se correspondent, rien ne change ; titres d\'un autre cours, le bouton est là ; génération en cours, il attend', async ({ page }) => {
@@ -527,7 +534,7 @@ test('autre matière : titres qui se correspondent, rien ne change ; titres d\'u
   await preparer(page, { 'fichiers-drive': [...bca([fiche('p3', 'precedente', '2025-2026', 'Lois fictives'), fiche('c3', 'courante', '2026-2027', 'Les lois fictives', 7),
     fiche('p5', 'precedente', '2025-2026', 'Membranes fictives', 6, 5), fiche('c5', 'courante', '2026-2027', 'Noyau inventé', 6, 5)])], generations: [{ ...generation(5, 'p5', travail), faites: [] }] });
   await aller(page, '#/cours/bca');
-  await expect(page.locator('[data-chapitres] li .chapitre-titre')).toHaveText(['3. Les lois fictives', '5. Membranes fictives', '5. Noyau inventé']);
+  await expect.poll(() => titresDesChapitres(page)).toEqual(['3. Les lois fictives', '5. Membranes fictives', '5. Noyau inventé']);
   await expect(page.locator('[data-chapitre-cours="3"]')).not.toContainText('édition');
   await page.locator('[data-chapitre-cours="3"]').click();
   await expect(page.locator('[data-zone-lecteur]')).toBeVisible(); // une seule partie : directement le lecteur, comme avant
@@ -547,7 +554,7 @@ test('autre matière, numéro décalé : titre identique, un seul cours sous son
   generations: [{ ...generation(5, 'p5'), id: 'bca:5' }, { ...generation(4, 'c4'), id: 'bca:4' }], 'niveaux-cartes': mes.map((c) => ({ id: c.id, h: [[jour, 3, 1]] })) });
   const avant = await tout(page);
   await aller(page, '#/cours/bca');
-  await expect(page.locator('[data-chapitres] li .chapitre-titre')).toHaveText(['4. Membranes fictives', '4. Noyau inventé', '8. Mitochondries inventées', '9. Les mitochondries fictives']);
+  await expect.poll(() => titresDesChapitres(page)).toEqual(['4. Membranes fictives', '4. Noyau inventé', '8. Mitochondries inventées', '9. Les mitochondries fictives']);
   await page.screenshot({ path: info.outputPath('numero-decale.png'), fullPage: true });
   await aller(page, '#/cours/bca/5'); // son adresse ne change pas
   await expect(page.locator('h1')).toHaveText('4. Membranes fictives');
@@ -555,7 +562,8 @@ test('autre matière, numéro décalé : titre identique, un seul cours sous son
   await expect(page.locator('main')).not.toContainText('2025-2026');
   await aller(page, '#/flashcards');
   await expect(page.locator('[data-lancer-chapitre]')).toHaveCount(1);
-  await expect(page.locator('[data-lancer-chapitre]')).toContainText('4. Membranes fictives');
+  await expect(page.locator('[data-lancer-chapitre]')).toContainText('Membranes fictives');
+  await expect(page.locator('[data-lancer-chapitre] .numero-chap')).toHaveText('4');
   expect(await tout(page)).toEqual(avant); // regardé seulement : rien n'est écrit
 
   // Titre seulement proche : rien n'est mélangé, je décide.
@@ -574,6 +582,7 @@ test('autre matière, numéro décalé : titre identique, un seul cours sous son
 
   // Erreur de rangement : l'ancienne fiche se retrouve dans les réglages, pour cette matière aussi.
   await aller(page, '#/reglages/cours');
+  await ouvrirReglage(page, 'fiches-principales');
   await page.locator('[data-repli="fiches-remplacees"] summary').click();
   await page.locator('[data-fiche-principale] [data-changer-fiche]').first().click();
   await expect(page.locator('[data-sommeil="2026-2027"]')).toContainText('tes 2 cartes de 2026-2027 sont mises en sommeil');

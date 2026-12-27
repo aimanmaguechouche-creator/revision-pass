@@ -6,6 +6,7 @@ import { fichier } from '../tests/aides/fiches';
 import { creerPdf } from '../tests/aides/pdf';
 import { bilanGarde, dansOptions, fermerFenetre, options, voirBilan } from '../tests/aides/chapitre';
 import { montrerBoutons, verifierZones } from '../tests/aides/zones';
+import { ouvrirDetail, fermerReglage, mettreCle, mettreClient, ouvrirReglage, suivreDossier } from '../tests/aides/reglages';
 
 // Étape 9 : génération des flashcards, dans le vrai navigateur. Google, le Drive et Gemini sont simulés ; fiches fictives.
 test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
@@ -98,27 +99,24 @@ async function preparer(page: Page, avecCle = true, deux = false, troisieme = fa
   else ajouter('FC actu 3 - Chapitre fictif.pdf', fiche());
   await simuler(page, drive, g, erreurs);
   await page.goto('/#/reglages/compte');
-  await page.getByLabel('Identifiant client Google').fill('123456789-testtesttest.apps.googleusercontent.com');
-  await page.getByLabel('Identifiant client Google').blur();
+  await mettreClient(page, '123456789-testtesttest.apps.googleusercontent.com');
   await page.getByRole('button', { name: 'Se connecter à Google' }).click();
   await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
   await page.locator('[data-nuage]').click();
   await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
   await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
   await page.goto('/#/reglages/cours');
-  await page.getByLabel('Lien du dossier à suivre').fill(`https://drive.google.com/drive/folders/${RACINE}`);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, `https://drive.google.com/drive/folders/${RACINE}`);
   await expect(page.locator('.fichier')).toHaveCount(parties ? 2 : 1);
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
-  await expect(page.locator('[data-etat-verif]')).toContainText('Dernière vérification', { timeout: 60_000 });
+  await expect(page.locator('[data-etat-verif]')).toContainText('Vérifié', { timeout: 60_000 });
   if (avecCle) await saisirCle(page);
   return { g, erreurs, drive };
 }
 async function saisirCle(page: Page): Promise<void> {
   await aller(page, '#/reglages/compte');
-  await page.getByLabel('Clé Gemini', { exact: true }).fill('AIza' + 'x'.repeat(35));
-  await page.getByRole('button', { name: 'Enregistrer la clé' }).first().click();
-  await expect(page.locator('[data-modele]').first()).toBeVisible();
+  await mettreCle(page, 'AIza' + 'x'.repeat(35));
+  await expect(page.locator('[data-modele]').first()).toBeAttached();
 }
 
 test('flashcards : générer un chapitre, toutes les étoiles couvertes sans doublon, cartes, curseur, modifier, supprimer, restaurer', async ({ page }, info) => {
@@ -186,9 +184,12 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
   await expect(page.locator('[data-carte]')).toHaveCount(4);
   await expect(page.locator('[data-message-cartes]')).toContainText('30 jours');
   await aller(page, '#/reglages/sauvegardes');
+  await expect(page.locator('[data-voir-corbeille="corbeille"]')).toContainText('1, gardée 30 jours');
+  await page.locator('[data-voir-corbeille="corbeille"]').click();
   await expect(page.locator('[data-supprimee]')).toHaveCount(1);
   await page.locator('[data-supprimee]').getByRole('button', { name: 'Restaurer' }).click();
-  await expect(page.locator('[data-reglage="corbeille"]')).toContainText('Vide');
+  await expect(page.locator('[data-voir-corbeille="corbeille"]')).toContainText('aucune');
+  await expect(page.locator('[data-fenetre="corbeille"]')).toContainText('Aucune carte supprimée.');
 
   // Curseur du chapitre, gardé après un rechargement ; la source ouvre le PDF à la bonne page.
   await aller(page, '#/cours/bca/3');
@@ -301,6 +302,8 @@ test('carte remplacée pendant que je la modifie : « Enregistrer » ne fait jam
 
   // La carte restaurée depuis la corbeille retrouve mon texte.
   await aller(page, '#/reglages/sauvegardes');
+  if (await page.locator('[data-panneau-sauvegarde]').isVisible()) await page.locator('[data-nuage]').click(); // le panneau de la sauvegarde cache le bas de la page
+  await page.locator('[data-voir-corbeille="corbeille"]').click();
   await page.locator(`[data-supprimee="${id}"]`).getByRole('button', { name: 'Restaurer' }).click();
   await expect(page.locator(`[data-supprimee="${id}"]`)).toHaveCount(0);
   await aller(page, '#/flashcards/bca/3');
@@ -416,6 +419,7 @@ test('« Refaire » après une réponse : la carte garde son niveau, et les autr
   await recharger(page);
   // Date simulée hors vacances : le résultat ne dépend pas du jour où ce test est lancé. Deux à revoir, 2 nouvelles (une 3e est cachée par le niveau de détail).
   await aller(page, '#/reglages/diagnostic');
+  await ouvrirReglage(page, 'simuler-date');
   await page.getByLabel('Date à simuler').fill('2030-01-10');
   await expect(page.locator('[data-simulation-matiere="bca"] td').nth(1)).toHaveText('2');
   await expect(page.locator('[data-simulation-matiere="bca"] td').nth(2)).toHaveText('2');
@@ -471,6 +475,7 @@ test('« Refaire les cartes » : confirmation, anciennes cartes en place jusqu\'
   await aller(page, '#/flashcards/bca/3');
   await expect(page.locator('[data-carte]', { hasText: 'Réponse revue par moi' })).toHaveCount(1);
   await aller(page, '#/reglages/sauvegardes');
+  await page.locator('[data-voir-corbeille="corbeille"]').click();
   await expect(page.locator('[data-supprimee]')).toHaveCount(4);
   expect(erreurs).toEqual([]);
 });
@@ -497,7 +502,11 @@ test('flashcards : sans clé, refus de Gemini, quota atteint, app fermée puis r
 
 test('aucun modèle choisi : dit clairement avec un lien ; les modèles retrouvés, la génération arrêtée repart toute seule', async ({ page }) => {
   const { g } = await preparer(page);
-  await page.getByRole('button', { name: 'Retirer' }).click();
+  await ouvrirDetail(page, 'modeles-gemini', '[data-modele]');
+  await page.getByRole('button', { name: /^Retirer / }).click();
+  await expect(page.locator('[data-suppression]')).toContainText('Tu pourras l\'ajouter de nouveau');
+  await expect(page.locator('[data-detail-modele]')).toHaveCount(1); // rien n'est retiré avant ma réponse
+  await page.locator('[data-suppression] .effacer-danger').click();
   await expect(page.locator('[data-modele]')).toHaveCount(0);
   await expect(page.locator('[data-sans-modele]')).toContainText('Aucun modèle choisi');
   await page.waitForTimeout(4500); // le temps d'une sauvegarde : retiré par moi, le modèle n'est pas remis tout seul
@@ -608,21 +617,27 @@ test('arrêt noté par l\'ancienne version après trop de ratés : un essai dès
 
 test('réglages des flashcards : niveaux, relecture automatique, valeurs par défaut', async ({ page }) => {
   await page.goto('/#/reglages/flashcards');
-  await page.locator('[data-curseur="general"]').fill('1');
-  await expect(page.locator('[data-detail-matiere="bca"]')).toContainText('L\'essentiel');
-  await page.locator('[data-curseur="anat-tete"]').fill('3');
+  await page.locator('[data-curseur="general"] [data-segment="1"]').click();
+  await expect(page.locator('[data-detail-matiere="bca"]')).toContainText('comme en haut');
+  await page.locator('[data-detail-matiere="bca"]').click();
+  await expect(page.locator('[data-niveau-matiere="general"]')).toHaveText('Comme en haut (L\'essentiel)');
+  await expect(page.locator('[data-niveau-matiere="general"]')).toHaveAttribute('aria-pressed', 'true');
+  await fermerReglage(page);
+  await page.locator('[data-detail-matiere="anat-tete"]').click();
+  await page.locator('[data-niveau-matiere="3"]').click();
   await expect(page.locator('[data-detail-matiere="anat-tete"]')).toContainText('Tout le cours');
-  await expect(page.locator('[data-detail-matiere="anat-tete"]').getByRole('button', { name: 'Comme le général' })).toBeVisible(); // enregistré
+  await expect(page.locator('.fen:visible')).toHaveCount(0); // enregistré : le petit choix se ferme
   await page.reload();
   await expect(page.locator('[data-detail-matiere="anat-tete"]')).toContainText('Tout le cours');
-  // Deux curseurs réglés coup sur coup : aucun n'écrase l'autre.
-  await page.evaluate(() => { for (const id of ['bca', 'biostat']) { const c = document.querySelector<HTMLInputElement>(`[data-curseur="${id}"]`)!; c.value = '3'; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); } });
+  // Deux matières réglées coup sur coup : aucun n'écrase l'autre.
+  await page.evaluate(() => { for (const id of ['bca', 'biostat']) { document.querySelector<HTMLElement>(`[data-detail-matiere="${id}"]`)!.click(); document.querySelector<HTMLElement>('[data-niveau-matiere="3"]')!.click(); } });
   await expect(page.locator('[data-detail-matiere="biostat"]')).toContainText('Tout le cours');
   await expect(page.locator('[data-detail-matiere="bca"]')).toContainText('Tout le cours');
   await page.getByRole('button', { name: 'Valeurs par défaut' }).click();
   await page.getByRole('button', { name: 'Confirmer' }).click();
-  await expect(page.locator('.rubrique-pied .message')).toContainText('remis à leur valeur par défaut');
-  await expect(page.locator('[data-detail-matiere="anat-tete"]')).toContainText('Intermédiaire');
+  await expect(page.locator('[data-etat-defaut]')).toContainText('remis à leur valeur par défaut');
+  await expect(page.locator('[data-detail-matiere="anat-tete"]')).toContainText('comme en haut');
+  await expect(page.locator('[data-curseur="general"] [data-segment="2"]')).toHaveAttribute('aria-pressed', 'true');
   await page.goto('/#/reglages/fonctions/flashcards');
   const interrupteur = await page.locator('[data-relecture]').elementHandle();
   await page.locator('[data-relecture]').click();
@@ -634,6 +649,7 @@ test('réglages des flashcards : niveaux, relecture automatique, valeurs par dé
 test('flashcards : quota du jour de Helium, puis surcharge de tous les modèles : relais, vraie raison, compteur et journal', async ({ page }) => {
   test.setTimeout(150_000); // vraies attentes entre deux essais (10 s, puis 30 s)
   const { g, erreurs } = await preparer(page, true, true);
+  await ouvrirDetail(page, 'limites-gemini', '[data-limites="gemini-4-hydrogen"]');
   await page.getByLabel('Par minute gemini-4-hydrogen', { exact: true }).fill('60'); // sans l'attente du débit par minute
   await expect(page.locator('[data-enregistre]')).toBeVisible();
   await aller(page, '#/cours/bca/3');

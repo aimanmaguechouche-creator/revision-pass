@@ -1068,6 +1068,23 @@ describe('test iPad du 24/12/2026 : première page illisible, parties annoncées
     expect(w.f('a')).toMatchObject({ md5: 'neuf', dernierePartie: 1 });
     expect(construireChapitres([...w.m.store.values()])[0]!.incomplete).toBe(false);
   });
+  it('« C\'est bon, j\'ai vérifié » : gardé quand le Drive est relu, et choisi pendant une lecture', async () => {
+    const w = monde();
+    const verifie = { raisons: ['raison fictive'], fichiers: ['a:x'] };
+    w.ajouter('a', NOM1, pages(12, 'Partie 1 : jusqu\'à la page 10 incluse'));
+    await w.r.verifier();
+    w.m.store.set('a', { ...w.f('a'), verifie, regles: 2 });
+    await w.r.verifier();
+    expect(w.f('a')).toMatchObject({ verifie, regles: REGLES });
+    await w.r.verifier();
+    expect(w.f('a').verifie).toEqual(verifie);
+    w.m.fichiers.get('a')!.f.md5 = 'neuf';
+    w.m.store.set('a', { ...w.f('a'), verifie: null });
+    const ouvrir = w.d.ouvrirPdf;
+    w.d.ouvrirPdf = async (o) => { w.m.store.set('a', { ...w.f('a'), verifie }); return ouvrir(o); };
+    await w.r.verifier();
+    expect(w.f('a')).toMatchObject({ md5: 'neuf', verifie });
+  });
   it('rien d\'autre n\'est relu : fiches rangées, confirmées, correction gardée « à confirmer », autres doutes', async () => {
     const w = monde();
     for (const id of ['range', 'confirme', 'corrige', 'edition']) w.ajouter(id, `FC actualisée - N°3 - Chapitre ${id}.pdf`, pages(3, id));

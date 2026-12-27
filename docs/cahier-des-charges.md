@@ -195,7 +195,7 @@ Concours (BCC-2 et BCC-3) : du lundi 3 au mercredi 5 mai 2027.
   - chaque fichier est **compressé en gzip** avant l'envoi (`CompressionStream`, natif dans Safari) et décompressé à la lecture. Ça divise la taille par 4 à 6 environ ;
   - **images à part** : une image que j'ai ajoutée n'est jamais dans « contenu » (elle le ferait grossir de plusieurs Mo à chaque envoi, et chaque copie datée la dupliquerait). Une image = un fichier, nommé d'après son empreinte (SHA-256), envoyé **une seule fois**, avant le « contenu » qui y renvoie, et partagé par toutes les copies. Ces fichiers ne sont jamais supprimés automatiquement avant fin juin 2027. À la restauration, une image introuvable est signalée, sans bloquer le reste ;
   - **gros fichiers** : l'API Drive réserve l'envoi en une fois aux fichiers de 5 Mo au plus. Tout fichier qui peut dépasser cette taille (« contenu », « traits », « progression » si elle grossit, audio, fiche perso) part en **envoi par morceaux** (« resumable »), qui reprend où il s'était arrêté après une coupure. Test automatique avec un fichier de plus de 5 Mo.
-- **Indicateur de sauvegarde** toujours visible, petite icône de nuage à droite de la barre de navigation :
+- **Indicateur de sauvegarde** (refonte du style, livraison 2) : à l'Accueil, en haut à droite (nuage et un ou deux mots, puis le bouton de réglages) ; ailleurs, le nuage n'apparaît à droite de la barre que lorsqu'une chose attend (sauvegarde bloquée, question du démarrage, conflit, restauration, alerte non vue) :
   - « Tout est sauvegardé » (avec l'heure de la dernière sauvegarde) ;
   - « Sauvegarde en cours… » ;
   - « Hors ligne : N modifications en attente » (couleur d'accent), envoyées dès le retour de la connexion.
@@ -545,7 +545,7 @@ Source : règlement des études PASS 2026-2027, Université de Lille.
   **Accueil · Planning · Agenda · Cours · Flashcards · QCM · Carnet · Moyennes**
 - Dans une fenêtre de moins d'environ 1000 points de large, les noms des boutons disparaissent (icônes seules) pour que tout tienne sur une ligne.
 - En mode app (écran d'accueil), la barre et les bords de l'écran tiennent compte des **marges de sécurité** de l'iPad (`viewport-fit=cover` et `env(safe-area-inset-bottom)`) : rien n'est caché sous la barre d'accueil du système.
-- Une petite icône d'engrenage donne accès aux **Réglages** (section 13). Dans l'en-tête de chaque onglet, une petite icône ouvre directement les réglages de cet onglet.
+- Le bouton de réglages (icône à curseurs) est en haut à droite de l'Accueil ; il donne accès aux **Réglages** (section 13). Dans l'en-tête de Cours, Flashcards et Planning, le même bouton ouvre la rubrique utile (Mes cours et le Drive, Flashcards, Planning et horaires). Les onglets encore vides n'en ont pas.
 
 ### 4.4 Recherche globale
 - Une icône de loupe, à côté de l'engrenage, ouvre la recherche. Je tape « membrane basale » et le site trouve tout ce qui en parle, rangé par type : pages de fiches (avec un extrait), flashcards, questions (annales, QCM sup, Séances, QCM générés), carnet (erreurs et révision), mes moyens mnémotechniques.

@@ -13,9 +13,10 @@ import { lireEtatGoogle } from '../services/google';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement } from './enregistre';
+import { icone } from './icones';
 import { heuresPassage, neplusCompter } from './journee';
 import { bloc, type Bloc } from './reglagesRevision';
-import { ligneReglage } from './sauvegardes';
+import { caseBouton, caseCommande, explication, fenetreReglage, groupe, interrupteur, rien } from './briques';
 
 const JOURS = 7;
 const ACTIVER = 'https://console.cloud.google.com/apis/library/calendar-json.googleapis.com';
@@ -78,8 +79,25 @@ export function vueEnvoi(): HTMLElement {
     bouton('Tout vérifier', () => { void envoi.toutVerifier(); }, 'petit', { 'data-tout-verifier': '', disabled: occupe || base.lectureSeule !== null })),
   ...alerte.map((t) => h('p', { class: 'message alerte-texte', 'data-envoi-alerte': '' }, t)));
 }
-// La progression ne redessine que cette ligne, jamais tout l'onglet.
-export const suivreEnvoi = (ecran: HTMLElement): (() => void) => envoi.surChangement(() => ecran.querySelector('[data-envoi]')?.replaceWith(vueEnvoi()));
+// Onglet Planning : une seule ligne discrète ; la toucher montre tout le reste. Une alerte montre toujours tout, avec ses boutons.
+let deplie = false;
+const enAlerte = (): boolean => etatLecture().alerte.length + (lireEtatGoogle().compte ? etatEnvoi().alerte.length : 0) > 0;
+// Une vraie erreur est en haut de l'onglet, sur toute la largeur ; attendre la session Google n'en est pas une (elle revient toute seule à chaque ouverture).
+export const agendaEnErreur = (): boolean => enAlerte() && !(agenda.etat === 'attente-session' && lireEtatGoogle().etat !== 'mauvais-compte' && etatLecture().alerte.length === 1 && !etatEnvoi().alerte.length);
+function resumeAgenda(): string {
+  const lecture = !lesReglagesAgenda().coches.length ? 'aucun agenda coché, tes événements ne comptent pas' : agenda.etat === 'lecture' ? 'lecture…' : agenda.lu === null ? 'pas encore lu, tes événements ne comptent pas' : `lu ${quandLu(agenda.lu)}`;
+  const e = envoi.etat, ecriture = e === 'controle' ? 'vérification…' : e === 'envoi' ? `envoi${envoi.total ? ` ${envoi.fait} sur ${envoi.total}` : ''}…` : e === 'echec' ? 'J pas à jour' : e === 'attente' || e === 'attente-session' ? 'J en attente' : envoi.cree ? 'J à jour' : null;
+  return ['Google Agenda', lecture, lireEtatGoogle().compte ? ecriture : null].filter(Boolean).join(' · ');
+}
+// La progression ne redessine que ces lignes, jamais tout l'onglet, ni le bouton que je suis en train de toucher.
+export const suivreEnvoi = (ecran: HTMLElement): (() => void) => envoi.surChangement(() => {
+  ecran.querySelector('[data-envoi]')?.replaceWith(vueEnvoi());
+  const texte = ecran.querySelector('[data-agenda-resume]'), corps = ecran.querySelector<HTMLElement>('[data-agenda-corps]');
+  if (texte) texte.textContent = resumeAgenda();
+  const ligne = ecran.querySelector<HTMLButtonElement>('[data-agenda-ligne]');
+  if (corps && ligne) { corps.hidden = !deplie && !enAlerte(); ligne.setAttribute('aria-expanded', String(!corps.hidden)); ligne.disabled = enAlerte(); }
+  if (agendaEnErreur()) { const etat = ecran.querySelector('.planning-droite [data-agenda]'); if (etat) ecran.querySelector('.planning-colonnes')!.before(etat); }
+});
 
 // ---- l'écran des 7 jours --------------------------------------------------------------------------------------------------------------------------------------
 const boutonsCompte = (e: Evenement, quand: string, redessine: () => void): HTMLElement[] => {
@@ -117,31 +135,39 @@ function vueSemaine(redessine: () => void): HTMLElement {
     h('div', { class: 'actions' }, bouton(vu ? 'Fermer' : 'C\'est bon', fermer, vu ? '' : 'accent', { 'data-agenda-vu': '', disabled: !vu && base.lectureSeule !== null })));
 }
 // Onglet Planning. Rien tant qu'aucun compte Google n'est lié. La première fois, l'écran des 7 jours s'ouvre tout seul et reste jusqu'à « C'est bon ».
-export function vueAgenda(redessine: () => void): HTMLElement[] {
-  if (!lireEtatGoogle().compte && agenda.lu === null) return [];
-  const lu = agenda.lu !== null, semaine = lu && (ouvert || !lesReglagesAgenda().vu);
-  return [h('div', { 'data-agenda': '' }, vueEtat(actualiser(), lu && !semaine ? bouton('Voir les 7 jours', () => { ouvert = true; redessine(); }, 'petit', { 'data-voir-agenda': '' }) : null), lireEtatGoogle().compte ? vueEnvoi() : null, semaine ? vueSemaine(redessine) : null)];
+export function vueAgenda(redessine: () => void): { etat: HTMLElement | null; semaine: HTMLElement | null } {
+  if (!lireEtatGoogle().compte && agenda.lu === null) return { etat: null, semaine: null };
+  const lu = agenda.lu !== null, semaine = lu && (ouvert || !lesReglagesAgenda().vu), visible = deplie || enAlerte();
+  const corps = h('div', { class: 'agenda-corps', 'data-agenda-corps': '', hidden: !visible }, vueEtat(actualiser(), lu && !semaine ? bouton('Voir les 7 jours', () => { ouvert = true; redessine(); }, 'petit', { 'data-voir-agenda': '' }) : null), lireEtatGoogle().compte ? vueEnvoi() : null);
+  const ligne = h('button', { class: 'agenda-ligne', type: 'button', 'data-agenda-ligne': '', 'aria-expanded': String(visible), disabled: enAlerte() }, h('span', { 'data-agenda-resume': '' }, resumeAgenda()), icone('ChevronDown', 18));
+  ligne.addEventListener('click', () => { deplie = !!corps.hidden; redessine(); });
+  return { etat: h('div', { class: 'agenda-etat', 'data-agenda': '' }, ligne, corps), semaine: semaine ? vueSemaine(redessine) : null };
 }
 
 // ---- réglages : agendas cochés, événements à ne pas compter ----------------------------------------------------------------------------------------------------
+// La ligne de la case : ce qui est vrai maintenant, en quelques mots.
+function resumeReglage(): string {
+  const { coches } = lesReglagesAgenda();
+  if (!lireEtatGoogle().compte) return 'connecte-toi à Google';
+  if (!coches.length) return 'aucun agenda choisi';
+  return agenda.etat === 'lecture' && agenda.lu === null ? 'lecture…' : agenda.lu === null ? 'pas encore lu' : `${pluriel(coches.length, 'agenda')} lu${coches.length > 1 ? 's' : ''}`;
+}
 export function blocAgenda(): Bloc {
   const b = bloc('agenda', () => [lesReglagesAgenda(), agenda.agendas, agenda.retires, etatLecture(), agenda.etat, lireEtatGoogle().compte !== null], () => {
     const { coches, ignores } = lesReglagesAgenda();
     const partis = agenda.retires.filter((a) => coches.includes(a.id));
-    const cases = [...agenda.agendas, ...partis].map((a) => {
-      const x = h('input', { type: 'checkbox', checked: coches.includes(a.id), 'aria-label': `Agenda : ${a.nom}`, ...verrou() });
-      x.addEventListener('change', () => { void enregistrement(cocherAgenda(a.id, x.checked)); x.blur(); });
-      return h('label', {}, x, ` ${a.nom}${partis.includes(a) ? ' (n\'est plus dans ton compte Google)' : ''}`);
-    });
+    const cases = [...agenda.agendas, ...partis].map((a) => caseCommande({ nom: a.nom, sous: partis.includes(a) ? 'n\'est plus dans ton compte Google' : coches.includes(a.id) ? 'ses événements bloquent tes heures' : 'pas pris en compte' },
+      interrupteur(`Agenda : ${a.nom}`, coches.includes(a.id), (v) => enregistrement(cocherAgenda(a.id, v)), verrou())));
     const deCote = new Map<string, Evenement>();
     for (const e of agenda.evenements()) if (estIgnore(e, new Set(ignores))) { const cle = e.serie !== undefined && ignores.includes(e.serie) ? e.serie : e.id; if (!deCote.has(cle)) deCote.set(cle, e); }
     const quand = (e: Evenement, cle: string): string => (cle === e.serie ? 'toute la série' : `le ${dateLisible(e.jours ? e.jours[0] : jourRevision(e.debut))}`);
     return [
-      ligneReglage('agenda-google', cases.length ? h('span', { class: 'jours-cours', 'data-agendas': String(cases.length) }, ...cases) : h('span', { class: 'vide' }, lireEtatGoogle().compte ? 'La liste de tes agendas s\'affichera après la première lecture.' : 'Connecte-toi d\'abord à Google, rubrique « Compte et Gemini ».')),
-      ...(lireEtatGoogle().compte ? [vueEtat(actualiser())] : []),
-      ligneReglage('agenda-ignores', deCote.size ? pluriel(deCote.size, 'événement') : 'Aucun'),
-      ...(deCote.size ? [h('ul', { class: 'liste-j', 'data-ignores': String(deCote.size) }, ...[...deCote].map(([cle, e]) => h('li', { class: 'entree-j fixe' }, h('span', { class: 'entree-quoi' }, h('span', {}, nomEvenement(e)), h('span', { class: 'detail' }, quand(e, cle))),
-        h('div', { class: 'entree-actions' }, bouton('Compter', () => enregistrement(compterEvenements([cle], true)), 'petit', { 'aria-label': `Compter : ${nomEvenement(e)}, ${quand(e, cle)}`, ...verrou() })))))] : []),
+      caseBouton({ nom: 'Google Agenda', sous: resumeReglage(), etiquette: etatLecture().alerte.length ? 'à vérifier' : null, icone: 'Calendar', couleur: '#8fdcff', ouvre: 'agenda' }),
+      fenetreReglage({ id: 'agenda', titre: 'Google Agenda', contenu: [explication('agenda-google'),
+        cases.length ? h('div', { class: 'fen-liste', 'data-agendas': String(cases.length) }, ...cases) : rien(lireEtatGoogle().compte ? 'La liste de tes agendas s\'affichera après la première lecture.' : 'Connecte-toi d\'abord à Google, rubrique « Compte et Gemini ».'),
+        lireEtatGoogle().compte ? vueEtat(actualiser()) : null,
+        groupe('À ne pas compter', explication('agenda-ignores'), deCote.size ? h('div', { class: 'fen-liste', 'data-ignores': String(deCote.size) }, ...[...deCote].map(([cle, e]) => caseCommande({ nom: nomEvenement(e), sous: quand(e, cle) },
+          bouton('Compter de nouveau', () => enregistrement(compterEvenements([cle], true)), '', { 'aria-label': `Compter : ${nomEvenement(e)}, ${quand(e, cle)}`, ...verrou() })))) : rien('Aucun événement mis de côté.'))] }),
     ];
   });
   const arret = agenda.surChangement(b.redessiner);

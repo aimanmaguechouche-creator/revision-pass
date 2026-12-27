@@ -3,6 +3,7 @@ import { carteDe } from '../tests/aides/cartes';
 import type { Carte } from '../src/domain/flashcards';
 import { fermerFenetre, options } from '../tests/aides/chapitre';
 import { autreEtat, montrerBoutons, verifierZones } from '../tests/aides/zones';
+import { ouvrirReglage } from '../tests/aides/reglages';
 
 // Étape 10 : réviser les flashcards dans le vrai navigateur, au format de l'iPad, sans réseau ni compte Google : tout doit marcher hors ligne.
 // Cartes et chapitres fictifs, écrits directement dans la base ; l'heure de l'app est simulée (`page.clock`).
@@ -215,6 +216,7 @@ test('modifier et supprimer pendant la séance ; la carte supprimée sort, « Re
   await page.locator('[data-carte="c1"] [data-supprimer]').click();
   await expect(page.locator('[data-carte="c1"]')).toHaveCount(0);
   await aller(page, '#/reglages/sauvegardes');
+  await page.locator('[data-voir-corbeille="corbeille"]').click();
   await page.locator('[data-supprimee="c1"]').getByRole('button', { name: 'Restaurer' }).click();
   await aller(page, '#/flashcards/bca/1');
   await expect(page.locator('[data-carte="c1"] [data-maitrise="3"]')).toBeVisible();
@@ -381,7 +383,8 @@ test('les tours : cartes supprimée, modifiée ou refaite entre deux tours ; tou
   await expect(page.locator('[data-carte="c2"]')).toHaveCount(0);
   await aller(page, '#/flashcards');
   await expect(page.locator('[data-a-reprendre]')).toHaveCount(0);
-  await expect(page.locator('[data-lancer-chapitre="bca:1"]')).toContainText('Réviser');
+  await expect(page.locator('[data-lancer-chapitre="bca:1"]')).toHaveAttribute('data-seance', 'commencer');
+  await expect(page.locator('[data-lancer-chapitre="bca:1"]')).not.toContainText('Reprendre');
 });
 
 test('les tours : dernière carte du tour supprimée, l\'écran de fin de tour propose de la remettre', async ({ page }) => {
@@ -528,11 +531,18 @@ test('temps de la séance : celui passé avant « Carte correcte » ou « Suppri
 // Retour de l'utilisateur après un essai sur l'iPad (23/12/2026) : toucher un chapitre ouvrait la liste de ses 171 cartes.
 test('onglet Flashcards : trois blocs, un appui sur un chapitre lance sa séance ou la reprend, et on y revient', async ({ page }, info) => {
   await preparer(page, [...dix.slice(0, 3), carte('c4', { chapitre: 2 }), carte('c5', { chapitre: 2, partie: 2 }), carte('c6', { chapitre: 2, partie: 2 }), carte('v1', { matiere: 'biostat', chapitre: 3 })]);
-  await expect(page.locator('[data-ecran="flashcards"] h2')).toHaveText(['À réviser aujourd\'hui', 'J éclair', 'Tous les chapitres']);
-  await expect(page.locator('[data-bloc-chapitres] h3')).toHaveText(['Biostatistique', 'Biologie cellulaire']); // l'ordre des matières du cahier
-  await expect(page.locator('[data-bloc-aujourdhui] p')).toHaveText('Rien à réviser aujourd\'hui.');
+  await expect(page.locator('[data-ecran="flashcards"] h2')).toHaveText(['À réviser aujourd\'hui', 'Tous les chapitres']);
+  await expect(page.locator('[data-eclair] strong')).toHaveText('J éclair, 20 min');
+  await expect(page.locator('[data-bloc-chapitres] .puce-matiere')).toHaveText(['Biomarqueurs', 'Biostat', 'Biophysique', 'Reproduction', 'BioCell', 'Abdomen', 'Tronc', 'Tête et cou']); // l'ordre des matières du cahier
+  await page.locator('[data-puce-matiere="biostat"]').click();
+  await expect(page.locator('[data-chapitres-matiere="biostat"] [data-lancer-chapitre]')).toHaveCount(1);
+  await page.locator('[data-puce-matiere="bca"]').click();
+  await expect(page.locator('[data-puce-matiere="bca"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-a-jour]')).toContainText('Tu es à jour');
+  await expect(page.locator('[data-a-jour]')).toContainText('Aucune carte à revoir aujourd\'hui');
   const ligne = page.locator('[data-lancer-chapitre="bca:1"]');
-  await expect(ligne).toContainText('1. Chapitre fictif 1');
+  await expect(ligne).toContainText('Chapitre fictif 1');
+  await expect(ligne.locator('.numero-chap')).toHaveText('1');
   await expect(ligne).toContainText('3 cartes');
   expect((await ligne.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   // Double appui : une seule séance, à la première carte, jamais la liste des cartes.
@@ -544,7 +554,8 @@ test('onglet Flashcards : trois blocs, un appui sur un chapitre lance sa séance
   await expect(page.locator('[data-quitter]')).toHaveText('Flashcards');
   await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
-  await expect(ligne).toContainText('Réviser');
+  await page.locator('[data-puce-matiere="bca"]').click(); // la matière montrée est celle qui a des cartes à revoir
+  await expect(ligne).toHaveAttribute('data-seance', 'commencer');
   await expect(page.locator('[data-a-reprendre]')).toHaveCount(0);
   await ligne.click();
   await repondre(page, 4);
@@ -552,7 +563,8 @@ test('onglet Flashcards : trois blocs, un appui sur un chapitre lance sa séance
   await expect(place(page)).toHaveText('Tour 1 · 2 sur 3');
   await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
-  await expect(page.locator('[data-bloc-aujourdhui] .paquet-jour').first()).toHaveAttribute('data-a-reprendre', 'bca:1');
+  await expect(page.locator('[data-seance-commencee]')).toHaveAttribute('data-a-reprendre', 'bca:1');
+  await expect(page.locator('[data-seance-commencee]')).toContainText('2 sur 3');
   await expect(page.locator('[data-a-reprendre="bca:1"] button')).toHaveText('Reprendre (2 sur 3)');
   await expect(ligne).toContainText('Reprendre (2 sur 3)');
   await page.screenshot({ path: info.outputPath('onglet-blocs.png'), fullPage: true });
@@ -566,15 +578,17 @@ test('onglet Flashcards : trois blocs, un appui sur un chapitre lance sa séance
   await expect(page.locator('[data-bloc-chapitres]')).toBeVisible();
   expect(await page.evaluate(() => location.hash)).toBe('#/flashcards');
   // Chapitre en plusieurs parties : une seule, au choix.
-  const chapitre2 = page.locator('li', { has: page.locator('[data-lancer-chapitre="bca:2"]') });
-  await chapitre2.locator('[data-reviser-partie="2"]').click();
+  await page.locator('[data-lancer-chapitre="bca:2"]').click(); // plusieurs parties : une petite fenêtre
+  await expect(page.locator('[data-reviser-chapitre="bca:2"]')).toContainText('Tout le chapitre, 3 cartes');
+  await page.locator('[data-parties-seance] [data-reviser-partie="2"]').click();
   await expect(place(page)).toHaveText('Tour 1 · 1 sur 2');
   await expect(page.locator('h1')).toHaveText('2. Chapitre fictif 2, partie 2');
   await repondre(page, 4);
   await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await expect(page.locator('[data-a-reprendre="bca:2:2"]')).toContainText('2. Chapitre fictif 2, partie 2');
-  await expect(chapitre2.locator('[data-reviser-partie="2"]')).toHaveText('Reprendre la partie 2 (2 sur 2)');
+  await page.locator('[data-lancer-chapitre="bca:2"]').click();
+  await expect(page.locator('[data-parties-seance] [data-reviser-partie="2"]')).toContainText('Reprendre (2 sur 2)');
 });
 
 test('séance lancée depuis la page du chapitre : on y revient ; reprise depuis l\'onglet, on revient à l\'onglet', async ({ page }) => {
@@ -606,11 +620,11 @@ test('« Gérer les cartes » : discret, tout en bas de l\'onglet, puis le choix
   await expect(page.locator('[data-ecran="flashcards"] a[href^="#/flashcards/bca"]')).toHaveCount(0);
   const gerer = page.locator('[data-gerer-cartes]');
   await expect(gerer).toHaveText('Gérer les cartes');
-  await expect(page.locator('[data-ecran="flashcards"] > :last-child')).toHaveAttribute('data-gerer-cartes', '');
+  await expect(page.locator('[data-ecran="flashcards"] .entete [data-gerer-cartes]')).toBeVisible(); // bouton simple, dans l'en-tête
   await gerer.click();
   await expect(page.locator('h1')).toHaveText('Gérer les cartes');
   await page.screenshot({ path: info.outputPath('gerer.png') });
-  await page.locator('[data-cartes-chapitre="bca:1"]').click();
+  await page.locator('[data-cartes-chapitre="bca:1"]').click(); // la matière choisie au départ est la première qui a des cartes
   await expect(page.locator('[data-carte]')).toHaveCount(3);
   await page.locator('[data-carte="c1"] [data-supprimer]').click();
   await expect(page.locator('[data-carte]')).toHaveCount(2);
@@ -654,8 +668,9 @@ test('chapitre en plusieurs parties, paquet par matière et cartes jamais vues c
   await preparer(page, [carte('c1'), carte('c2'), carte('c3', { partie: 2 }), carte('c4', { partie: 2 }), carte('c5', { partie: 2 }), carte('c6', { chapitre: 2 }), carte('c7', { chapitre: 2 })]);
   const paquet = page.locator('[data-paquet-jour="bca"]');
   const [aujourdhui, aPart] = [page.locator('[data-bloc-aujourdhui]'), page.locator('[data-a-part="bca"]')];
-  await expect(aujourdhui).toHaveText('À réviser aujourd\'huiRien à réviser aujourd\'hui.');
-  await expect(aPart).toHaveText('7 nouvelles à part (chapitre ou partie pas encore commencé).');
+  await expect(aujourdhui).toContainText('Tu es à jour');
+  await expect(aujourdhui).toContainText('Aucune carte à revoir aujourd\'hui');
+  await expect(aPart).toHaveText('Biologie cellulaire : 7 nouvelles à part (chapitre ou partie pas encore commencé).');
   await aller(page, '#/cours/bca/1');
   await expect(page.locator('[data-reviser-partie]')).toHaveText(['Réviser', 'Réviser']);
   await expect(page.locator('[data-bloc-partie] .partie-nom strong')).toHaveText(['Partie 1', 'Partie 2']);
@@ -671,12 +686,14 @@ test('chapitre en plusieurs parties, paquet par matière et cartes jamais vues c
   await page.screenshot({ path: info.outputPath('parties.png') });
   // Partie 2 du chapitre 1 commencée : ses cartes jamais vues entrent dans le paquet ; la partie 1 et le chapitre 2 restent à part.
   await aller(page, '#/flashcards');
-  await expect(paquet).toContainText('2 cartes (0 à revoir, 2 nouvelles)');
-  await expect(aPart).toHaveText('4 nouvelles à part (chapitre ou partie pas encore commencé).');
+  await expect(paquet).toContainText('2cartes');
+  await expect(paquet).toContainText('0 à revoir, 2 nouvelles');
+  await expect(aPart).toHaveText('Biologie cellulaire : 4 nouvelles à part (chapitre ou partie pas encore commencé).');
   await page.clock.setFixedTime(new Date('2027-01-13T08:00:00Z'));
   await page.reload();
-  await expect(paquet).toContainText('3 cartes (1 à revoir, 2 nouvelles)');
-  await expect(aPart).toHaveText('4 nouvelles à part (chapitre ou partie pas encore commencé).');
+  await expect(paquet).toContainText('3cartes');
+  await expect(paquet).toContainText('1 à revoir, 2 nouvelles');
+  await expect(aPart).toHaveText('Biologie cellulaire : 4 nouvelles à part (chapitre ou partie pas encore commencé).');
   await page.screenshot({ path: info.outputPath('onglet.png') });
   await page.locator('[data-reviser-matiere="bca"]').click();
   await expect(page.locator('h1')).toHaveText('Paquet par matière');
@@ -684,9 +701,9 @@ test('chapitre en plusieurs parties, paquet par matière et cartes jamais vues c
   await expect(place(page)).toHaveText('Tour 1 · 1 sur 3');
   await repondre(page, 3);
   await aller(page, '#/flashcards');
-  await expect(aujourdhui.locator('.paquet-jour').first()).toHaveAttribute('data-a-reprendre', 'bca'); // la dernière séance commencée, en premier
+  await expect(page.locator('[data-seance-commencee]')).toHaveAttribute('data-a-reprendre', 'bca'); // la dernière séance commencée, en premier
   await expect(page.locator('[data-a-reprendre="bca"] button')).toHaveText('Reprendre (2 sur 3)');
-  await expect(page.locator('[data-a-reprendre="bca:1:2"]')).toContainText('1. Chapitre fictif 1, partie 2');
+  await expect(page.locator('[data-a-reprendre="bca:1:2"]')).toContainText('1. Chapitre fictif 1, partie 2'); // juste sous la séance en grand
   await expect(paquet).toHaveCount(0); // jamais deux lignes pour la même matière
 });
 
@@ -700,15 +717,17 @@ test('séance sur tout le chapitre arrêtée avant la partie 2 : ses cartes, mê
   await page.locator('[data-quitter]').click();
   await aller(page, '#/flashcards');
   const paquet = page.locator('[data-paquet-jour="bca"]');
-  await expect(paquet).toContainText('1 carte (0 à revoir, 1 nouvelle)');
-  await expect(page.locator('[data-a-part="bca"]')).toHaveText('2 nouvelles à part (chapitre ou partie pas encore commencé).');
+  await expect(paquet).toContainText('1carte');
+  await expect(paquet).toContainText('0 à revoir, 1 nouvelle');
+  await expect(page.locator('[data-a-part="bca"]')).toHaveText('Biologie cellulaire : 2 nouvelles à part (chapitre ou partie pas encore commencé).');
   await aller(page, '#/cours/bca/1');
   await page.locator('[data-reviser]').click();
   await repondre(page, 4);
   await expect(page.locator('[data-carte-seance="c3"]')).toBeVisible();
   await repondre(page, 4); // première carte de la partie 2
   await aller(page, '#/flashcards');
-  await expect(paquet).toContainText('1 carte (0 à revoir, 1 nouvelle)');
+  await expect(paquet).toContainText('1carte');
+  await expect(paquet).toContainText('0 à revoir, 1 nouvelle');
   await expect(page.locator('[data-a-part]')).toHaveCount(0);
 });
 
@@ -797,6 +816,7 @@ test('intervalles et vacances : prochains retours, cartes à part, date simulée
   // Simuler une date : demain, c2 aussi est due ; pendant les vacances, rien ; rien n'est écrit.
   const avant = JSON.stringify([await lireBase(page, 'niveaux-cartes'), await lireBase(page, 'seances'), await lireBase(page, 'reglages')]);
   await aller(page, '#/reglages/diagnostic');
+  await ouvrirReglage(page, 'simuler-date');
   const ligne = page.locator('[data-simulation-matiere="bca"] td');
   await page.getByLabel('Date à simuler').fill('2027-01-12');
   await expect(ligne).toHaveText(['Biologie cellulaire', '1', '2', '0']);
@@ -828,7 +848,8 @@ test('J éclair : proposé, terminé, « fait aujourd\'hui », désactivable', a
   const jour = Date.UTC(2027, 0, 12) / 86_400_000;
   await preparer(page, dix.slice(0, 5), { 'niveaux-cartes': [{ id: 'c1', h: [[jour - 1, 1, 1]] }, { id: 'c2', h: [[jour - 2, 2, 2]] }, { id: 'c3', h: [[jour - 2, 4, 7]] }] });
   const eclair = page.locator('[data-eclair]');
-  await expect(eclair).toContainText('Biologie cellulaire : 2 cartes mal maîtrisées, 20 minutes au plus.');
+  await expect(eclair).toContainText('J éclair, 20 min');
+  await expect(eclair).toContainText('Biologie cellulaire, 2 cartes');
   await page.locator('[data-reviser-eclair]').click();
   await expect(page.locator('h1')).toHaveText('J éclair');
   await expect(page.locator('.nav')).toBeHidden(); // plein écran

@@ -3,6 +3,7 @@ import { gunzipSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { carteDe } from '../tests/aides/cartes';
 import { FauxDrive } from '../tests/aides/fauxDrive';
+import { fermerReglage, mettreClient, ouvrirReglage, suivreDossier } from '../tests/aides/reglages';
 
 // Sauvegarde automatique sur le Drive (étape 3), version de test (port 4174). Google et le Drive sont simulés : aucune vraie connexion.
 test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
@@ -30,13 +31,13 @@ async function simuler(page: Page, drive: FauxDrive): Promise<void> {
 }
 async function connecter(page: Page): Promise<void> {
   await page.goto('/#/reglages/compte');
-  await page.getByLabel('Identifiant client Google').fill(CLIENT);
-  await page.getByLabel('Identifiant client Google').blur();
+  await mettreClient(page, CLIENT);
   await page.getByRole('button', { name: 'Se connecter à Google' }).click();
   await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');
 }
 const nuage = (page: Page) => page.locator('[data-nuage]');
 async function ouvrirPanneau(page: Page): Promise<void> {
+  if (!(await nuage(page).isVisible())) await page.goto('/#/'); // tout va bien : le nuage n'est plus que sur l'Accueil
   if ((await nuage(page).getAttribute('aria-expanded')) !== 'true') await nuage(page).click();
 }
 const etat = (page: Page) => page.locator('[data-etat-sauvegarde]');
@@ -58,8 +59,7 @@ test('première utilisation, sauvegarde, effacement des données locales de la v
 
   // Une donnée : un dossier suivi (enregistré dans la base, donc sauvegardé).
   await page.goto('/#/reglages/cours');
-  await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, LIEN);
   await expect(page.locator('.fichier-nom')).toHaveText(['FC actu chapitre 1.pdf']);
   await ouvrirPanneau(page);
   await expect(etat(page)).toContainText('Tout est sauvegardé', { timeout: 15_000 });
@@ -68,6 +68,7 @@ test('première utilisation, sauvegarde, effacement des données locales de la v
 
   // Diagnostic : effacer les données locales de cette version (jamais l'effacement des données du site dans Safari).
   await page.goto('/#/reglages/diagnostic');
+  await ouvrirReglage(page, 'effacer-local');
   await page.locator('[data-effacer-local]').click();
   await page.evaluate(() => { (window as unknown as { __avantEffacement: boolean }).__avantEffacement = true; });
   await page.getByRole('button', { name: 'Effacer', exact: true }).click();
@@ -87,9 +88,9 @@ test('première utilisation, sauvegarde, effacement des données locales de la v
   await page.getByRole('button', { name: 'Restaurer ma sauvegarde' }).click();
   await expect(etat(page)).toContainText('Tout est sauvegardé', { timeout: 15_000 });
   await page.goto('/#/reglages/cours');
-  await expect(page.locator('ul.dossiers')).toContainText('Biologie cellulaire'); // le dossier suivi est revenu
+  await expect(page.locator('.dossiers')).toContainText('Biologie cellulaire'); // le dossier suivi est revenu
   await page.reload(); // et reste là après rechargement
-  await expect(page.locator('ul.dossiers')).toContainText('Biologie cellulaire');
+  await expect(page.locator('.dossiers')).toContainText('Biologie cellulaire');
 });
 
 test('nuage redessiné entre l\'appui et le relâchement du doigt : le toucher n\'est pas perdu', async ({ page }) => {
@@ -100,6 +101,7 @@ test('nuage redessiné entre l\'appui et le relâchement du doigt : le toucher n
   const doigtPose = new Promise<void>((ok) => { repondre = ok; });
   await page.route('https://www.googleapis.com/drive/v3/files?**', async (r) => { await doigtPose; await r.fallback(); });
   await connecter(page);
+  await page.goto('/#/'); // quand tout va bien, le nuage n'est plus que sur l'Accueil
   await expect(nuage(page)).not.toHaveAttribute('aria-label', /en attente de ta réponse/);
   const b = (await nuage(page).locator('svg').boundingBox())!;
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
@@ -144,6 +146,7 @@ test('un second onglet est en lecture seule : il n\'écrit rien et le dit', asyn
   await expect(autre.locator('[data-bandeau-base]')).toContainText('déjà ouvert dans un autre onglet', { timeout: 10_000 });
   await expect(page.locator('[data-bandeau-base]')).toBeHidden();
   // Un changement essayé dans le second onglet est refusé : la base du navigateur et le Drive restent exactement les mêmes.
+  await ouvrirReglage(autre, 'limites-gemini');
   await autre.getByLabel('Marge de sécurité').fill('9');
   await expect(autre.locator('[data-enregistre="non"]')).toContainText('lecture seule');
   await autre.close({ runBeforeUnload: false });
@@ -170,6 +173,7 @@ test('sauvegarde qui se bloque en pleine séance : l\'en-tête et la barre revie
   await connecter(page);
   await ouvrirPanneau(page);
   await expect(etat(page)).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+  await page.locator('[data-panneau-sauvegarde]').getByRole('button', { name: 'Fermer' }).click(); // resté ouvert, il couvrait la carte quand le blocage arrivait vite
   await page.goto('/#/flashcards');
   await page.locator('[data-lancer-chapitre]').first().click();
   await expect(page.locator('[data-carte-seance]')).toBeVisible();
@@ -196,8 +200,7 @@ test('hors ligne : l\'indicateur est orange avec le nombre de modifications en a
   await expect(etat(page)).toContainText('Tout est sauvegardé', { timeout: 15_000 });
   await context.setOffline(true);
   await page.goto('/#/reglages/cours').catch(() => undefined);
-  await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, LIEN);
   await ouvrirPanneau(page);
   await expect(etat(page)).toHaveAttribute('data-etat-sauvegarde', 'hors-ligne');
   await expect(etat(page)).toContainText('Hors ligne');
@@ -223,8 +226,7 @@ test('panneau du nuage : « Sauvegarder maintenant » est grisé pendant la sauv
   const ancien = drive.fetch;
   drive.fetch = async (...a) => { await porte; return ancien(...a); };
   await page.goto('/#/reglages/cours');
-  await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click(); // une modification à sauvegarder
+  await suivreDossier(page, LIEN); // une modification à sauvegarder
   await expect(page.locator('.fichier-nom')).toHaveCount(1);
   await ouvrirPanneau(page);
   const bouton = page.getByRole('button', { name: 'Sauvegarder maintenant' });
@@ -240,6 +242,7 @@ test('panneau du nuage : « Sauvegarder maintenant » est grisé pendant la sauv
 
 test('Diagnostic : la confirmation d\'effacement passe à la ligne et laisse voir le bouton « Effacer »', async ({ page }) => {
   await page.goto('/#/reglages/diagnostic');
+  await ouvrirReglage(page, 'effacer-local');
   await page.locator('[data-effacer-local]').click();
   const confirmation = page.locator('[data-confirmation-effacer]');
   await expect(confirmation).toBeVisible();
@@ -270,6 +273,7 @@ test('import : le bouton de confirmation s\'appelle « Confirmer l\'import » et
   await expect(lien).toBeVisible({ timeout: 10_000 });
   const [telechargement] = await Promise.all([page.waitForEvent('download'), lien.click()]);
   const exportTexte = readFileSync((await telechargement.path())!, 'utf8');
+  await ouvrirReglage(page, 'importer');
   await page.getByLabel('Fichier à importer').setInputFiles({ name: 'export.json', mimeType: 'application/json', buffer: Buffer.from(exportTexte) });
   const confirmer = page.getByRole('button', { name: 'Confirmer l\'import' });
   await expect(confirmer).toBeVisible();
@@ -279,7 +283,7 @@ test('import : le bouton de confirmation s\'appelle « Confirmer l\'import » et
   expect(bord).toBe('rgb(67, 160, 110)');
   await confirmer.click();
   await expect(page.getByText('Import terminé')).toBeVisible({ timeout: 15_000 });
-  await page.getByRole('button', { name: 'Afficher mes copies' }).click();
+  await ouvrirReglage(page, 'restaurer');
   await expect(page.locator('[data-copie]').filter({ hasText: 'Avant import' })).toHaveCount(1);
   const titres = await page.locator('.copie-titre strong').allInnerTexts();
   for (const t of titres) expect(t).toMatch(/ \d{2}h\d{2} — /);
@@ -303,8 +307,7 @@ test('export : prêt aussi quand l\'app est rouverte sur cette rubrique, et touj
     return texte;
   };
   await page.goto('/#/reglages/cours');
-  await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, LIEN);
   await expect(page.locator('.fichier-nom')).toHaveCount(1);
   // Une vérification du Drive lente : elle se termine quand la rubrique « Sauvegardes et données » est déjà affichée, fichier prêt.
   let finir = (): void => undefined;
@@ -315,10 +318,12 @@ test('export : prêt aussi quand l\'app est rouverte sur cette rubrique, et touj
   await expect(lien).toBeVisible();
   const avant = await exporter();
   expect(avant).not.toContain('FC actu chapitre 1.pdf');
+  await ouvrirReglage(page, 'copie-nommee');
   await page.getByLabel('Nom de la copie').fill('je tape un nom'); // la rubrique ne se redessine pas pendant la frappe
   finir();
   const ancien = await lien.getAttribute('href');
   await expect(lien).not.toHaveAttribute('href', ancien!, { timeout: 15_000 });
+  await fermerReglage(page);
   expect(await exporter()).toContain('FC actu chapitre 1.pdf');
   await expect(page.getByLabel('Nom de la copie')).toHaveValue('je tape un nom');
 });
@@ -330,13 +335,14 @@ test('restauration sans réseau : l\'écran dit que rien n\'a été changé, jam
   await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
   await expect(etat(page)).toContainText('Tout est sauvegardé', { timeout: 15_000 });
   await page.goto('/#/reglages/sauvegardes');
+  await ouvrirReglage(page, 'copie-nommee');
   await page.getByLabel('Nom de la copie').fill('essai');
   await page.getByRole('button', { name: 'Créer la copie' }).click();
   const message = page.locator('[data-message-sauvegardes]');
   await expect(message).toHaveText('Copie « essai » créée sur ton Drive.', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Afficher mes copies' }).click();
-  const copie = page.locator('[data-copie]').filter({ hasText: 'essai' });
-  await copie.getByRole('button', { name: 'Restaurer', exact: true }).click();
+  await ouvrirReglage(page, 'restaurer');
+  await page.locator('[data-copie]').filter({ hasText: 'essai' }).click();
+  await page.locator('[data-copie]').getByRole('button', { name: 'Restaurer', exact: true }).click();
   await page.route('https://www.googleapis.com/**', (r) => r.abort());
   await page.getByRole('button', { name: 'Restaurer cette copie' }).click();
   await expect(message).toHaveText(/Google n'a pas répondu.*Rien n'a été changé\.$/, { timeout: 25_000 });
@@ -372,8 +378,7 @@ test('le jeton Google n\'est jamais dans une sauvegarde : ni dans les fichiers d
   const drive = new FauxDrive();
   await demarrerPret(page, drive);
   await page.goto('/#/reglages/cours');
-  await page.getByLabel('Lien du dossier à suivre').fill(LIEN);
-  await page.getByRole('button', { name: 'Suivre ce dossier' }).click();
+  await suivreDossier(page, LIEN);
   await expect(page.locator('.fichier-nom')).toHaveCount(1);
   await page.waitForTimeout(4500); // l'envoi suit la modification
   const stocke = await page.evaluate(() => localStorage.getItem('preview.pass.google.jeton'));

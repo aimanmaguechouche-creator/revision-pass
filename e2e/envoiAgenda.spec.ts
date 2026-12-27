@@ -82,6 +82,7 @@ test('J envoyés dans « Révisions (TEST) », « ✓ », app fermée en plein e
   await expect(etat(page)).toHaveAttribute('data-envoi', 'a-jour', ATTENTE);
   const l = g.contenu[g.site[0]!.id!]!, k = l.findIndex((e) => objetDe(e) === 'b:3');
   l[k] = { ...l[k]!, status: 'cancelled' };
+  await page.locator('[data-agenda-ligne]').click(); // le détail de l'agenda, replié tant que tout va bien
   await page.getByRole('button', { name: 'Tout vérifier' }).click();
   await expect.poll(() => g.visibles().filter((e) => objetDe(e) === 'b:3').length, ATTENTE).toBe(1);
   // Agenda supprimé : recréé, et dit.
