@@ -1,6 +1,6 @@
 // Étape 13 bis : lire l'emploi du temps par la position du texte. Exemples inventés ; les vrais PDF sont testés par `npm run test:prives`.
 import { describe, expect, it } from 'vitest';
-import { cleUE, ErreurEmploi, lireDate, lireEmploi, lireHoraire, luDepuisGemini, matiereDe, nomLu, numeroSemaine, type PageTexte } from '../src/domain/emploiDuTemps';
+import { cleUE, ErreurEmploi, lireDate, lireEmploi, lireHoraire, luDepuisGemini, matiereDe, nomLu, type PageTexte } from '../src/domain/emploiDuTemps';
 import { isoDe, jourDe } from '../src/domain/revision';
 import { centre, pageFac, pageMineure, TIRETS, X, type CaseFac } from './aides/emploi';
 
@@ -107,7 +107,6 @@ it('dates et horaires écrits de plusieurs façons', () => {
   expect([lireDate('31 mars'), lireDate('lundi 31 février 2027')?.jour]).toEqual([null, null]);
   expect(['8h30-10h', '08h30 - 10h00', '8 h 30 – 10 h 00', '08:30-10:00'].map(lireHoraire)).toEqual(Array(4).fill({ debut: 510, fin: 600 }));
   expect([lireHoraire('10h-9h'), lireHoraire('Rien')]).toEqual([null, null]);
-  expect([numeroSemaine(jourDe('2027-01-04')!), numeroSemaine(jourDe('2026-12-28')!)]).toEqual([1, 53]);
 });
 describe('lecture par Gemini', () => {
   const c = { date: L, debut: '08:00', fin: '09:00', med: 'oui', ue: 'Biostatistiques', sousPartie: '----', intitule: 'Chapitre inventé', enseignant: 'Pr Inventé' };

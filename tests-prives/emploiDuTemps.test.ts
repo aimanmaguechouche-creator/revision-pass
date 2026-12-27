@@ -27,6 +27,7 @@ describe('vrais emplois du temps', () => {
     const lu = lireEmploi(pages), r = resume(lu);
     if (process.env.MONTRER) console.log(JSON.stringify({ [nom]: r }, null, 1));
     expect(r).toEqual(attendus[nom]);
+    if (lu.genre === 'fac') expect(lu.numeros!.every(([l, n]) => n === Number(lu.semaine) && isoDe(l) <= attendus[nom]!.jours[0]!)).toBe(true); // le numéro écrit, sur chaque page
     if (lu.genre === 'fac') expect(lu.demis!.length).toBe(2 * lu.jours.length); // matin et après-midi de chaque jour, même sans cours : une réimportation sait ce qui a disparu
   });
 });

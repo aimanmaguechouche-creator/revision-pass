@@ -3,7 +3,7 @@
 import { sansAccents } from './reglages';
 import { devinerMatiere, estMatiere, type IdMatiere } from './matieres';
 import { jourSemaine } from './methodeJ';
-import { isoDe, jourDe } from './revision';
+import { jourDe } from './revision';
 
 // ---- le texte d'une page ----------------------------------------------------------------------------------------------------------------
 export interface Texte { t: string; x: number; y: number; l: number; h: number } // y : du bas vers le haut, comme dans un PDF
@@ -57,7 +57,7 @@ const vide = (t: string): boolean => /^[-–—\s.]*$/.test(t);
 export type Genre = 'cours' | 'stage' | 'mineure';
 export interface CoursLu { jour: number; debut: number; fin: number; genre: Genre; ue: string; sous: string; titre: string; prof: string } // '' : non renseigné
 export interface Signale { jour: number | null; debut: number | null; fin: number | null; raison: 'vide' | 'illisible' | 'date'; texte: string }
-export interface Lu { genre: 'fac' | 'mineure'; semaine: string | null; edite?: number; jours: number[]; cours: CoursLu[]; signales: Signale[]; demis?: string[] } // jours : ceux que le PDF décrit ; demis : leurs matinées et après-midis vraiment lues (absent : jours entiers) ; edite : sa date, écrite en bas de page
+export interface Lu { genre: 'fac' | 'mineure'; semaine: string | null; edite?: number; jours: number[]; cours: CoursLu[]; signales: Signale[]; demis?: string[]; numeros?: [number, number][] } // numeros : [lundi, numéro écrit par la fac], page par page ; jours : ceux que le PDF décrit ; demis : leurs matinées et après-midis vraiment lues (absent : jours entiers) ; edite : sa date, écrite en bas de page
 export const demiDe = (jour: number, debut: number): string => `${jour}${debut < 750 ? 'm' : 's'}`; // avant ou après 12 h 30
 export class ErreurEmploi extends Error {}
 
@@ -73,18 +73,21 @@ const HAUTEUR_RANGEE = 0.83; // d'une rangée d'horaires à la suivante, pour un
 const HAUTEUR_CASE = 0.82; // part de l'écart entre deux créneaux où finit une case ; sert seulement si aucun enseignant n'est écrit
 
 function lireFac(pages: Texte[][]): Lu {
-  const cours: CoursLu[] = [], signales: Signale[] = [], jours = new Set<number>(), demis = new Set<string>();
+  const cours: CoursLu[] = [], signales: Signale[] = [], jours = new Set<number>(), demis = new Set<string>(), numeros: [number, number][] = [];
   let semaine: string | null = null, edite: number | undefined;
   for (const brut of pages) {
     const l = brut.filter((x) => !/@|information complementaire|merci de contacter/.test(sansAccents(x.t)));
     const s = l.find((x) => /^semaine\b/i.test(x.t));
-    if (s) semaine ??= /\d+/.exec(s.t)?.[0] ?? l.filter((x) => Math.abs(x.y - s.y) <= s.h * 0.3 && /^\d{1,2}$/.test(x.t))[0]?.t ?? null;
+    const numero = s ? /\d+/.exec(s.t)?.[0] ?? l.filter((x) => Math.abs(x.y - s.y) <= s.h * 0.3 && /^\d{1,2}$/.test(x.t))[0]?.t ?? null : null;
+    semaine ??= numero;
     const e = l.map((x) => /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(x.t)).find((m) => m);
     edite ??= (e && jourDe(`${e[3]}-${e[2]}-${e[1]}`)) ?? undefined;
     // La rangée des jours est celle qui a le plus de dates : le titre de la page en a deux.
     const dates = l.flatMap((x) => { const d = lireDate(x.t); return d ? [{ ...d, x: milieu(x), y: x.y }] : []; });
     const rangee = dates.map((d) => dates.filter((e) => Math.abs(e.y - d.y) <= 8)).sort((a, b) => b.length - a.length)[0] ?? [];
     const colonnes = rangee.sort((a, b) => a.x - b.x);
+    const jourVu = colonnes.find((c) => c.jour !== null)?.jour;
+    if (Number(numero) && jourVu !== undefined && jourVu !== null) numeros.push([lundiDe(jourVu), Number(numero)]);
     const horaires = l.flatMap((x) => { const h = lireHoraire(x.t); return h && HORAIRE.exec(x.t)![0].length >= x.t.length - 2 ? [{ ...h, x: milieu(x), y: x.y }] : []; });
     if (!colonnes.length || !horaires.length) continue;
     const ecart = colonnes.length > 1 ? mediane(colonnes.slice(1).map((c, i) => c.x - colonnes[i]!.x)) : Infinity;
@@ -122,7 +125,7 @@ function lireFac(pages: Texte[][]): Lu {
     }
   }
   if (!jours.size && !signales.length) throw new ErreurEmploi(PAS_LE_BON);
-  return { genre: 'fac', semaine, ...(edite === undefined ? {} : { edite }), jours: [...jours].sort((a, b) => a - b), demis: [...demis], cours: fusionner(cours), signales: signales.filter((x, i, t) => t.findIndex((y) => JSON.stringify(y) === JSON.stringify(x)) === i) };
+  return { genre: 'fac', semaine, ...(edite === undefined ? {} : { edite }), jours: [...jours].sort((a, b) => a - b), demis: [...demis], ...(numeros.length ? { numeros } : {}), cours: fusionner(cours), signales: signales.filter((x, i, t) => t.findIndex((y) => JSON.stringify(y) === JSON.stringify(x)) === i) };
 }
 const pareil = (a: string, b: string): boolean => cleTexte(a) === cleTexte(b);
 export const cleTexte = (t: string): string => sansAccents(propre(t)).replace(/[^a-z0-9]+/g, ' ').trim();
@@ -233,8 +236,3 @@ export const CHOISIR_AU_CM = 'chapitre à choisir au CM';
 // Le nom d'un cours : l'intitulé, sinon la sous-partie, sinon l'UE. `aChoisir` : le PDF ne dit pas quel chapitre.
 export const nomLu = (c: Pick<CoursLu, 'ue' | 'sous' | 'titre'>): { titre: string; aChoisir: boolean } => ({ titre: c.titre || c.sous || c.ue, aChoisir: !c.titre });
 export const lundiDe = (jour: number): number => jour - jourSemaine(jour);
-// Numéro ISO de la semaine, celui que la fac écrit.
-export function numeroSemaine(jour: number): number {
-  const jeudi = lundiDe(jour) + 3, premier = jourDe(`${isoDe(jeudi).slice(0, 4)}-01-01`)!;
-  return Math.floor((jeudi - premier) / 7) + 1;
-}

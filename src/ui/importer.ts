@@ -1,7 +1,7 @@
 // « Importer » (étape 13 bis, aperçu 1) : lire un ou plusieurs PDF d'emploi du temps, regarder deux semaines à la fois, décocher, corriger, puis importer.
 // Rien n'est écrit avant « Importer les N semaines ». L'aperçu tient tant que l'app est ouverte ; les PDF ne sont ni gardés, ni envoyés.
-import { remplacement, reunir, vuDe, type Correction, type Cours, type Plusieurs } from '../domain/emploi';
-import { CHOISIR_AU_CM, numeroSemaine, type Signale } from '../domain/emploiDuTemps';
+import { numeroDeSemaine, remplacement, reunir, vuDe, type Correction, type Cours, type Plusieurs } from '../domain/emploi';
+import { CHOISIR_AU_CM, type Signale } from '../domain/emploiDuTemps';
 import { type IdMatiere } from '../domain/matieres';
 import { texteHeure } from '../domain/plages';
 import { dateLisible, isoDe } from '../domain/revision';
@@ -130,11 +130,12 @@ export function ecranImporter(): { element: HTMLElement; nettoyer: () => void } 
     return h('li', { class: `cours-import ${v.m ? couleurDe(v.m) : 'couleur-libre'}${oui ? '' : ' non'}` }, b, corriger, h('span', { class: 'cours-icone', 'aria-hidden': 'true' }, icone(v.m ? iconeDeMatiere(v.m) : c.genre === 'mineure' ? 'GraduationCap' : 'Calendar', 26)));
   }
   function semaine(a: Apercu, s: SemaineApercu): HTMLElement {
+    const n = numeroDeSemaine(a.x.numeros, s.lundi), nom = n === null ? `Semaine du ${dateLisible(s.lundi, { day: 'numeric', month: 'long' })}` : `Semaine ${String(n).padStart(2, '0')}`;
     const auj = tableau.aujourdhui(), passee = s.lundi + 4 < auj, signales = a.x.signales.filter((x) => x.jour !== null && x.jour >= s.lundi && x.jour < s.lundi + 7);
     const montres = s.cours.filter((c) => c.jour >= auj || c.genre === 'cours');
     const jours = [...new Set([...montres.map((c) => c.jour), ...signales.map((x) => x.jour!)])].sort((x, y) => x - y);
-    return h('section', { class: 'semaine-import', 'data-semaine': isoDe(s.lundi), 'aria-label': `Semaine ${numeroSemaine(s.lundi)}` },
-      h('div', { class: 'semaine-haut' }, h('h2', {}, `Semaine ${String(numeroSemaine(s.lundi)).padStart(2, '0')} · ${passee ? 'passée' : s.lundi <= auj ? 'en cours' : 'à venir'}`), h('span', { class: 'pilule' }, passee ? 'coche = à réviser' : 'coche = dans l\'agenda')),
+    return h('section', { class: 'semaine-import', 'data-semaine': isoDe(s.lundi), 'aria-label': nom },
+      h('div', { class: 'semaine-haut' }, h('h2', {}, `${nom} · ${passee ? 'passée' : s.lundi <= auj ? 'en cours' : 'à venir'}`), h('span', { class: 'pilule' }, passee ? 'coche = à réviser' : 'coche = dans l\'agenda')),
       ...jours.flatMap((jour) => [h('h3', { class: 'jour-import' }, jourCourt(jour), jour < auj && !passee ? h('span', { class: 'detail' }, ' · passé, coche = à réviser') : null),
         h('ul', { class: 'liste-import' }, ...montres.filter((c) => c.jour === jour).map((c) => rang(a, s, c)),
           ...signales.filter((x) => x.jour === jour).map((x) => h('li', { class: 'signale-import', 'data-signale': x.raison }, h('strong', {}, x.debut === null ? '' : heures({ debut: x.debut, fin: x.fin! })), ` : ${x.texte ? `« ${x.texte} », ` : ''}${RAISONS[x.raison]}.`)))]),

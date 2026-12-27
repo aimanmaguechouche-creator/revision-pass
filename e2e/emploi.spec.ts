@@ -31,13 +31,13 @@ const bloc = (page: Page, id: string) => page.locator(`[data-cours-edt="${id}"]`
 test('importer : aperçu de deux semaines, cocher, corriger, puis Ma journée ; réimporter ne double rien', async ({ page }, info) => {
   await preparer(page, MERCREDI, { 'fichiers-drive': FICHES });
   await expect(page.locator('[data-tableau-vide]')).toBeVisible();
-  await choisirPdf(page, fichier('a.pdf', pdfEmploi([semaine('2027-01-11', '02')])), fichier('b.pdf', pdfEmploi([semaine('2027-01-18', '03'), semaine('2027-01-25', '04')])),
+  await choisirPdf(page, fichier('a.pdf', pdfEmploi([semaine('2027-01-11', '03')])), fichier('b.pdf', pdfEmploi([semaine('2027-01-18', '04'), semaine('2027-01-25', '05')])),
     fichier('mineure.pdf', pdfEmploi([pageMineure([{ date: '2027-01-08', cases: ['8H-12H'] }, { date: '2027-01-15', cases: ['8H-12H'] }, { date: '2027-01-22', cases: ['14H-18H'] }])])));
   await expect(page.locator('[data-quelles-semaines]')).toHaveText('Semaines 1 et 2 sur 3');
   await expect(page.locator('.coque.sans-barre')).toHaveCount(1);
   await expect(page.locator('[data-semaines-passees]')).toContainText('Une semaine déjà passée');
   const s1 = page.locator('[data-semaine="2027-01-11"]');
-  await expect(s1.locator('h2')).toHaveText('Semaine 02 · en cours');
+  await expect(s1.locator('h2')).toHaveText('Semaine 03 · en cours');
   await expect(s1.locator('[data-signale="vide"]')).toContainText('10 h – 11 h : case vide dans le PDF, rien n\'est créé');
   await expect(s1.getByText('Non concerné')).toHaveCount(0);
   await expect(s1.locator('[data-cours-import="2027-01-14T480"]')).toHaveAttribute('aria-checked', 'true');
@@ -75,7 +75,7 @@ test('importer : aperçu de deux semaines, cocher, corriger, puis Ma journée ; 
   expect(l.filter((x) => x.id === '2027-01-15T480')).toHaveLength(1);
   // Le même PDF encore : aucun doublon, ma correction et ma case décochée restent.
   await page.locator('[data-importer-edt]').first().waitFor();
-  await importer(page, fichier('a.pdf', pdfEmploi([semaine('2027-01-11', '02')])));
+  await importer(page, fichier('a.pdf', pdfEmploi([semaine('2027-01-11', '03')])));
   expect(await edt(page)).toEqual(l);
   // Une nouvelle version sans le cours de jeudi 18/01, et app rouverte.
   await page.reload();
@@ -85,7 +85,7 @@ test('importer : aperçu de deux semaines, cocher, corriger, puis Ma journée ; 
 
 test('Ma journée : cours en couleur, pause du midi, 2ᵉ appui, ajouter à mes cours, changer ce cours', async ({ page }, info) => {
   await preparer(page, MERCREDI, { 'fichiers-drive': FICHES });
-  await importer(page, fichier('a.pdf', pdfEmploi([semaine('2027-01-11', '02'), semaine('2027-01-18', '03')])));
+  await importer(page, fichier('a.pdf', pdfEmploi([semaine('2027-01-11', '03'), semaine('2027-01-18', '04')])));
   await expect(page.locator('[data-vue-planning="journee"]')).toBeVisible();
   await expect(bloc(page, '2027-01-13T480')).toContainText('Lois fictives');
   await expect(bloc(page, '2027-01-13T600')).toContainText('chapitre à choisir au CM');
@@ -164,7 +164,7 @@ test('mauvais fichiers : un message clair, rien d\'écrit ; hors ligne ensuite, 
   await expect(page.locator('[data-importer]')).toHaveCount(0);
   expect(await edt(page)).toEqual([]);
   await page.locator('[data-annuler-import]').click();
-  await importer(page, fichier('a.pdf', pdfEmploi([semaine('2027-01-11', '02')])), fichier('notes.txt', 'x'));
+  await importer(page, fichier('a.pdf', pdfEmploi([semaine('2027-01-11', '03')])), fichier('notes.txt', 'x'));
   await context.setOffline(true);
   await page.locator('[data-jour="2027-01-14"]').click();
   await expect(bloc(page, '2027-01-14T480')).toContainText('Ondes inventées');

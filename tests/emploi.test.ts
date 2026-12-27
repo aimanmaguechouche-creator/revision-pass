@@ -1,11 +1,12 @@
 // Étape 13 bis : mes cours importés, mes corrections, et une nouvelle importation (domain/emploi.ts, services/emploi.ts). Cours et horaires inventés.
 import { describe, expect, it } from 'vitest';
-import { aLieu, fusionnerSemaine, idSemaine, lireSemaine, proposerChapitre, REGLAGE_UE, reunir, vuDe, type Cours, type Plusieurs } from '../src/domain/emploi';
-import type { CoursLu, Lu } from '../src/domain/emploiDuTemps';
+import { numeroDeSemaine, aLieu, fusionnerSemaine, idSemaine, lireSemaine, proposerChapitre, REGLAGE_UE, reunir, vuDe, type Cours, type Plusieurs } from '../src/domain/emploi';
+import { lireEmploi, type CoursLu, type Lu } from '../src/domain/emploiDuTemps';
 import { jourDe, type Plage } from '../src/domain/revision';
 import type { Chapitre } from '../src/domain/chapitres';
 import { Emploi, type Choix } from '../src/services/emploi';
 import type { Op } from '../src/services/base';
+import { pageFac } from './aides/emploi';
 import { hasard } from './aides/hasard';
 
 const J = (iso: string): number => jourDe(iso)!;
@@ -72,6 +73,12 @@ describe('réimporter une semaine', () => {
     const a = fac([lu(0, 8, 'Ancien')], { edite: 1 }), b = fac([lu(0, 8, 'Récent')], { edite: 2 });
     for (const l of [[a, b], [b, a]]) expect(dit(refaire([], ...l).cours)).toEqual(['0/8 Récent']);
   });
+});
+it('numéro de semaine : celui écrit dans le PDF, jamais celui du calendrier ; mineure : d\'après la semaine la plus proche ; rien d\'écrit : aucun numéro', () => {
+  const page = (lundi: string, semaine: string) => pageFac(lundi, [[{ h: '08h00-09h00', ue: 'Biostatistiques', titre: 'Inventé' }, null, null, null]], { semaine });
+  const { numeros } = plusieurs(lireEmploi([page('2027-01-04', '02'), page('2027-01-11', '03')]));
+  expect(['2027-01-04', '2027-01-11', '2027-02-01', '2026-12-14'].map((x) => numeroDeSemaine(numeros, J(x)))).toEqual([2, 3, 6, null]);
+  expect(numeroDeSemaine(plusieurs(mineure([0, 9])).numeros, LUNDI)).toBeNull();
 });
 describe('base', () => {
   it('ligne abîmée : seuls les cours lisibles sont gardés', () => {

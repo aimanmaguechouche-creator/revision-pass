@@ -61,18 +61,26 @@ export const blocDe = (c: Cours): Bloc => ({ id: `edt:${c.id}`, debut: c.debut, 
 
 // ---- importer, et importer de nouveau --------------------------------------------------------------------------------------------------------------
 // Les PDF choisis, réunis : deux versions d'une même journée, la plus récente (date écrite en bas du PDF) l'emporte.
-export interface Plusieurs { fac: Map<number, CoursLu[]>; mineure: Map<number, CoursLu[]>; signales: Lu['signales']; demis: Set<string> } // par jour décrit, même vide ; demis : matinées et après-midis lues
+export interface Plusieurs { fac: Map<number, CoursLu[]>; mineure: Map<number, CoursLu[]>; signales: Lu['signales']; demis: Set<string>; numeros: Map<number, number> } // par jour décrit, même vide ; demis : matinées et après-midis lues ; numeros : celui que la fac écrit, par lundi
 export function reunir(l: Lu[]): Plusieurs {
-  const r: Plusieurs = { fac: new Map(), mineure: new Map(), signales: [], demis: new Set() };
+  const r: Plusieurs = { fac: new Map(), mineure: new Map(), signales: [], demis: new Set(), numeros: new Map() };
   for (const x of [...l].sort((a, b) => (a.edite ?? 0) - (b.edite ?? 0))) {
     r.signales = r.signales.filter((s) => s.jour === null || x.genre !== 'fac' || !x.jours.includes(s.jour));
     const lues = new Set(x.demis ?? x.jours.flatMap((j) => [demiDe(j, 0), demiDe(j, 1439)]));
     // Une moitié de journée que ce PDF n'a pas montrée garde ce qu'en disait un autre PDF (matin et après-midi dans deux fichiers).
     for (const j of x.jours) r[x.genre].set(j, fusionner([...(x.genre === 'fac' ? r.fac.get(j) ?? [] : []).filter((c) => !lues.has(demiDe(j, c.debut))), ...x.cours.filter((c) => c.jour === j)]));
     if (x.genre === 'fac') for (const d of lues) r.demis.add(d);
+    for (const [lundi, n] of x.numeros ?? []) r.numeros.set(lundi, n);
     r.signales.push(...x.signales);
   }
   return r;
+}
+// Le numéro écrit par la fac. Une semaine sans numéro (mineure) suit celui de la semaine la plus proche de la même année civile ; aucun : null, jamais un numéro deviné.
+export function numeroDeSemaine(numeros: ReadonlyMap<number, number>, lundi: number): number | null {
+  const an = (l: number): string => isoDe(l + 3).slice(0, 4);
+  const [l, n] = [...numeros].filter(([x]) => an(x) === an(lundi)).sort((a, b) => Math.abs(a[0] - lundi) - Math.abs(b[0] - lundi))[0] ?? [];
+  const r = l === undefined ? 0 : n! + (lundi - l) / 7;
+  return r >= 1 && r <= 53 ? r : null;
 }
 const memeTexte = (a: CoursLu, b: CoursLu): boolean => a.genre === b.genre && cleTexte(a.ue) === cleTexte(b.ue) && cleTexte(a.sous) === cleTexte(b.sous) && cleTexte(a.titre) === cleTexte(b.titre);
 export interface Fusion { cours: Cours[]; retires: Cours[]; neufs: string[]; pasRelus?: string[] } // pasRelus : gardés, car leur demi-journée n'est pas dans le PDF
