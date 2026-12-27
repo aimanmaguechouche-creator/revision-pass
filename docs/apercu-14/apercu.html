@@ -1003,10 +1003,9 @@ input[type='checkbox'].interrupteur { -webkit-appearance: none; appearance: none
 .ag-legende span{display:inline-flex;align-items:center;gap:4px}
 .pt{width:11px;height:11px;border-radius:3px;background:var(--c)}
 .pt.contour{background:none;border:1.5px solid #e8ebf5}
-.pt.retard{background:none;border:3px solid var(--accent)}
+.pt.retard{background:none;border:2px solid var(--accent)}
 .pt.prevu{background:none;border:1.5px dashed #e8ebf5}
 .pt.fait{background:#3a4460}
-.pt.avalider{background:#3b3f4c;border:1.5px dashed var(--etoile)}
 .ag-cadre{flex:1;min-height:0;background:var(--bloc);border:1px solid var(--bordure);border-radius:18px 18px 0 0;border-bottom:0;display:flex;flex-direction:column;overflow:hidden}
 .ag-ligne{display:grid;grid-template-columns:46px repeat(7,minmax(0,1fr));flex:none}
 .ag-ligne>div{border-left:1px solid var(--bordure);padding:3px}
@@ -1018,8 +1017,7 @@ input[type='checkbox'].interrupteur { -webkit-appearance: none; appearance: none
 .ag-journee .pastille{flex:1;min-width:0}
 .ag-lib{font-size:10px;color:var(--secondaire);padding:15px 2px 0!important;text-align:center}
 .pastille{display:block;width:100%;min-height:44px;border-radius:8px;font-size:12px;line-height:15px;padding:5px 6px;border:1px solid var(--bord-element);background:transparent;color:#a9b3cc;text-align:left}
-.pastille.attente{border:2px solid var(--accent);color:var(--accent-texte);background:var(--accent-discret);font-weight:600;text-align:center;padding:5px 2px}
-.pastille.valider{border:2px dashed var(--etoile);color:#ffe3a3;background:#2c2a24;font-weight:600;text-align:center;padding:5px 2px}
+.pastille.attente{border:1px solid var(--accent);color:var(--accent-texte);text-align:center}
 .pastille.fait{background:#20273a;border-color:#3a4460;color:#97a2bd}
 
 .ev{border-radius:10px;overflow:hidden;font-size:12px;line-height:14px;border:0;text-align:left;cursor:pointer;display:flex;flex-direction:column;background:var(--c-fond);color:var(--c-texte);box-sizing:border-box;width:100%}
@@ -1027,47 +1025,44 @@ input[type='checkbox'].interrupteur { -webkit-appearance: none; appearance: none
 .ev small{font-size:11.5px;line-height:14px;white-space:nowrap;overflow:hidden;display:block;flex:none}
 .ev.cours{background:#10162a;border:1.5px solid var(--c)}
 .ev.prevu{background:color-mix(in srgb,var(--c-fond) 35%,transparent);border:1.5px dashed var(--c)}
-.ev.retard{box-shadow:inset 0 0 0 3px var(--accent)}
+.ev.retard{box-shadow:inset 0 0 0 2px var(--accent)}
 .ev.fait{background:#20273a;border:1px solid #3a4460;color:#97a2bd}
 .ev.fait b{color:#97a2bd}
-.ev.avalider{background:#343845;border:2px dashed var(--etoile);color:#d3d7e2}
-.ev.avalider b{color:#eef0f6}
 .ev.perso{background:#141a2c;border:1px solid var(--bord-element);color:#a9b3cc}
 .ev.perso b{color:var(--texte)}
-.ev.seance-tut{background:#161b2e;border:4px solid var(--c)}
+.ev.seance-tut{background:#161b2e;border:3px solid var(--c)}
 .tag{align-self:flex-start;font-size:10px;line-height:13px;font-weight:700;letter-spacing:.03em;border-radius:4px;padding:0 4px;flex:none}
 .tag.t-tut{background:#e8ecf8;color:#161b2e}
-.tag.t-val{background:var(--etoile);color:#1c1a12}
-.tag.t-ret{background:var(--accent);color:var(--sur-accent)}
-
 .listes{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:46px repeat(7,minmax(0,1fr))}
 .listes .cel{border-left:1px solid var(--bordure);padding:3px;display:flex;flex-direction:column;gap:3px;min-width:0}
 .listes .cel.auj{background:#1c31482e}
-.listes .bande-nom{border-left:0;align-items:center;justify-content:flex-start;font-size:11px;color:var(--secondaire);padding-top:8px}
-.listes .bande-nom span{writing-mode:vertical-rl;transform:rotate(180deg)}
-.listes .cel.haut{border-top:2px solid var(--bord-element);padding-top:4px}
-.listes .ev{min-height:44px;flex:none;padding:4px 7px}
+.listes .cel.haut{border-top:0}
+.listes .cel{gap:2px;padding:2px 3px}
+.listes .ev{min-height:44px;flex:none;padding:3px 7px;justify-content:center}
 .listes .ev b{-webkit-line-clamp:3}
-.ag-grille .ev.moitie small{white-space:normal}
-.listes .ev.cours,.listes .ev.avalider,.listes .ev.prevu{padding:3px 6px}
-.listes .ev.seance-tut{padding:2px 4px}
+.listes .ev.cours,.listes .ev.prevu{padding:2px 6px}
+.listes .ev.seance-tut{padding:1px 4px}
 .listes .couleur-cartes,.listes .couleur-eclair{border:0}
 .listes .ev.fait{border:1px solid #3a4460}
+.midi{grid-column:1/-1;display:flex;align-items:center;gap:12px;height:26px;padding:0 14px;font-size:14px;font-weight:600;color:var(--secondaire-bloc);background:#0f1424;border-top:1px solid var(--bordure);border-bottom:1px solid var(--bordure)}
+.midi::before,.midi::after{content:'';flex:1;height:1px;background:var(--bord-element)}
+.ag-grille .midi{position:absolute;left:46px;right:0;height:auto;z-index:0}
 .rien{text-align:center;font-size:11px;color:var(--secondaire);line-height:20px}
 
 .ag-defile{flex:1;min-height:0;overflow:auto;position:relative}
 .ag-grille{display:grid;grid-template-columns:46px repeat(7,minmax(0,1fr));position:relative}
 .ag-heures{position:relative}
 .ag-heures span{position:absolute;right:7px;font-size:12px;color:var(--secondaire);transform:translateY(-50%)}
-.ag-col{position:relative;border-left:1px solid var(--bordure);background-image:repeating-linear-gradient(to bottom,transparent 0 119px,#2c3657 119px 120px),repeating-linear-gradient(to bottom,transparent 0 59px,#242d4855 59px 60px)}
+.ag-col{position:relative;border-left:1px solid var(--bordure);background-image:repeating-linear-gradient(to bottom,transparent 0 95px,#242d4899 95px 96px)}
 .ag-col.auj{background-color:#1c31482e}
-.ag-grille .ev{position:absolute;padding:1px 5px;justify-content:flex-start}
+.ag-grille .ev{z-index:1;position:absolute;padding:1px 5px;justify-content:flex-start}
 .ag-grille .ev.haute{padding:4px 6px}
 .ag-grille .ev.retard{padding:2px 6px 1px 7px}
+.ag-grille .ev.prevu{background:color-mix(in srgb,var(--c-fond) 35%,var(--bloc))}
 .ag-grille .ev.cours,.ag-grille .ev.perso,.ag-grille .ev.fait{padding:1px 4px}
 .ag-grille .ev.haute.cours,.ag-grille .ev.haute.perso{padding:4px 6px}
-.maintenant{position:absolute;left:0;right:0;height:2px;background:var(--faux);z-index:3;pointer-events:none}
-.maintenant::before{content:'';position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:4px;background:var(--faux)}
+.maintenant{position:absolute;left:0;right:0;height:1px;background:var(--accent);z-index:3;pointer-events:none}
+.maintenant::before{content:'';position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:4px;background:var(--accent)}
 .repos{text-align:center;color:var(--secondaire);font-size:13px;display:flex;flex-direction:column;align-items:center;gap:4px;padding-top:10px}
 .repos svg{width:20px;height:20px}
 .ag-grille .repos{position:sticky;top:0}
@@ -1076,7 +1071,6 @@ input[type='checkbox'].interrupteur { -webkit-appearance: none; appearance: none
 .fiche-sous{color:var(--secondaire);font-size:14px;margin:0 0 10px}
 .tache{display:flex;gap:12px;align-items:center;min-height:56px;padding:8px 12px;margin-bottom:8px;background:var(--element);border:1px solid var(--bord-element);border-radius:14px}
 .tache div{flex:1}.tache small{display:block;color:var(--secondaire);font-size:13px}
-.tache.attention{border:2px dashed var(--etoile);background:#2c2a24}
 .fiche-boutons{display:flex;flex-direction:column;gap:10px;margin-top:12px}
 .fiche-boutons .principal{min-height:56px;font-size:17px}
 .fiche-boutons .deux{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -1103,19 +1097,19 @@ const ECL = (d, titre, x) => e('eclair', 'eclair', d, 20, 'J éclair · ' + titr
 const AN = (d, x) => e('anat', 'anat-tronc', d, 15, 'Anatomie, 15 min', x);
 
 const NORMALE = [
-  { n: 'Lun. 8', passe: 1, journee: [], l: [CM('biostat', '8:00', '10:00', 'Tests statistiques'), CM('bca', '10:15', '12:15', 'Membrane', 'avalider'), J('biophysique', '13:30', 90, 'J0 · Optique', 'fait'), J('bca', '15:15', 90, 'J0 · Membrane', 'avalider'), J('biostat', '17:00', 60, 'J7 · Probabilités', 'fait'), AN('19:00', 'fait'), CARTES('19:30', 15, 'fait'), ECL('20:00', 'Genou', 'fait')] },
-  { n: 'Mar. 9', passe: 1, journee: [['Fait : J14 · Genou', 'fait']], l: [CM('biophysique', '8:00', '10:00', 'Radioactivité'), CM('reproduction', '10:15', '12:15', 'Méiose'), J('biostat', '13:30', 90, 'J0 · Tests statistiques', 'fait'), J('bca', '15:15', 30, 'J1 · Membrane', 'avalider'), TUT('biophysique', '17:00', '18:30'), P('19:00', '20:00', 'Sport'), CARTES('20:30', 20, 'fait'), ECL('21:05', 'Optique', 'fait')] },
-  { n: 'Mer. 10', auj: 1, journee: [['12 en attente', 'attente'], ['⚠ 1 CM à valider', 'valider']], l: [CM('biostat', '8:00', '10:00', 'Probabilités'), CM('anat-abdomen', '10:15', '12:15', 'Paroi abdominale'), J('reproduction', '13:30', 30, 'J1 · Méiose', 'fait'), J('biophysique', '14:30', 45, 'J3 · Radioactivité'), J('bca', '15:30', 60, 'J7 · Cycle cellulaire', 'retard'), P('16:45', '17:15', 'Dentiste'), J('anat-tronc', '17:30', 20, 'J14 · Épaule'), J('biostat', '18:05', 45, 'J3 · Tests statistiques'), AN('19:00'), CARTES('20:30', 15), ECL('21:00', 'Optique')] },
-  { n: 'Jeu. 11', journee: [], l: [CM('bca', '8:00', '10:00', 'Glycolyse'), CM('biomarqueurs', '10:15', '12:15', 'Dosages'), J('bca', '13:30', 90, 'J0 · Glycolyse', 'prevu'), J('biomarqueurs', '15:15', 90, 'J0 · Dosages', 'prevu'), J('bca', '17:00', 45, 'J3 · Membrane', 'avalider'), J('biophysique', '18:00', 45, 'J1 · Optique'), CARTES('20:30', 20), ECL('21:05', 'Genou')] },
+  { n: 'Lun. 8', passe: 1, journee: [], l: [CM('biostat', '8:00', '10:00', 'Tests statistiques'), CM('bca', '10:15', '12:15', 'Membrane'), J('biophysique', '13:30', 90, 'J0 · Optique', 'fait'), J('bca', '15:15', 90, 'J0 · Membrane', 'fait'), J('biostat', '17:00', 60, 'J7 · Probabilités', 'fait'), AN('19:00', 'fait'), CARTES('19:30', 15, 'fait'), ECL('20:00', 'Genou', 'fait')] },
+  { n: 'Mar. 9', passe: 1, journee: [['Fait : J14 · Genou', 'fait']], l: [CM('biophysique', '8:00', '10:00', 'Radioactivité'), CM('reproduction', '10:15', '12:15', 'Méiose'), J('biostat', '13:30', 90, 'J0 · Tests statistiques', 'fait'), J('bca', '15:15', 30, 'J1 · Membrane', 'fait'), TUT('biophysique', '17:00', '18:30'), P('19:00', '20:00', 'Sport'), CARTES('20:30', 20, 'fait'), ECL('21:05', 'Optique', 'fait')] },
+  { n: 'Mer. 10', auj: 1, journee: [['12 en attente', 'attente']], l: [CM('biostat', '8:00', '10:00', 'Probabilités'), CM('anat-abdomen', '10:15', '12:15', 'Paroi abdominale'), J('reproduction', '13:30', 30, 'J1 · Méiose', 'fait'), J('biophysique', '14:30', 45, 'J3 · Radioactivité'), J('bca', '15:30', 60, 'J7 · Cycle cellulaire', 'retard'), P('16:45', '17:15', 'Dentiste'), J('anat-tronc', '17:30', 20, 'J14 · Épaule'), J('biostat', '18:05', 45, 'J3 · Tests statistiques'), AN('19:00'), CARTES('20:30', 15), ECL('21:00', 'Optique')] },
+  { n: 'Jeu. 11', journee: [], l: [CM('bca', '8:00', '10:00', 'Glycolyse'), CM('biomarqueurs', '10:15', '12:15', 'Dosages'), J('bca', '13:30', 90, 'J0 · Glycolyse', 'prevu'), J('biomarqueurs', '15:15', 90, 'J0 · Dosages', 'prevu'), J('bca', '17:00', 45, 'J3 · Membrane'), J('biophysique', '18:00', 45, 'J1 · Optique'), CARTES('20:30', 20), ECL('21:05', 'Genou')] },
   { n: 'Ven. 12', journee: [['Anniversaire', '']], l: [CM('reproduction', '8:00', '10:00', 'Gamétogenèse'), CM('biophysique', '10:15', '12:15', 'Optique'), J('reproduction', '13:30', 90, 'J0 · Gamétogenèse', 'prevu'), J('biophysique', '15:15', 90, 'J0 · Optique', 'prevu'), J('reproduction', '17:00', 45, 'J3 · Méiose'), P('19:30', '22:00', 'Repas de famille'), CARTES('22:00', 10), ECL('22:20', 'Paroi')] },
   { n: 'Sam. 13', journee: [], l: [P('9:00', '12:00', 'Occupé'), J('biostat', '13:30', 45, 'J3 · Probabilités'), J('biomarqueurs', '14:30', 30, 'J1 · Dosages'), J('bca', '15:15', 60, 'J7 · Glycolyse'), J('anat-abdomen', '16:30', 60, 'J7 · Paroi abdominale'), CARTES('19:00', 25), ECL('19:35', 'Genou')] },
   { n: 'Dim. 14', repos: 1, journee: [['Repos', '']], l: [] },
 ];
 const CHARGEE = [
-  { n: 'Lun. 8', passe: 1, journee: [], l: [CM('biostat', '8:00', '9:00', 'Tests statistiques'), CM('anat-tete', '9:15', '10:15', 'Exemple de chapitre au titre très long', 'avalider'), CM('bca', '10:30', '12:15', 'Membrane', 'avalider'), J('biophysique', '13:30', 54, 'J0 · Optique', 'fait'), J('bca', '14:40', 90, 'J0 · Membrane', 'avalider'), J('anat-tete', '16:25', 60, 'J0 · Exemple de chapitre au titre très long', 'avalider'), J('biostat', '17:40', 18, 'J1 · Probabilités', 'fait'), J('reproduction', '18:15', 45, 'J3 · Méiose', 'fait'), AN('19:15', 'fait'), CARTES('19:45', 25, 'fait'), ECL('20:25', 'Genou', 'fait')] },
-  { n: 'Mar. 9', passe: 1, journee: [['Fait : J14 · Genou', 'fait'], ['Fait : J21 · Os', 'fait']], l: [CM('biophysique', '8:00', '10:00', 'Radioactivité'), CM('reproduction', '10:15', '12:15', 'Méiose'), J('biostat', '13:30', 90, 'J0 · Tests statistiques', 'fait'), J('bca', '15:15', 30, 'J1 · Membrane', 'avalider'), J('anat-tete', '16:00', 30, 'J1 · Exemple de chapitre au titre très long', 'avalider'), TUT('biophysique', '17:00', '18:30'), P('19:00', '20:00', 'Sport'), CARTES('20:30', 20, 'fait'), ECL('21:05', 'Optique', 'fait')] },
-  { n: 'Mer. 10', auj: 1, journee: [['38 en attente', 'attente'], ['⚠ 2 CM à valider', 'valider']], l: [CM('biostat', '8:00', '10:00', 'Probabilités'), CM('anat-abdomen', '10:15', '12:15', 'Paroi abdominale'), J('reproduction', '13:00', 18, 'J1 · Méiose', 'fait'), J('biophysique', '14:30', 45, 'J3 · Radioactivité'), J('bca', '15:30', 60, 'J7 · Cycle cellulaire', 'retard'), P('16:45', '17:15', 'Dentiste'), J('anat-tronc', '17:30', 10, 'Renfort J14 · Épaule', 'retard'), J('biostat', '17:55', 45, 'J3 · Tests statistiques'), J('anat-abdomen', '19:00', 60, 'J0 · Paroi abdominale'), AN('20:15'), CARTES('20:45', 25), ECL('21:25', 'Optique')] },
-  { n: 'Jeu. 11', journee: [], l: [CM('bca', '8:00', '10:00', 'Glycolyse'), CM('biomarqueurs', '10:15', '12:15', 'Dosages'), J('bca', '13:00', 90, 'J0 · Glycolyse', 'prevu'), J('biomarqueurs', '14:45', 90, 'J0 · Dosages', 'prevu'), J('bca', '16:30', 45, 'J3 · Membrane', 'avalider'), TUT('bca', '17:30', '19:00'), J('anat-tete', '19:15', 45, 'J3 · Exemple de chapitre au titre très long', 'avalider'), CARTES('20:30', 20), ECL('21:05', 'Genou')] },
+  { n: 'Lun. 8', passe: 1, journee: [], l: [CM('biostat', '8:00', '9:00', 'Tests statistiques'), CM('anat-tete', '9:15', '10:15', 'Exemple de chapitre au titre très long'), CM('bca', '10:30', '12:15', 'Membrane'), J('biophysique', '13:30', 54, 'J0 · Optique', 'fait'), J('bca', '14:40', 90, 'J0 · Membrane', 'fait'), J('anat-tete', '16:25', 60, 'J0 · Exemple de chapitre au titre très long', 'fait'), J('biostat', '17:40', 18, 'J1 · Probabilités', 'fait'), J('reproduction', '18:15', 45, 'J3 · Méiose', 'fait'), AN('19:15', 'fait'), CARTES('19:45', 25, 'fait'), ECL('20:25', 'Genou', 'fait')] },
+  { n: 'Mar. 9', passe: 1, journee: [['Fait : J14 · Genou', 'fait'], ['Fait : J21 · Os', 'fait']], l: [CM('biophysique', '8:00', '10:00', 'Radioactivité'), CM('reproduction', '10:15', '12:15', 'Méiose'), J('biostat', '13:30', 90, 'J0 · Tests statistiques', 'fait'), J('bca', '15:15', 30, 'J1 · Membrane', 'fait'), J('anat-tete', '16:00', 30, 'J1 · Exemple de chapitre au titre très long', 'fait'), TUT('biophysique', '17:00', '18:30'), P('19:00', '20:00', 'Sport'), CARTES('20:30', 20, 'fait'), ECL('21:05', 'Optique', 'fait')] },
+  { n: 'Mer. 10', auj: 1, journee: [['38 en attente', 'attente']], l: [CM('biostat', '8:00', '10:00', 'Probabilités'), CM('anat-abdomen', '10:15', '12:15', 'Paroi abdominale'), J('reproduction', '13:00', 18, 'J1 · Méiose', 'fait'), J('biophysique', '14:30', 45, 'J3 · Radioactivité'), J('bca', '15:30', 60, 'J7 · Cycle cellulaire', 'retard'), P('16:45', '17:15', 'Dentiste'), J('anat-tronc', '17:30', 10, 'Renfort J14 · Épaule', 'retard'), J('biostat', '17:55', 45, 'J3 · Tests statistiques'), J('anat-abdomen', '19:00', 60, 'J0 · Paroi abdominale'), AN('20:15'), CARTES('20:45', 25), ECL('21:25', 'Optique')] },
+  { n: 'Jeu. 11', journee: [], l: [CM('bca', '8:00', '10:00', 'Glycolyse'), CM('biomarqueurs', '10:15', '12:15', 'Dosages'), J('bca', '13:00', 90, 'J0 · Glycolyse', 'prevu'), J('biomarqueurs', '14:45', 90, 'J0 · Dosages', 'prevu'), J('bca', '16:30', 45, 'J3 · Membrane'), TUT('bca', '17:30', '19:00'), J('anat-tete', '19:15', 45, 'J3 · Exemple de chapitre au titre très long'), CARTES('20:30', 20), ECL('21:05', 'Genou')] },
   { n: 'Ven. 12', journee: [['Anniversaire', '']], l: [CM('reproduction', '8:00', '10:00', 'Gamétogenèse'), CM('biophysique', '10:15', '12:15', 'Optique'), J('reproduction', '13:00', 90, 'J0 · Gamétogenèse', 'prevu'), J('biophysique', '14:45', 90, 'J0 · Optique', 'prevu'), J('reproduction', '16:30', 45, 'J3 · Méiose'), J('anat-tronc', '17:30', 60, 'J14 · Hanche'), P('19:30', '22:00', 'Repas de famille'), CARTES('22:00', 10), ECL('22:20', 'Paroi')] },
   { n: 'Sam. 13', journee: [], l: [P('9:00', '12:00', 'Occupé'), P('10:00', '11:00', 'Appel'), J('biostat', '13:00', 45, 'J3 · Probabilités'), J('biomarqueurs', '14:00', 30, 'J1 · Dosages'), J('bca', '14:45', 60, 'J7 · Glycolyse'), J('anat-abdomen', '16:00', 60, 'J7 · Paroi abdominale'), J('biophysique', '17:15', 75, 'J30 · Ondes'), CARTES('19:00', 25), ECL('19:35', 'Genou')] },
   { n: 'Dim. 14', repos: 1, journee: [['Repos', '']], l: [] },
@@ -1127,14 +1121,10 @@ const MAINTENANT = t('14:10');
 
 const textes = (b, i) => {
   const futur = i > iAuj && !vide, h = hm(b.d), f = hm(b.d + b.n);
-  const estime = b.g === 'cartes' || b.g === 'eclair';
-  let cl = 'ev couleur-' + b.c + (b.g === 'cm' ? ' cours' : '') + (b.g === 'perso' ? ' perso' : '') + (b.g === 'tut' ? ' seance-tut' : '') + (b.x ? ' ' + b.x : '');
-  if (b.g === 'cm' && b.x === 'avalider') cl = 'ev couleur-' + b.c + ' avalider';
-  const tag = b.g === 'tut' ? ['t-tut', 'TUTORAT'] : b.x === 'avalider' ? ['t-val', '⚠ À VALIDER'] : b.x === 'retard' ? ['t-ret', 'EN RETARD'] : null;
+  const cl = 'ev couleur-' + b.c + (b.g === 'cm' ? ' cours' : '') + (b.g === 'perso' ? ' perso' : '') + (b.g === 'tut' ? ' seance-tut' : '') + (b.x ? ' ' + b.x : '');
+  const tag = b.g === 'tut' ? ['t-tut', 'TUTORAT'] : null;
   const titre = b.g === 'cm' ? 'CM · ' + b.titre : b.titre;
-  let meta;
-  if (b.g === 'cm' || b.g === 'perso' || b.g === 'tut') meta = h + ' – ' + f;
-  else meta = (futur && !b.x ? 'vers ' : '') + h + ' · ' + (estime && b.x !== 'fait' ? '≈ ' : '') + duree(b.n) + (b.x === 'fait' ? ' · fait' : b.x === 'prevu' ? ' · prévu' : '');
+  const meta = b.g === 'cm' || b.g === 'perso' || b.g === 'tut' ? h + ' – ' + f : (futur && !b.x ? 'vers ' : '') + h;
   return { cl, tag, titre, meta };
 };
 const carteListe = (b, i) => {
@@ -1142,7 +1132,7 @@ const carteListe = (b, i) => {
   return '<button class="' + x.cl + '" data-debut="' + b.d + '">' + (x.tag ? '<span class="tag ' + x.tag[0] + '">' + x.tag[1] + '</span>' : '') + '<small>' + x.meta + '</small><b>' + x.titre + '</b></button>';
 };
 
-const K = 2, PLANCHER = 44, T0 = 8 * 60;
+const K = 1.6, PLANCHER = 44, T0 = 8 * 60;
 const colonne = (j, i) => {
   const l = [...j.l].sort((a, b) => a.d - b.d);
   // Vrais chevauchements d'heures : côte à côte.
@@ -1156,8 +1146,8 @@ const colonne = (j, i) => {
     const y = Math.max((b.d - T0) * K, libre + 1);
     bas[voie] = y + haut; if (!b.deux) bas[1 - voie] = y + haut;
     const tag = x.tag && haut >= 62 ? '<span class="tag ' + x.tag[0] + '">' + x.tag[1] + '</span>' : '';
-    const titre = !tag && b.x === 'avalider' ? '⚠ ' + x.titre : x.titre;
-    const meta = (b.deux ? x.meta.replace(' – ', '–') : x.meta) + (!tag && b.x === 'retard' ? ' · retard' : '');
+    const titre = x.titre;
+    const meta = b.deux ? x.meta.split(' – ')[0] : x.meta;
     const lignes = Math.max(2, Math.floor((haut - 10 - 14 - (tag ? 13 : 0)) / 15));
     const pos = b.deux ? (voie ? 'left:50%;right:2px;width:auto' : 'left:2px;right:50%;width:auto') : 'left:3px;right:3px;width:auto';
     out += '<button class="' + x.cl + (haut >= 62 ? ' haute' : '') + (b.deux ? ' moitie' : '') + '" data-debut="' + b.d + '" data-n="' + b.n + '" style="top:' + y + 'px;height:' + haut + 'px;' + pos + '">' + tag + '<b style="-webkit-line-clamp:' + lignes + '">' + titre + '</b><small>' + meta + '</small></button>';
@@ -1168,30 +1158,27 @@ const colonne = (j, i) => {
 };
 
 const legende = Object.entries(NOMS).map(([c, n]) => '<span class="couleur-' + c + '"><i class="pt"></i>' + n.replace('Anatomie', 'Anat.').replace(' et membres', '').replace('Biologie cellulaire', 'Bio. cellulaire') + '</span>').join('')
-  + '<span><i class="pt contour"></i>Cours</span><span><i class="pt fait"></i>Fait</span><span><i class="pt retard"></i>En retard</span><span><i class="pt prevu"></i>Prévu</span><span><i class="pt avalider"></i>À valider</span>';
+  + '<span><i class="pt contour"></i>Cours</span><span><i class="pt fait"></i>Fait</span><span><i class="pt retard"></i>En retard</span><span><i class="pt prevu"></i>Prévu</span>';
 const bascule = '<div class="bascule" role="group" aria-label="Vue"><button class="bouton' + (grille ? '' : ' accent') + '" aria-pressed="' + !grille + '" data-vue="liste">Liste</button><button class="bouton' + (grille ? ' accent' : '') + '" aria-pressed="' + grille + '" data-vue="grille">Grille</button></div>';
 let corps = '<div class="ag-tete"><h1>Agenda</h1><button class="bouton icone" aria-label="Semaine précédente">' + I.ChevronLeft + '</button><span class="ag-dates">' + (vide ? '19 – 25 avril' : '8 – 14 mars') + '</span><button class="bouton icone" aria-label="Semaine suivante">' + I.ChevronRight + '</button><button class="bouton">Cette semaine</button>' + bascule + '<button class="bouton pousse">' + I.Ban + 'Occupé</button><button class="bouton">' + I.Import + 'Importer</button><button class="bouton accent" aria-pressed="true">' + I.Check + 'Afficher les J</button></div>'
   + '<div class="ag-legende">' + legende + '</div>';
 if (vide) corps += '<div class="message-haut">Depuis le 19 avril, plus aucun J. Tes cours et tes événements restent affichés.</div>';
 const tete = '<div class="ag-ligne"><div></div>' + jours.map((j) => '<div class="ag-jour' + (j.auj ? ' auj' : '') + (j.passe ? ' passe' : '') + '">' + j.n + (j.auj ? ' · auj.' : '') + '</div>').join('') + '</div>';
 const journee = '<div class="ag-ligne" style="border-bottom:1px solid var(--bordure)"><div class="ag-lib">journée</div>' + jours.map((j) => '<div class="ag-journee">' + j.journee.map(([x, c]) => '<button class="pastille ' + c + '">' + x + '</button>').join('') + '</div>').join('') + '</div>';
-const note = (etat === 'erreur' ? 'Google Agenda pas relu : événements lus lundi 8 à 21:12.' : 'Google Agenda lu à 14:05.') + (vide ? '' : ' · Après aujourd’hui, les heures sont indicatives (« vers »). · ≈ : durée estimée.');
+const note = (etat === 'erreur' ? 'Google Agenda pas relu : événements lus lundi 8 à 21:12.' : 'Google Agenda lu à 14:05.') + (vide ? '' : ' · Après aujourd’hui, les heures sont indicatives.');
 
 let zone;
 if (!grille) {
-  const BANDES = [['matin', 0, 720], ['après-midi', 720, 1140], ['soir', 1140, 2000]];
-  zone = '<div class="listes">' + BANDES.map(([nom, a, z], k) => {
-    const h = k ? ' haut' : '';
-    return '<div class="cel bande-nom' + h + '"><span>' + nom + '</span></div>' + jours.map((j, i) => {
-      const l = j.l.filter((b) => b.d >= a && b.d < z).sort((x, y) => x.d - y.d);
-      const dedans = j.repos ? (k ? '' : '<div class="repos">' + I.Moon + 'Jour de repos</div>') : l.length ? l.map((b) => carteListe(b, i)).join('') : '<div class="rien">–</div>';
-      return '<div class="cel' + h + (j.auj ? ' auj' : '') + '" data-bande="' + k + '">' + dedans + '</div>';
-    }).join('');
-  }).join('') + '</div>';
+  const moitie = (k) => '<div class="cel" style="border-left:0"></div>' + jours.map((j, i) => {
+    const l = j.l.filter((b) => (b.d < 720) === (k === 0)).sort((x, y) => x.d - y.d);
+    const dedans = j.repos ? (k ? '' : '<div class="repos">' + I.Moon + 'Jour de repos</div>') : l.map((b) => carteListe(b, i)).join('');
+    return '<div class="cel' + (j.auj ? ' auj' : '') + '" data-moitie="' + k + '">' + dedans + '</div>';
+  }).join('');
+  zone = '<div class="listes" style="grid-template-rows:auto 26px 1fr">' + moitie(0) + '<div class="midi">Midi</div>' + moitie(1) + '</div>';
 } else {
   let heures = '';
-  for (let a = 8; a <= 23; a++) heures += '<span style="top:' + ((a * 60 - T0) * K + (a === 8 ? 8 : 0)) + 'px">' + a + ' h</span>';
-  zone = '<div class="ag-defile"><div class="ag-grille" style="height:' + (16 * 120) + 'px"><div class="ag-heures">' + heures + '</div>' + jours.map((j, i) => '<div class="ag-col' + (j.auj ? ' auj' : '') + '">' + colonne(j, i) + '</div>').join('') + '</div></div>';
+  for (let a = 8; a <= 23; a++) if (a !== 12) heures += '<span style="top:' + ((a * 60 - T0) * K + (a === 8 ? 8 : 0)) + 'px">' + a + ' h</span>';
+  zone = '<div class="ag-defile"><div class="ag-grille" style="height:' + (16 * 96) + 'px"><div class="midi" style="top:' + ((720 - T0) * K) + 'px;height:' + (60 * K) + 'px">Midi</div><div class="ag-heures">' + heures + '</div>' + jours.map((j, i) => '<div class="ag-col' + (j.auj ? ' auj' : '') + '">' + colonne(j, i) + '</div>').join('') + '</div></div>';
 }
 corps += '<div class="ag-cadre">' + tete + journee + zone + '<div class="ag-note">' + note + '</div></div>';
 
@@ -1204,8 +1191,7 @@ document.querySelectorAll('[data-vue]').forEach((x) => x.addEventListener('click
 const fiche = (c, titre, sous, taches, boutons) => '<div class="voile"></div><div class="fenetre couleur-' + c + '"><div class="fenetre-haut"><h2><i class="marque"></i>' + titre + '</h2><button class="bouton icone" data-fermer-fenetre aria-label="Fermer">' + I.X + '</button></div><div class="fenetre-corps"><p class="fiche-sous">' + sous + '</p>' + taches.map(([i, a, b, k]) => '<div class="tache ' + (k || '') + '">' + I[i] + '<div>' + a + '<small>' + b + '</small></div></div>').join('') + (boutons ? '<div class="fiche-boutons">' + boutons + '</div>' : '') + '</div></div>';
 const ouvrir = (h) => document.body.insertAdjacentHTML('beforeend', h);
 if (etat === 'fiche') ouvrir(fiche('biophysique', 'J3 · Radioactivité', 'Biophysique · aujourd’hui 14:30 – 15:15 · 45 min', [['FileText', 'Relire la fiche', 'pages 4 à 11'], ['Layers', 'Flashcards', '24 cartes']], '<button class="bouton principal">' + I.Play + 'Commencer</button><div class="deux"><button class="bouton">Lire le cours</button><button class="bouton">Déjà fait</button></div>'));
-if (etat === 'fiche-valider') ouvrir(fiche('bca', 'CM · Membrane', 'Biologie cellulaire · lundi 8, 10:15 – 12:15', [['Clock', '⚠ À valider', 'Ce cours est passé et n’est pas dans « Mes cours ». Ses J attendent.', 'attention']], '<button class="bouton principal">Ajouter à mes cours</button><div class="deux"><button class="bouton">Changer ce cours</button><button class="bouton">Pas de cours</button></div><div class="deux"><button class="bouton">Laisser de côté</button><button class="bouton">Lire le cours</button></div>'));
-if (etat === 'fiche-cartes') ouvrir(fiche('cartes', 'Cartes à revoir', 'jeudi 11, vers 20:30 · ≈ 20 min', [['Clock', 'À lancer jeudi 11', 'Le nombre de cartes sera connu ce jour-là.']], ''));
+if (etat === 'fiche-cartes') ouvrir(fiche('cartes', 'Cartes à revoir', 'jeudi 11, vers 20:30, environ 20 min', [['Clock', 'À lancer jeudi 11', 'Le nombre de cartes sera connu ce jour-là.']], ''));
 
 const d = document.querySelector('.ag-defile');
 if (d) {
@@ -1214,7 +1200,8 @@ if (d) {
   const vise = etat.endsWith('soir') ? t('18:00') : Math.min(MAINTENANT, ...reste) - 30;
   // Un bloc à cheval, commencé moins de 2 h avant : remonter à son début pour que son titre se voie.
   const a_cheval = jours.flatMap((j) => j.l).filter((b) => b.d < vise && b.d + b.n > vise && b.d >= vise - 120).map((b) => b.d);
-  d.scrollTop = Math.max(0, (Math.min(vise, ...a_cheval) - T0) * K - 6);
+  const haut = vise >= 720 && vise < 900 ? 741 : Math.min(vise, ...a_cheval); // 741 : après la fin des cours du matin, la bande « Midi » en haut
+  d.scrollTop = Math.max(0, (haut - T0) * K - 6);
 }
 
 addEventListener('hashchange', () => location.reload());</script></body></html>

@@ -2,7 +2,7 @@
 
 Préparation écrite le 27/12/2026, à partir de la branche `claude/elegant-goldberg-p131ol` (étape 13 bis, pas encore fusionnée).
 Rien n'est codé. Aucun fichier du site n'est modifié. Toutes les données citées en exemple sont inventées.
-Mis à jour le 27/12/2026 avec tes cinq décisions (partie 1.7).
+Mis à jour le 27/12/2026 avec tes décisions sur les vues et les CM (partie 1.7).
 
 Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calculs · 4. Cas limites et risques · 5. Questions · 6. Découpage · 7. Tests.
 
@@ -23,7 +23,7 @@ Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calc
 | J : bloc rempli de la couleur de la matière | 11.3 |
 | Cours, TD, séances du tutorat, colles : même couleur, contour seulement | 11.3 |
 | J fait : gris (jamais une matière) | 11.3 |
-| J en retard ou reporté : contour épais, couleur d'accent | 11.3 |
+| J en retard ou reporté : contour, couleur d'accent | 11.3 |
 | Pauses : pointillés discrets | 11.3 |
 | Légende sous l'en-tête | 11.3 |
 | Couleurs modifiables par matière dans les réglages | 11.3, 13.2 |
@@ -58,10 +58,9 @@ Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calc
 |---|---|---|
 | C1 | « Agenda principal » a deux sens. Cahier 11.1 : la série fixe de tes J (l'autre sera l'adaptatif). Code (`PRINCIPAL`) : ton agenda Google principal. | À l'écran, ne jamais écrire « principal » à l'étape 14 (il n'y a pas encore de bascule). |
 | C2 | 11.3 : cours et tutorat « contour seulement ». Dans « Ma journée », les cours importés sont **remplis** de la couleur de la matière, comme les J. | Dans la semaine, suivre 11.3 : J rempli, cours en contour. C'est là qu'il faut les distinguer d'un coup d'œil. Question Q3. |
-| C3 | Le contour épais veut dire « en retard » (11.3, couleur d'accent) **et** « tutorat » (décision du 27/12, couleur de la matière). L'accent `#8fdcff` est en plus très proche de la biostatistique `#8fb3fe`. | Garder les deux contours, et toujours écrire le mot : « en retard » ou « TUTORAT ». Le mot décide, pas la couleur. |
-| C4 | Les pointillés veulent dire « pause » (11.3) **et** « J prévu » (étape 13 bis). | Pointillés pour « prévu » seulement. En Liste, les pauses ne sont pas dessinées : les trois bandes (1.7) séparent la journée. En Grille, une pause est un espace vide. |
+| C3 | Le contour veut dire « en retard » (11.3, couleur d'accent) **et** « tutorat » (décision du 27/12, couleur de la matière). L'accent `#8fdcff` est proche de la biostatistique `#8fb3fe`. | Tes décisions : contour fin d'accent pour « en retard », sans mot ; « TUTORAT » reste la seule étiquette. Un J de biostatistique en retard se distingue mal : à regarder sur l'iPad. |
+| C4 | Les pointillés veulent dire « pause » (11.3) **et** « J prévu » (étape 13 bis). | Pointillés pour « prévu » seulement. La seule pause montrée est « Midi » (1.7). |
 | C5 | 10.3 : contenu du J « fixé la première fois qu'il est placé ». Code : il est fixé quand je commence la séance. | Garder le code (rien à migrer). La fiche montre ce que le J contient aujourd'hui. |
-| C7 | Le gris est réservé à un J fait (`src/styles.css`, `docs/style.md`), et tu veux les CM à valider « grisés ». | Gris plus foncé ou plus clair ne suffirait pas : ajouter un contour orange-jaune en tirets, ⚠ et les mots « à valider ». |
 | C6 | 10.3 : une coche et un bouton « Fait » par tâche. Code : un J se valide par sa séance (relecture puis cartes) ou par « Déjà fait » ; rien n'enregistre une tâche seule. | Étape 14 : pas de nouvelle donnée. La fiche montre l'état de la séance. Question Q4. |
 
 **Trous (le cahier ne dit rien)**
@@ -69,7 +68,7 @@ Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calc
 | N° | Le trou | Ma proposition |
 |---|---|---|
 | T1 | Google Agenda n'est lu **qu'à partir d'aujourd'hui**. Les jours passés de la semaine seraient donc sans mes événements personnels. | Lire depuis le lundi de la semaine en cours. Question Q1. |
-| T2 | Un J pas fait n'apparaît dans aucun jour passé : il passe à aujourd'hui, « en retard ». | Les jours passés montrent ce qui a eu lieu (J faits, cours, tutorat) et les CM à valider (1.7, point 5). Question Q8. |
+| T2 | Un J pas fait n'apparaît dans aucun jour passé : il passe à aujourd'hui, « en retard ». | Les jours passés montrent ce qui a eu lieu (J faits, cours, tutorat). Question Q8. |
 | T3 | Au-delà de demain, les heures sont approximatives, et il n'y a ni cartes à revoir, ni J éclair, ni anatomie. | Écrire « vers 14 h » et le dire en une ligne sous la semaine. Cartes et J éclair : décidé, sur tous les jours (1.7, point 4). |
 | T4 | « Masquer les J » : dans le site seulement, ou aussi dans Google Agenda ? Gardé après réouverture ? | Site seulement, non gardé. Question Q5. |
 | T5 | La fiche d'un J qui n'est pas à faire aujourd'hui (demain, plus tard, fait, prévu) n'est pas décrite. | Même panneau, sans « Commencer » : une phrase dit pourquoi. Tableau en 1.6. |
@@ -93,63 +92,51 @@ Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calc
 | Prévu (cours importé pas encore ajouté) | « Prévu d'après ton emploi du temps » | « Ajouter à mes cours » (le jour du CM) |
 | Sans place / « toute la journée » | « Pas de place » | comme « à faire », plus « Placer ce soir » s'il y a lieu |
 | Renfort | « Renfort du J7 », au chronomètre | « Commencer », « Lire le cours » |
-| CM à valider, ou un de ses J | « ⚠ À valider : tu ne l'as pas encore ajouté » | « Ajouter à mes cours », « Changer ce cours », « Pas de cours », « Laisser de côté », « Lire le cours » ; pas de « Commencer » |
-| J éclair, cartes à revoir | durée estimée | « Commencer » le jour même ; sinon « À lancer jeudi 11 » |
+| J éclair, cartes à revoir | heure, durée estimée | « Commencer » le jour même ; sinon « À lancer jeudi 11 » |
 
 ### 1.7 Tes décisions du 27/12 pour l'onglet Agenda
-Elles l'emportent sur le cahier et sur la maquette.
+Elles l'emportent sur le cahier, sur la maquette et sur les versions précédentes de ce document.
 
-**1. Deux vues au choix**
-- Un bouton « Liste / Grille » en haut de l'onglet. La vue touchée s'affiche tout de suite.
-- Le choix est gardé à la réouverture de l'app. Il est propre à l'appareil : jamais dans la sauvegarde.
-- Les deux vues montrent **les mêmes choses**, tirées du même calcul. Seule la disposition change.
+**1. Sobriété : la semaine se lit d'un coup d'œil**
+- Un bloc montre une heure et un titre. Rien d'agressif, **pas de jaune d'alerte**.
+- **La seule étiquette est « TUTORAT ».**
+- « En retard » : un contour fin couleur d'accent. « Prévu » : des pointillés. « Fait » : gris. Aucun mot en plus.
+- La seule pause montrée est celle de midi.
 
-**2. Liste : trois bandes communes à toute la semaine**
+**2. Deux vues au choix**
+- Un bouton « Liste / Grille ». Le choix est gardé à la réouverture ; il est propre à l'appareil, jamais dans la sauvegarde.
+- Les deux vues montrent les mêmes choses, tirées du même calcul.
 
-| Bande | Ce qui y va (d'après l'heure de début) |
-|---|---|
-| Matin | avant 12 h |
-| Après-midi | de 12 h à 19 h |
-| Soir | à partir de 19 h |
+**3. Liste**
+- Blocs serrés (44 px au moins), l'heure sur chacun. Pas de durée, pas de « ≈ ».
+- **Une seule séparation « Midi »**, à la même hauteur sur les 7 jours : au-dessus ce qui commence avant 12 h, en dessous l'après-midi et le soir.
 
-- Chaque bande est **une seule rangée pour les 7 jours** : elle a la hauteur du jour le plus rempli. Un bloc de 20 h 30 (soir) n'est donc jamais à la hauteur d'un bloc de 18 h (après-midi).
-- Dans une bande, les blocs se suivent dans l'ordre de leur heure. Deux blocs de jours différents au même niveau n'ont pas forcément la même heure : l'heure est écrite sur chacun.
-- Un jour sans rien dans une bande laisse la place vide.
-- La durée est écrite sur chaque J : « 14:30 · 35 min ».
-- Les bornes (12 h et 19 h) sont mon choix : dis-le-moi si tu en veux d'autres.
+**4. Grille, à l'échelle des heures**
+- **1 heure = 96 px** : la hauteur d'un bloc est sa durée.
+- 44 px au minimum : les blocs de moins de 28 min sont un peu plus hauts que leur durée (le suivant descend alors de quelques pixels).
+- La pause de midi (12 h à 13 h) est une bande « Midi ». Aucune autre pause n'est dessinée.
+- Titres sur deux lignes au moins ; un titre très long finit par « … » et se lit en entier dans la fiche.
+- Ouverture sur l'heure utile : 30 min avant maintenant ou avant la première chose pas faite d'aujourd'hui. Entre 12 h et 15 h, la grille s'ouvre juste après les cours du matin, la bande « Midi » en haut. Un bloc à cheval fait remonter à son début. Autre semaine : 8 h.
+- Deux choses à la même heure : côte à côte ; à partir de trois, « +1 » ouvre la liste.
+- La semaine entière défile : de 8 h à 23 h, on voit environ 5 h 40 à la fois.
 
-**3. Grille : à l'échelle des heures**
-- **1 heure = 120 px.** La hauteur d'un bloc est sa durée : un J de 30 min fait 60 px, un J de 1 h 30 fait 180 px.
-- **44 px au minimum** pour pouvoir toucher. Seuls les blocs de moins de 22 min dépassent leur vraie durée (15 min d'anatomie, J éclair de 20 min, renfort de 10 min, quelques cartes). La durée écrite reste la vraie. Les pauses de 15 min (30 px) absorbent ce supplément ; sinon le bloc suivant descend de quelques pixels.
-- **Titres lisibles** : deux lignes dans le plus petit bloc, davantage dans les grands. Un titre très long finit par « … » ; il est entier dans la fiche.
-- **Défilement accepté** : de 8 h à 23 h cela fait 1 800 px ; on en voit environ 4 h 20 à la fois. Les jours et la ligne « journée » restent en haut.
-- **Ouverture sur l'heure utile** : sur la semaine en cours, 30 min avant maintenant ou avant la première chose pas encore faite d'aujourd'hui (la plus tôt des deux), jamais avant 8 h. Sur une autre semaine : 8 h. Un bloc à cheval sur ce point, commencé moins de 2 h avant, fait remonter à son début, pour que son titre se voie. Un événement avant 8 h fait commencer la grille plus tôt.
-- **Deux choses à la même heure** (un cours et un rendez-vous, par exemple) : côte à côte, en deux moitiés ; à partir de trois, la troisième devient « +1 », qui ouvre la liste.
+**5. J éclair et cartes à revoir : tous les jours**
+- Sur chaque jour, à venir compris ; **lançables le jour même seulement**.
+- Leur durée est estimée : la Grille la montre par la hauteur, la fiche l'écrit. La Liste ne l'écrit pas.
+- Aujourd'hui, le site ne les place que pour aujourd'hui et demain ; `aVenir()` ne rend que les J et les renforts.
 
-**4. J éclair et cartes à revoir : tous les jours**
-- Sur chaque jour, **à venir compris**, avec une **durée estimée** (« ≈ 15 min ») et une heure indicative.
-- **Lançables le jour même seulement.** Les autres jours, la fiche dit « À lancer jeudi 11 ».
-- **Codé avant l'étape 14**, dans une correction de l'étape 13 bis. L'Agenda affiche ce que cette correction calcule : il ne refait aucun calcul de son côté.
-- Aujourd'hui, le site ne les place que pour aujourd'hui et demain (`liste()`, `demain()`) ; `aVenir()` ne rend que les J et les renforts.
+**6. Un CM que je n'ai pas touché est validé tout seul**
+- La notion « à valider » **n'existe pas**. Un CM passé s'affiche comme un autre, avec ses J.
+- **À la fin du CM, je peux choisir la page où le prof s'est arrêté.** Si je ne choisis rien, le CM est validé quand même (pages : question Q11).
+- « Pas de cours » empêche la validation.
+- Aujourd'hui, un CM non ajouté disparaît du plan le lendemain, avec ses J (`lignesPrevues`, `src/domain/prevus.ts`).
 
-Ce que la correction doit fournir à l'Agenda, pour chaque jour : cartes et J éclair, avec heure indicative, durée estimée et « fait » ou non.
-À ne pas changer sans te le demander : Google Agenda. Aujourd'hui, le J éclair n'y va que pour aujourd'hui et demain, les cartes jamais.
-Les 15 min d'anatomie ne sont pas concernées.
-
-**5. CM importé non validé : rien ne disparaît**
-- Le CM et ses J **restent affichés, grisés, en mode « attention »**, y compris sur les jours passés de la semaine.
-- **Un rappel** dans les deux vues, en haut de la colonne d'aujourd'hui : « ⚠ 1 CM à valider ». Il ouvre la liste, avec les boutons pour régler chaque cours.
-- Aspect : fond gris, contour orange-jaune en tirets, signe ⚠ et les mots « à valider ». Il ne se confond ni avec « fait » (gris plein) ni avec « prévu » (tirets de la couleur de la matière).
-- **Codé avant l'étape 14**, dans la même correction de la 13 bis. L'Agenda affiche, sans recalculer.
-
-Ce que j'ai compris de « non validé » (question Q11) : un CM dont l'heure de fin est passée, et que tu n'as ni ajouté à « Mes cours », ni laissé de côté, ni marqué « Pas de cours ». Avant sa fin, il est « prévu », comme aujourd'hui. TD et tutorat ne sont pas concernés.
-
-Ce qui existe aujourd'hui, à changer par la correction :
-- Un CM non ajouté **disparaît du plan le lendemain**, avec ses J (`lignesPrevues`, `src/domain/prevus.ts`, ne garde que les cours d'aujourd'hui ou à venir).
-- Le Planning a déjà un rappel « cours passés à ajouter à Mes cours », avec « Laisser de côté » (`vueAAjouter`, `src/ui/coursImportes.ts`), mais seulement pour les cours déjà passés au moment de l'importation.
-
-Ce que la correction doit fournir à l'Agenda : la liste des CM à valider, et pour chacun ses J avec leur jour, leur heure et leur durée (sans heure, la Grille ne peut pas les dessiner).
-À décider dans la correction : ces J prennent-ils du temps dans le plan du jour ? Leurs dates changent-elles si tu valides tard ? Dans tous les cas, ils ne vont pas dans Google Agenda.
+**Les points 5 et 6 sont codés avant l'étape 14, dans une correction de la 13 bis.** L'Agenda affiche ce qu'elle calcule, sans rien recalculer.
+- Elle doit fournir, pour chaque jour : cartes et J éclair avec heure indicative, durée estimée et « fait » ou non ; les CM validés et leurs J comme les autres.
+- Elle **enregistre** quelque chose tout seul (un cours dans « Mes cours ») : à traiter avec la règle des données (rien d'effacé, annulable, pas de doublon sur deux appareils).
+- Un CM validé à tort (le prof n'est pas venu, et je n'ai rien dit) doit pouvoir être retiré après coup.
+- Les cours décochés ou déjà passés à la première importation ne sont pas validés tout seuls (sinon tout le début du semestre arriverait d'un coup).
+- Google Agenda ne change pas sans me le demander. Les 15 min d'anatomie ne sont pas concernées.
 
 ---
 
@@ -163,7 +150,7 @@ Ce que la correction doit fournir à l'Agenda : la liste des CM à valider, et p
 | J des jours d'après, « vers 14 h » ou « toute la journée » | `Tableau.aVenir(jour)` | idem |
 | J faits (jours passés et aujourd'hui), heure si fait dans le site | `tableau.joursDe()`, `revision.heuresDuJ()`, `revision.eclairsFaits()` | `src/services/revision.ts` |
 | J prévus des cours importés (« prévu ») | `liste().prevus`, `demain().prevus`, `aVenir()` avec `ligne.prevu` | `src/domain/prevus.ts` |
-| CM à valider et leurs J | **à créer par la correction de la 13 bis** (1.7, point 5) | `src/domain/prevus.ts`, `src/services/tableau.ts` |
+| CM validés tout seuls et leurs J ; page d'arrêt | **à créer par la correction de la 13 bis** (1.7, point 6) | `src/domain/prevus.ts`, `src/services/tableau.ts` |
 | Cours, stage, mineure, « Changer ce cours » | `emploi.du(jour)` | `src/services/emploi.ts`, `src/domain/emploi.ts`, `src/ui/coursImportes.ts` |
 | Tutorat (colles, séances) | `tutorat.du(jour)` | `src/services/tutorat.ts`, `src/domain/tutorat.ts`, `src/ui/tutorat.ts` |
 | Mes événements Google | `agenda.jour(jour)` (ou `bloque`) | `src/services/agenda.ts`, `src/domain/agenda.ts` |
@@ -271,7 +258,7 @@ Attendu sur l'iPad : bien moins que la demi-seconde demandée (12 bis). **Non me
 | **Doublons à l'écran** | Un cours vu deux fois (importé + ton agenda Google), un J vu deux fois (plan + « Révisions ») | L'agenda « Révisions » n'est jamais lu ; les événements que le site reconnaît comme siens sont écartés (`double`) ; les copies de J portent l'étiquette du site et ne sont pas dessinées. |
 | **Doublons dans Google** | Deux « Révisions », deux événements pour un J | Rien ne change à l'écriture (étape 13) : identifiant calculé, marque de l'agenda. |
 | **Casser « Ma journée »** en sortant la fiche de J de `planning.ts` | Un bouton qui ne marche plus | Déplacer le code sans le réécrire, dans son propre commit ; tous les tests du Planning avant et après. |
-| **Petits blocs impossibles à toucher** | Dans la Grille, un bloc de 10 min ferait 20 px de haut (il en faut 44) | 1 h = 120 px et 44 px au minimum (1.7). En Liste, chaque bloc fait au moins 44 px. Test des zones (`verifierZones`) sur les deux vues. |
+| **Petits blocs impossibles à toucher** | Dans la Grille, un bloc de 10 min ferait 16 px de haut (il en faut 44) | 44 px au minimum (1.7). En Liste, chaque bloc fait au moins 44 px. Test des zones (`verifierZones`) sur les deux vues. |
 | **Deux appuis rapprochés** | Le 2ᵉ appui tombe sur « Commencer » dans la fiche qui vient de s'ouvrir sous le doigt | La fiche ignore les appuis pendant 350 ms (règle déjà utilisée pour les cartes). |
 | **Croire qu'une semaine est libre** | Google pas lu, et la semaine paraît vide | Dire l'heure de la lecture, ou « pas encore lu » ; jamais « rien » sans cette ligne. |
 
@@ -291,9 +278,8 @@ Attendu sur l'iPad : bien moins que la demi-seconde demandée (12 bis). **Non me
 | **J en retard sans place** | Une seule pastille « 12 en attente » en haut de la colonne d'aujourd'hui. |
 | **Jour de repos, vacances, pause** | La colonne le dit (« Repos », « Vacances ») ; les événements restent. |
 | **Avant le 1ᵉʳ J, après le 18 avril** | La semaine dit pourquoi elle est vide : « Depuis le 19 avril, plus aucun J. » |
-| **Semaine passée** | Ce qui a eu lieu : J faits, cours, tutorat, Occupé. Et les CM à valider avec leurs J, grisés. Les événements Google seulement si Q1 = oui, et pour la semaine en cours. |
-| **CM à valider d'une semaine plus ancienne** | Le rappel les compte tous, et sa liste les montre avec leur date. |
-| **CM validé en retard** | Le mode « attention » disparaît, les J redeviennent ordinaires. |
+| **Semaine passée** | Ce qui a eu lieu : J faits, cours, tutorat, Occupé. Les événements Google seulement si Q1 = oui, et pour la semaine en cours. |
+| **CM passé sans rien toucher** | Affiché comme un autre ; ses J suivent leurs dates. |
 | **Base en lecture seule** (version plus ancienne) | Tous les boutons d'action grisés ; la consultation marche. |
 | **App ouverte : données pas encore lues** | « Chargement… », jamais une semaine vide. |
 | **Réouverture de l'app** | L'onglet Agenda revient sur **la semaine du jour**, dans **la vue choisie**, pas sur une semaine feuilletée il y a trois jours. La fiche ouverte n'est pas rouverte. Une séance de J interrompue propose « Reprendre ». |
@@ -330,9 +316,8 @@ Proposition : **oui, les mêmes boutons que dans « Ma journée »**. Pourquoi :
 **Q7. Les J en retard sans place : une pastille « 12 en attente » ?**
 Proposition : **oui**. Pourquoi : jusqu'à 40 blocs sinon (mesuré sur un semestre inventé).
 
-**Q8. Un J raté hier (d'un cours que tu as ajouté) doit-il aussi apparaître dans la colonne d'hier ?**
-Décidé pour les CM non validés : ils restent sur leur jour, grisés. Ma question ne porte plus que sur les cours ajoutés.
-Proposition : **non**. Pourquoi : ce J n'a pas disparu, il est aujourd'hui, « en retard ». Le montrer deux fois ferait croire à deux J. L'aspect « attention » garde ainsi un seul sens : « à valider ».
+**Q8. Un J raté hier doit-il aussi apparaître dans la colonne d'hier ?**
+Proposition : **non**. Pourquoi : il est déjà aujourd'hui, avec le contour « en retard ». Le montrer deux fois ferait croire à deux J.
 
 **Q9. Un bouton « Occupé » dans l'onglet Agenda ?**
 Proposition : **oui**, la même petite fenêtre que dans le Planning. Pourquoi : tu ne déplaces jamais un J à la main, tu ajoutes un événement et le site recalcule ; c'est ici que tu le verras.
@@ -340,18 +325,18 @@ Proposition : **oui**, la même petite fenêtre que dans le Planning. Pourquoi :
 **Q10. Changer les couleurs des matières dans les réglages (11.3) : plus tard ?**
 Proposition : **plus tard**. Pourquoi : les couleurs ont été validées avec le style ; cela toucherait aussi les couleurs envoyées à Google.
 
-**Q11. « Non validé », c'est bien un CM terminé que tu n'as ni ajouté, ni laissé de côté, ni marqué « Pas de cours » ?**
-Proposition : **oui**, et les cours que tu avais décochés à l'importation ne comptent pas. Pourquoi : sinon tout le début du semestre apparaîtrait grisé dès la première importation. À trancher avant la correction de la 13 bis.
+**Q11. Si tu ne choisis pas la page d'arrêt, quelles pages prend le CM validé tout seul ?**
+Proposition : **les pages que le site propose déjà** (la suite de la fiche), modifiables à tout moment ; sans fiche, le cours attend la sienne. Pourquoi : sans pages, pas de cartes. Mais des pages fausses feraient écrire des cartes pour rien, sur le quota gratuit de Gemini. À trancher avant la correction de la 13 bis.
 
-**À faire avant de coder** (ce n'est pas une question) : tester l'étape 13 bis sur l'iPad et la fusionner, puis faire coder, tester et fusionner la correction de la 13 bis (cartes et J éclair tous les jours, CM à valider). La règle du projet interdit de commencer une étape avant que la précédente soit dans `main`.
+**À faire avant de coder** (ce n'est pas une question) : tester l'étape 13 bis sur l'iPad et la fusionner, puis faire coder, tester et fusionner la correction de la 13 bis (cartes et J éclair tous les jours, CM validés tout seuls, page d'arrêt). La règle du projet interdit de commencer une étape avant que la précédente soit dans `main`.
 
 ---
 
 ## 6. Découpage
 
 ### 6.0 Avant l'étape 14 : correction de la 13 bis
-- Cartes à revoir et J éclair sur tous les jours, avec durée estimée (1.7, point 4).
-- CM à valider et leurs J qui restent, avec le rappel (1.7, point 5).
+- Cartes à revoir et J éclair sur tous les jours (1.7, point 5).
+- CM non touché validé tout seul ; choix de la page d'arrêt à la fin du CM (1.7, point 6).
 
 ### 6.1 Indispensable (étape 14)
 Chaque lot a son commit et ses tests.
@@ -401,9 +386,9 @@ Chaque lot a son commit et ses tests.
 - ‹ ›, « Cette semaine », dates en français.
 - « Liste / Grille » : mêmes blocs dans les deux vues ; le choix est gardé après rechargement de la page.
 - Cartes et J éclair : chaque jour de la semaine montre exactement ce que rend le service (aucun calcul dans `semaine.ts`) ; « Commencer » seulement aujourd'hui.
-- CM à valider : sur un jour passé, le CM et ses J sont là, grisés, avec ⚠ ; le rappel les compte ; après « Ajouter à mes cours », plus d'attention ; après « Pas de cours » ou « Laisser de côté », ils partent, avec « Annuler ».
-- Grille : la hauteur de chaque bloc de 22 min et plus est proportionnelle à sa durée ; aucun bloc sous 44 px ; deux blocs qui ne se chevauchent pas en heures ne se recouvrent pas à l'écran ; titre visible sur deux lignes ; à l'ouverture, l'heure utile est à l'écran.
-- Liste : dans toute la semaine, aucun bloc d'une bande n'est à la hauteur d'un bloc d'une autre bande (positions mesurées à l'écran) ; chaque J porte sa durée.
+- CM passé sans rien toucher : affiché comme un autre, avec ses J ; « Pas de cours » le retire ; aucune étiquette autre que « TUTORAT ».
+- Grille : la hauteur de chaque bloc de 28 min et plus est proportionnelle à sa durée ; aucun bloc sous 44 px ; rien ne se recouvre ; bande « Midi » et aucune autre pause ; à l'ouverture, l'heure utile est à l'écran.
+- Liste : « Midi » à la même hauteur sur les 7 jours (positions mesurées à l'écran), rien du matin en dessous, rien de l'après-midi au-dessus ; aucune durée ni « ≈ ».
 - Toucher un J ouvre sa fiche ; « Commencer » lance la séance ; le retour revient à l'Agenda, sur la même semaine.
 - « Déjà fait » puis « Annuler » depuis la fiche : le Planning montre la même chose.
 - Deux appuis rapprochés sur un bloc ne déclenchent aucune action.

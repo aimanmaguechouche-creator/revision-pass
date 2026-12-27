@@ -4,7 +4,7 @@
 
 1. testé l'étape 13 bis sur l'iPad ;
 2. fusionné l'étape 13 bis dans `main` ;
-3. fait coder, tester et fusionner la **correction de la 13 bis** (cartes et J éclair tous les jours, CM à valider) ;
+3. fait coder, tester et fusionner la **correction de la 13 bis** (cartes et J éclair tous les jours, CM validés tout seuls et page d'arrêt) ;
 4. répondu aux questions de la partie 5 de `docs/etape-14-preparation.md`.
 
 Écris tes réponses à la place indiquée. Sans réponse, les propositions s'appliquent.
@@ -15,7 +15,9 @@
 
 Code l'étape 14 (onglet Agenda), avec deux vues au choix : Liste et Grille.
 
-Lis d'abord `docs/etape-14-preparation.md` (branche `claude/preparation-14`) et regarde les captures de `docs/apercu-14/`. Reprends ce document et ces captures dans ta branche. Vérifie que l'étape 13 bis et sa correction (cartes et J éclair tous les jours, CM à valider) sont dans `main` ; sinon, arrête-toi et dis-le-moi. Vérifie aussi que le document correspond encore au code.
+Lis d'abord `docs/etape-14-preparation.md` (branche `claude/preparation-14`) et regarde les captures de `docs/apercu-14/`. Reprends ce document et ces captures dans ta branche. Vérifie que l'étape 13 bis et sa correction (cartes et J éclair tous les jours, CM validés tout seuls et page d'arrêt) sont dans `main` ; sinon, arrête-toi et dis-le-moi. Vérifie aussi que le document correspond encore au code.
+
+Mes décisions : la semaine se lit d'un coup d'œil, comme dans les captures. La seule étiquette est « TUTORAT ». « En retard » = un contour, « prévu » = des pointillés, « fait » = gris. Pas de jaune d'alerte. Aucune notion « à valider » : un CM que je n'ai pas touché est validé tout seul et s'affiche comme un autre ; à la fin du CM, je peux choisir la page d'arrêt.
 
 Mes réponses : Q1 … · Q2 … · Q3 … · Q4 … · Q5 … · Q6 … · Q7 … · Q8 … · Q9 … · Q10 … · Q11 …
 (sans réponse : la proposition du document)
@@ -36,25 +38,25 @@ Mes réponses : Q1 … · Q2 … · Q3 … · Q4 … · Q5 … · Q6 … · Q7 �
    Preuve : `tests/semaine.test.ts`, chaque J d'une semaine apparaît exactement une fois, sur des semestres inventés au hasard.
 2. **J faits** : au jour où ils ont été faits, en gris ; avec l'heure s'ils sont faits dans le site, sinon sur la ligne « journée ».
    Preuve : un test pour chacun des deux cas.
-3. **J en retard** : avec une place, contour épais et les mots « en retard » ; sans place, une seule pastille « N en attente » aujourd'hui, qui ouvre leur liste.
+3. **J en retard** : avec une place, un contour fin, sans mot ; sans place, une seule pastille « N en attente » aujourd'hui, qui ouvre leur liste.
    Preuve : test de calcul, puis test d'écran qui ouvre la liste et une fiche.
-4. **J « prévus »** : pointillés et le mot « prévu » ; heures « vers » après aujourd'hui.
+4. **J « prévus »** : pointillés, sans mot ; heures « vers » après aujourd'hui.
    Preuve : test d'écran.
 5. **Rien en double** : un cours importé et son événement Google font un seul bloc ; les événements de « Révisions » du site ne sont jamais dessinés.
    Preuve : test avec le faux Google.
 6. **La vue semaine, en deux présentations** : 7 jours du lundi au dimanche, ‹ ›, « Cette semaine », dates en français, légende, ligne « journée », couleurs des matières, J remplis et cours en contour, tutorat avec son étiquette, Repos et vacances. Un bouton « Liste / Grille » ; les deux vues viennent du même calcul (partie 1.7 du document).
    Preuve : `e2e/agenda.spec.ts` (mêmes blocs dans les deux vues) et des captures iPad en paysage des deux vues, comparées à `docs/apercu-14/`.
-7. **Liste : trois bandes communes** à toute la semaine : matin (début avant 12 h), après-midi (12 h à 19 h), soir (à partir de 19 h). Chaque bande a la hauteur du jour le plus rempli. La durée est écrite sur chaque J.
-   Preuve : test d'écran qui mesure les positions (aucun bloc du soir à la hauteur d'un bloc d'après-midi) et vérifie la durée sur chaque J ; capture d'une semaine chargée.
-8. **Grille à l'échelle** : 1 h = 120 px, au moins 44 px par bloc, titres sur deux lignes, défilement, ouverture sur l'heure utile, deux choses à la même heure côte à côte (partie 1.7, point 3).
-   Preuve : test des hauteurs (proportionnelles à partir de 22 min, jamais sous 44 px, aucun recouvrement), test de la position à l'ouverture, captures regardées.
-9. **J éclair et cartes à revoir sur tous les jours**, avec leur durée estimée (« ≈ 15 min »), lançables le jour même seulement. L'Agenda affiche ce que rend la correction de la 13 bis, **sans rien recalculer**. Google Agenda ne change pas.
+7. **Liste** : blocs serrés, l'heure sur chacun, sans durée ni « ≈ » ; une seule séparation « Midi », à la même hauteur sur les 7 jours (avant 12 h au-dessus, le reste en dessous) ; aucune autre pause.
+   Preuve : test d'écran qui mesure les positions autour de « Midi » et vérifie qu'aucun bloc ne porte de durée ; captures comparées à `docs/apercu-14/01-liste.png` et `03-liste-chargee.png`.
+8. **Grille à l'échelle** : 1 h = 96 px, au moins 44 px par bloc, bande « Midi » et aucune autre pause, ouverture sur l'heure utile, deux choses à la même heure côte à côte (partie 1.7, point 4).
+   Preuve : test des hauteurs (proportionnelles à partir de 28 min, jamais sous 44 px, aucun recouvrement), test de la position à l'ouverture, captures comparées à `docs/apercu-14/02-grille.png`.
+9. **J éclair et cartes à revoir sur tous les jours**, lançables le jour même seulement. L'Agenda affiche ce que rend la correction de la 13 bis, **sans rien recalculer**. Google Agenda ne change pas.
    Preuve : test qui compare chaque jour de l'Agenda à ce que rend le service ; test « Commencer » aujourd'hui, « À lancer … » les autres jours ; tests de Google Agenda inchangés.
-10. **CM à valider** : le CM et ses J restent, grisés avec contour en tirets, ⚠ et « à valider », jours passés compris ; rappel « ⚠ N CM à valider » dans les deux vues, qui ouvre la liste avec les boutons. L'Agenda affiche ce que rend la correction de la 13 bis, **sans rien recalculer**. Rien de cela ne va dans Google Agenda.
-   Preuve : les tests « CM à valider » de la partie 7.1 du document ; une capture d'un jour passé avec un CM à valider.
+10. **CM validés tout seuls** : ils s'affichent comme les autres, avec leurs J, jours passés compris ; aucune étiquette, aucun rappel. La validation et la page d'arrêt sont faites par la correction de la 13 bis : l'Agenda **ne les refait pas**.
+   Preuve : test d'écran d'un jour passé ; les seules étiquettes présentes sont « TUTORAT ».
 11. **Fiche de J commune** : sors le détail d'un J de `src/ui/planning.ts` dans `src/ui/ficheJ.ts`, sans rien changer au Planning, dans son propre commit.
    Preuve : `e2e/planning.spec.ts` passe **sans être modifié**.
-12. **Fiche dans l'Agenda** : toucher un J l'ouvre (aujourd'hui, à venir, prévu, fait, sans place, renfort), avec les boutons de la partie 1.6 du document.
+12. **Fiche dans l'Agenda** : toucher un J l'ouvre (aujourd'hui, à venir, prévu, fait, sans place, renfort, J éclair, cartes), avec les boutons de la partie 1.6 du document.
    Preuve : un test par cas ; « Déjà fait » puis « Annuler » depuis l'Agenda, et le Planning montre la même chose.
 13. **Retour à l'Agenda** après « Commencer » et après « Lire le cours », sur la même semaine.
    Preuve : test d'écran pour les deux.
