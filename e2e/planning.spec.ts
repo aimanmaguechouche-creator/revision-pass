@@ -69,6 +69,7 @@ test('ajouter un cours, corriger la dernière page, 2ᵉ chapitre, « Fait », a
   await page.locator('[data-valider-cours]').click();
   await expect(page.locator('[data-formulaire]')).toHaveCount(0);
   await expect(page.locator('[data-entree]')).toHaveCount(2);
+  await page.locator('[data-vue-planning="cours"]').click();
   await expect(page.locator('[data-compte-suivi]')).toHaveText('2 cours suivis · 2 J aujourd\'hui · 0 en retard');
   // Le CM suivant du même chapitre commence à la page d'après.
   await remplir(page, '3. Lois fictives');
@@ -79,6 +80,7 @@ test('ajouter un cours, corriger la dernière page, 2ᵉ chapitre, « Fait », a
   const l = await lignes(page);
   expect(l.map((x) => x.pages.map((p) => [p.fichier, p.de, p.a])).sort()).toEqual([[['p1', 2, 7]], [['q1', 2, 5]]]);
   // Fait, puis annulé, puis fait.
+  await page.locator('[data-vue-planning="journee"]').click();
   const entree = page.locator('[data-entree]').filter({ hasText: 'Lois fictives' });
   await entree.locator('[data-fait]').click();
   await page.locator('[data-ressenti-valeur="67"]').click();
@@ -108,6 +110,7 @@ test('cours passé : J faits et pas faits ; J raté regroupé, renfort, vacances
   expect(await jours(page)).toEqual(['0 fait', '1 fait']);
   await page.locator('[data-fait]').click();
   await page.locator('[data-ressenti-valeur="67"]').click();
+  await page.locator('[data-vue-planning="cours"]').click();
   await expect(page.locator('[data-j-renfort="7"]')).toContainText('16 janv.'); // le samedi suivant
   expect(await jours(page)).toEqual(['0 fait', '1 fait', '3 regroupe', '7 fait', '7R prevu']);
   await aller(page, '#/reglages/diagnostic');
@@ -135,6 +138,7 @@ test('supprimer un cours : confirmation, cartes en sommeil, restauré depuis les
   await page.locator('[data-valider-cours]').click();
   await page.locator('[data-fait]').click();
   await page.locator('[data-ressenti-valeur="100"]').click();
+  await page.locator('[data-vue-planning="cours"]').click();
   await page.locator('[data-ligne]').click();
   await page.locator('[data-supprimer-ligne]').click();
   await expect(page.locator('[data-confirmer-suppression]')).toContainText('1 J fait part avec lui, et sa flashcard est mise en sommeil');
@@ -160,16 +164,19 @@ test('fiche en attente, puis arrivée ; fiche de l\'année réécrite : pages à
   await page.getByLabel('Chapitre', { exact: true }).selectOption('autre');
   await page.getByLabel('Titre du cours').fill('Lois fictives');
   await page.locator('[data-valider-cours]').click();
+  await page.locator('[data-vue-planning="cours"]').click();
   await expect(page.locator('[data-ligne]')).toContainText('fiche en attente');
   await ecrireBase(page, { 'fichiers-drive': FICHES });
   await page.reload();
   await expect(page.locator('[data-verifier]')).toContainText('sa fiche est là');
   await page.locator('[data-confirmer-pages]').click();
   await expect(page.locator('[data-a-verifier]')).toHaveCount(0);
+  await page.locator('[data-vue-planning="cours"]').click();
   await expect(page.locator('[data-ligne]')).toContainText('p. 2 à 7');
   await ecrireBase(page, { 'fichiers-drive': [fiche('n1', 'courante', '2026-2027', 3, 'Lois fictives', 1, [...g('z', 4), 'a5', 'a6'])] });
   await page.reload();
   await expect(page.locator('[data-verifier]')).toContainText('la fiche a changé');
+  await page.locator('[data-vue-planning="cours"]').click();
   await expect(page.locator('[data-ligne]')).toContainText('(à vérifier)');
   await page.locator('[data-confirmer-pages]').click();
   await expect(page.locator('[data-a-verifier]')).toHaveCount(0);
@@ -185,6 +192,7 @@ test('biostatistique sans fiche principale : la question d\'abord, ma réponse c
   await page.locator('[data-choisir-fiche="2024-2025"]').click();
   await expect(page.locator('[data-pages]')).toHaveText('p. 2 à 7');
   await page.locator('[data-valider-cours]').click();
+  await page.locator('[data-vue-planning="cours"]').click();
   await expect(page.locator('[data-ligne]')).toContainText('p. 2 à 7');
   expect((await lignes(page))[0]!.pages[0]!.fichier).toBe('s4');
   // Changer de fiche ensuite : dit avant.
@@ -197,6 +205,7 @@ test('l\'iPad coupe toutes les lectures à l\'ouverture : le tableau et les cart
   await preparer(page, LUNDI, { 'fichiers-drive': FICHES, flashcards: [carte('c1', 'p1', 3)] as never });
   await remplir(page, '3. Lois fictives');
   await page.locator('[data-valider-cours]').click();
+  await page.locator('[data-vue-planning="cours"]').click();
   await expect(page.locator('[data-ligne]')).toHaveCount(1);
   // Toute transaction est annulée sans raison, comme par iPadOS, jusqu'à ce que `couper` soit faux.
   await page.addInitScript(() => {
@@ -213,6 +222,7 @@ test('l\'iPad coupe toutes les lectures à l\'ouverture : le tableau et les cart
   const coupees = () => page.evaluate(() => (window as unknown as { coupees: number }).coupees);
   await expect.poll(coupees).toBeGreaterThan(8);
   await page.waitForTimeout(2000); // les essais rapprochés sont finis
+  await page.locator('[data-vue-planning="cours"]').click();
   await expect(page.locator('[data-ligne]')).toHaveCount(0);
   await page.evaluate(() => { (window as unknown as { couper: boolean }).couper = false; });
   await expect(page.locator('[data-ligne]')).toHaveCount(1, { timeout: 25_000 });
@@ -234,8 +244,10 @@ async function noterCarte(page: Page, niveau: number): Promise<void> {
 test('faire un J : cartes par tours, app rouverte au milieu, « Terminer » demande confirmation, ressenti, temps corrigé, score', async ({ page }, info) => {
   test.setTimeout(90_000); // zones vérifiées dans les deux états de la séance
   await preparer(page, LUNDI, { 'fichiers-drive': FICHES, flashcards: TROIS as never, lignes: [ligneDe('l1', 1)], jours: [jourDuJ('l1', 0, 1)] });
+  await page.locator('[data-vue-planning="cours"]').click();
   await expect(page.locator('[data-ligne="l1"] [data-couleur="vert-fonce"]')).toHaveText('il y a 1 jour');
   await expect(page.locator('[data-ligne="l1"] [data-score]')).toHaveText('score 67');
+  await page.locator('[data-vue-planning="journee"]').click();
   await page.locator('[data-entree] [data-commencer-j="l1:1"]').click();
   await expect(page.locator('[data-ecran="seance"] h1')).toHaveText('Lois fictives');
   await expect(page.locator('[data-place]')).toHaveText('Tour 1 · 1 sur 3');
@@ -248,6 +260,7 @@ test('faire un J : cartes par tours, app rouverte au milieu, « Terminer » dema
   await montrerBoutons(page);
   await page.locator('[data-plus-tard-j]').click();
   await expect(page.locator('[data-entree] [data-commence]')).toBeVisible();
+  await page.locator('[data-vue-planning="cours"]').click();
   await page.locator('[data-ligne="l1"]').click();
   await page.locator('[data-detail] [data-reprendre-j="l1:1"]').click();
   await noterCarte(page, 1);
@@ -272,6 +285,7 @@ test('faire un J : cartes par tours, app rouverte au milieu, « Terminer » dema
   expect(await jours(page)).toEqual(['0 fait', '1 fait']);
   // App fermée avant le ressenti : redemandé dans le Planning, puis sur l'écran du J.
   await aller(page, '#/planning');
+  await page.locator('[data-vue-planning="journee"]').click();
   await expect(page.locator('[data-sans-ressenti="l1:1"]')).toBeVisible();
   await aller(page, '#/planning/j/l1/1');
   await page.waitForTimeout(400);
@@ -617,9 +631,12 @@ test('matin fini plus tôt : des J dès 30 min après, jamais pendant le repas ;
   await page.locator('[data-matin-habituel="aujourd\'hui"]').click();
   await expect.poll(async () => (await placees(page))[0]).toBe('b:0 14 h – 15 h 30');
   // Le J0 d'un cours de l'après-midi n'est jamais avant sa fin.
+  await page.locator('[data-vue-planning="cours"]').click();
   await page.locator('[data-ligne="b"]').click();
   await page.getByLabel('Fin du cours', { exact: true }).fill('15:30');
   await page.getByLabel('Fin du cours', { exact: true }).blur();
+  await page.locator('[data-fenetre="detail-cours"] [data-fermer-fenetre]').click(); // le détail est dans une petite fenêtre : on la ferme pour revenir à la journée
+  await page.locator('[data-vue-planning="journee"]').click();
   await expect.poll(async () => (await placees(page)).find((x) => x.startsWith('b:0'))).toBe('b:0 15 h 30 – 17 h');
   // Une deuxième heure du même CM : l'heure de fin tapée dans l'ajout compte aussi.
   await page.locator('[data-ajouter-cours]').click();
@@ -687,7 +704,7 @@ test('jour de repos : choisi pour le week-end, le vendredi prend ce qui tient, l
   // App rouverte : pareil. Annulé : exactement comme avant.
   await page.reload();
   await expect(page.locator('[data-journee] [data-avance]')).toHaveCount(1);
-  await page.locator('[data-repos]').click(); // formulaire resté ouvert : il se ferme, sinon « Valider » remettrait le repos
+  if (await page.locator('[data-fenetre="repos"]').count()) await page.locator('[data-fenetre="repos"] [data-fermer-fenetre]').click(); // formulaire resté ouvert (dans sa petite fenêtre) : il se ferme, sinon « Valider » remettrait le repos
   await page.locator('[data-annuler-repos]').click();
   await expect(page.locator('[data-repos-prevu], [data-formulaire-repos]')).toHaveCount(0);
   expect(await placees(page)).toEqual(avant);
@@ -711,7 +728,9 @@ test('jour de repos : choisi pour le week-end, le vendredi prend ce qui tient, l
   await expect(page.locator('[data-reporte]')).toHaveCount(2);
   await expect(page.locator('[data-reporte]').first()).toHaveText('reporté (jour de repos)');
   await expect(page.locator('[data-entree="d:7"] [data-retard]')).toHaveCount(0);
+  await page.locator('[data-vue-planning="cours"]').click();
   await expect(page.locator('[data-compte-suivi]')).toContainText('2 reportés (jour de repos)');
+  await page.locator('[data-vue-planning="journee"]').click();
   await expect(page.locator('[data-entree="v:7"] [data-retard]')).toBeVisible(); // celui du vendredi, lui, est en retard
   await page.screenshot({ path: info.outputPath('repos-lundi.png'), fullPage: true });
 });
@@ -751,7 +770,7 @@ test('jour de repos en semaine : posé à midi, prolongé en touchant un autre r
   await expect(page.locator('[data-jour-repos]')).toHaveAttribute('data-jour-repos', '2');
   expect(await reposEnBase(page)).toEqual(['journee:2027-01-14', 'journee:2027-01-15']);
   // Un CM ajouté pendant le repos : pas placé aujourd'hui, en premier le samedi.
-  await page.getByRole('button', { name: '+ Ajouter un cours' }).click();
+  await page.getByRole('button', { name: 'Ajouter un cours' }).click();
   await page.getByLabel('Matière', { exact: true }).selectOption('bca');
   await page.getByLabel('Chapitre', { exact: true }).selectOption('autre');
   await page.getByLabel('Titre du cours').fill('Cours du jeudi');
@@ -801,6 +820,7 @@ test('jour de repos qui commence pendant des vacances : la veille ne prend rien,
   await page.locator('[data-modifier-repos]').click();
   await dates(page, '2027-01-26', '2027-01-26');
   await expect(annonce).toContainText('Plus en repos : mercredi 20 et jeudi 21 janvier.');
+  await page.locator('[data-fenetre="repos"] [data-fermer-fenetre]').click(); // la fenêtre se ferme avant d'ouvrir un autre repos
   await page.locator('[data-repos]').click(); // un autre repos, sans toucher à celui que je modifiais
   await expect(page.getByLabel('Premier jour', { exact: true })).toHaveValue('2027-01-16');
   await expect(annonce).not.toContainText('Plus en repos');
@@ -957,4 +977,30 @@ test('tard le soir : rien d\'annoncé sans place, et la journée est finie quand
   await page.reload();
   await expect(page.locator('[data-resume-jour]')).toContainText('de J');
   await expect(page.locator('[data-resume-jour]')).not.toContainText(/cartes à revoir|J éclair|anatomie/);
+});
+
+// ---- Refonte du style, livraison 2 B : zones de toucher du Planning dans chaque vue et chaque petite fenêtre --------------------------------------
+test('zones de toucher 2 B : Ma journée, Mes cours, détail, ajouter un cours, Occupé, repos, saisie du soir', async ({ page }) => {
+  test.setTimeout(240_000);
+  await preparer(page, LUNDI, {
+    reglages: [PLAGES([[14, 21]])], lignes: [LIGNE('a', '2027-01-11'), LIGNE('b', '2027-01-12'), LIGNE('c', '2027-01-05')], jours: [FAIT('a', 0, '2027-01-11')],
+  });
+  await verifierZones(page, 'Planning, Ma journée');
+  await page.locator('[data-vue-planning="cours"]').click();
+  await verifierZones(page, 'Planning, Mes cours');
+  await page.locator('[data-ligne="b"]').click();
+  await verifierZones(page, 'Planning, détail d\'un cours');
+  await page.locator('[data-fenetre="detail-cours"] [data-fermer-fenetre]').click();
+  await page.locator('[data-vue-planning="journee"]').click();
+  await page.locator('[data-ajouter-cours]').click();
+  await verifierZones(page, 'Planning, ajouter un cours');
+  await page.locator('[data-fenetre="ajouter-cours"] [data-fermer-fenetre]').click();
+  await page.locator('[data-occupe]').click();
+  await verifierZones(page, 'Planning, Occupé');
+  await page.locator('[data-fenetre="occupe"] [data-fermer-fenetre]').click();
+  await page.locator('[data-repos]').click();
+  await verifierZones(page, 'Planning, jour de repos');
+  await page.locator('[data-fenetre="repos"] [data-fermer-fenetre]').click();
+  await page.locator('[data-ouvrir-saisie]').click();
+  await verifierZones(page, 'Planning, saisie du soir');
 });

@@ -320,7 +320,7 @@ a.lecteur-chapitre { display: inline-flex; align-items: center; gap: 8px; flex: 
 .paquet-jour .detail { flex: 1 1 320px; min-width: 0; }
 .paquet-titre { display: block; color: var(--titre); font-size: 16px; overflow-wrap: anywhere; }
 .coupe { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.champ[type='date'] { min-width: 132px; min-height: 34px; }
+.champ[type='date'] { min-width: 132px; min-height: 44px; }
 .nouvelle-periode { align-items: center; }
 .maitrise-1 { color: var(--n1); } .maitrise-2 { color: var(--n2); } .maitrise-3 { color: var(--n3); } .maitrise-4 { color: var(--n4); }
 
@@ -574,7 +574,7 @@ select.champ { min-height: 44px; }
 .horaire-plages, .horaire-anatomie { display: grid; gap: 8px; justify-items: start; }
 .horaire-plages { flex: 1 1 320px; }
 .horaire-plage, .jours-cours { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.champ[type='time'] { min-width: 96px; min-height: 40px; }
+.champ[type='time'] { min-width: 96px; min-height: 44px; }
 .jours-cours { gap: 8px 16px; }
 .jours-cours label { display: inline-flex; align-items: center; min-height: 40px; }
 .heures { font-variant-numeric: tabular-nums; white-space: nowrap; }

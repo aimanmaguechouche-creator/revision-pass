@@ -25,6 +25,11 @@ import { redessinPrudent } from './redessin';
 import { boutonRepos, vueChoixRepos, vueRepos } from './repos';
 import { lancerSeance } from './seance';
 import { cocherFiche } from './versionCours';
+import { fenetreEtat } from './fenetreEtat';
+import { boutonReglages } from './boutonReglages';
+import { pucesMatieres, segments } from './segments';
+import { rondMini } from './rond';
+import { couleurDe, iconeDeMatiere } from './tuile';
 
 interface Formulaire {
   id: string; iso: string; m: IdMatiere | ''; cle: string; titre: string; // cle : `matière:numéro`, ou « autre » (texte libre)
@@ -67,26 +72,45 @@ function choix<T extends string>(nom: string, valeur: T, options: readonly (read
 }
 const champ = (nom: string, x: Node, ...suite: (Node | string | null)[]): HTMLElement => h('div', { class: 'champ-ligne' }, h('span', { class: 'champ-nom' }, nom), h('span', { class: 'champ-valeur' }, x, ...suite));
 
+// « Ma journée » ou « Mes cours » : le choix tient tant que l'app est ouverte.
+let vuePlanning: 'journee' | 'cours' = 'journee';
+// Une fenêtre dessinée par l'état de l'écran se ferme par le bouton « Annuler » ou « Fermer » de son contenu : un seul chemin pour fermer.
+const fermerPar = (contenu: HTMLElement): (() => void) => () => { [...contenu.querySelectorAll('button')].find((b) => /^(Annuler|Fermer)$/.test(b.textContent?.trim() ?? ''))?.click(); };
+const enFenetre = (contenu: HTMLElement | null, titre: string, id: string): HTMLElement | null => (contenu ? fenetreEtat(titre, id, [contenu], fermerPar(contenu)) : null);
+
 export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } {
   const ecran = h('section', { class: 'ecran', 'data-ecran': 'planning' });
   const dessiner = (): void => {
     const defilement = ecran.parentElement?.scrollTop;
     const pret = etatFlashcards().charge && tableau.charge;
     const lecture = base.lectureSeule !== null;
-    ecran.replaceChildren(h('header', { class: 'entete' }, h('h1', {}, 'Planning'), h('div', { class: 'entete-droite' },
-      bouton('+ Ajouter un cours', () => { form ??= neuf(isoDe(tableau.aujourdhui())); redessine(); ecran.querySelector('[data-formulaire]')?.scrollIntoView({ block: 'nearest' }); }, 'accent', { 'data-ajouter-cours': '', disabled: !pret || lecture }),
-      h('a', { class: 'bouton-icone', href: '#/reglages/planning', 'aria-label': 'Réglages de l\'onglet Planning', title: 'Réglages de l\'onglet Planning' }, icone('Settings', 18)))));
+    ecran.replaceChildren(h('header', { class: 'entete entete-planning' }, h('h1', {}, 'Planning'),
+      segments([{ valeur: 'journee', texte: 'Ma journée', attrs: { 'data-vue-planning': 'journee' } }, { valeur: 'cours', texte: 'Mes cours', attrs: { 'data-vue-planning': 'cours' } }], vuePlanning, (v) => { vuePlanning = v as 'journee' | 'cours'; redessine(); }, 'Vue du Planning'),
+      h('div', { class: 'entete-droite' },
+        ajouterCours(pret && !lecture),
+        boutonReglages('#/reglages/planning', 'Réglages de l\'onglet Planning', 46))));
     if (!pret) { ecran.append(h('p', { class: 'vide' }, 'Chargement…')); return; }
-    if (form) ecran.append(vueFormulaire(form));
     ecran.append(...vueAgenda(redessine));
     if (!tableau.toutes().length) {
       if (!form) ecran.append(h('p', { class: 'vide', 'data-tableau-vide': '' }, 'Aucun cours suivi pour l\'instant. Après un CM, touche « + Ajouter un cours » : le site calcule ses J et prépare ses flashcards.'));
       const a = vueAnatomie();
       ecran.append(...(a.length && revision.enVacances() ? [h('div', { 'data-facultatif': '0' }, h('h3', { class: 'sous-groupe' }, 'Si tu veux avancer'), ...a)] : a));
-    } else ecran.append(...vueAVerifier(), ...vueSansRessenti(), vueJour(), vueSuite((x) => titreDe(x.ligne), redessine), vueTableau());
+    } else if (vuePlanning === 'cours') ecran.append(...vueAVerifier(), vueTableau());
+    else ecran.append(...vueAVerifier(), ...vueSansRessenti(), h('div', { class: 'planning-colonnes' }, h('div', { class: 'planning-gauche' }, vueJour(), vueSuite((x) => titreDe(x.ligne), redessine)), h('aside', { class: 'planning-droite', 'data-actions-jour': '' }, boutonsDuJour())));
+    // Une seule petite fenêtre à la fois : en ouvrir une ferme l'autre avant que son bouton agisse.
+    ecran.append(...[ouverte !== null && vuePlanning === 'cours' && tableau.ligne(ouverte) ? fenetreEtat(titreDe(tableau.ligne(ouverte)!), 'detail-cours', [detail(tableau.ligne(ouverte)!)], () => { ouverte = null; aSupprimer = null; redessine(); }) : null, form ? fenetreEtat('Ajouter un cours', 'ajouter-cours', [vueFormulaire(form)], () => { form = null; redessine(); }) : null, ...fenetresDuJour()].filter((x): x is HTMLElement => x !== null).slice(0, 1));
     if (defilement !== undefined && ecran.parentElement) ecran.parentElement.scrollTop = defilement;
   };
   const redessine = (): void => dessiner();
+  const ajouterCours = (actif: boolean): HTMLElement => {
+    const b = bouton('Ajouter un cours', () => { form ??= neuf(isoDe(tableau.aujourdhui())); redessine(); }, 'accent grand', { 'data-ajouter-cours': '', disabled: !actif });
+    b.prepend(icone('Plus', 20));
+    return b;
+  };
+  ecran.addEventListener('click', (e) => {
+    if (!(e.target instanceof Element) || !e.target.closest('[data-ajouter-cours], [data-occupe], [data-repos], [data-ouvrir-saisie]')) return;
+    ecran.querySelectorAll<HTMLElement>('.fenetre-etat-racine .fenetre-corps > *').forEach((c) => fermerPar(c)());
+  }, true);
   // Une action : rien si elle est refusée ou ignorée (double appui) ; ce qui échoue est dit en haut de l'écran.
   async function agir(f: () => Promise<unknown>): Promise<boolean> {
     try {
@@ -281,10 +305,7 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     const listes = new Set([...x.aujourdhui, ...x.sansPlace, ...x.repousses, ...x.notables, ...x.facultatif].map((e) => idDe(e.ligne.id, e.r, e.renfort)));
     const autres = revision.seancesJ().filter(({ seance: s }) => !listes.has(s.j!) && tableau.ligne(s.l!)); // commencé avant 4 h, le J suivant vient d'arriver
     return h('section', { 'data-aujourdhui': String(x.aujourdhui.length) },
-      h('div', { class: 'entete-tableau' }, h('h2', { class: 'groupe' }, `Aujourd'hui, ${dateLisible(auj)}`), h('div', { class: 'actions' }, boutonOccupe(redessine), boutonRepos(redessine), saisie ? null : bouton('Saisie du soir', () => { saisie = new Map(); redessine(); }, 'petit', { 'data-ouvrir-saisie': '' }))),
-      vueOccupe(redessine),
-      vueChoixRepos(redessine),
-      saisie ? vueSaisie(x) : null,
+      h('div', { class: 'entete-tableau' }, h('h2', { class: 'groupe' }, `Aujourd'hui, ${dateLisible(auj)}`)),
       ...autres.map(({ seance: s }) => { const nom = `${estRenfort({ id: s.j!, ligne: s.l!, r: 0 }) ? 'Renfort du ' : ''}J${s.j!.split(':').at(-1)!.replace('R', '')}`; return h('div', { class: 'paquet-jour', 'data-j-de-la-veille': s.j! }, h('span', { class: 'detail' }, `${nom} de « ${titreDe(tableau.ligne(s.l!)!)} », commencé hier soir`), boutonJ(s.j!, nom)); }),
       finDes ? h('p', { class: 'detail', 'data-dernier-tour': '' }, 'Depuis le 19 avril, plus aucun J : c\'est la période du dernier tour. Seul le J0 d\'un cours d\'avant cette date reste à faire.') : null,
       x.vacances ? h('p', { class: 'detail', 'data-vacances': '' }, 'C\'est les vacances : rien n\'est obligatoire. Ce que tu fais quand même compte.') : null,
@@ -301,6 +322,15 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
       x.notables.length ? h('div', { 'data-notables': String(x.notables.length) }, h('h3', { class: 'sous-groupe' }, 'Avancé, plus d\'heure aujourd\'hui'), h('p', { class: 'detail' }, tableau.repos(auj + 1) ? 'Il passera après ton repos. Si tu l\'as déjà fait, note-le ici.' : 'Il reste prévu demain. Si tu l\'as déjà fait, note-le ici.'), h('ol', { class: 'liste-j' }, ...x.notables.map((e) => vueEntree(e, x)))) : null,
       x.repousses.length ? h('div', { 'data-repousses': String(x.repousses.length) }, h('h3', { class: 'sous-groupe' }, 'Repoussé à demain'), h('p', { class: 'detail' }, 'Pour finir moins tard aujourd\'hui. Tu peux quand même le faire.'), h('ol', { class: 'liste-j' }, ...x.repousses.map((e) => vueEntree(e, x)))) : null,
       faits.length ? h('p', { class: 'detail', 'data-faits-aujourdhui': String(faits.length) }, `Fait aujourd'hui : ${faits.map(({ l, j }) => `${estRenfort(j) ? 'renfort du ' : ''}J${j.r} de « ${titreDe(l)} »`).join(', ')}.`) : null);
+  }
+  // Colonne de droite : les quatre gestes du jour (« Fin des CM » est le champ d'heure de la colonne de gauche, `vueMatin`).
+  function boutonsDuJour(): HTMLElement {
+    return h('div', { class: 'quatre-boutons' }, boutonOccupe(redessine), boutonRepos(redessine), bouton('Saisie du soir', () => { saisie = new Map(); redessine(); }, 'petit', { 'data-ouvrir-saisie': '', 'aria-pressed': String(saisie !== null) }));
+  }
+  // Occupé, repos, saisie du soir : chacun dans sa petite fenêtre, tant que son état existe.
+  function fenetresDuJour(): (HTMLElement | null)[] {
+    if (vuePlanning !== 'journee' || !tableau.toutes().length) return [];
+    return [enFenetre(vueOccupe(redessine), 'Occupé', 'occupe'), enFenetre(vueChoixRepos(redessine), 'Jour de repos', 'repos'), saisie ? enFenetre(vueSaisie(tableau.liste()), 'Saisie du soir', 'saisie') : null];
   }
   function resume(x: ReturnType<typeof tableau.liste>): string {
     const r = [x.retires.cartes ? `${texteDuree(x.retires.cartes)} de cartes à revoir` : '', x.retires.anatomie ? `${texteDuree(x.retires.anatomie)} d'anatomie` : '', x.retires.eclair ? '20 min de J éclair' : ''].filter(Boolean);
@@ -364,14 +394,17 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
     const etats = toutes.flatMap((l) => { const { seance: s } = tableau.vue(l).etat; return s ? [estReporte(l) || (repos && !s.retard) ? 'reporte' : s.date >= auj ? 'jour' : 'retard'] : []; });
     const compte = (quoi: string): number => etats.filter((x) => x === quoi).length;
     return h('section', { 'data-tableau-suivi': String(toutes.length) },
-      h('div', { class: 'entete-tableau' }, h('h2', { class: 'groupe' }, 'Tableau de suivi'), matieres.length > 1 ? choix<string>('Matière affichée', filtre, [['', 'Toutes les matières'], ...matieres.map((m) => [m.id, m.court] as const)], (v) => { filtre = v as IdMatiere | ''; redessine(); }) : null),
+      h('div', { class: 'entete-tableau' }, h('h2', { class: 'groupe' }, 'Tableau de suivi'), matieres.length > 1 ? pucesMatieres(filtre || null, (m) => { filtre = m ?? ''; redessine(); }, { avecToutes: true, seulement: matieres.map((m) => m.id) }) : null),
       h('div', { class: 'suivi' }, ...lignes.map((l) => {
         const { etat: { suivant, seance, score }, fraicheur } = tableau.vue(l);
-        const b = h('button', { class: 'suivi-ligne', type: 'button', 'aria-expanded': String(ouverte === l.id), 'data-ligne': l.id },
-          h('span', { class: 'suivi-cours' }, h('span', { class: 'detail' }, matiere(l.m)!.court), h('span', { class: 'paquet-titre' }, titreDe(l)), h('span', { class: 'detail' }, `${court(l.j0)} · ${pagesTexte(l)}`)),
-          h('span', { class: 'suivi-etat' }, puces(l, auj), h('span', { class: 'suivi-score' }, pastille(fraicheur), scoreCourt(score))), h('span', { class: 'detail suivi-prochain' }, seance ? `J${seance.r} ${seance.date >= auj ? 'aujourd\'hui' : 'à faire'}` : suivant ? `J${suivant.r} ${court(suivant.date)}` : 'J terminés'));
+        const b = h('button', { class: `suivi-ligne bloc-interieur ${couleurDe(l.m)}`, type: 'button', 'aria-expanded': String(ouverte === l.id), 'data-ligne': l.id },
+          h('span', { class: `tuile t46 ${couleurDe(l.m)}`, 'aria-hidden': 'true' }, icone(iconeDeMatiere(l.m), 22)),
+          h('span', { class: 'suivi-cours' }, h('span', { class: 'detail sr-seul' }, matiere(l.m)!.court), h('span', { class: 'paquet-titre' }, titreDe(l)), h('span', { class: 'detail' }, `${court(l.j0)} · ${pagesTexte(l)}`)),
+          puces(l, auj),
+          h('span', { class: 'suivi-etat' }, pastille(fraicheur), h('span', { class: 'detail suivi-prochain' }, seance ? `J${seance.r} ${seance.date >= auj ? 'aujourd\'hui' : 'à faire'}` : suivant ? `J${suivant.r} ${court(suivant.date)}` : 'J terminés')),
+          h('span', { class: 'suivi-rond' }, scoreCourt(score), rondMini(score, 54)));
         b.addEventListener('click', () => { ouverte = ouverte === l.id ? null : l.id; aSupprimer = null; corrections.delete(l.id); redessine(); });
-        return h('div', { class: 'suivi-bloc' }, b, ouverte === l.id ? detail(l) : null);
+        return h('div', { class: 'suivi-bloc' }, b);
       })),
       h('p', { class: 'detail', 'data-compte-suivi': '' }, `${pluriel(toutes.length, 'cours suivi', 'cours suivis')} · ${compte('jour')} J aujourd'hui · ${compte('retard')} en retard${compte('reporte') ? ` · ${pluriel(compte('reporte'), 'reporté')} (jour de repos)` : ''}`));
   }
@@ -427,5 +460,5 @@ export function ecranPlanning(): { element: HTMLElement; nettoyer: () => void } 
   const prudent = redessinPrudent(ecran, dessiner);
   const minute = setInterval(() => prudent.redessiner(), 60_000); // le temps qui reste avance, et le jour change à 4 h
   const arrets = [surChangementFlashcards(prudent.redessiner), agenda.surChangement(prudent.redessiner), suivreEnvoi(ecran), surChangementCours(prudent.redessiner), prudent.nettoyer, () => clearInterval(minute)];
-  return { element: ecran, nettoyer: () => { aNoter = aSupprimer = null; arrets.forEach((f) => f()); } };
+  return { element: ecran, nettoyer: () => { aNoter = aSupprimer = ouverte = null; arrets.forEach((f) => f()); } };
 }
