@@ -43,6 +43,24 @@ describe('réimporter une semaine', () => {
     const r = refaire(importee, fac([lu(3, 8, 'A'), lu(0, 8, 'Nouveau', { ue: 'Autre', genre: 'stage' }), ...base.slice(1)]));
     expect(new Set(r.cours.map((c) => c.id)).size).toBe(5);
   });
+  it('un autre cours prend le créneau : il n\'hérite ni de « Pas de cours », ni de ma correction, ni de l\'identifiant ; seulement renommé, il les garde', () => {
+    for (const c of [corr, { annule: true as const }]) {
+      const r = refaire(avec('A', { corr: c }), fac([lu(0, 8, 'Tout autre sujet', { ue: 'Biophysique' }), ...base.slice(1)])), n = r.cours[0]!;
+      expect([n.titre, n.corr, aLieu(n), n.id === importee[0]!.id, r.neufs, r.retires.length]).toEqual(['Tout autre sujet', undefined, true, false, [n.id], 1]);
+    }
+    const long = refaire([], fac([lu(0, 8, 'Voyage du noyau inventé')])).cours.map((c): Cours => ({ ...c, corr }));
+    expect(refaire(long, fac([lu(0, 8, 'Voyage du noyau inventé (2)')])).cours[0]).toMatchObject({ id: long[0]!.id, corr });
+    const sansTitre = refaire([], fac([lu(0, 8, '')])).cours.map((c): Cours => ({ ...c, corr }));
+    expect(refaire(sansTitre, fac([lu(0, 8, 'Enfin écrit')])).cours[0]).toMatchObject({ id: sansTitre[0]!.id, corr });
+  });
+  it('page de l\'après-midi absente ou pas reconnue : ses cours restent, et c\'est signalé ; deux fichiers, matin et après-midi : tout est là', () => {
+    const matin = lu(0, 8, 'Matin'), soir = lu(0, 14, 'Soir'), l = refaire([], fac([matin, soir])).cours.map((c): Cours => (c.titre === 'Soir' ? { ...c, corr } : c));
+    const jours = [LUNDI], seulMatin = fac([matin], { jours, demis: [`${LUNDI}m`] }), seulSoir = fac([soir], { jours, demis: [`${LUNDI}s`] });
+    const r = refaire(l, seulMatin);
+    expect([r.cours, r.retires, r.pasRelus]).toEqual([l, [], [l[1]!.id]]);
+    expect(dit(refaire([], seulMatin, seulSoir).cours)).toEqual(['0/8 Matin', '0/14 Soir']);
+    expect(refaire(l, fac([matin], { jours, demis: [`${LUNDI}m`, `${LUNDI}s`] })).retires).toHaveLength(1); // après-midi lu, et vide : retiré
+  });
   it('fac et mineure ne se touchent pas ; un vendredi disparu du semestre de mineure est retiré', () => {
     const m = fusionnerSemaine(importee, plusieurs(mineure([0, 9], [1, 9], [2, 9])), LUNDI, AUJ, {});
     expect([m.cours.length, m.retires]).toEqual([5, []]);
@@ -105,6 +123,15 @@ describe('service', () => {
     expect([s.ligneDe(a!.id), s.aAjouter().map((c) => c.titre)]).toEqual([e.suivi[0], ['B']]);
     await s.oublier([b!.id]);
     expect(e.ouvrir().aAjouter()).toEqual([]);
+  });
+  it('décoché quand il était à venir, puis réimporté une fois passé : il ne revient jamais dans l\'agenda', async () => {
+    for (const coche of [true, false]) {
+      const e = monde(), s = e.ouvrir(), x = plusieurs(fac([lu(0, 8, 'A')]));
+      await s.importer(...tout(s, x, () => false));
+      e.auj = LUNDI + 2;
+      await s.importer(...tout(s, x, () => coche));
+      expect([s.pourAgenda(), s.blocs(LUNDI), s.aAjouter().length, s.cours(s.tous()[0]!.id)!.exclu]).toEqual([[], [], coche ? 1 : 0, coche ? undefined : true]);
+    }
   });
   it('annuler l\'importation remet exactement la base d\'avant ; refusé si un cours a changé depuis', async () => {
     const e = monde(), s = e.ouvrir();

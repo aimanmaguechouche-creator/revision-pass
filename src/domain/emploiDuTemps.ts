@@ -57,7 +57,8 @@ const vide = (t: string): boolean => /^[-–—\s.]*$/.test(t);
 export type Genre = 'cours' | 'stage' | 'mineure';
 export interface CoursLu { jour: number; debut: number; fin: number; genre: Genre; ue: string; sous: string; titre: string; prof: string } // '' : non renseigné
 export interface Signale { jour: number | null; debut: number | null; fin: number | null; raison: 'vide' | 'illisible' | 'date'; texte: string }
-export interface Lu { genre: 'fac' | 'mineure'; semaine: string | null; edite?: number; jours: number[]; cours: CoursLu[]; signales: Signale[] } // jours : ceux que le PDF décrit ; edite : sa date, écrite en bas de page
+export interface Lu { genre: 'fac' | 'mineure'; semaine: string | null; edite?: number; jours: number[]; cours: CoursLu[]; signales: Signale[]; demis?: string[] } // jours : ceux que le PDF décrit ; demis : leurs matinées et après-midis vraiment lues (absent : jours entiers) ; edite : sa date, écrite en bas de page
+export const demiDe = (jour: number, debut: number): string => `${jour}${debut < 750 ? 'm' : 's'}`; // avant ou après 12 h 30
 export class ErreurEmploi extends Error {}
 
 const PAS_LE_BON = 'Ce PDF n\'est pas un emploi du temps de la fac ni de la mineure.';
@@ -72,7 +73,7 @@ const HAUTEUR_RANGEE = 0.83; // d'une rangée d'horaires à la suivante, pour un
 const HAUTEUR_CASE = 0.82; // part de l'écart entre deux créneaux où finit une case ; sert seulement si aucun enseignant n'est écrit
 
 function lireFac(pages: Texte[][]): Lu {
-  const cours: CoursLu[] = [], signales: Signale[] = [], jours = new Set<number>();
+  const cours: CoursLu[] = [], signales: Signale[] = [], jours = new Set<number>(), demis = new Set<string>();
   let semaine: string | null = null, edite: number | undefined;
   for (const brut of pages) {
     const l = brut.filter((x) => !/@|information complementaire|merci de contacter/.test(sansAccents(x.t)));
@@ -109,6 +110,7 @@ function lireFac(pages: Texte[][]): Lu {
       const fond = bas >= pas * 0.73 ? bas : pas * HAUTEUR_CASE;
       for (const { h, col, rep, textes } of cases) {
         if (col.jour === null) continue;
+        demis.add(demiDe(col.jour, h.debut));
         const v: Record<Champ, string> = { bcc: '', ue: '', sous: '', titre: '', prof: '' };
         for (const b of enBlocs(textes, (z) => etageDe((y - z) / fond))) if (!vide(b.t)) { const k = /^BCC\s*\d/i.test(b.t) ? 'bcc' : champDe((y - (b.haut + b.bas) / 2) / fond, b.n); v[k] = propre(`${v[k]} ${b.t}`); }
         const { bcc, ...u } = v;
@@ -120,7 +122,7 @@ function lireFac(pages: Texte[][]): Lu {
     }
   }
   if (!jours.size && !signales.length) throw new ErreurEmploi(PAS_LE_BON);
-  return { genre: 'fac', semaine, ...(edite === undefined ? {} : { edite }), jours: [...jours].sort((a, b) => a - b), cours: fusionner(cours), signales: signales.filter((x, i, t) => t.findIndex((y) => JSON.stringify(y) === JSON.stringify(x)) === i) };
+  return { genre: 'fac', semaine, ...(edite === undefined ? {} : { edite }), jours: [...jours].sort((a, b) => a - b), demis: [...demis], cours: fusionner(cours), signales: signales.filter((x, i, t) => t.findIndex((y) => JSON.stringify(y) === JSON.stringify(x)) === i) };
 }
 const pareil = (a: string, b: string): boolean => cleTexte(a) === cleTexte(b);
 export const cleTexte = (t: string): string => sansAccents(propre(t)).replace(/[^a-z0-9]+/g, ' ').trim();
@@ -195,23 +197,24 @@ export function luDepuisGemini(o: unknown): Lu | null {
   if (!x || (x.genre !== 'fac' && x.genre !== 'mineure' && x.genre !== 'autre') || !Array.isArray(x.cases)) return null;
   const { genre } = x, r: Lu = { genre: genre === 'mineure' ? 'mineure' : 'fac', semaine: null, jours: [], cours: [], signales: [] };
   if (genre === 'autre') return r;
-  const jours = new Set<number>();
+  const jours = new Set<number>(), demis = new Set<string>();
   for (const c of x.cases as Record<string, unknown>[]) {
     const t = (k: string): string => (typeof c?.[k] === 'string' && !vide(c[k]) ? propre(c[k]).slice(0, 300) : '');
     const jour = jourDe(t('date')), h = lireHoraire(`${t('debut')}-${t('fin')}`);
     if (jour === null || !h) return null;
     if (genre === 'fac' && jourSemaine(jour) === 4) continue;
     jours.add(jour);
+    demis.add(demiDe(jour, h.debut));
     const base = { jour, ...h }, u = { ue: t('ue'), sous: t('sousPartie'), titre: t('intitule'), prof: t('enseignant') };
     if (genre === 'mineure') r.cours.push({ ...base, genre: 'mineure', ue: '', sous: '', titre: 'Mineure', prof: '' });
     else if (/^oui$/i.test(t('med'))) { if (u.ue || u.sous || u.titre) r.cours.push(coursDe(base, u)); else r.signales.push({ ...base, raison: 'vide', texte: '' }); }
   }
-  return { ...r, jours: [...jours].sort((a, b) => a - b), cours: fusionner(r.cours) };
+  return { ...r, jours: [...jours].sort((a, b) => a - b), ...(genre === 'fac' ? { demis: [...demis] } : {}), cours: fusionner(r.cours) };
 }
 export const lusEnsemble = (l: Lu[]): Lu => {
   const utiles = l.filter((x) => x.jours.length);
   if (!utiles.length) throw new ErreurEmploi(PAS_LE_BON);
-  return { genre: utiles[0]!.genre, semaine: null, jours: [...new Set(utiles.flatMap((x) => x.jours))].sort((a, b) => a - b), cours: fusionner(utiles.flatMap((x) => x.cours)), signales: utiles.flatMap((x) => x.signales) };
+  return { genre: utiles[0]!.genre, semaine: null, jours: [...new Set(utiles.flatMap((x) => x.jours))].sort((a, b) => a - b), cours: fusionner(utiles.flatMap((x) => x.cours)), signales: utiles.flatMap((x) => x.signales), ...(utiles[0]!.genre === 'fac' ? { demis: [...new Set(utiles.flatMap((x) => x.demis ?? []))] } : {}) };
 };
 
 // ---- la matière d'un cours ------------------------------------------------------------------------------------------------------------------

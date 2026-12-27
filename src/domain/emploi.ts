@@ -1,7 +1,7 @@
 // Mes cours de la fac et de la mineure, une fois importés (étape 13 bis) : ce qui est gardé, mes corrections, et ce que change une nouvelle importation.
 // Une ligne des réglages par semaine : « edt:<date du lundi> ». Calculs purs ; un seul fichier l'écrit, src/services/emploi.ts.
 import type { Chapitre } from './chapitres';
-import { cleTexte, fusionner, lundiDe, matiereDe, nomLu, type CoursLu, type Genre, type Lu, type TableUE } from './emploiDuTemps';
+import { demiDe, cleTexte, fusionner, lundiDe, matiereDe, nomLu, type CoursLu, type Genre, type Lu, type TableUE } from './emploiDuTemps';
 import { estMatiere, matiere, type IdMatiere } from './matieres';
 import type { Bloc } from './plages';
 import { isoDe, jourDe } from './revision';
@@ -61,31 +61,36 @@ export const blocDe = (c: Cours): Bloc => ({ id: `edt:${c.id}`, debut: c.debut, 
 
 // ---- importer, et importer de nouveau --------------------------------------------------------------------------------------------------------------
 // Les PDF choisis, réunis : deux versions d'une même journée, la plus récente (date écrite en bas du PDF) l'emporte.
-export interface Plusieurs { fac: Map<number, CoursLu[]>; mineure: Map<number, CoursLu[]>; signales: Lu['signales'] } // par jour décrit, même vide
+export interface Plusieurs { fac: Map<number, CoursLu[]>; mineure: Map<number, CoursLu[]>; signales: Lu['signales']; demis: Set<string> } // par jour décrit, même vide ; demis : matinées et après-midis lues
 export function reunir(l: Lu[]): Plusieurs {
-  const r: Plusieurs = { fac: new Map(), mineure: new Map(), signales: [] };
+  const r: Plusieurs = { fac: new Map(), mineure: new Map(), signales: [], demis: new Set() };
   for (const x of [...l].sort((a, b) => (a.edite ?? 0) - (b.edite ?? 0))) {
     r.signales = r.signales.filter((s) => s.jour === null || x.genre !== 'fac' || !x.jours.includes(s.jour));
-    for (const j of x.jours) r[x.genre].set(j, fusionner(x.cours.filter((c) => c.jour === j)));
+    const lues = new Set(x.demis ?? x.jours.flatMap((j) => [demiDe(j, 0), demiDe(j, 1439)]));
+    // Une moitié de journée que ce PDF n'a pas montrée garde ce qu'en disait un autre PDF (matin et après-midi dans deux fichiers).
+    for (const j of x.jours) r[x.genre].set(j, fusionner([...(x.genre === 'fac' ? r.fac.get(j) ?? [] : []).filter((c) => !lues.has(demiDe(j, c.debut))), ...x.cours.filter((c) => c.jour === j)]));
+    if (x.genre === 'fac') for (const d of lues) r.demis.add(d);
     r.signales.push(...x.signales);
   }
   return r;
 }
 const memeTexte = (a: CoursLu, b: CoursLu): boolean => a.genre === b.genre && cleTexte(a.ue) === cleTexte(b.ue) && cleTexte(a.sous) === cleTexte(b.sous) && cleTexte(a.titre) === cleTexte(b.titre);
-export interface Fusion { cours: Cours[]; retires: Cours[]; neufs: string[] }
+export interface Fusion { cours: Cours[]; retires: Cours[]; neufs: string[]; pasRelus?: string[] } // pasRelus : gardés, car leur demi-journée n'est pas dans le PDF
+// Même UE et intitulé proche, ou pas encore écrit : le même cours, renommé. Sinon un autre cours a pris le créneau : ma correction ne le concerne pas.
+const renomme = (a: CoursLu, b: CoursLu): boolean => cleTexte(a.ue) === cleTexte(b.ue) && (!a.titre || !b.titre || ressemblance(a.titre, b.titre) >= 0.5);
 // Une semaine déjà importée et ce que disent les nouveaux PDF. Un cours déplacé dans la semaine reste le même cours ; mes corrections et mes cases restent.
 // Ce que le nouveau PDF ne montre plus s'en va, sauf un cours passé que j'ai corrigé ou qui attend d'aller dans Mes cours : il a eu lieu.
 export function fusionnerSemaine(anciens: Cours[], x: Plusieurs, lundi: number, auj: number, table: TableUE): Fusion {
-  const decrit = (c: Pick<CoursLu, 'jour' | 'genre'>): boolean => (c.genre === 'mineure' ? x.mineure : x.fac).has(c.jour) || (c.genre === 'mineure' && entreVendredis(x.mineure, c.jour));
+  const decrit = (c: Pick<CoursLu, 'jour' | 'genre' | 'debut'>): boolean => (c.genre === 'mineure' ? x.mineure.has(c.jour) : x.fac.has(c.jour) && x.demis.has(demiDe(c.jour, c.debut))) || (c.genre === 'mineure' && entreVendredis(x.mineure, c.jour));
   const garde = anciens.filter((c) => !decrit(c)), pris = new Map<CoursLu, Cours>(), restants = new Set(anciens.filter(decrit));
   const lus = [...x.fac, ...x.mineure].filter(([j]) => lundiDe(j) === lundi).flatMap(([, l]) => l);
   const associer = (pareil: (a: Cours, b: CoursLu) => boolean): void => { for (const b of lus) if (!pris.has(b)) { const l = [...restants].filter((y) => pareil(y, b)); const a = l[0]; if (a) { pris.set(b, a); restants.delete(a); } } };
   associer((a, b) => a.jour === b.jour && a.debut === b.debut && memeTexte(a, b));
   associer((a, b) => a.jour === b.jour && memeTexte(a, b));
-  associer((a, b) => a.jour === b.jour && a.debut === b.debut && a.genre === b.genre);
+  associer((a, b) => a.jour === b.jour && a.debut === b.debut && a.genre === b.genre && (a.jour < auj || a.genre !== 'cours' || renomme(a, b)));
   // Déplacé un autre jour : seulement un cours dont l'intitulé est écrit, et sans hésitation possible.
   associer((a, b) => !!b.titre && b.genre === 'cours' && memeTexte(a, b) && lus.filter((y) => memeTexte(y, b)).length === 1 && anciens.filter((y) => memeTexte(y, b)).length === 1);
-  const ids = new Set([...garde, ...pris.values()].map((c) => c.id)), neufs: string[] = [];
+  const ids = new Set(anciens.map((c) => c.id)), neufs: string[] = [];
   const cours = lus.map((b): Cours => {
     const a = pris.get(b);
     if (a) return { ...b, id: a.id, m: matiereDe(b, table), ...(a.corr ? { corr: a.corr } : {}), ...(a.exclu && memeTexte(a, b) ? { exclu: true as const } : {}), ...(a.ag ? { ag: true as const } : {}), ...(a.suivi ? { suivi: true as const } : {}) };
@@ -96,15 +101,16 @@ export function fusionnerSemaine(anciens: Cours[], x: Plusieurs, lundi: number, 
     neufs.push(id);
     return { ...b, id, m: matiereDe(b, table) };
   });
+  const pasRelus = garde.filter((c) => c.genre !== 'mineure' && x.fac.has(c.jour)).map((c) => c.id);
   const eu = [...restants].filter((c) => c.jour < auj && (!!remplacement(c) || c.suivi));
-  return { cours: [...garde, ...cours, ...eu].sort(ordre), retires: [...restants].filter((c) => !eu.includes(c)), neufs };
+  return { cours: [...garde, ...cours, ...eu].sort(ordre), retires: [...restants].filter((c) => !eu.includes(c)), neufs, ...(pasRelus.length ? { pasRelus } : {}) };
 }
 // La mineure est un seul PDF pour tout le semestre : un vendredi qui n'y est plus, entre le premier et le dernier, n'a plus cours.
 const entreVendredis = (m: Map<number, unknown>, jour: number): boolean => m.size > 0 && jour >= Math.min(...m.keys()) && jour <= Math.max(...m.keys());
 
 // ---- le chapitre d'un cours, proposé d'après son intitulé --------------------------------------------------------------------------------------------
 const NUMERO_FINAL = /[\s(]*(?:partie\s*)?(\d{1,2})\)?\s*$/i;
-export interface Propose { chapitre: Chapitre; partie: number | null }
+export interface Propose { chapitre: Chapitre; partie: number | null; sur: boolean } // sur : titre presque identique (assez pour préparer des cartes sans me demander)
 // Jamais écrit tout seul : c'est le choix montré d'avance, que je peux changer. Rien si deux chapitres vont aussi bien.
 export function proposerChapitre(titre: string, liste: Chapitre[]): Propose | null {
   if (!titre.trim() || !liste.length) return null;
@@ -113,6 +119,6 @@ export function proposerChapitre(titre: string, liste: Chapitre[]): Propose | nu
   const l = liste.map((c) => ({ c, note: note(c) })).sort((a, b) => b.note - a.note);
   if (l[0]!.note < 0.5 || (l[1] && l[1].note >= l[0]!.note - 0.05)) return null;
   const partie = n && cleTexte(l[0]!.c.titre) !== cleTexte(titre) ? Number(n[1]) : null;
-  return { chapitre: l[0]!.c, partie: partie !== null && l[0]!.c.parties.some((p) => p.n === partie) ? partie : null };
+  return { chapitre: l[0]!.c, partie: partie !== null && l[0]!.c.parties.some((p) => p.n === partie) ? partie : null, sur: l[0]!.note >= 0.7 };
 }
 export const dateSemaine = (id: string): number | null => (id.startsWith(REGLAGE_SEMAINE) ? jourDe(id.slice(REGLAGE_SEMAINE.length)) : null);

@@ -76,6 +76,7 @@ export class Emploi {
         const { exclu: _, suivi: __, corr, ...reste } = c, nouvelle = x.corr === undefined ? corr : x.corr, commun = { ...reste, ...(nouvelle ? { corr: nouvelle } : {}) };
         if (c.jour >= auj) return { ...commun, ag: true, ...(x.coche ? {} : { exclu: true as const }) };
         if (c.genre !== 'cours') return c; // mineure ou stage passés : rien à réviser
+        if (c.exclu) { const { ag: ___, ...sans } = commun; return { ...sans, ...(x.coche ? { suivi: true as const } : { exclu: true as const }) }; } // décoché avant : jamais dans l'agenda, même maintenant
         return { ...commun, ...(x.coche ? { suivi: true as const } : c.ag ? {} : { exclu: true as const }) }; // déjà dans mon agenda : il y reste, décoché ou non
       }) }));
       await this.poser(neuves, CHANGE_EDT);

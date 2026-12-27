@@ -138,6 +138,7 @@ export function ecranImporter(): { element: HTMLElement; nettoyer: () => void } 
       ...jours.flatMap((jour) => [h('h3', { class: 'jour-import' }, jourCourt(jour), jour < auj && !passee ? h('span', { class: 'detail' }, ' · passé, coche = à réviser') : null),
         h('ul', { class: 'liste-import' }, ...montres.filter((c) => c.jour === jour).map((c) => rang(a, s, c)),
           ...signales.filter((x) => x.jour === jour).map((x) => h('li', { class: 'signale-import', 'data-signale': x.raison }, h('strong', {}, x.debut === null ? '' : heures({ debut: x.debut, fin: x.fin! })), ` : ${x.texte ? `« ${x.texte} », ` : ''}${RAISONS[x.raison]}.`)))]),
+      s.pasRelus?.length ? h('p', { class: 'signale-import', 'data-pas-relus': String(s.pasRelus.length) }, `Le PDF ne montre pas toute la journée : ${s.pasRelus.length > 1 ? `${s.pasRelus.length} cours déjà importés sont gardés` : '1 cours déjà importé est gardé'} tels quels.`) : null,
       jours.length ? null : h('p', { class: 'vide' }, 'Aucun cours cette semaine.'));
   }
   function fenetreCorrection(a: Apercu): HTMLElement | null {
