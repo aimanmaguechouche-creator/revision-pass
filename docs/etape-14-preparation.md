@@ -411,4 +411,4 @@ Chaque lot a son commit et ses tests.
 7. Choisir « Grille », fermer complètement l'app, la rouvrir : on est sur l'Agenda, semaine du jour, en Grille.
 8. Après 1 h : le bandeau de session, puis tout revient après un appui.
 9. Temps d'ouverture de l'onglet : à l'œil, sans attente.
-10. Ne pas ajouter un CM : le lendemain, il est toujours là, grisé, avec ses J et le rappel.
+10. Ne rien toucher après un CM : le lendemain, il est toujours là, comme un autre cours, avec ses J. Puis, à la fin d'un CM, choisir la page d'arrêt et vérifier les pages du cours.
