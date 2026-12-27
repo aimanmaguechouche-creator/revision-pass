@@ -23,16 +23,17 @@ import { pucesMatieres, segments } from './segments';
 import { couleurDe, iconeDeMatiere, tuileMatiere } from './tuile';
 
 type Gestes = Pick<GestesCours, 'redessine' | 'avant' | 'agir'>;
+const DERNIER_JOUR = 3; // le tutorat a lieu du lundi au jeudi
 let lundiVu: number | null = null; // la semaine montrée ; null : celle du moment
 interface Saisie extends Omit<Creneau, 'm' | 'debut' | 'chapitres'> { m: IdMatiere | null; debut: number | null; tous: boolean; choisis: Set<number>; avant: Creneau | null }
 let saisie: Saisie | null = null; // gardée tant que l'app est ouverte
 export const fermerTutorat = (): void => { saisie = null; };
 const verrou = (): { disabled: boolean } => ({ disabled: base.lectureSeule !== null });
 const jourNom = (jour: number, o: Intl.DateTimeFormatOptions = { weekday: 'long' }): string => dateLisible(jour, o);
-// Je remplis le tutorat en fin de semaine : le samedi et le dimanche, la semaine suivante, sauf s'il reste un créneau dans celle-ci.
+// Je remplis le tutorat en fin de semaine : du vendredi au dimanche, la semaine suivante, sauf s'il reste un créneau dans celle-ci.
 function semaineDuMoment(): number {
   const auj = tableau.aujourdhui(), l = lundiDe(auj);
-  return auj >= l + 5 && !tutorat.tous().some((c) => c.jour >= auj && c.jour < l + 7) ? l + 7 : l;
+  return auj > l + DERNIER_JOUR && !tutorat.tous().some((c) => c.jour >= auj && c.jour < l + 7) ? l + 7 : l;
 }
 // « J éclair mardi soir » : la veille, si le J éclair existe et peut encore avoir lieu.
 function veille(c: Creneau): string | null {
@@ -41,7 +42,7 @@ function veille(c: Creneau): string | null {
   return v === auj ? 'J éclair ce soir' : `J éclair ${jourNom(v)} soir`;
 }
 const quels = (c: Creneau): string => (c.genre === 'seance' ? 'exercices' : c.chapitres === null ? 'tous les chapitres vus' : `${c.chapitres.length} chapitre${c.chapitres.length > 1 ? 's' : ''}`);
-const neuve = (lundi: number): Saisie => { const auj = tableau.aujourdhui(); return { id: crypto.randomUUID(), genre: 'colle', m: null, jour: Math.min(lundi + 5, Math.max(lundi, auj)), debut: 17 * 60, duree: DUREE_TUTORAT, tous: true, choisis: new Set(), avant: null }; };
+const neuve = (lundi: number): Saisie => { const auj = tableau.aujourdhui(); return { id: crypto.randomUUID(), genre: 'colle', m: null, jour: Math.min(lundi + DERNIER_JOUR, Math.max(lundi, auj)), debut: 17 * 60, duree: DUREE_TUTORAT, tous: true, choisis: new Set(), avant: null }; };
 const modifier = (c: Creneau): Saisie => ({ ...c, tous: c.chapitres === null, choisis: new Set((c.chapitres ?? []).map((n) => chapitreMontre(c.m, n))), avant: c });
 
 export function vueTutorat(g: Gestes): HTMLElement[] {
@@ -80,7 +81,8 @@ export function fenetreTutorat(g: Gestes): { titre: string; contenu: HTMLElement
     const c = s.avant!;
     if (await g.agir(async () => { const r = await tutorat.supprimer(c); if (r) saisie = null; return r; })) { g.redessine(); messageAnnulable(`${NOM_GENRE[c.genre]} supprimée`, () => g.agir(() => tutorat.restaurer(`reglages:tutorat:${c.id}`))); }
   };
-  const jours = Array.from({ length: 6 }, (_, k) => lundi + k).map((jour) => {
+  // Du lundi au jeudi. Un créneau déjà enregistré un autre jour garde le sien, tant que je ne le change pas.
+  const jours = [...Array.from({ length: DERNIER_JOUR + 1 }, (_, k) => lundi + k), ...(s.avant && s.avant.jour > lundi + DERNIER_JOUR && lundiDe(s.avant.jour) === lundi ? [s.avant.jour] : [])].map((jour) => {
     const b = h('button', { type: 'button', class: 'jour-tutorat', 'aria-pressed': String(jour === s.jour), 'data-jour-tutorat': String(jour - lundi), 'aria-label': jourNom(jour, { weekday: 'long', day: 'numeric', month: 'long' }) }, h('strong', {}, jourNom(jour, { weekday: 'short' }).replace('.', '').replace(/^./, (x) => x.toUpperCase())), h('span', {}, String(new Date(jour * 86_400_000).getUTCDate())));
     b.addEventListener('click', () => { s.jour = jour; g.redessine(); });
     return b;

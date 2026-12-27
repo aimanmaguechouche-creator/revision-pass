@@ -23,14 +23,15 @@ test('ajouter une colle et une séance, les changer, les supprimer et les retrou
   await page.locator('[data-valider-tutorat]').click();
   await expect(page.locator('[data-fenetre="tutorat"]')).toContainText('Choisis la matière.');
   await page.locator('[data-fenetre="tutorat"] [data-puce-matiere="biophysique"]').click();
-  await page.locator('[data-jour-tutorat="4"]').click();
+  await expect(page.locator('[data-jour-tutorat]')).toHaveText([/^Lun/, /^Mar/, /^Mer/, /^Jeu/]); // ni vendredi, ni samedi, ni dimanche
+  await page.locator('[data-jour-tutorat="3"]').click();
   await page.getByLabel('Début').fill('17:15');
   await expect(page.locator('[data-duree-tutorat]')).toHaveText('1 h 30');
   await expect(page.locator('[data-fin-tutorat]')).toHaveText('jusqu\'à 18 h 45');
   await page.screenshot({ path: info.outputPath('ajouter.png') });
   await page.locator('[data-valider-tutorat]').click();
   await expect(page.locator('[data-tutorat="1"]')).toContainText('17 h 15 – 18 h 45 · tous les chapitres vus');
-  await expect(page.locator('[data-veille]')).toHaveText('J éclair jeudi soir');
+  await expect(page.locator('[data-veille]')).toHaveText('J éclair ce soir');
   await page.locator('[data-ajouter-tutorat]').click();
   await page.locator('[data-fenetre="tutorat"] [data-segment="seance"]').click();
   await expect(page.getByText('Chapitres de la colle')).toHaveCount(0);
@@ -52,7 +53,7 @@ test('ajouter une colle et une séance, les changer, les supprimer et les retrou
   await page.screenshot({ path: info.outputPath('chapitres.png') });
   await page.locator('[data-valider-tutorat]').click();
   await expect(page.locator('[data-creneau]').nth(1)).toContainText('1 chapitre');
-  expect((await creneaux(page)).find((c) => c.genre === 'colle')).toEqual({ genre: 'colle', m: 'biophysique', jour: J + 2, debut: 1035, duree: 90, chapitres: [2] });
+  expect((await creneaux(page)).find((c) => c.genre === 'colle')).toEqual({ genre: 'colle', m: 'biophysique', jour: J + 1, debut: 1035, duree: 90, chapitres: [2] });
   await context.route('**/*', (r) => (r.request().url().includes('localhost') ? r.continue() : r.abort()));
   await page.reload();
   await expect(page.locator('[data-tutorat="2"]')).toBeVisible();
@@ -93,4 +94,17 @@ test('Ma journée : la colle bloque le temps, la bande dit « colle », la veill
   await page.locator('[data-reviser-eclair]').click();
   await expect(page.locator('[data-ecran="seance"]')).toContainText('veille de colle');
   expect((await lireBase(page, 'seances')).find((s) => s.g === 'eclair')).toMatchObject({ vc: true, m: 'biophysique' });
+});
+
+test('une séance déjà enregistrée un vendredi : elle garde son jour quand je la modifie', async ({ page }) => {
+  await preparer(page, MERCREDI, { 'fichiers-drive': FICHES, reglages: [{ id: 'tutorat:v', valeur: { genre: 'seance', m: 'bca', jour: J + 2, debut: 1000, duree: 60, chapitres: null } }] });
+  await page.evaluate(() => { location.hash = '#/planning/tutorat'; });
+  await page.locator('[data-creneau="v"]').click();
+  await expect(page.locator('[data-jour-tutorat]')).toHaveCount(5);
+  await expect(page.locator('[data-jour-tutorat="4"]')).toHaveAttribute('aria-pressed', 'true');
+  await verifierZones(page, 'tutorat, ancien créneau');
+  await page.getByLabel('Un quart d\'heure de plus').click();
+  await page.locator('[data-valider-tutorat]').click();
+  await expect(page.locator('[data-fenetre="tutorat"]')).toHaveCount(0);
+  expect(await creneaux(page)).toEqual([{ genre: 'seance', m: 'bca', jour: J + 2, debut: 1000, duree: 75, chapitres: null }]);
 });
