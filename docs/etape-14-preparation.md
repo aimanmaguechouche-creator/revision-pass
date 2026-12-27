@@ -91,3 +91,47 @@ Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calc
 | Prévu (cours importé pas encore ajouté) | « Prévu d'après ton emploi du temps » | « Ajouter à mes cours » (le jour du CM) |
 | Sans place / « toute la journée » | « Pas de place » | comme « à faire », plus « Placer ce soir » s'il y a lieu |
 | Renfort | « Renfort du J7 », au chronomètre | « Commencer », « Lire le cours » |
+
+---
+
+## 2. Ce qui existe déjà et se réutilise
+
+### 2.1 Les données (rien de nouveau à enregistrer pour la vue semaine)
+| Ce que la semaine montre | D'où ça vient | Fichiers |
+|---|---|---|
+| J d'aujourd'hui, avec heures | `Tableau.liste()` | `src/services/tableau.ts`, `src/domain/placement.ts` |
+| J de demain, avec heures | `Tableau.demain()` | idem |
+| J des jours d'après, « vers 14 h » ou « toute la journée » | `Tableau.aVenir(jour)` | idem |
+| J faits (jours passés et aujourd'hui), heure si fait dans le site | `tableau.joursDe()`, `revision.heuresDuJ()`, `revision.eclairsFaits()` | `src/services/revision.ts` |
+| J prévus des cours importés (« prévu ») | `liste().prevus`, `demain().prevus`, `aVenir()` avec `ligne.prevu` | `src/domain/prevus.ts` |
+| Cours, stage, mineure, « Changer ce cours » | `emploi.du(jour)` | `src/services/emploi.ts`, `src/domain/emploi.ts`, `src/ui/coursImportes.ts` |
+| Tutorat (colles, séances) | `tutorat.du(jour)` | `src/services/tutorat.ts`, `src/domain/tutorat.ts`, `src/ui/tutorat.ts` |
+| Mes événements Google | `agenda.jour(jour)` (ou `bloque`) | `src/services/agenda.ts`, `src/domain/agenda.ts` |
+| Mes blocs « Occupé » | `laJournee(jour).occupes` | `src/domain/plages.ts`, `src/ui/journee.ts` |
+| Jours de repos, vacances, pause | `tableau.repos()`, réglages | `src/domain/repos.ts`, `src/ui/repos.ts` |
+| Cartes à revoir, J éclair, anatomie, place gardée (aujourd'hui et demain) | `liste().places`, `demain().places` | `src/domain/placement.ts` |
+
+### 2.2 Google Agenda
+- **Lecture** : `LecteurAgenda` (`src/services/agenda.ts`), lecture seule, déjà protégée (une lecture ratée ne veut jamais dire « vide », toutes les pages, compte vérifié). La semaine ne lit rien de plus, sauf si on élargit la période (question Q1).
+- **Écriture** : `EnvoiAgenda` (`src/services/envoiAgenda.ts`), `evenementsVoulus` (`src/services/planAgenda.ts`), `voulusCours` (`src/domain/fixes.ts`), `voulusTutorat`. **L'étape 14 ne doit rien y changer** : la vue semaine ne fait que lire le plan.
+- État de l'envoi et messages d'erreur en français : `vueEnvoi`, `etatEnvoiCourt`, `agendaEnErreur` (`src/ui/agenda.ts`). Réutilisables tels quels en haut de l'onglet.
+- Doublons entre Google et le site : le site sait déjà reconnaître les cours et le tutorat qu'il a mis lui-même dans ton agenda (`double`, `src/services/flashcards.ts`) et ne les compte pas deux fois. Les J du site portent une étiquette (`passType`) : la semaine les écarte des événements Google (ils viennent déjà du plan).
+
+### 2.3 L'écran
+- Couleurs : classes `couleur-<matière>`, `couleur-fait`, `couleur-libre` (`src/styles.css`, `src/ecrans.css`), `couleurDe` et `iconeDeMatiere` (`src/ui/tuile.ts`).
+- Petites fenêtres : `fenetre`, `fenetreEtat` (`src/ui/fenetre.ts`, `fenetreEtat.ts`).
+- Détail d'un bloc et actions : `BlocJour`, `vueSuite`, `vueCours`, `vueCreneau`, `vueEvenement`, `vueBloc` (`src/ui/journee.ts`, `coursImportes.ts`, `tutorat.ts`).
+- Importer un PDF : `boutonImporter` / `ecranImporter` (`src/ui/planning.ts`, `importer.ts`).
+- Route et barre : `agenda` est déjà un des 8 onglets (`src/domain/routes.ts`) ; l'écran est vide (`src/ui/ecrans.ts`).
+- Dernière page rouverte : `src/main.ts` (`CLE_PAGE`) rouvre l'onglet tout seul.
+
+### 2.4 Faire un J
+- Séance de J : `lancerSeance({ g: 'j', j })` (`src/ui/seance.ts`), adresse `#/planning/j/<ligne>/<rang>`. Elle fait la relecture puis les cartes (`src/domain/faireJ.ts`).
+- « Déjà fait », ressenti, « Annuler » : `tableau.fait`, `renfortFait`, `annuler`.
+- Lire la bonne fiche : `ancreCours` avec la première page du cours (`lienCours`, `src/ui/planning.ts`).
+
+### 2.5 Ce qui n'existe pas encore, et qui coûte le plus
+1. La **vue semaine** elle-même (grille, heures, colonnes côte à côte).
+2. La logique du détail d'un J est **enfermée dans `src/ui/planning.ts`** (fonction `vueEntree`, avec ses actions). Il faut la sortir dans un fichier commun (`src/ui/ficheJ.ts`) sans changer le comportement du Planning. C'est le point le plus risqué de l'étape ; les tests `e2e/planning.spec.ts` le protègent.
+3. Le **retour à l'Agenda** après une séance ou après « Lire le cours » : aujourd'hui la séance ramène au Planning, le lecteur à l'onglet Cours.
+4. La **période lue dans Google** : aujourd'hui seulement vers l'avant.
