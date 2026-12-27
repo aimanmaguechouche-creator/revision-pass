@@ -231,3 +231,117 @@ Attendu sur l'iPad : bien moins que la demi-seconde demandée (12 bis). **Non me
 | **Réouverture de l'app** | L'onglet Agenda revient sur **la semaine du jour**, pas sur une semaine feuilletée il y a trois jours. La fiche ouverte n'est pas rouverte. Une séance de J interrompue propose « Reprendre ». |
 | **Un J change pendant que la fiche est ouverte** (autre appareil, minuit, plan refait) | La fiche se redessine ; si le J n'existe plus, elle se ferme. Une action périmée affiche « Tes données ont changé entre-temps… » (déjà là). |
 | **Écran étroit** (portrait, Split View) | La grille défile de côté, jamais de texte coupé sans fin. L'iPad est utilisé en paysage (section 1) : pas de mise en page spéciale à l'étape 14. |
+
+---
+
+## 5. Questions pour toi
+
+Les plus utiles d'abord. Si tu ne réponds pas, je prendrai la proposition. Tu peux répondre juste par les numéros (« Q1 oui, Q2 B… »). Les captures sont dans `docs/apercu-14/`.
+
+**Q1. Les jours déjà passés de la semaine doivent-ils montrer tes événements Google ?**
+Proposition : **oui, pour la semaine en cours** : le site lirait Google à partir du lundi au lieu d'aujourd'hui.
+Pourquoi : un mercredi, lundi et mardi vides donnent une fausse image. Cela ne coûte aucun appel de plus. Les semaines plus anciennes ne seraient pas lues.
+
+**Q2. Quelle forme pour la semaine ?**
+- A (proposée) : une **grille avec les heures**, comme un agenda papier, qui défile ; 1 h = 64 px.
+- B : **7 listes** côte à côte, sans échelle de temps, les heures écrites sur chaque bloc.
+Pourquoi A : elle montre d'un coup d'œil les trous et la charge, c'est ce que dessine ta maquette. B est plus lisible pour les petits J, mais on n'y voit plus le temps libre.
+
+**Q3. Les cours : en contour (cahier) ou remplis comme dans « Ma journée » ?**
+Proposition : **en contour**. Pourquoi : dans la semaine, il faut voir tout de suite ce qui est un cours et ce qui est à toi (un J).
+
+**Q4. La fiche de J : une coche et un bouton « Fait » par tâche, ou la séance actuelle ?**
+Proposition : **la séance actuelle** (« Commencer » fait la relecture puis les cartes). La fiche montre les deux tâches et où tu en es.
+Pourquoi : une coche à part demanderait d'enregistrer une nouvelle donnée, pour deux tâches seulement. Les vraies listes de tâches viendront avec les QCM (étape 7) et le carnet (étape 11).
+
+**Q5. « Masquer les J » : dans le site seulement, et remis à « Afficher » à la réouverture ?**
+Proposition : **oui aux deux**. Pourquoi : retirer les J de Google Agenda ferait des centaines d'écritures, et une semaine sans J à la réouverture ferait croire que tu n'as rien à faire.
+
+**Q6. Depuis la fiche dans l'Agenda, peut-on tout faire (Commencer, Déjà fait, Annuler, Placer ce soir) ?**
+Proposition : **oui, les mêmes boutons que dans « Ma journée »**. Pourquoi : une seule fiche, donc un seul comportement à retenir et à tester.
+
+**Q7. Les J en retard sans place : une pastille « 12 en attente » ?**
+Proposition : **oui**. Pourquoi : jusqu'à 40 blocs sinon (mesuré sur un semestre inventé).
+
+**Q8. Un J raté hier doit-il apparaître dans la colonne d'hier ?**
+Proposition : **non**. Pourquoi : il est déjà aujourd'hui, « en retard ». Le montrer deux fois ferait croire à deux J.
+
+**Q9. Un bouton « Occupé » dans l'onglet Agenda ?**
+Proposition : **oui**, la même petite fenêtre que dans le Planning. Pourquoi : tu ne déplaces jamais un J à la main, tu ajoutes un événement et le site recalcule ; c'est ici que tu le verras.
+
+**Q10. Changer les couleurs des matières dans les réglages (11.3) : plus tard ?**
+Proposition : **plus tard**. Pourquoi : les couleurs ont été validées avec le style ; cela toucherait aussi les couleurs envoyées à Google.
+
+**À faire avant de coder** (ce n'est pas une question) : tester l'étape 13 bis sur l'iPad et la fusionner. La règle du projet interdit de commencer une étape avant que la précédente soit dans `main`.
+
+---
+
+## 6. Découpage
+
+### 6.1 Indispensable (étape 14)
+Chaque lot a son commit et ses tests.
+
+1. **La semaine, calcul pur** (`src/domain/semaine.ts`) : à partir du plan, des cours, du tutorat et des événements, la liste des blocs de chaque jour, avec les colonnes en cas de chevauchement. Aucun écran.
+2. **La vue semaine** (`src/ui/agendaSemaine.ts`) : en-tête (‹ › « Cette semaine », dates), grille, légende, ligne « journée », pastille « en attente », état de Google, chargement et vide.
+3. **La fiche de J commune** : sortir le détail d'un J de `planning.ts` dans `src/ui/ficheJ.ts`, sans changer le Planning, puis l'ouvrir depuis la semaine.
+4. **Retour à l'Agenda** après une séance ou « Lire le cours ».
+5. **Détails des autres blocs** : cours (« Changer ce cours »), tutorat, événement Google (« Ne pas compter »), Occupé. Réutilise ce qui existe.
+6. **« Masquer les J »**, « Occupé », « Importer ».
+7. Lire Google depuis le lundi (si Q1 = oui) : seule modification d'un fichier Google, dans son propre commit.
+
+### 6.2 Repoussé
+
+| Quoi | Quand |
+|---|---|
+| Agenda adaptatif, bascule, écarts « +3 j » | 14 bis |
+| Tâches QCM et annales dans la fiche | 7 |
+| Tâche « Carnet du chapitre » | 11 |
+| « Relire la fiche » par les pages à revoir en priorité | 5 bis |
+| Fiche de J sur l'Accueil (composant prêt dès la 14) | 15 |
+| Minuteur et mode concentration au « Commencer » | 15 |
+| Changer les couleurs des matières (Q10) | plus tard |
+| Glisser le doigt pour changer de semaine | non demandé pour l'Agenda |
+| Vue mois | jamais (11.3) |
+| Déplacer un J à la main | jamais (ta règle) |
+
+---
+
+## 7. Tests
+
+### 7.1 Automatiques
+
+**Calculs** (`tests/semaine.test.ts`, horloge simulée)
+- Chaque J d'une semaine apparaît exactement une fois (parties au hasard sur le semestre inventé).
+- Un J fait : au jour où il a été fait, en gris ; avec heure si fait dans le site, sinon ligne « journée ».
+- Un J en retard sans place : dans « en attente », jamais dans la grille.
+- Un cours importé et son événement dans Google : un seul bloc.
+- Un événement de « Révisions » (étiquette du site) n'est jamais dessiné.
+- Chevauchements : colonnes côte à côte, « +N » au-delà de 3.
+- Changement d'heure (mars et octobre), bascule à 4 h, événement sur deux jours, journée entière.
+- Semaine passée, semaine après le 18 avril, semaine de vacances, jour de repos.
+- La vue semaine n'écrit rien (magasins relus avant et après).
+
+**Écran** (`e2e/agenda.spec.ts`, format iPad)
+- Les blocs ont la couleur de leur matière ; les J remplis, les cours en contour ; la légende est là.
+- ‹ ›, « Cette semaine », dates en français.
+- Toucher un J ouvre sa fiche ; « Commencer » lance la séance ; le retour revient à l'Agenda, sur la même semaine.
+- « Déjà fait » puis « Annuler » depuis la fiche : le Planning montre la même chose.
+- Deux appuis rapprochés sur un bloc ne déclenchent aucune action.
+- « Masquer les J » puis « Afficher les J ».
+- **Réouverture** : recharger la page sur l'Agenda revient à la semaine du jour ; séance interrompue, « Reprendre ».
+- **Erreurs** : hors connexion, session expirée, refus 403, base en lecture seule, Google pas encore lu : la bonne phrase, et aucune semaine « vide » à tort.
+- Aucun appel d'écriture vers Google depuis l'onglet (faux Google).
+- `verifierZones` : semaine chargée, semaine vide, fiche de J, chaque détail, paysage, portrait, « vrai iPad ».
+- Vitesse : ouverture de la semaine avec le semestre inventé sous 500 ms.
+- Tous les tests existants, en particulier `planning`, `envoiAgenda`, `emploi`, `tutorat`, `zonesToucher`.
+
+### 7.2 Sur l'iPad (ce que les tests ne prouvent pas)
+1. Ouvrir « Agenda » : la semaine est lisible sans zoomer, les couleurs se reconnaissent.
+2. Toucher un petit J (20 min) du premier coup, au doigt et au Pencil.
+3. Toucher un J : la fiche s'ouvre ; « Commencer » ; revenir à l'Agenda.
+4. Comparer 3 événements avec l'app Google Agenda : mêmes heures, rien en double.
+5. Ajouter un événement dans Google Agenda, revenir 5 minutes après (ou « Actualiser ») : il apparaît, les J se déplacent, ton événement est intact.
+6. Mode avion : la semaine reste là, avec l'heure de la dernière lecture.
+7. Fermer complètement l'app, la rouvrir : on est sur l'Agenda, semaine du jour.
+8. Après 1 h : le bandeau de session, puis tout revient après un appui.
+9. Temps d'ouverture de l'onglet : à l'œil, sans attente.
