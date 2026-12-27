@@ -988,153 +988,233 @@ input[type='checkbox'].interrupteur { -webkit-appearance: none; appearance: none
 :root{--marge-haut:24px;--marge-bas:20px}
 
 .ecran.agenda{max-width:none;padding:10px 20px 0;height:100%;display:flex;flex-direction:column;gap:6px;min-height:0}
-.ag-tete{display:flex;align-items:center;gap:10px;flex:none}
-.ag-tete h1{font-size:26px;margin-right:6px}
-.ag-dates{font-weight:600;color:var(--titre);min-width:150px;text-align:center}
+.ag-tete{display:flex;align-items:center;gap:8px;flex:none}
+.ag-tete h1{font-size:26px;margin-right:4px}
+.ag-tete .bouton{padding:8px 13px}
+.ag-tete .bouton.icone{padding:0}
+.ag-dates{font-weight:600;color:var(--titre);min-width:132px;text-align:center}
 .ag-tete .pousse{margin-left:auto}
 .ag-tete svg,.fenetre svg{width:20px;height:20px}
-.ag-legende{display:flex;flex-wrap:wrap;gap:4px 11px;font-size:12px;color:var(--secondaire);flex:none;line-height:18px}
-.ag-legende span{display:inline-flex;align-items:center;gap:5px}
+.bascule{display:flex;margin-left:6px}
+.bascule .bouton{border-radius:0;min-width:70px}
+.bascule .bouton:first-child{border-radius:12px 0 0 12px}
+.bascule .bouton:last-child{border-radius:0 12px 12px 0}
+.ag-legende{display:flex;flex-wrap:wrap;gap:4px 9px;font-size:11.5px;color:var(--secondaire);flex:none;line-height:18px}
+.ag-legende span{display:inline-flex;align-items:center;gap:4px}
 .pt{width:11px;height:11px;border-radius:3px;background:var(--c)}
 .pt.contour{background:none;border:1.5px solid #e8ebf5}
 .pt.retard{background:none;border:3px solid var(--accent)}
 .pt.prevu{background:none;border:1.5px dashed #e8ebf5}
 .pt.fait{background:#3a4460}
+.pt.avalider{background:#3b3f4c;border:1.5px dashed var(--etoile)}
 .ag-cadre{flex:1;min-height:0;background:var(--bloc);border:1px solid var(--bordure);border-radius:18px 18px 0 0;border-bottom:0;display:flex;flex-direction:column;overflow:hidden}
 .ag-ligne{display:grid;grid-template-columns:46px repeat(7,minmax(0,1fr));flex:none}
-.ag-ligne>div{border-left:1px solid var(--bordure);padding:4px}
+.ag-ligne>div{border-left:1px solid var(--bordure);padding:3px}
 .ag-ligne>div:first-child{border-left:0}
-.ag-jour{text-align:center;font-weight:600;color:var(--titre);font-size:14px;line-height:20px;padding-top:8px!important}
+.ag-jour{text-align:center;font-weight:600;color:var(--titre);font-size:14px;line-height:20px;padding-top:6px!important}
 .ag-jour.auj{color:var(--accent);background:var(--accent-discret)}
 .ag-jour.passe{color:var(--secondaire)}
-.ag-journee{border-bottom:1px solid var(--bordure);display:flex;flex-direction:column;gap:3px;min-height:34px;justify-content:flex-start}
-.ag-lib{font-size:10px;padding-left:2px!important;padding-right:2px!important;color:var(--secondaire);padding-top:9px!important;text-align:center}
-.pastille{display:block;width:100%;min-height:44px;border-radius:8px;font-size:12px;line-height:16px;padding:13px 7px;text-align:left;border:1px solid var(--bord-element);background:transparent;color:#a9b3cc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pastille.attente{min-height:44px;border:2px solid var(--accent);color:var(--accent-texte);background:var(--accent-discret);font-weight:600;padding:12px 8px}
+.ag-journee{display:flex;gap:3px;min-height:50px}
+.ag-journee .pastille{flex:1;min-width:0}
+.ag-lib{font-size:10px;color:var(--secondaire);padding:15px 2px 0!important;text-align:center}
+.pastille{display:block;width:100%;min-height:44px;border-radius:8px;font-size:12px;line-height:15px;padding:5px 6px;border:1px solid var(--bord-element);background:transparent;color:#a9b3cc;text-align:left}
+.pastille.attente{border:2px solid var(--accent);color:var(--accent-texte);background:var(--accent-discret);font-weight:600;text-align:center;padding:5px 2px}
+.pastille.valider{border:2px dashed var(--etoile);color:#ffe3a3;background:#2c2a24;font-weight:600;text-align:center;padding:5px 2px}
 .pastille.fait{background:#20273a;border-color:#3a4460;color:#97a2bd}
-.ag-defile{flex:1;min-height:0;overflow:auto}
+
+.ev{border-radius:10px;overflow:hidden;font-size:12px;line-height:14px;border:0;text-align:left;cursor:pointer;display:flex;flex-direction:column;background:var(--c-fond);color:var(--c-texte);box-sizing:border-box;width:100%}
+.ev b{font-weight:600;font-size:12.5px;line-height:15px;color:var(--titre);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;flex:none}
+.ev small{font-size:11.5px;line-height:14px;white-space:nowrap;overflow:hidden;display:block;flex:none}
+.ev.cours{background:#10162a;border:1.5px solid var(--c)}
+.ev.prevu{background:color-mix(in srgb,var(--c-fond) 35%,transparent);border:1.5px dashed var(--c)}
+.ev.retard{box-shadow:inset 0 0 0 3px var(--accent)}
+.ev.fait{background:#20273a;border:1px solid #3a4460;color:#97a2bd}
+.ev.fait b{color:#97a2bd}
+.ev.avalider{background:#343845;border:2px dashed var(--etoile);color:#d3d7e2}
+.ev.avalider b{color:#eef0f6}
+.ev.perso{background:#141a2c;border:1px solid var(--bord-element);color:#a9b3cc}
+.ev.perso b{color:var(--texte)}
+.ev.seance-tut{background:#161b2e;border:4px solid var(--c)}
+.tag{align-self:flex-start;font-size:10px;line-height:13px;font-weight:700;letter-spacing:.03em;border-radius:4px;padding:0 4px;flex:none}
+.tag.t-tut{background:#e8ecf8;color:#161b2e}
+.tag.t-val{background:var(--etoile);color:#1c1a12}
+.tag.t-ret{background:var(--accent);color:var(--sur-accent)}
+
+.listes{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:46px repeat(7,minmax(0,1fr))}
+.listes .cel{border-left:1px solid var(--bordure);padding:3px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.listes .cel.auj{background:#1c31482e}
+.listes .bande-nom{border-left:0;align-items:center;justify-content:flex-start;font-size:11px;color:var(--secondaire);padding-top:8px}
+.listes .bande-nom span{writing-mode:vertical-rl;transform:rotate(180deg)}
+.listes .cel.haut{border-top:2px solid var(--bord-element);padding-top:4px}
+.listes .ev{min-height:44px;flex:none;padding:4px 7px}
+.listes .ev b{-webkit-line-clamp:3}
+.ag-grille .ev.moitie small{white-space:normal}
+.listes .ev.cours,.listes .ev.avalider,.listes .ev.prevu{padding:3px 6px}
+.listes .ev.seance-tut{padding:2px 4px}
+.listes .couleur-cartes,.listes .couleur-eclair{border:0}
+.listes .ev.fait{border:1px solid #3a4460}
+.rien{text-align:center;font-size:11px;color:var(--secondaire);line-height:20px}
+
+.ag-defile{flex:1;min-height:0;overflow:auto;position:relative}
 .ag-grille{display:grid;grid-template-columns:46px repeat(7,minmax(0,1fr));position:relative}
 .ag-heures{position:relative}
 .ag-heures span{position:absolute;right:7px;font-size:12px;color:var(--secondaire);transform:translateY(-50%)}
-.ag-col{position:relative;border-left:1px solid var(--bordure);background-image:repeating-linear-gradient(to bottom,transparent 0 71px,#242d4866 71px 72px)}
+.ag-col{position:relative;border-left:1px solid var(--bordure);background-image:repeating-linear-gradient(to bottom,transparent 0 119px,#2c3657 119px 120px),repeating-linear-gradient(to bottom,transparent 0 59px,#242d4855 59px 60px)}
 .ag-col.auj{background-color:#1c31482e}
-.ev{position:absolute;left:3px;right:3px;border-radius:10px;padding:5px 7px;overflow:hidden;font-size:12px;line-height:15px;border:0;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:1px;background:var(--c-fond);color:var(--c-texte)}
-.ev b{font-weight:600;font-size:13px;line-height:16px;color:var(--titre);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
-.ev small{font-size:12px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
-.ev.cours{background:#10162a;border:1.5px solid var(--c)}
-.ev.prevu{background:color-mix(in srgb,var(--c-fond) 35%,transparent);border:1.5px dashed var(--c)}
-.ev.retard{border:3px solid var(--accent);padding:3px 5px}
-.ev.fait{background:#20273a;border:1px solid #3a4460;color:#97a2bd}
-.ev.fait b{color:#97a2bd}
-.ev.perso{background:#141a2c;border:1px solid var(--bord-element);color:#a9b3cc}
-.ev.perso b{color:var(--texte)}
-.ev.tutorat{background:#161b2e;border:4px solid var(--c);padding:2px 4px}
-.ev.tutorat .etiquette-tutorat{font-size:10px;line-height:12px;font-weight:700;background:#e8ecf8;color:#161b2e;border-radius:4px;padding:0 4px;align-self:flex-start}
-.midi{position:absolute;left:0;right:0;text-align:center;font-size:11px;color:var(--secondaire)}
-.maintenant{position:absolute;left:0;right:0;height:2px;background:var(--faux);z-index:3}
+.ag-grille .ev{position:absolute;padding:1px 5px;justify-content:flex-start}
+.ag-grille .ev.haute{padding:4px 6px}
+.ag-grille .ev.retard{padding:2px 6px 1px 7px}
+.ag-grille .ev.cours,.ag-grille .ev.perso,.ag-grille .ev.fait{padding:1px 4px}
+.ag-grille .ev.haute.cours,.ag-grille .ev.haute.perso{padding:4px 6px}
+.maintenant{position:absolute;left:0;right:0;height:2px;background:var(--faux);z-index:3;pointer-events:none}
 .maintenant::before{content:'';position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:4px;background:var(--faux)}
-.repos{position:absolute;left:6px;right:6px;top:12px;text-align:center;color:var(--secondaire);font-size:13px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.repos{text-align:center;color:var(--secondaire);font-size:13px;display:flex;flex-direction:column;align-items:center;gap:4px;padding-top:10px}
 .repos svg{width:20px;height:20px}
-.ag-note{flex:none;font-size:12px;color:var(--secondaire);padding:3px 12px 4px;border-top:1px solid var(--bordure);background:var(--bloc)}
-.listes{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:46px repeat(7,minmax(0,1fr))}
-.listes>div{border-left:1px solid var(--bordure);padding:4px 3px;display:flex;flex-direction:column;gap:3px}
-.listes>div:first-child{border-left:0}
-.listes .ev{position:static;min-height:44px;flex:none;padding:4px 7px}
-.listes .ev b,.ag-grille .ev.cours b{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
-.listes .couleur-cartes,.listes .couleur-eclair{border:0}
-.midi-ligne{flex:none;text-align:center;font-size:11px;line-height:12px;color:var(--secondaire)}
-.message-haut{flex:none;background:var(--bloc);border:1px solid var(--bordure);border-radius:14px;padding:10px 16px;color:var(--texte)}
+.ag-grille .repos{position:sticky;top:0}
+.ag-note{flex:none;font-size:11.5px;color:var(--secondaire);padding:3px 12px 4px;border-top:1px solid var(--bordure);background:var(--bloc)}
+.message-haut{flex:none;background:var(--bloc);border:1px solid var(--bordure);border-radius:14px;padding:8px 16px;color:var(--texte)}
 .fiche-sous{color:var(--secondaire);font-size:14px;margin:0 0 10px}
 .tache{display:flex;gap:12px;align-items:center;min-height:56px;padding:8px 12px;margin-bottom:8px;background:var(--element);border:1px solid var(--bord-element);border-radius:14px}
 .tache div{flex:1}.tache small{display:block;color:var(--secondaire);font-size:13px}
+.tache.attention{border:2px dashed var(--etoile);background:#2c2a24}
 .fiche-boutons{display:flex;flex-direction:column;gap:10px;margin-top:12px}
 .fiche-boutons .principal{min-height:56px;font-size:17px}
 .fiche-boutons .deux{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .marque{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--c);margin-right:8px}
 </style></head><body><div id="app"></div>
 <script>
-const I = {"House":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/></svg>","AlignLeft":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 5H3\"/><path d=\"M15 12H3\"/><path d=\"M17 19H3\"/></svg>","Calendar":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M8 2v3\"/><path d=\"M16 2v3\"/><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 9h18\"/></svg>","BookOpen":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 5v16\"/><path d=\"M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z\"/></svg>","Layers":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/></svg>","SquareCheck":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"m16 9-5.5 5.5L8 12\"/></svg>","Pencil":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/><path d=\"m15 5 4 4\"/></svg>","ChartNoAxesColumn":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 21v-6\"/><path d=\"M12 21V3\"/><path d=\"M19 21V9\"/></svg>","ChevronLeft":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m15 18-6-6 6-6\"/></svg>","ChevronRight":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m9 18 6-6-6-6\"/></svg>","Ban":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M4.929 4.929 19.07 19.071\"/></svg>","Import":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3v12\"/><path d=\"m8 11 4 4 4-4\"/><path d=\"M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4\"/></svg>","Check":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6 9 17l-5-5\"/></svg>","X":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg>","GraduationCap":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z\"/><path d=\"M22 10v6\"/><path d=\"M6 12.5V16a6 3 0 0 0 12 0v-3.5\"/></svg>","Zap":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z\"/></svg>","FileText":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/></svg>","Play":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\"/></svg>","Moon":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401\"/></svg>","CloudOff":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057\"/><path d=\"M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78\"/><path d=\"m2 2 20 20\"/></svg>","Clock":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/></svg>"};
-const etat = location.hash.slice(1) || 'semaine';
-const grille = etat === 'grille' || etat === 'grille-soir';
-const h = (m) => Math.floor(m/60) + ':' + String(m%60).padStart(2,'0');
-const t = (s) => { const [a,b] = s.split(':').map(Number); return a*60+b; };
-// [genre, couleur, début, fin, titre, sous-titre, classes]
-const J = (c,d,f,titre,cl='') => ['j',c,d,f,titre,'',cl];
-const CM = (c,d,f,titre) => ['cm',c,d,f,titre,'','cours'];
-const P = (d,f,titre) => ['perso','libre',d,f,titre,'','perso'];
-const TUT = (c,d,f,titre) => ['tut',c,d,f,titre,'','tutorat'];
-const CARTES = (d,f,n) => ['cartes','cartes',d,f,'Cartes à revoir','',n||''];
-const ECL = (d,f,titre,n) => ['eclair','eclair',d,f,titre,'',n||''];
-const NOMS = {biomarqueurs:'Biomarqueurs',biostat:'Biostatistique',biophysique:'Biophysique',reproduction:'Reproduction',bca:'Biologie cellulaire','anat-abdomen':'Anatomie abdomen','anat-tronc':'Anatomie tronc et membres','anat-tete':'Anatomie tête et cou'};
-const jours = [
-  {n:'Lun. 8', passe:true, journee:[], l:[CM('biostat','8:00','10:00','Tests statistiques'),CM('bca','10:15','12:15','Membrane'),J('biophysique','13:30','14:20','J0 · Optique','fait'),J('bca','14:35','15:10','J3 · Glycolyse','fait'),J('biostat','15:25','16:00','J7 · Probabilités','fait'),P('18:00','19:00','Sport'),J('anat-tronc','19:30','19:45','Anatomie, 15 min','fait'),CARTES('20:30','21:00','fait')]},
-  {n:'Mar. 9', passe:true, journee:[['Fait : J14 · Genou','fait']], l:[CM('biophysique','8:00','10:00','Radioactivité'),CM('reproduction','10:15','12:15','Méiose'),J('biostat','13:30','14:30','J0 · Tests statistiques','fait'),J('bca','14:45','15:20','J1 · Membrane','fait'),TUT('biophysique','17:00','18:30','Biophysique'),P('19:00','20:00','Sport'),CARTES('20:30','21:00','fait')]},
-  {n:'Mer. 10', auj:true, attente:'12 en attente', journee:[], l:[CM('biostat','8:00','10:00','Probabilités'),CM('anat-abdomen','10:15','12:15','Paroi abdominale'),J('reproduction','13:30','14:20','J1 · Méiose','fait'),J('biophysique','14:30','15:05','J1 · Radioactivité'),J('bca','15:20','15:45','J7 · Membrane','retard'),P('16:15','17:00','Dentiste'),J('anat-tronc','17:15','17:35','J14 · Épaule'),J('biostat','18:00','18:35','J3 · Tests statistiques'),J('anat-tronc','19:30','19:45','Anatomie, 15 min'),CARTES('20:30','21:00'),ECL('21:10','21:25','J éclair · Optique')]},
-  {n:'Jeu. 11', journee:[], l:[CM('bca','8:00','10:00','Glycolyse'),CM('biomarqueurs','10:15','12:15','Dosages'),J('bca','13:30','14:30','J0 · Glycolyse','prevu'),J('biomarqueurs','14:45','15:30','J0 · Dosages','prevu'),J('biophysique','15:45','16:20','J3 · Radioactivité'),TUT('bca','17:00','18:30','Biologie cellulaire'),J('anat-abdomen','19:00','19:40','J3 · Paroi abdominale'),CARTES('20:30','21:00')]},
-  {n:'Ven. 12', journee:[['Anniversaire',''] ], l:[CM('reproduction','8:00','10:00','Gamétogenèse'),CM('biophysique','10:15','12:15','Optique'),J('reproduction','13:30','14:30','J0 · Gamétogenèse','prevu'),J('biophysique','14:45','15:35','J0 · Optique','prevu'),J('reproduction','15:50','16:20','J3 · Méiose'),J('anat-tronc','16:35','17:00','J21 · Genou'),P('19:30','22:00','Repas de famille')]},
-  {n:'Sam. 13', journee:[], l:[P('9:00','12:00','Occupé'),J('biostat','13:30','14:05','J3 · Probabilités'),J('biomarqueurs','14:20','14:45','J1 · Dosages'),J('bca','15:00','15:30','J7 · Glycolyse'),J('anat-abdomen','15:45','16:15','J7 · Paroi abdominale'),ECL('17:00','17:15','J éclair · Genou')]},
-  {n:'Dim. 14', repos:true, journee:[['Repos','']], l:[]},
+const I = {"House":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/></svg>","AlignLeft":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 5H3\"/><path d=\"M15 12H3\"/><path d=\"M17 19H3\"/></svg>","Calendar":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M8 2v3\"/><path d=\"M16 2v3\"/><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 9h18\"/></svg>","BookOpen":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 5v16\"/><path d=\"M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z\"/></svg>","Layers":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/></svg>","SquareCheck":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"m16 9-5.5 5.5L8 12\"/></svg>","Pencil":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/><path d=\"m15 5 4 4\"/></svg>","ChartNoAxesColumn":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 21v-6\"/><path d=\"M12 21V3\"/><path d=\"M19 21V9\"/></svg>","ChevronLeft":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m15 18-6-6 6-6\"/></svg>","ChevronRight":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m9 18 6-6-6-6\"/></svg>","Ban":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M4.929 4.929 19.07 19.071\"/></svg>","Import":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3v12\"/><path d=\"m8 11 4 4 4-4\"/><path d=\"M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4\"/></svg>","Check":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6 9 17l-5-5\"/></svg>","X":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg>","FileText":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/></svg>","Play":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\"/></svg>","Moon":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401\"/></svg>","Clock":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/></svg>"};
+const etat = location.hash.slice(1) || 'liste';
+const vide = etat === 'vide';
+const chargee = etat.startsWith('chargee');
+const grille = etat.includes('grille');
+const t = (s) => { const [a, b] = s.split(':').map(Number); return a * 60 + b; };
+const hm = (m) => Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0');
+const duree = (n) => n < 60 ? n + ' min' : Math.floor(n / 60) + ' h' + (n % 60 ? ' ' + String(n % 60).padStart(2, '0') : '');
+const NOMS = { biomarqueurs: 'Biomarqueurs', biostat: 'Biostatistique', biophysique: 'Biophysique', reproduction: 'Reproduction', bca: 'Biologie cellulaire', 'anat-abdomen': 'Anatomie abdomen', 'anat-tronc': 'Anatomie tronc et membres', 'anat-tete': 'Anatomie tête et cou' };
+// e(genre, couleur, début, minutes, titre, marque) ; marque : fait, retard, prevu, avalider
+const e = (g, c, d, n, titre, x = '') => ({ g, c, d: t(d), n, titre, x });
+const J = (c, d, n, titre, x) => e('j', c, d, n, titre, x);
+const CM = (c, d, f, titre, x) => e('cm', c, d, t(f) - t(d), titre, x);
+const P = (d, f, titre) => e('perso', 'libre', d, t(f) - t(d), titre);
+const TUT = (c, d, f) => e('tut', c, d, t(f) - t(d), NOMS[c]);
+const CARTES = (d, n, x) => e('cartes', 'cartes', d, n, 'Cartes à revoir', x);
+const ECL = (d, titre, x) => e('eclair', 'eclair', d, 20, 'J éclair · ' + titre, x);
+const AN = (d, x) => e('anat', 'anat-tronc', d, 15, 'Anatomie, 15 min', x);
+
+const NORMALE = [
+  { n: 'Lun. 8', passe: 1, journee: [], l: [CM('biostat', '8:00', '10:00', 'Tests statistiques'), CM('bca', '10:15', '12:15', 'Membrane', 'avalider'), J('biophysique', '13:30', 90, 'J0 · Optique', 'fait'), J('bca', '15:15', 90, 'J0 · Membrane', 'avalider'), J('biostat', '17:00', 60, 'J7 · Probabilités', 'fait'), AN('19:00', 'fait'), CARTES('19:30', 15, 'fait'), ECL('20:00', 'Genou', 'fait')] },
+  { n: 'Mar. 9', passe: 1, journee: [['Fait : J14 · Genou', 'fait']], l: [CM('biophysique', '8:00', '10:00', 'Radioactivité'), CM('reproduction', '10:15', '12:15', 'Méiose'), J('biostat', '13:30', 90, 'J0 · Tests statistiques', 'fait'), J('bca', '15:15', 30, 'J1 · Membrane', 'avalider'), TUT('biophysique', '17:00', '18:30'), P('19:00', '20:00', 'Sport'), CARTES('20:30', 20, 'fait'), ECL('21:05', 'Optique', 'fait')] },
+  { n: 'Mer. 10', auj: 1, journee: [['12 en attente', 'attente'], ['⚠ 1 CM à valider', 'valider']], l: [CM('biostat', '8:00', '10:00', 'Probabilités'), CM('anat-abdomen', '10:15', '12:15', 'Paroi abdominale'), J('reproduction', '13:30', 30, 'J1 · Méiose', 'fait'), J('biophysique', '14:30', 45, 'J3 · Radioactivité'), J('bca', '15:30', 60, 'J7 · Cycle cellulaire', 'retard'), P('16:45', '17:15', 'Dentiste'), J('anat-tronc', '17:30', 20, 'J14 · Épaule'), J('biostat', '18:05', 45, 'J3 · Tests statistiques'), AN('19:00'), CARTES('20:30', 15), ECL('21:00', 'Optique')] },
+  { n: 'Jeu. 11', journee: [], l: [CM('bca', '8:00', '10:00', 'Glycolyse'), CM('biomarqueurs', '10:15', '12:15', 'Dosages'), J('bca', '13:30', 90, 'J0 · Glycolyse', 'prevu'), J('biomarqueurs', '15:15', 90, 'J0 · Dosages', 'prevu'), J('bca', '17:00', 45, 'J3 · Membrane', 'avalider'), J('biophysique', '18:00', 45, 'J1 · Optique'), CARTES('20:30', 20), ECL('21:05', 'Genou')] },
+  { n: 'Ven. 12', journee: [['Anniversaire', '']], l: [CM('reproduction', '8:00', '10:00', 'Gamétogenèse'), CM('biophysique', '10:15', '12:15', 'Optique'), J('reproduction', '13:30', 90, 'J0 · Gamétogenèse', 'prevu'), J('biophysique', '15:15', 90, 'J0 · Optique', 'prevu'), J('reproduction', '17:00', 45, 'J3 · Méiose'), P('19:30', '22:00', 'Repas de famille'), CARTES('22:00', 10), ECL('22:20', 'Paroi')] },
+  { n: 'Sam. 13', journee: [], l: [P('9:00', '12:00', 'Occupé'), J('biostat', '13:30', 45, 'J3 · Probabilités'), J('biomarqueurs', '14:30', 30, 'J1 · Dosages'), J('bca', '15:15', 60, 'J7 · Glycolyse'), J('anat-abdomen', '16:30', 60, 'J7 · Paroi abdominale'), CARTES('19:00', 25), ECL('19:35', 'Genou')] },
+  { n: 'Dim. 14', repos: 1, journee: [['Repos', '']], l: [] },
 ];
-if (etat === 'vide') {
-  jours.length = 0;
-  ['Lun. 19','Mar. 20','Mer. 21','Jeu. 22','Ven. 23','Sam. 24','Dim. 25'].forEach((n,i)=>jours.push({n, auj:i===0, journee:[], l: i===1?[P('18:00','19:00','Sport')]: i===3?[P('10:00','11:00','Dentiste')]:[]}));
-}
-const K = 72/60, T0 = 8*60;
-const bloc = (e) => {
-  const [g,c,d,f,titre,,cl] = e;
-  const prevu = cl === 'prevu', fait = cl === 'fait';
-  const vers = prevu || g === 'j' && e.apres ? 'vers ' : '';
-  const heure = g === 'cm' ? d + ' – ' + f : (vers + d + ' · ' + (t(f)-t(d)) + ' min');
-  const sous = cl === 'retard' ? d + ' · en retard' : prevu ? 'prévu · vers ' + d : fait ? d + ' · fait' : (g==='perso'||g==='tut') ? d + ' – ' + f : heure;
-  const nom = g === 'cm' ? 'CM · ' + titre : titre;
-  return { cl: 'ev couleur-' + c + ' ' + cl, nom, sous, mat: (g==='j'||g==='cm') ? NOMS[c] : '', tut: g==='tut' };
+const CHARGEE = [
+  { n: 'Lun. 8', passe: 1, journee: [], l: [CM('biostat', '8:00', '9:00', 'Tests statistiques'), CM('anat-tete', '9:15', '10:15', 'Exemple de chapitre au titre très long', 'avalider'), CM('bca', '10:30', '12:15', 'Membrane', 'avalider'), J('biophysique', '13:30', 54, 'J0 · Optique', 'fait'), J('bca', '14:40', 90, 'J0 · Membrane', 'avalider'), J('anat-tete', '16:25', 60, 'J0 · Exemple de chapitre au titre très long', 'avalider'), J('biostat', '17:40', 18, 'J1 · Probabilités', 'fait'), J('reproduction', '18:15', 45, 'J3 · Méiose', 'fait'), AN('19:15', 'fait'), CARTES('19:45', 25, 'fait'), ECL('20:25', 'Genou', 'fait')] },
+  { n: 'Mar. 9', passe: 1, journee: [['Fait : J14 · Genou', 'fait'], ['Fait : J21 · Os', 'fait']], l: [CM('biophysique', '8:00', '10:00', 'Radioactivité'), CM('reproduction', '10:15', '12:15', 'Méiose'), J('biostat', '13:30', 90, 'J0 · Tests statistiques', 'fait'), J('bca', '15:15', 30, 'J1 · Membrane', 'avalider'), J('anat-tete', '16:00', 30, 'J1 · Exemple de chapitre au titre très long', 'avalider'), TUT('biophysique', '17:00', '18:30'), P('19:00', '20:00', 'Sport'), CARTES('20:30', 20, 'fait'), ECL('21:05', 'Optique', 'fait')] },
+  { n: 'Mer. 10', auj: 1, journee: [['38 en attente', 'attente'], ['⚠ 2 CM à valider', 'valider']], l: [CM('biostat', '8:00', '10:00', 'Probabilités'), CM('anat-abdomen', '10:15', '12:15', 'Paroi abdominale'), J('reproduction', '13:00', 18, 'J1 · Méiose', 'fait'), J('biophysique', '14:30', 45, 'J3 · Radioactivité'), J('bca', '15:30', 60, 'J7 · Cycle cellulaire', 'retard'), P('16:45', '17:15', 'Dentiste'), J('anat-tronc', '17:30', 10, 'Renfort J14 · Épaule', 'retard'), J('biostat', '17:55', 45, 'J3 · Tests statistiques'), J('anat-abdomen', '19:00', 60, 'J0 · Paroi abdominale'), AN('20:15'), CARTES('20:45', 25), ECL('21:25', 'Optique')] },
+  { n: 'Jeu. 11', journee: [], l: [CM('bca', '8:00', '10:00', 'Glycolyse'), CM('biomarqueurs', '10:15', '12:15', 'Dosages'), J('bca', '13:00', 90, 'J0 · Glycolyse', 'prevu'), J('biomarqueurs', '14:45', 90, 'J0 · Dosages', 'prevu'), J('bca', '16:30', 45, 'J3 · Membrane', 'avalider'), TUT('bca', '17:30', '19:00'), J('anat-tete', '19:15', 45, 'J3 · Exemple de chapitre au titre très long', 'avalider'), CARTES('20:30', 20), ECL('21:05', 'Genou')] },
+  { n: 'Ven. 12', journee: [['Anniversaire', '']], l: [CM('reproduction', '8:00', '10:00', 'Gamétogenèse'), CM('biophysique', '10:15', '12:15', 'Optique'), J('reproduction', '13:00', 90, 'J0 · Gamétogenèse', 'prevu'), J('biophysique', '14:45', 90, 'J0 · Optique', 'prevu'), J('reproduction', '16:30', 45, 'J3 · Méiose'), J('anat-tronc', '17:30', 60, 'J14 · Hanche'), P('19:30', '22:00', 'Repas de famille'), CARTES('22:00', 10), ECL('22:20', 'Paroi')] },
+  { n: 'Sam. 13', journee: [], l: [P('9:00', '12:00', 'Occupé'), P('10:00', '11:00', 'Appel'), J('biostat', '13:00', 45, 'J3 · Probabilités'), J('biomarqueurs', '14:00', 30, 'J1 · Dosages'), J('bca', '14:45', 60, 'J7 · Glycolyse'), J('anat-abdomen', '16:00', 60, 'J7 · Paroi abdominale'), J('biophysique', '17:15', 75, 'J30 · Ondes'), CARTES('19:00', 25), ECL('19:35', 'Genou')] },
+  { n: 'Dim. 14', repos: 1, journee: [['Repos', '']], l: [] },
+];
+const APRES = ['Lun. 19', 'Mar. 20', 'Mer. 21', 'Jeu. 22', 'Ven. 23', 'Sam. 24', 'Dim. 25'].map((n, i) => ({ n, auj: i === 0, journee: [], l: i === 1 ? [P('18:00', '19:00', 'Sport')] : i === 3 ? [P('10:00', '11:00', 'Dentiste')] : [] }));
+const jours = vide ? APRES : chargee ? CHARGEE : NORMALE;
+const iAuj = jours.findIndex((j) => j.auj);
+const MAINTENANT = t('14:10');
+
+const textes = (b, i) => {
+  const futur = i > iAuj && !vide, h = hm(b.d), f = hm(b.d + b.n);
+  const estime = b.g === 'cartes' || b.g === 'eclair';
+  let cl = 'ev couleur-' + b.c + (b.g === 'cm' ? ' cours' : '') + (b.g === 'perso' ? ' perso' : '') + (b.g === 'tut' ? ' seance-tut' : '') + (b.x ? ' ' + b.x : '');
+  if (b.g === 'cm' && b.x === 'avalider') cl = 'ev couleur-' + b.c + ' avalider';
+  const tag = b.g === 'tut' ? ['t-tut', 'TUTORAT'] : b.x === 'avalider' ? ['t-val', '⚠ À VALIDER'] : b.x === 'retard' ? ['t-ret', 'EN RETARD'] : null;
+  const titre = b.g === 'cm' ? 'CM · ' + b.titre : b.titre;
+  let meta;
+  if (b.g === 'cm' || b.g === 'perso' || b.g === 'tut') meta = h + ' – ' + f;
+  else meta = (futur && !b.x ? 'vers ' : '') + h + ' · ' + (estime && b.x !== 'fait' ? '≈ ' : '') + duree(b.n) + (b.x === 'fait' ? ' · fait' : b.x === 'prevu' ? ' · prévu' : '');
+  return { cl, tag, titre, meta };
 };
-const contenu = (b, haut) => b.tut ? '<span class="etiquette-tutorat">TUTORAT</span><b>' + b.nom + '</b>' + (haut>=58?'<small>'+b.sous+'</small>':'')
-  : '<b>' + b.nom + '</b><small>' + b.sous + '</small>' + (haut >= 66 && b.mat ? '<small>' + b.mat + '</small>' : '');
-const colonne = (j, apres) => {
-  let bas = -10, out = '';
-  for (const e of j.l) {
-    if (apres && e[0]==='j' && !e[6]) e.apres = true;
-    const b = bloc(e);
-    const haut = Math.max(44, (t(e[3]) - t(e[2]))*K - 2);
-    const y = Math.max((t(e[2]) - T0)*K + 1, bas + 2);
-    bas = y + haut;
-    out += '<button class="' + b.cl + '" data-j="' + (e[0]==='j') + '" style="top:' + y + 'px;height:' + haut + 'px">' + contenu(b, haut) + '</button>';
+const carteListe = (b, i) => {
+  const x = textes(b, i);
+  return '<button class="' + x.cl + '" data-debut="' + b.d + '">' + (x.tag ? '<span class="tag ' + x.tag[0] + '">' + x.tag[1] + '</span>' : '') + '<small>' + x.meta + '</small><b>' + x.titre + '</b></button>';
+};
+
+const K = 2, PLANCHER = 44, T0 = 8 * 60;
+const colonne = (j, i) => {
+  const l = [...j.l].sort((a, b) => a.d - b.d);
+  // Vrais chevauchements d'heures : côte à côte.
+  l.forEach((b, k) => { const p = l.slice(0, k).find((a) => a.d + a.n > b.d); if (p) { p.voie = p.voie || 0; p.deux = 1; b.voie = 1; b.deux = 1; } });
+  const bas = [-10, -10];
+  let out = '';
+  for (const b of l) {
+    const x = textes(b, i), voie = b.voie || 0;
+    const haut = Math.max(PLANCHER, b.n * K - 1);
+    const libre = b.deux ? bas[voie] : Math.max(...bas);
+    const y = Math.max((b.d - T0) * K, libre + 1);
+    bas[voie] = y + haut; if (!b.deux) bas[1 - voie] = y + haut;
+    const tag = x.tag && haut >= 62 ? '<span class="tag ' + x.tag[0] + '">' + x.tag[1] + '</span>' : '';
+    const titre = !tag && b.x === 'avalider' ? '⚠ ' + x.titre : x.titre;
+    const meta = (b.deux ? x.meta.replace(' – ', '–') : x.meta) + (!tag && b.x === 'retard' ? ' · retard' : '');
+    const lignes = Math.max(2, Math.floor((haut - 10 - 14 - (tag ? 13 : 0)) / 15));
+    const pos = b.deux ? (voie ? 'left:50%;right:2px;width:auto' : 'left:2px;right:50%;width:auto') : 'left:3px;right:3px;width:auto';
+    out += '<button class="' + x.cl + (haut >= 62 ? ' haute' : '') + (b.deux ? ' moitie' : '') + '" data-debut="' + b.d + '" data-n="' + b.n + '" style="top:' + y + 'px;height:' + haut + 'px;' + pos + '">' + tag + '<b style="-webkit-line-clamp:' + lignes + '">' + titre + '</b><small>' + meta + '</small></button>';
   }
-  if (j.auj && etat !== 'vide') out += '<div class="maintenant" style="top:' + ((t('14:10')-T0)*K) + 'px"></div>';
+  if (j.auj && !vide) out += '<div class="maintenant" style="top:' + ((MAINTENANT - T0) * K) + 'px"></div>';
   if (j.repos) out += '<div class="repos">' + I.Moon + 'Jour de repos</div>';
   return out;
 };
-const liste = (j, apres) => j.l.map((e, i) => { const midi = i && t(j.l[i-1][3]) <= t('12:30') && t(e[2]) >= t('13:00') ? '<div class="midi-ligne">midi</div>' : ''; if (apres && e[0]==='j' && !e[6]) e.apres = true; const b = bloc(e); return midi + '<button class="' + b.cl + '">' + (b.tut?'<span class="etiquette-tutorat">TUTORAT</span>':'') + '<small>' + (apres && e[0]==='j' && !e[6] ? 'vers ' : '') + e[2] + (e[0]==='cm'||e[0]==='perso'||e[0]==='tut' ? ' – ' + e[3] : '') + (e[6]==='prevu'?' · prévu':e[6]==='retard'?' · en retard':e[6]==='fait'?' · fait':'') + '</small><b>' + b.nom + '</b></button>'; }).join('');
 
-const legende = Object.entries(NOMS).map(([c,n]) => '<span class="couleur-' + c + '"><i class="pt"></i>' + n.replace('Anatomie', 'Anat.').replace(' et membres', '') + '</span>').join('')
-  + '<span><i class="pt contour"></i>Cours</span><span><i class="pt fait"></i>Fait</span><span><i class="pt retard"></i>En retard</span><span><i class="pt prevu"></i>Prévu</span>';
-const dates = etat === 'vide' ? '19 – 25 avril' : '8 – 14 mars';
-let corps = '<div class="ag-tete"><h1>Agenda</h1><button class="bouton icone" aria-label="Semaine précédente">' + I.ChevronLeft + '</button><span class="ag-dates">' + dates + '</span><button class="bouton icone" aria-label="Semaine suivante">' + I.ChevronRight + '</button><button class="bouton">Cette semaine</button><button class="bouton pousse">' + I.Ban + 'Occupé</button><button class="bouton">' + I.Import + 'Importer</button><button class="bouton accent" aria-pressed="true">' + I.Check + 'Afficher les J</button></div>'
+const legende = Object.entries(NOMS).map(([c, n]) => '<span class="couleur-' + c + '"><i class="pt"></i>' + n.replace('Anatomie', 'Anat.').replace(' et membres', '').replace('Biologie cellulaire', 'Bio. cellulaire') + '</span>').join('')
+  + '<span><i class="pt contour"></i>Cours</span><span><i class="pt fait"></i>Fait</span><span><i class="pt retard"></i>En retard</span><span><i class="pt prevu"></i>Prévu</span><span><i class="pt avalider"></i>À valider</span>';
+const bascule = '<div class="bascule" role="group" aria-label="Vue"><button class="bouton' + (grille ? '' : ' accent') + '" aria-pressed="' + !grille + '" data-vue="liste">Liste</button><button class="bouton' + (grille ? ' accent' : '') + '" aria-pressed="' + grille + '" data-vue="grille">Grille</button></div>';
+let corps = '<div class="ag-tete"><h1>Agenda</h1><button class="bouton icone" aria-label="Semaine précédente">' + I.ChevronLeft + '</button><span class="ag-dates">' + (vide ? '19 – 25 avril' : '8 – 14 mars') + '</span><button class="bouton icone" aria-label="Semaine suivante">' + I.ChevronRight + '</button><button class="bouton">Cette semaine</button>' + bascule + '<button class="bouton pousse">' + I.Ban + 'Occupé</button><button class="bouton">' + I.Import + 'Importer</button><button class="bouton accent" aria-pressed="true">' + I.Check + 'Afficher les J</button></div>'
   + '<div class="ag-legende">' + legende + '</div>';
-if (etat === 'vide') corps += '<div class="message-haut">Depuis le 19 avril, plus aucun J. Tes cours et tes événements restent affichés.</div>';
-const tete = '<div class="ag-ligne"><div></div>' + jours.map((j) => '<div class="ag-jour' + (j.auj?' auj':'') + (j.passe?' passe':'') + '">' + j.n + (j.auj ? " · auj." : '') + '</div>').join('') + '</div>';
-const journee = '<div class="ag-ligne" style="border-bottom:1px solid var(--bordure)"><div class="ag-lib">journée</div>' + jours.map((j) => '<div class="ag-journee" style="border-bottom:0">' + (j.attente?'<button class="pastille attente">' + j.attente + '</button>':'') + j.journee.map(([x,c]) => '<button class="pastille ' + c + '">' + x + '</button>').join('') + '</div>').join('') + '</div>';
-const note = etat === 'erreur' ? 'Google Agenda pas relu : événements lus lundi 8 à 21:12. · Heures indicatives après aujourd’hui.' : etat === 'vide' ? 'Google Agenda lu à 14:05.' : 'Google Agenda lu à 14:05. · Heures indicatives après aujourd’hui.';
+if (vide) corps += '<div class="message-haut">Depuis le 19 avril, plus aucun J. Tes cours et tes événements restent affichés.</div>';
+const tete = '<div class="ag-ligne"><div></div>' + jours.map((j) => '<div class="ag-jour' + (j.auj ? ' auj' : '') + (j.passe ? ' passe' : '') + '">' + j.n + (j.auj ? ' · auj.' : '') + '</div>').join('') + '</div>';
+const journee = '<div class="ag-ligne" style="border-bottom:1px solid var(--bordure)"><div class="ag-lib">journée</div>' + jours.map((j) => '<div class="ag-journee">' + j.journee.map(([x, c]) => '<button class="pastille ' + c + '">' + x + '</button>').join('') + '</div>').join('') + '</div>';
+const note = (etat === 'erreur' ? 'Google Agenda pas relu : événements lus lundi 8 à 21:12.' : 'Google Agenda lu à 14:05.') + (vide ? '' : ' · Après aujourd’hui, les heures sont indicatives (« vers »). · ≈ : durée estimée.');
+
 let zone;
-if (!grille) zone = '<div class="listes"><div></div>' + jours.map((j,i) => '<div>' + (j.repos?'<div class="repos" style="position:static">' + I.Moon + 'Jour de repos</div>':j.l.length?liste(j, i>2 && etat!=='vide'):'<div class="midi-ligne">rien</div>') + '</div>').join('') + '</div>';
-else {
+if (!grille) {
+  const BANDES = [['matin', 0, 720], ['après-midi', 720, 1140], ['soir', 1140, 2000]];
+  zone = '<div class="listes">' + BANDES.map(([nom, a, z], k) => {
+    const h = k ? ' haut' : '';
+    return '<div class="cel bande-nom' + h + '"><span>' + nom + '</span></div>' + jours.map((j, i) => {
+      const l = j.l.filter((b) => b.d >= a && b.d < z).sort((x, y) => x.d - y.d);
+      const dedans = j.repos ? (k ? '' : '<div class="repos">' + I.Moon + 'Jour de repos</div>') : l.length ? l.map((b) => carteListe(b, i)).join('') : '<div class="rien">–</div>';
+      return '<div class="cel' + h + (j.auj ? ' auj' : '') + '" data-bande="' + k + '">' + dedans + '</div>';
+    }).join('');
+  }).join('') + '</div>';
+} else {
   let heures = '';
-  for (let a = 8; a <= 23; a++) heures += '<span style="top:' + ((a*60-T0)*K + (a===8?8:0)) + 'px">' + a + ' h</span>';
-  zone = '<div class="ag-defile"><div class="ag-grille" style="height:' + (15*72+12) + 'px"><div class="ag-heures">' + heures + '</div>' + jours.map((j,i) => '<div class="ag-col' + (j.auj?' auj':'') + '">' + colonne(j, i>2 && etat!=='vide') + '</div>').join('') + '</div></div>';
+  for (let a = 8; a <= 23; a++) heures += '<span style="top:' + ((a * 60 - T0) * K + (a === 8 ? 8 : 0)) + 'px">' + a + ' h</span>';
+  zone = '<div class="ag-defile"><div class="ag-grille" style="height:' + (16 * 120) + 'px"><div class="ag-heures">' + heures + '</div>' + jours.map((j, i) => '<div class="ag-col' + (j.auj ? ' auj' : '') + '">' + colonne(j, i) + '</div>').join('') + '</div></div>';
 }
 corps += '<div class="ag-cadre">' + tete + journee + zone + '<div class="ag-note">' + note + '</div></div>';
 
-const onglets = [['House','Accueil'],['AlignLeft','Planning'],['Calendar','Agenda'],['BookOpen','Cours'],['Layers','Flashcards'],['SquareCheck','QCM'],['Pencil','Carnet'],['ChartNoAxesColumn','Moyennes']];
-const nav = '<nav class="nav"><div class="nav-onglets">' + onglets.map(([i,n]) => '<a class="nav-lien"' + (n==='Agenda'?' aria-current="page"':'') + '>' + I[i] + '<span class="nav-nom">' + n + '</span></a>').join('') + '</div></nav>';
+const onglets = [['House', 'Accueil'], ['AlignLeft', 'Planning'], ['Calendar', 'Agenda'], ['BookOpen', 'Cours'], ['Layers', 'Flashcards'], ['SquareCheck', 'QCM'], ['Pencil', 'Carnet'], ['ChartNoAxesColumn', 'Moyennes']];
+const nav = '<nav class="nav"><div class="nav-onglets">' + onglets.map(([i, n]) => '<a class="nav-lien"' + (n === 'Agenda' ? ' aria-current="page"' : '') + '>' + I[i] + '<span class="nav-nom">' + n + '</span></a>').join('') + '</div></nav>';
 const bandeau = etat === 'erreur' ? '<button class="bandeau-google">Session Google expirée — toucher pour reconnecter</button>' : '';
 document.getElementById('app').innerHTML = '<div class="coque">' + bandeau + '<main class="ecran agenda">' + corps + '</main>' + nav + '</div>';
+document.querySelectorAll('[data-vue]').forEach((x) => x.addEventListener('click', () => { location.hash = (chargee ? 'chargee-' : '') + x.dataset.vue; }));
 
-const fiche = (c, titre, sous, taches, boutons) => '<div class="voile"></div><div class="fenetre couleur-' + c + '"><div class="fenetre-haut"><h2><i class="marque"></i>' + titre + '</h2><button class="bouton icone" data-fermer-fenetre aria-label="Fermer">' + I.X + '</button></div><div class="fenetre-corps"><p class="fiche-sous">' + sous + '</p>' + taches.map(([i,a,b]) => '<div class="tache">' + I[i] + '<div>' + a + '<small>' + b + '</small></div></div>').join('') + '<div class="fiche-boutons">' + boutons + '</div></div></div>';
-if (etat === 'fiche') document.body.insertAdjacentHTML('beforeend', fiche('biophysique','J1 · Radioactivité','Biophysique · aujourd’hui 14:30 – 15:05 · 35 min', [['FileText','Relire la fiche','pages 4 à 11'],['Layers','Flashcards','24 cartes']], '<button class="bouton principal">' + I.Play + 'Commencer</button><div class="deux"><button class="bouton">Lire le cours</button><button class="bouton">Déjà fait</button></div>'));
-if (etat === 'prevu') document.body.insertAdjacentHTML('beforeend', fiche('bca','J0 · Glycolyse','Biologie cellulaire · jeudi 11, vers 13:30 · 1 h', [['Clock','À faire à partir de jeudi 11','Le CM n’a pas encore eu lieu.']], '<button class="bouton">Lire le cours</button>'));
+const fiche = (c, titre, sous, taches, boutons) => '<div class="voile"></div><div class="fenetre couleur-' + c + '"><div class="fenetre-haut"><h2><i class="marque"></i>' + titre + '</h2><button class="bouton icone" data-fermer-fenetre aria-label="Fermer">' + I.X + '</button></div><div class="fenetre-corps"><p class="fiche-sous">' + sous + '</p>' + taches.map(([i, a, b, k]) => '<div class="tache ' + (k || '') + '">' + I[i] + '<div>' + a + '<small>' + b + '</small></div></div>').join('') + (boutons ? '<div class="fiche-boutons">' + boutons + '</div>' : '') + '</div></div>';
+const ouvrir = (h) => document.body.insertAdjacentHTML('beforeend', h);
+if (etat === 'fiche') ouvrir(fiche('biophysique', 'J3 · Radioactivité', 'Biophysique · aujourd’hui 14:30 – 15:15 · 45 min', [['FileText', 'Relire la fiche', 'pages 4 à 11'], ['Layers', 'Flashcards', '24 cartes']], '<button class="bouton principal">' + I.Play + 'Commencer</button><div class="deux"><button class="bouton">Lire le cours</button><button class="bouton">Déjà fait</button></div>'));
+if (etat === 'fiche-valider') ouvrir(fiche('bca', 'CM · Membrane', 'Biologie cellulaire · lundi 8, 10:15 – 12:15', [['Clock', '⚠ À valider', 'Ce cours est passé et n’est pas dans « Mes cours ». Ses J attendent.', 'attention']], '<button class="bouton principal">Ajouter à mes cours</button><div class="deux"><button class="bouton">Changer ce cours</button><button class="bouton">Pas de cours</button></div><div class="deux"><button class="bouton">Laisser de côté</button><button class="bouton">Lire le cours</button></div>'));
+if (etat === 'fiche-cartes') ouvrir(fiche('cartes', 'Cartes à revoir', 'jeudi 11, vers 20:30 · ≈ 20 min', [['Clock', 'À lancer jeudi 11', 'Le nombre de cartes sera connu ce jour-là.']], ''));
 
 const d = document.querySelector('.ag-defile');
-if (d && etat === 'grille-soir') d.scrollTop = d.scrollHeight;
+if (d) {
+  // Heure utile : 30 min avant maintenant ou avant la première chose pas faite d'aujourd'hui (la plus tôt), jamais avant 8 h.
+  const reste = iAuj < 0 ? [] : jours[iAuj].l.filter((b) => b.x !== 'fait' && b.g !== 'cm' && b.g !== 'perso' && b.d + b.n > MAINTENANT).map((b) => b.d);
+  const vise = etat.endsWith('soir') ? t('18:00') : Math.min(MAINTENANT, ...reste) - 30;
+  // Un bloc à cheval, commencé moins de 2 h avant : remonter à son début pour que son titre se voie.
+  const a_cheval = jours.flatMap((j) => j.l).filter((b) => b.d < vise && b.d + b.n > vise && b.d >= vise - 120).map((b) => b.d);
+  d.scrollTop = Math.max(0, (Math.min(vise, ...a_cheval) - T0) * K - 6);
+}
 
 addEventListener('hashchange', () => location.reload());</script></body></html>

@@ -123,7 +123,7 @@ Elles l'emportent sur le cahier et sur la maquette.
 - **44 px au minimum** pour pouvoir toucher. Seuls les blocs de moins de 22 min dépassent leur vraie durée (15 min d'anatomie, J éclair de 20 min, renfort de 10 min, quelques cartes). La durée écrite reste la vraie. Les pauses de 15 min (30 px) absorbent ce supplément ; sinon le bloc suivant descend de quelques pixels.
 - **Titres lisibles** : deux lignes dans le plus petit bloc, davantage dans les grands. Un titre très long finit par « … » ; il est entier dans la fiche.
 - **Défilement accepté** : de 8 h à 23 h cela fait 1 800 px ; on en voit environ 4 h 20 à la fois. Les jours et la ligne « journée » restent en haut.
-- **Ouverture sur l'heure utile** : sur la semaine en cours, 30 min avant maintenant ou avant la première chose pas encore faite d'aujourd'hui (la plus tôt des deux), jamais avant 8 h. Sur une autre semaine : 8 h. Un événement avant 8 h fait commencer la grille plus tôt.
+- **Ouverture sur l'heure utile** : sur la semaine en cours, 30 min avant maintenant ou avant la première chose pas encore faite d'aujourd'hui (la plus tôt des deux), jamais avant 8 h. Sur une autre semaine : 8 h. Un bloc à cheval sur ce point, commencé moins de 2 h avant, fait remonter à son début, pour que son titre se voie. Un événement avant 8 h fait commencer la grille plus tôt.
 - **Deux choses à la même heure** (un cours et un rendez-vous, par exemple) : côte à côte, en deux moitiés ; à partir de trois, la troisième devient « +1 », qui ouvre la liste.
 
 **4. J éclair et cartes à revoir : tous les jours**
