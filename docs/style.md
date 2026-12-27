@@ -121,5 +121,5 @@ Un bloc par partie : numéro, « Partie 1 », nombre de cartes, étiquette à dr
   - Aperçu d'un import (`src/ui/importer.ts`) : tout l'écran, sans la barre du bas, deux semaines côte à côte (une seule en écran étroit).
   - Choisir un chapitre (`choixChapitre`), partout le même : tous les chapitres de la matière, une liste qui défile dans l'écran, une recherche, « déjà vue », puis la partie. Le test des zones connaît ces listes : ce qui en dépasse est caché, pas en défaut.
   - Listes : colonne `flex`, pas `grid`. Après une rotation, Safari garde la hauteur des lignes d'une grille.
-  - Tutorat (décision de l'utilisateur, 27/12/2026) : fond #161b2e, bord de 4 px de la couleur de la matière, étiquette claire « TUTORAT » avec `GraduationCap` ; jamais le fond coloré d'un J. « Mineure » et « Pas de cours » : gris.
+  - Tutorat (décision de l'utilisateur, 27/12/2026) : fond #161b2e, bord de 4 px de la couleur de la matière, étiquette claire « TUTORAT » avec `GraduationCap` ; jamais le fond coloré d'un J. « Mineure » et « Pas de cours » : gris. J prévu d'un cours importé : bord en pointillés, fond éteint, mention « prévu » (`CLASSE_PREVU`, `mentionPrevu`).
   - Fenêtre mesurée après avoir défilé : la remettre en haut avant `verifierZones`, sinon une case cachée sous l'en-tête compte comme un chevauchement.
