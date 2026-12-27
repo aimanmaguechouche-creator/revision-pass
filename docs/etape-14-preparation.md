@@ -1,0 +1,93 @@
+# Étape 14 : préparation de l'onglet Agenda
+
+Préparation écrite le 27/12/2026, à partir de la branche `claude/elegant-goldberg-p131ol` (étape 13 bis, pas encore fusionnée).
+Rien n'est codé. Aucun fichier du site n'est modifié. Toutes les données citées en exemple sont inventées.
+
+Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calculs · 4. Cas limites et risques · 5. Questions · 6. Découpage · 7. Tests.
+
+---
+
+## 1. Ce que le cahier demande
+
+### 1.1 La ligne de l'étape (section 14)
+- « Onglet Agenda : vue semaine de l'agenda principal, couleurs et légende, fiche de J. » L'agenda adaptatif arrive à l'étape 14 bis.
+- Validation : « La semaine affiche mes cours et mes J aux bonnes couleurs, et un clic sur un J ouvre sa fiche. »
+- Sections à lire : 6.1 ter, 10.3, 11.1, 11.3.
+
+### 1.2 La vue semaine
+| Demande | Section |
+|---|---|
+| Vue semaine seulement (pas de vue mois), flèches ‹ ›, bouton « Cette semaine » | 11.3 |
+| Une couleur par matière, la même partout dans le site (tableau des 8 couleurs) | 11.3, `docs/style.md` |
+| J : bloc rempli de la couleur de la matière | 11.3 |
+| Cours, TD, séances du tutorat, colles : même couleur, contour seulement | 11.3 |
+| J fait : gris (jamais une matière) | 11.3 |
+| J en retard ou reporté : contour épais, couleur d'accent | 11.3 |
+| Pauses : pointillés discrets | 11.3 |
+| Légende sous l'en-tête | 11.3 |
+| Couleurs modifiables par matière dans les réglages | 11.3, 13.2 |
+| Bouton « Masquer les J / Afficher les J » (reporté de l'étape 13) | 11.1, 10.5 |
+| Bouton « Importer un emploi du temps » aussi dans l'onglet Agenda | 10.6 bis |
+| « Changer ce cours » sur chaque cours importé, aussi dans l'onglet Agenda | 10.6 bis-3 |
+
+### 1.3 La fiche de J (section 10.3)
+- Un clic sur un J ouvre un petit panneau (accueil ou agenda : le même).
+- Titre : matière, chapitre, rang du J, horaire, durée prévue.
+- La liste des tâches, chacune avec son bouton (flashcards, QCM, annales, carnet, « Relire la fiche »).
+- « Relire la fiche » commence par les pages marquées « à revoir en priorité » (section 7.5).
+- Une coche par tâche faite ; bouton « Fait » pour les lectures ; une tâche vide n'apparaît pas.
+- Bouton « Commencer » qui enchaîne les tâches ; après une tâche seule, « Retour au J ».
+- Le J est validé tout seul quand toutes ses tâches sont faites (section 10.2).
+- Le contenu de chaque tâche est fixé à la première mise en place du J.
+- En biostatistique, toujours avec la fiche principale (section 6.1 ter).
+- Changer de fiche principale alors que des J existent : une confirmation ; J faits gardés, J à venir avec la nouvelle fiche, aucun J en double, ni dans le site ni dans Google Agenda (6.1 ter).
+
+### 1.4 Règles qui s'appliquent aussi (autres sections)
+- Google Agenda : jamais de doublon, jamais touche à mes autres événements (2.3 bis, point 7). Seul l'agenda suivi va dans « Révisions » (11.1). Pas de lien ni de rappel sur les J (11.3).
+- Heure de Paris, aucun décalage écrit en dur (2.4, « Langue et formats »).
+- Un écran s'ouvre en moins d'une demi-seconde ; toute erreur est une phrase en français qui dit quoi faire (12 bis).
+- Hors connexion : message clair (2.6).
+- Aucune fonction de l'étape 14 n'a d'interrupteur (13.1) : la seule ligne liée est « Agenda adaptatif », étape 14 bis.
+
+### 1.5 Contradictions, trous et points dépassés
+
+**Contradictions**
+
+| N° | Le problème | Ma proposition |
+|---|---|---|
+| C1 | « Agenda principal » a deux sens. Cahier 11.1 : la série fixe de tes J (l'autre sera l'adaptatif). Code (`PRINCIPAL`) : ton agenda Google principal. | À l'écran, ne jamais écrire « principal » à l'étape 14 (il n'y a pas encore de bascule). |
+| C2 | 11.3 : cours et tutorat « contour seulement ». Dans « Ma journée », les cours importés sont **remplis** de la couleur de la matière, comme les J. | Dans la semaine, suivre 11.3 : J rempli, cours en contour. C'est là qu'il faut les distinguer d'un coup d'œil. Question Q2. |
+| C3 | Le contour épais veut dire « en retard » (11.3, couleur d'accent) **et** « tutorat » (décision du 27/12, couleur de la matière). L'accent `#8fdcff` est en plus très proche de la biostatistique `#8fb3fe`. | Garder les deux contours, et toujours écrire le mot : « en retard » ou « TUTORAT ». Le mot décide, pas la couleur. |
+| C4 | Les pointillés veulent dire « pause » (11.3) **et** « J prévu » (étape 13 bis). | Pointillés pour « prévu » seulement. La pause de midi : un texte discret entre deux blocs. Les pauses de 15 min : un espace vide, sans dessin. |
+| C5 | 10.3 : contenu du J « fixé la première fois qu'il est placé ». Code : il est fixé quand je commence la séance. | Garder le code (rien à migrer). La fiche montre ce que le J contient aujourd'hui. |
+| C6 | 10.3 : une coche et un bouton « Fait » par tâche. Code : un J se valide par sa séance (relecture puis cartes) ou par « Déjà fait » ; rien n'enregistre une tâche seule. | Étape 14 : pas de nouvelle donnée. La fiche montre l'état de la séance. Question Q4. |
+
+**Trous (le cahier ne dit rien)**
+
+| N° | Le trou | Ma proposition |
+|---|---|---|
+| T1 | Google Agenda n'est lu **qu'à partir d'aujourd'hui**. Les jours passés de la semaine seraient donc sans mes événements personnels. | Lire depuis le lundi de la semaine en cours. Question Q1. |
+| T2 | Un J pas fait n'apparaît dans aucun jour passé : il passe à aujourd'hui, « en retard ». | Les jours passés montrent ce qui a eu lieu (J faits, cours, tutorat). Question Q8. |
+| T3 | Au-delà de demain, les heures sont approximatives, et il n'y a ni cartes à revoir, ni J éclair, ni anatomie. | Écrire « vers 14 h » et le dire en une ligne sous la grille. |
+| T4 | « Masquer les J » : dans le site seulement, ou aussi dans Google Agenda ? Gardé après réouverture ? | Site seulement, non gardé. Question Q5. |
+| T5 | La fiche d'un J qui n'est pas à faire aujourd'hui (demain, plus tard, fait, prévu) n'est pas décrite. | Même panneau, sans « Commencer » : une phrase dit pourquoi. Tableau en 1.6. |
+| T6 | La journée du site va de 4 h à 4 h : un événement à 1 h du matin appartient à la veille. Le cahier ne le dit pas pour l'agenda. | Garder la règle du site, en bas de la veille. |
+| T7 | Plusieurs choses à la même heure (deux cours, un cours et un événement Google, un J « ce soir » et un événement). | Colonnes côte à côte dans le jour, jusqu'à 3 ; au-delà « +2 ». |
+
+**Dépassé par des décisions récentes**
+
+- La capture `docs/maquette/07-agenda-semaine.png` : orange (abandonné le 26/12), bascule « Principal / Adaptatif » (14 bis), « Examen blanc » (étape 8), « allégé · +2 j » (14 bis), J éclair à heure fixe (il vient maintenant après la dernière activité), cours sans titre (on a maintenant l'intitulé).
+- La capture `11-fiche-de-j.png` : « agenda adaptatif », carnet (étape 11), QCM (étape 7), bouton orange.
+- 11.3, « couleurs modifiables dans les réglages » : contredit `docs/style.md` (« valeurs validées, les réutiliser telles quelles »). Je propose de repousser.
+- 10.6 bis, « bilan des heures » dans l'onglet Agenda : retiré du cahier le 27/12. Rien à faire.
+
+### 1.6 La fiche selon le J touché (proposition pour T5)
+
+| Le J | Ce que montre la fiche | Boutons |
+|---|---|---|
+| D'aujourd'hui, à faire (ou en retard) | heure, durée, cartes, pages | « Commencer » ou « Reprendre », « Lire le cours », « Déjà fait » |
+| De demain ou plus tard | heure « vers », durée de départ | « Lire le cours » ; phrase « À faire à partir du … » |
+| Fait | « Fait », ressenti, temps | « Lire le cours », « Annuler le J » (seulement le dernier travail du cours) |
+| Prévu (cours importé pas encore ajouté) | « Prévu d'après ton emploi du temps » | « Ajouter à mes cours » (le jour du CM) |
+| Sans place / « toute la journée » | « Pas de place » | comme « à faire », plus « Placer ce soir » s'il y a lieu |
+| Renfort | « Renfort du J7 », au chronomètre | « Commencer », « Lire le cours » |
