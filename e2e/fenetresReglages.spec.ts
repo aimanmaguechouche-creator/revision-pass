@@ -198,7 +198,13 @@ test('interrupteur, croix, étiquette et boutons d\'année : tailles et couleurs
   test.setTimeout(150_000);
   await preparer(context, page);
   await allerA(page, 'cours');
-  const style = (s: string, pseudo: string | null, ...noms: string[]) => page.locator(s).first().evaluate((e, [ps, l]) => { const c = getComputedStyle(e, ps as string | null); return (l as string[]).map((n) => c.getPropertyValue(n)); }, [pseudo, noms] as const);
+  // Trouvé et mesuré d'un seul coup : la page peut se redessiner entre les deux (un élément remplacé n'a plus de style).
+  const style = (s: string, pseudo: string | null, ...noms: string[]) => page.evaluate(([sel, ps, l]) => {
+    const e = [...document.querySelectorAll(sel)].find((x) => x.getClientRects().length > 0);
+    if (!e) return ['introuvable'];
+    const c = ps ? getComputedStyle(e, ps) : getComputedStyle(e);
+    return l.map((n) => c.getPropertyValue(n));
+  }, [s, pseudo, noms] as const);
   await expect(page.locator('[data-ouvre="fiches-rangees"] .etiquette-avis')).toHaveText('1 à vérifier');
   expect(await style('.etiquette-avis', null, 'background-color', 'color', 'font-size', 'font-weight', 'border-top-left-radius', 'padding-top', 'padding-left')).toEqual(['rgb(55, 50, 57)', 'rgb(239, 220, 192)', '13px', '600', '8px', '4px', '9px']);
   await ouvrirReglage(page, 'fiches-rangees');

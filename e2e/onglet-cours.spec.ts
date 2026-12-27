@@ -4,7 +4,7 @@ import { FauxDrive } from '../tests/aides/fauxDrive';
 import { creerPdf } from '../tests/aides/pdf';
 import { fichier } from '../tests/aides/fiches';
 import { fermerFenetre } from '../tests/aides/chapitre';
-import { fichesDe, ouvrirDetail, mettreClient, neplusSuivre, suivreDossier } from '../tests/aides/reglages';
+import { fermerReglage, fichesDe, ouvrirDetail, mettreClient, neplusSuivre, suivreDossier } from '../tests/aides/reglages';
 
 // Étape 5 : onglet Cours (matières, chapitres, lecteur pdf.js, téléchargement, vidéos, fonds de schéma), dans le vrai navigateur
 // (WebKit au format iPad). Version de test (port 4174). Google et le Drive sont simulés ; PDF fictifs, aucun contenu de cours.
@@ -452,6 +452,7 @@ test('plus de 10 fichiers disparus : le site demande, « C\'est normal » laisse
   await expect(actualiser).toBeEnabled({ timeout: 30_000 });
   await fichesDe(page, 'bca');
   await expect(page.locator('[data-chapitre="bca:5"]')).toBeVisible({ timeout: 30_000 });
+  await fermerReglage(page);
   await expect(page.locator('[data-disparus-masse]')).toHaveCount(0);
 
   // 2. Dossier de 11 fichiers retiré par son propriétaire : la vérification s'arrête et demande.
@@ -532,6 +533,7 @@ test('un dossier suivi devient inaccessible : il est nommé, ses fiches restent,
   await expect(actualiser).toBeEnabled({ timeout: 30_000 });
   await fichesDe(page, 'bca');
   await expect(page.locator('[data-chapitre="bca:5"]')).toBeVisible({ timeout: 30_000 });
+  await fermerReglage(page);
   await expect(page.locator('.etat-liste')).toContainText('Dossier du Drive inaccessible, laissé de côté (supprimé, déplacé ou partage retiré ?) : « Dossier fictif bientôt perdu »');
   await expect(page.locator('.fichier')).toHaveCount(12); // 9 lus, et les 3 du dossier perdu toujours affichés
   const disparus = await page.evaluate(() => new Promise((ok) => {

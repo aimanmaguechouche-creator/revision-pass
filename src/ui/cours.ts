@@ -227,7 +227,7 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
         faits([['Matière', nomMatiere(f.matiere)], ...(id && !neuve ? [['Fiche', String(id.numero)], ['Titre', id.titre], ...(partie ? [['Partie', partie]] : []), ['Année', id.edition]] as Fait[] : [])], { 'data-proposition': '' }),
         confirmer, autres.some(Boolean) ? h('div', { class: 'actions' }, ...autres) : null, detailsTechniques(f.id, [['Fichier', f.nom], ['Raison', f.raison ?? 'aucune']]));
       const titre = nomFiche(f);
-      return { element, corriger, titre, dansListe: caseListe({ nom: titre, sous: nomMatiere(f.matiere), etiquette: ETIQUETTES[statut], attrs: { 'data-attente': statut } }, () => ouvrir(f.id)) };
+      return { element, corriger, titre, dansListe: caseListe({ nom: titre, sous: nomMatiere(f.matiere), etiquette: ETIQUETTES[statut === 'signale' && confirmable ? 'a-confirmer' : statut], attrs: { 'data-attente': statut } }, () => ouvrir(f.id)) };
     };
     const lignes = attente.map((f) => ({ f, ...ligne(f) }));
     const seule = fenetreOuverte() === 'fichiers-a-confirmer' ? lignes.find((x) => x.f.id === detail) : undefined;
