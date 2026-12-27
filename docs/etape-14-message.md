@@ -1,0 +1,88 @@
+# Étape 14 : brouillon du message de codage
+
+À copier dans une **nouvelle session** (modèle Sonnet), après avoir :
+
+1. testé l'étape 13 bis sur l'iPad ;
+2. fusionné l'étape 13 bis dans `main` ;
+3. répondu aux questions de la partie 5 de `docs/etape-14-preparation.md`.
+
+Écris tes réponses à la place indiquée. Sans réponse, les propositions s'appliquent.
+
+---
+
+## Message à copier
+
+Code l'étape 14 (onglet Agenda).
+
+Lis d'abord `docs/etape-14-preparation.md` (branche `claude/preparation-14`) et regarde les captures de `docs/apercu-14/`. Reprends ce document et ces captures dans ta branche. Vérifie que l'étape 13 bis est dans `main` ; sinon, arrête-toi et dis-le-moi. Vérifie aussi que le document correspond encore au code.
+
+Mes réponses : Q1 … · Q2 … · Q3 … · Q4 … · Q5 … · Q6 … · Q7 … · Q8 … · Q9 … · Q10 …
+(sans réponse : la proposition du document)
+
+### Règles
+
+- Tu ne simplifies, ne repousses et ne retires **aucun point** sans me le demander. Si un point est trop compliqué ou coûte trop, continue les autres et pose la question dans le compte rendu.
+- Chaque point a **sa preuve** : un test nommé qui passe, ou une capture que tu as regardée. Un point sans preuve est marqué « pas fait ».
+- Je ne déplace jamais un J à la main : aucun glisser-déposer, aucune heure modifiable.
+- L'onglet Agenda **n'écrit rien dans Google Agenda** et n'enregistre aucune nouvelle donnée. Si tu penses devoir le faire, arrête-toi et demande.
+- L'agenda est fait pour un humain : mots simples, pas d'identifiant, pas de code d'erreur à l'écran.
+- Dépôt public : données inventées seulement.
+- Un commit par point (ou par petit groupe), poussé à chaque fois. Bug trouvé : d'abord le test qui le reproduit.
+
+### À faire, avec la preuve attendue
+
+1. **Calcul de la semaine** (`src/domain/semaine.ts`, sans écran) : les blocs de chaque jour, triés par heure de début.
+   Preuve : `tests/semaine.test.ts`, chaque J d'une semaine apparaît exactement une fois, sur des semestres inventés au hasard.
+2. **J faits** : au jour où ils ont été faits, en gris ; avec l'heure s'ils sont faits dans le site, sinon sur la ligne « journée ».
+   Preuve : un test pour chacun des deux cas.
+3. **J en retard** : avec une place, contour épais et les mots « en retard » ; sans place, une seule pastille « N en attente » aujourd'hui, qui ouvre leur liste.
+   Preuve : test de calcul, puis test d'écran qui ouvre la liste et une fiche.
+4. **J « prévus »** : pointillés et le mot « prévu » ; heures « vers » après aujourd'hui.
+   Preuve : test d'écran.
+5. **Rien en double** : un cours importé et son événement Google font un seul bloc ; les événements de « Révisions » du site ne sont jamais dessinés.
+   Preuve : test avec le faux Google.
+6. **La vue semaine** : 7 jours du lundi au dimanche (ou la forme choisie en Q2), ‹ ›, « Cette semaine », dates en français, légende, ligne « journée », « midi », couleurs des matières, J remplis et cours en contour, tutorat avec son étiquette, Repos et vacances.
+   Preuve : `e2e/agenda.spec.ts` et des captures iPad en paysage comparées à `docs/apercu-14/01-semaine.png`.
+7. **Fiche de J commune** : sors le détail d'un J de `src/ui/planning.ts` dans `src/ui/ficheJ.ts`, sans rien changer au Planning, dans son propre commit.
+   Preuve : `e2e/planning.spec.ts` passe **sans être modifié**.
+8. **Fiche dans l'Agenda** : toucher un J l'ouvre (aujourd'hui, à venir, prévu, fait, sans place, renfort), avec les boutons de la partie 1.6 du document.
+   Preuve : un test par cas ; « Déjà fait » puis « Annuler » depuis l'Agenda, et le Planning montre la même chose.
+9. **Retour à l'Agenda** après « Commencer » et après « Lire le cours », sur la même semaine.
+   Preuve : test d'écran pour les deux.
+10. **Autres blocs** : cours (« Changer ce cours »), tutorat, événement Google (« Ne pas compter »), Occupé.
+    Preuve : un test par détail.
+11. **Boutons « Occupé », « Importer », « Afficher les J »** (ce dernier revient à « affiché » à la réouverture).
+    Preuve : test d'écran ; avec les J masqués, aucune écriture et Google Agenda inchangé.
+12. **Jours passés de la semaine en cours** avec mes événements Google (si Q1 = oui), dans un commit à part. Le plan des J ne lit toujours qu'à partir d'aujourd'hui.
+    Preuve : test de lecture, et les tests du plan inchangés.
+13. **Aucune écriture** depuis l'onglet.
+    Preuve : le faux Google ne reçoit aucune demande d'écriture causée par l'onglet ; les magasins de la base sont identiques avant et après avoir navigué.
+14. **Réouverture de l'app** :
+    a. rouverte sur l'Agenda, elle montre la semaine **du jour**, pas celle que je regardais, sans fiche ouverte ;
+    b. une séance de J interrompue propose « Reprendre » ;
+    c. les J sont de nouveau affichés ;
+    d. hors connexion, la semaine s'affiche avec l'heure de la dernière lecture.
+    Preuve : un test par cas, avec rechargement de la page.
+15. **Messages d'erreur et d'attente**, une phrase simple chacun, et jamais une semaine « vide » à tort :
+    a. données en cours de lecture (« Chargement… ») ;
+    b. Google jamais lu ;
+    c. hors connexion ;
+    d. session Google expirée (bandeau à toucher) ;
+    e. mauvais compte Google ;
+    f. refus de Google (403, autorisation ou API) ;
+    g. une lecture ratée : l'ancienne lecture reste, avec son heure ;
+    h. base en lecture seule : les boutons qui écrivent sont grisés ;
+    i. après le 18 avril : « Depuis le 19 avril, plus aucun J. »
+    Preuve : un test par message.
+16. **Cas limites** : changement d'heure (28 mars et fin octobre), travail après minuit (bascule à 4 h), événement sur plusieurs jours, journée entière, chevauchements (aucun bloc caché).
+    Preuve : un test par cas.
+17. **Au doigt** : zones d'au moins 44 × 44, deux appuis rapprochés ne déclenchent rien.
+    Preuve : `verifierZones` sur la semaine chargée, la semaine vide, la fiche et chaque détail ; test du double appui.
+18. **Vitesse** : ouvrir la semaine avec un semestre inventé prend moins de 500 ms.
+    Preuve : la mesure, dite dans le compte rendu.
+
+### Fin d'étape
+
+Tous les tests (`npm run types`, `npm test`, `npm run e2e`), le relecteur, les corrections, puis tous les tests à nouveau. Version de test sous `/preview/`, rien sur `main` sans mon « validé ».
+
+Compte rendu avec un tableau : les 18 points, « fait / partiel / pas fait », et la preuve de chacun. Puis les vérifications sur l'iPad (partie 7.2 du document), une action par ligne.
