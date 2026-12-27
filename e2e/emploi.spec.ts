@@ -137,6 +137,54 @@ test('Ma journée : cours en couleur, pause du midi, 2ᵉ appui, ajouter à mes 
   expect((await edt(page)).filter((x) => x.corr)).toEqual([]);
 });
 
+test('J prévus : dès l\'importation, dans Ma journée et les jours suivants ; le cours ajouté les remplace ; toujours là à la réouverture', async ({ page }, info) => {
+  await preparer(page, MERCREDI, { 'fichiers-drive': FICHES });
+  await importer(page, fichier('a.pdf', pdfEmploi([semaine('2027-01-11', '03'), semaine('2027-01-18', '04')])));
+  await messageParti(page);
+  const prevus = page.locator('[data-j-prevu]'), lois = page.locator('[data-j-prevu="prevu-2027-01-13T480:0"]');
+  await expect(lois).toContainText('J0 · Lois fictives');
+  await expect(lois.locator('[data-prevu]')).toHaveText('prévu');
+  const nombre = await prevus.count();
+  expect(nombre).toBeGreaterThan(1);
+  await lois.locator('[data-choisir]').click();
+  await expect(detail(page).locator('[data-detail-prevu]')).toContainText('ajoute ce cours');
+  await expect(detail(page).locator('[data-commencer-j], [data-fait]')).toHaveCount(0);
+  await verifierZones(page, 'Ma journée, J prévus');
+  await page.screenshot({ path: info.outputPath('jprevus.png') });
+  // La saisie du soir ne les propose pas.
+  await page.getByRole('button', { name: 'Saisie du soir' }).click();
+  await expect(page.locator('[data-saisie-soir]')).toContainText('Aucun J à noter');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-saisie-soir]').getByRole('button', { name: 'Fermer' }).click({ timeout: 1000 }).catch(() => undefined);
+  // Demain, puis le lundi suivant, 7 jours après… : ce qui est prévu, avec l'heure de fin.
+  await page.locator('[data-bande] [data-jour="2027-01-14"]').click();
+  await expect(page.locator('[data-demain^="prevu-2027-01-14"]').first()).toContainText('J0');
+  await expect(page.locator('[data-demain^="prevu-2027-01-13T480:1"]')).toContainText('prévu');
+  await page.locator('[data-bande] [data-jour="2027-01-19"]').click();
+  await expect(page.locator('[data-jours-suivants]')).toContainText('Tes J finissent vers');
+  await expect(page.locator('[data-jours-suivants]')).toContainText('les J de tes cours importés y sont déjà');
+  await expect(page.locator('[data-indicative="prevu-2027-01-19T480:0"], [data-toute-la-journee="prevu-2027-01-19T480:0"]')).toHaveCount(1);
+  await verifierZones(page, 'un jour suivant, J prévus');
+  await page.screenshot({ path: info.outputPath('jprevus-suivant.png') });
+  // Réouverture : exactement les mêmes, et rien d'écrit dans mes cours.
+  await page.reload();
+  await expect(prevus).toHaveCount(nombre);
+  expect(await lireBase(page, 'lignes')).toEqual([]);
+  // Ajouté pour de vrai, depuis le J prévu : un seul J0, le vrai.
+  await lois.locator('[data-choisir]').click();
+  await detail(page).locator('[data-ajouter-depuis]').click();
+  await page.locator('[data-valider-cours]').click();
+  await expect(page.locator('[data-entree^="edt-2027-01-13T480-x"]')).toHaveCount(1);
+  await expect(lois).toHaveCount(0);
+  await expect(prevus).toHaveCount(nombre - 1);
+  // « Pas de cours » : ses J s'en vont.
+  const autre = (await prevus.first().getAttribute('data-j-prevu'))!.slice('prevu-'.length, -2);
+  await bloc(page, autre).locator('[data-choisir]').click();
+  await detail(page).locator('[data-changer-cours]').click();
+  await page.locator('[data-quoi="annule"]').click();
+  await page.locator('[data-valider-change]').click();
+  await expect(prevus).toHaveCount(nombre - 2);
+});
 test('cours passés cochés : « Ajouter un cours » s\'ouvre pour chacun, prérempli, avec fait ou pas fait', async ({ page }) => {
   await preparer(page, MERCREDI, { 'fichiers-drive': FICHES });
   await importer(page, fichier('a.pdf', pdfEmploi([pageFac('2027-01-04', [[c('8h00-10h00', BCA, 'Cours', 'Cycle inventé'), c('8h00-9h00', PHY, 'Cours', 'Ondes inventées'), null, null]], { semaine: '01' })])));
