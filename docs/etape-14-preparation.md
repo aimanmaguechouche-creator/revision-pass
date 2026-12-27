@@ -56,9 +56,9 @@ Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calc
 | N° | Le problème | Ma proposition |
 |---|---|---|
 | C1 | « Agenda principal » a deux sens. Cahier 11.1 : la série fixe de tes J (l'autre sera l'adaptatif). Code (`PRINCIPAL`) : ton agenda Google principal. | À l'écran, ne jamais écrire « principal » à l'étape 14 (il n'y a pas encore de bascule). |
-| C2 | 11.3 : cours et tutorat « contour seulement ». Dans « Ma journée », les cours importés sont **remplis** de la couleur de la matière, comme les J. | Dans la semaine, suivre 11.3 : J rempli, cours en contour. C'est là qu'il faut les distinguer d'un coup d'œil. Question Q2. |
+| C2 | 11.3 : cours et tutorat « contour seulement ». Dans « Ma journée », les cours importés sont **remplis** de la couleur de la matière, comme les J. | Dans la semaine, suivre 11.3 : J rempli, cours en contour. C'est là qu'il faut les distinguer d'un coup d'œil. Question Q3. |
 | C3 | Le contour épais veut dire « en retard » (11.3, couleur d'accent) **et** « tutorat » (décision du 27/12, couleur de la matière). L'accent `#8fdcff` est en plus très proche de la biostatistique `#8fb3fe`. | Garder les deux contours, et toujours écrire le mot : « en retard » ou « TUTORAT ». Le mot décide, pas la couleur. |
-| C4 | Les pointillés veulent dire « pause » (11.3) **et** « J prévu » (étape 13 bis). | Pointillés pour « prévu » seulement. La pause de midi : un texte discret entre deux blocs. Les pauses de 15 min : un espace vide, sans dessin. |
+| C4 | Les pointillés veulent dire « pause » (11.3) **et** « J prévu » (étape 13 bis). | Pointillés pour « prévu » seulement. La pause de midi : un texte discret « midi » entre deux blocs. Les pauses de 15 min : rien. |
 | C5 | 10.3 : contenu du J « fixé la première fois qu'il est placé ». Code : il est fixé quand je commence la séance. | Garder le code (rien à migrer). La fiche montre ce que le J contient aujourd'hui. |
 | C6 | 10.3 : une coche et un bouton « Fait » par tâche. Code : un J se valide par sa séance (relecture puis cartes) ou par « Déjà fait » ; rien n'enregistre une tâche seule. | Étape 14 : pas de nouvelle donnée. La fiche montre l'état de la séance. Question Q4. |
 
@@ -68,11 +68,11 @@ Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calc
 |---|---|---|
 | T1 | Google Agenda n'est lu **qu'à partir d'aujourd'hui**. Les jours passés de la semaine seraient donc sans mes événements personnels. | Lire depuis le lundi de la semaine en cours. Question Q1. |
 | T2 | Un J pas fait n'apparaît dans aucun jour passé : il passe à aujourd'hui, « en retard ». | Les jours passés montrent ce qui a eu lieu (J faits, cours, tutorat). Question Q8. |
-| T3 | Au-delà de demain, les heures sont approximatives, et il n'y a ni cartes à revoir, ni J éclair, ni anatomie. | Écrire « vers 14 h » et le dire en une ligne sous la grille. |
+| T3 | Au-delà de demain, les heures sont approximatives, et il n'y a ni cartes à revoir, ni J éclair, ni anatomie. | Écrire « vers 14 h » et le dire en une ligne sous la semaine. |
 | T4 | « Masquer les J » : dans le site seulement, ou aussi dans Google Agenda ? Gardé après réouverture ? | Site seulement, non gardé. Question Q5. |
 | T5 | La fiche d'un J qui n'est pas à faire aujourd'hui (demain, plus tard, fait, prévu) n'est pas décrite. | Même panneau, sans « Commencer » : une phrase dit pourquoi. Tableau en 1.6. |
 | T6 | La journée du site va de 4 h à 4 h : un événement à 1 h du matin appartient à la veille. Le cahier ne le dit pas pour l'agenda. | Garder la règle du site, en bas de la veille. |
-| T7 | Plusieurs choses à la même heure (deux cours, un cours et un événement Google, un J « ce soir » et un événement). | Colonnes côte à côte dans le jour, jusqu'à 3 ; au-delà « +2 ». |
+| T7 | Plusieurs choses à la même heure (deux cours, un cours et un événement Google, un J « ce soir » et un événement). | Dans des listes (question Q2), elles se suivent dans l'ordre de leur heure de début, chacune avec ses heures : rien n'est caché. |
 
 **Dépassé par des décisions récentes**
 
@@ -131,7 +131,7 @@ Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calc
 - Lire la bonne fiche : `ancreCours` avec la première page du cours (`lienCours`, `src/ui/planning.ts`).
 
 ### 2.5 Ce qui n'existe pas encore, et qui coûte le plus
-1. La **vue semaine** elle-même (grille, heures, colonnes côte à côte).
+1. La **vue semaine** elle-même (7 colonnes, leurs blocs dans l'ordre des heures).
 2. La logique du détail d'un J est **enfermée dans `src/ui/planning.ts`** (fonction `vueEntree`, avec ses actions). Il faut la sortir dans un fichier commun (`src/ui/ficheJ.ts`) sans changer le comportement du Planning. C'est le point le plus risqué de l'étape ; les tests `e2e/planning.spec.ts` le protègent.
 3. Le **retour à l'Agenda** après une séance ou après « Lire le cours » : aujourd'hui la séance ramène au Planning, le lecteur à l'onglet Cours.
 4. La **période lue dans Google** : aujourd'hui seulement vers l'avant.
@@ -205,9 +205,9 @@ Attendu sur l'iPad : bien moins que la demi-seconde demandée (12 bis). **Non me
 | **Doublons à l'écran** | Un cours vu deux fois (importé + ton agenda Google), un J vu deux fois (plan + « Révisions ») | L'agenda « Révisions » n'est jamais lu ; les événements que le site reconnaît comme siens sont écartés (`double`) ; les copies de J portent l'étiquette du site et ne sont pas dessinées. |
 | **Doublons dans Google** | Deux « Révisions », deux événements pour un J | Rien ne change à l'écriture (étape 13) : identifiant calculé, marque de l'agenda. |
 | **Casser « Ma journée »** en sortant la fiche de J de `planning.ts` | Un bouton qui ne marche plus | Déplacer le code sans le réécrire, dans son propre commit ; tous les tests du Planning avant et après. |
-| **Petits blocs impossibles à toucher** | Un J de 20 min fait 20 px de haut (il en faut 44) | Grille qui défile, 1 h = 64 px, hauteur minimale 44 px, blocs côte à côte si ça se chevauche. Test des zones (`verifierZones`) sur la semaine chargée. |
+| **Petits blocs impossibles à toucher** | Dans une grille à l'échelle, un J de 20 min fait 24 px de haut (il en faut 44) | Des listes sans échelle : chaque bloc fait au moins 44 px (question Q2). Test des zones (`verifierZones`) sur la semaine chargée. |
 | **Deux appuis rapprochés** | Le 2ᵉ appui tombe sur « Commencer » dans la fiche qui vient de s'ouvrir sous le doigt | La fiche ignore les appuis pendant 350 ms (règle déjà utilisée pour les cartes). |
-| **Croire qu'une semaine est libre** | Google pas lu, et la grille paraît vide | Dire l'heure de la lecture, ou « pas encore lu » ; jamais « rien » sans cette ligne. |
+| **Croire qu'une semaine est libre** | Google pas lu, et la semaine paraît vide | Dire l'heure de la lecture, ou « pas encore lu » ; jamais « rien » sans cette ligne. |
 
 ### 4.2 Les cas limites
 
@@ -221,16 +221,16 @@ Attendu sur l'iPad : bien moins que la demi-seconde demandée (12 bis). **Non me
 | **Google refuse (403, API coupée)** | Une phrase en français et quoi faire (déjà là dans `src/ui/agenda.ts`). |
 | **Journée entière** | En haut de la colonne, sur une ligne « journée » : événements d'un jour entier, J « toute la journée ». Ils ne bloquent pas. Anniversaires et « disponible » : en plus discret. Invitations refusées : cachées. |
 | **Événement sur plusieurs jours** | Un morceau dans chaque jour (déjà calculé par `parJour`). |
-| **Chevauchements** | Colonnes côte à côte dans le jour, 3 au plus, puis « +2 » qui ouvre la liste. Un J ne tombe jamais sur un événement lu ; s'il est ajouté après la lecture, « Actualiser » le replace. |
+| **Chevauchements** | Les blocs se suivent dans l'ordre de leur heure de début, chacun avec ses heures. Un J ne tombe jamais sur un événement lu ; s'il est ajouté après la lecture, « Actualiser » le replace. |
 | **J en retard sans place** | Une seule pastille « 12 en attente » en haut de la colonne d'aujourd'hui. |
 | **Jour de repos, vacances, pause** | La colonne le dit (« Repos », « Vacances ») ; les événements restent. |
-| **Avant le 1ᵉʳ J, après le 18 avril** | La grille vide dit pourquoi : « Depuis le 19 avril, plus aucun J. » |
+| **Avant le 1ᵉʳ J, après le 18 avril** | La semaine dit pourquoi elle est vide : « Depuis le 19 avril, plus aucun J. » |
 | **Semaine passée** | Ce qui a eu lieu : J faits, cours, tutorat, Occupé. Les événements Google seulement si Q1 = oui, et pour la semaine en cours. |
 | **Base en lecture seule** (version plus ancienne) | Tous les boutons d'action grisés ; la consultation marche. |
 | **App ouverte : données pas encore lues** | « Chargement… », jamais une semaine vide. |
 | **Réouverture de l'app** | L'onglet Agenda revient sur **la semaine du jour**, pas sur une semaine feuilletée il y a trois jours. La fiche ouverte n'est pas rouverte. Une séance de J interrompue propose « Reprendre ». |
 | **Un J change pendant que la fiche est ouverte** (autre appareil, minuit, plan refait) | La fiche se redessine ; si le J n'existe plus, elle se ferme. Une action périmée affiche « Tes données ont changé entre-temps… » (déjà là). |
-| **Écran étroit** (portrait, Split View) | La grille défile de côté, jamais de texte coupé sans fin. L'iPad est utilisé en paysage (section 1) : pas de mise en page spéciale à l'étape 14. |
+| **Écran étroit** (portrait, Split View) | La semaine défile de côté, jamais de texte coupé sans fin. L'iPad est utilisé en paysage (section 1) : pas de mise en page spéciale à l'étape 14. |
 
 ---
 
@@ -243,9 +243,9 @@ Proposition : **oui, pour la semaine en cours** : le site lirait Google à parti
 Pourquoi : un mercredi, lundi et mardi vides donnent une fausse image. Cela ne coûte aucun appel de plus. Les semaines plus anciennes ne seraient pas lues.
 
 **Q2. Quelle forme pour la semaine ?**
-- A (proposée) : une **grille avec les heures**, comme un agenda papier, qui défile ; 1 h = 64 px.
-- B : **7 listes** côte à côte, sans échelle de temps, les heures écrites sur chaque bloc.
-Pourquoi A : elle montre d'un coup d'œil les trous et la charge, c'est ce que dessine ta maquette. B est plus lisible pour les petits J, mais on n'y voit plus le temps libre.
+- A (proposée) : **7 listes** côte à côte, les blocs dans l'ordre, les heures écrites sur chacun (`apercu-14/01-semaine.png`).
+- B : une **grille à l'échelle des heures**, comme un agenda papier et comme ta maquette (`02-variante-grille.png`, `03-variante-grille-soir.png`).
+Pourquoi A, après avoir vu les deux : sur une journée chargée, A montre presque tout d'un coup, sans texte coupé. B en cache environ un tiers (il faut faire défiler), coupe des titres et serre les petits J. Ce que tu perds avec A : on voit moins bien les trous entre deux blocs.
 
 **Q3. Les cours : en contour (cahier) ou remplis comme dans « Ma journée » ?**
 Proposition : **en contour**. Pourquoi : dans la semaine, il faut voir tout de suite ce qui est un cours et ce qui est à toi (un J).
@@ -281,8 +281,8 @@ Proposition : **plus tard**. Pourquoi : les couleurs ont été validées avec le
 ### 6.1 Indispensable (étape 14)
 Chaque lot a son commit et ses tests.
 
-1. **La semaine, calcul pur** (`src/domain/semaine.ts`) : à partir du plan, des cours, du tutorat et des événements, la liste des blocs de chaque jour, avec les colonnes en cas de chevauchement. Aucun écran.
-2. **La vue semaine** (`src/ui/agendaSemaine.ts`) : en-tête (‹ › « Cette semaine », dates), grille, légende, ligne « journée », pastille « en attente », état de Google, chargement et vide.
+1. **La semaine, calcul pur** (`src/domain/semaine.ts`) : à partir du plan, des cours, du tutorat et des événements, la liste des blocs de chaque jour, triés par heure de début. Aucun écran.
+2. **La vue semaine** (`src/ui/agendaSemaine.ts`) : en-tête (‹ › « Cette semaine », dates), les 7 colonnes, légende, ligne « journée », pastille « en attente », état de Google, chargement et vide.
 3. **La fiche de J commune** : sortir le détail d'un J de `planning.ts` dans `src/ui/ficheJ.ts`, sans changer le Planning, puis l'ouvrir depuis la semaine.
 4. **Retour à l'Agenda** après une séance ou « Lire le cours ».
 5. **Détails des autres blocs** : cours (« Changer ce cours »), tutorat, événement Google (« Ne pas compter »), Occupé. Réutilise ce qui existe.
@@ -313,10 +313,10 @@ Chaque lot a son commit et ses tests.
 **Calculs** (`tests/semaine.test.ts`, horloge simulée)
 - Chaque J d'une semaine apparaît exactement une fois (parties au hasard sur le semestre inventé).
 - Un J fait : au jour où il a été fait, en gris ; avec heure si fait dans le site, sinon ligne « journée ».
-- Un J en retard sans place : dans « en attente », jamais dans la grille.
+- Un J en retard sans place : dans « en attente », jamais dans la liste du jour.
 - Un cours importé et son événement dans Google : un seul bloc.
 - Un événement de « Révisions » (étiquette du site) n'est jamais dessiné.
-- Chevauchements : colonnes côte à côte, « +N » au-delà de 3.
+- Chevauchements : les deux blocs sont là, dans l'ordre de leur heure de début, aucun caché.
 - Changement d'heure (mars et octobre), bascule à 4 h, événement sur deux jours, journée entière.
 - Semaine passée, semaine après le 18 avril, semaine de vacances, jour de repos.
 - La vue semaine n'écrit rien (magasins relus avant et après).
