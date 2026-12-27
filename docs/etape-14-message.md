@@ -46,7 +46,7 @@ Mes réponses : Q1 … · Q2 … · Q3 … · Q4 … · Q5 … · Q6 … · Q7 �
    Preuve : `e2e/agenda.spec.ts` (mêmes blocs dans les deux vues) et des captures iPad en paysage des deux vues, comparées à `docs/apercu-14/`.
 7. **Liste : trois bandes communes** à toute la semaine : matin (début avant 12 h), après-midi (12 h à 19 h), soir (à partir de 19 h). Chaque bande a la hauteur du jour le plus rempli. La durée est écrite sur chaque J.
    Preuve : test d'écran qui mesure les positions (aucun bloc du soir à la hauteur d'un bloc d'après-midi) et vérifie la durée sur chaque J ; capture d'une semaine chargée.
-8. **Grille à l'échelle** : 1 h = 120 px, au moins 44 px par bloc, titres sur deux lignes, défilement, ouverture sur l'heure utile (partie 1.7, point 3).
+8. **Grille à l'échelle** : 1 h = 120 px, au moins 44 px par bloc, titres sur deux lignes, défilement, ouverture sur l'heure utile, deux choses à la même heure côte à côte (partie 1.7, point 3).
    Preuve : test des hauteurs (proportionnelles à partir de 22 min, jamais sous 44 px, aucun recouvrement), test de la position à l'ouverture, captures regardées.
 9. **J éclair et cartes à revoir sur tous les jours**, avec leur durée estimée (« ≈ 15 min »), lançables le jour même seulement. L'Agenda affiche ce que rend la correction de la 13 bis, **sans rien recalculer**. Google Agenda ne change pas.
    Preuve : test qui compare chaque jour de l'Agenda à ce que rend le service ; test « Commencer » aujourd'hui, « À lancer … » les autres jours ; tests de Google Agenda inchangés.

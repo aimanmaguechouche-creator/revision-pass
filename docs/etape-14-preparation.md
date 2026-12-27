@@ -74,7 +74,7 @@ Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calc
 | T4 | « Masquer les J » : dans le site seulement, ou aussi dans Google Agenda ? Gardé après réouverture ? | Site seulement, non gardé. Question Q5. |
 | T5 | La fiche d'un J qui n'est pas à faire aujourd'hui (demain, plus tard, fait, prévu) n'est pas décrite. | Même panneau, sans « Commencer » : une phrase dit pourquoi. Tableau en 1.6. |
 | T6 | La journée du site va de 4 h à 4 h : un événement à 1 h du matin appartient à la veille. Le cahier ne le dit pas pour l'agenda. | Garder la règle du site, en bas de la veille. |
-| T7 | Plusieurs choses à la même heure (deux cours, un cours et un événement Google, un J « ce soir » et un événement). | Dans des listes (question Q2), elles se suivent dans l'ordre de leur heure de début, chacune avec ses heures : rien n'est caché. |
+| T7 | Plusieurs choses à la même heure (deux cours, un cours et un événement Google, un J « ce soir » et un événement). | En Liste, elles se suivent dans l'ordre de leur heure de début ; en Grille, côte à côte (1.7, point 3). Chacune avec ses heures : rien n'est caché. |
 
 **Dépassé par des décisions récentes**
 
@@ -124,6 +124,7 @@ Elles l'emportent sur le cahier et sur la maquette.
 - **Titres lisibles** : deux lignes dans le plus petit bloc, davantage dans les grands. Un titre très long finit par « … » ; il est entier dans la fiche.
 - **Défilement accepté** : de 8 h à 23 h cela fait 1 800 px ; on en voit environ 4 h 20 à la fois. Les jours et la ligne « journée » restent en haut.
 - **Ouverture sur l'heure utile** : sur la semaine en cours, 30 min avant maintenant ou avant la première chose pas encore faite d'aujourd'hui (la plus tôt des deux), jamais avant 8 h. Sur une autre semaine : 8 h. Un événement avant 8 h fait commencer la grille plus tôt.
+- **Deux choses à la même heure** (un cours et un rendez-vous, par exemple) : côte à côte, en deux moitiés ; à partir de trois, la troisième devient « +1 », qui ouvre la liste.
 
 **4. J éclair et cartes à revoir : tous les jours**
 - Sur chaque jour, **à venir compris**, avec une **durée estimée** (« ≈ 15 min ») et une heure indicative.
@@ -137,7 +138,7 @@ Les 15 min d'anatomie ne sont pas concernées.
 
 **5. CM importé non validé : rien ne disparaît**
 - Le CM et ses J **restent affichés, grisés, en mode « attention »**, y compris sur les jours passés de la semaine.
-- **Un rappel** dans l'onglet, dans les deux vues : « ⚠ 1 CM à valider ». Il ouvre la liste, avec les boutons pour régler chaque cours.
+- **Un rappel** dans les deux vues, en haut de la colonne d'aujourd'hui : « ⚠ 1 CM à valider ». Il ouvre la liste, avec les boutons pour régler chaque cours.
 - Aspect : fond gris, contour orange-jaune en tirets, signe ⚠ et les mots « à valider ». Il ne se confond ni avec « fait » (gris plein) ni avec « prévu » (tirets de la couleur de la matière).
 - **Codé avant l'étape 14**, dans la même correction de la 13 bis. L'Agenda affiche, sans recalculer.
 
@@ -286,7 +287,7 @@ Attendu sur l'iPad : bien moins que la demi-seconde demandée (12 bis). **Non me
 | **Google refuse (403, API coupée)** | Une phrase en français et quoi faire (déjà là dans `src/ui/agenda.ts`). |
 | **Journée entière** | En haut de la colonne, sur une ligne « journée » : événements d'un jour entier, J « toute la journée ». Ils ne bloquent pas. Anniversaires et « disponible » : en plus discret. Invitations refusées : cachées. |
 | **Événement sur plusieurs jours** | Un morceau dans chaque jour (déjà calculé par `parJour`). |
-| **Chevauchements** | Les blocs se suivent dans l'ordre de leur heure de début, chacun avec ses heures. Un J ne tombe jamais sur un événement lu ; s'il est ajouté après la lecture, « Actualiser » le replace. |
+| **Chevauchements** | En Liste, les blocs se suivent dans l'ordre de leur heure de début ; en Grille, côte à côte. Un J ne tombe jamais sur un événement lu ; s'il est ajouté après la lecture, « Actualiser » le replace. |
 | **J en retard sans place** | Une seule pastille « 12 en attente » en haut de la colonne d'aujourd'hui. |
 | **Jour de repos, vacances, pause** | La colonne le dit (« Repos », « Vacances ») ; les événements restent. |
 | **Avant le 1ᵉʳ J, après le 18 avril** | La semaine dit pourquoi elle est vide : « Depuis le 19 avril, plus aucun J. » |
@@ -390,7 +391,7 @@ Chaque lot a son commit et ses tests.
 - Un J en retard sans place : dans « en attente », jamais dans la liste du jour.
 - Un cours importé et son événement dans Google : un seul bloc.
 - Un événement de « Révisions » (étiquette du site) n'est jamais dessiné.
-- Chevauchements : les deux blocs sont là, dans l'ordre de leur heure de début, aucun caché.
+- Chevauchements : les deux blocs sont là (l'un sous l'autre en Liste, côte à côte en Grille), aucun caché.
 - Changement d'heure (mars et octobre), bascule à 4 h, événement sur deux jours, journée entière.
 - Semaine passée, semaine après le 18 avril, semaine de vacances, jour de repos.
 - La vue semaine n'écrit rien (magasins relus avant et après).
