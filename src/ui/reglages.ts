@@ -11,6 +11,7 @@ import { blocSauvegardes } from './sauvegardes';
 import { icone } from './icones';
 import { blocCours } from './cours';
 import { blocGemini } from './gemini';
+import { blocMatieresUE } from './reglageEmploi';
 import { blocAnatomieJour, blocEquilibre, blocHoraires, blocIntervalles, blocJoursCM, blocPlafond, blocRattrapage, blocReglageFin, blocReglesJ, blocVacances } from './reglagesRevision';
 import { blocCorbeille, blocCorbeilleTableau, blocEclairReglage, blocReglagesFlashcards, blocRelecture, remettreParDefaut } from './flashcards';
 
@@ -30,7 +31,7 @@ const nomAffiche = (id: string): string => AFFICHAGE.find((a) => a.id === id)?.n
 // La petite fenêtre où se trouve chaque réglage (absent : il est directement dans la page). Après elle, ce qu'il faut toucher dedans.
 const segmentJ = (v: string): string => `[data-fenetre="regles-j"] [data-segment="${v}"]`;
 const FENETRE_DE: Record<string, [string, string?]> = {
-  'agenda-google': ['agenda'], 'agenda-ignores': ['agenda'], vacances: ['vacances'], 'pause-pedagogique': ['vacances'], horaires: ['horaires'], 'jours-de-cours': ['jours-cm'],
+  'agenda-google': ['agenda'], 'agenda-ignores': ['agenda'], vacances: ['vacances'], 'pause-pedagogique': ['vacances'], horaires: ['horaires'], 'jours-de-cours': ['jours-cm'], 'matieres-ue': ['matieres-ue'],
   'durees-j': ['regles-j', segmentJ('durees')], 'seuils-contenu': ['regles-j', segmentJ('contenu')], renforts: ['regles-j', segmentJ('renforts')],
   'association-matieres': ['dossier'], 'liste-fichiers': ['liste-fichiers'], 'import-precedente': ['import-precedente'], 'fiches-principales': ['fiches-principales'], 'fiches-rangees': ['fiches-rangees'], 'fichiers-a-confirmer': ['fichiers-a-confirmer'], 'fichiers-disparus': ['fichiers-disparus'], 'place-archive': ['place'],
   'google-client': ['connexion-avancee'], 'google-methode': ['connexion-avancee'], 'cle-gemini': ['cle-gemini'], 'modeles-gemini': ['modeles-gemini'], 'niveaux-taches': ['niveaux-taches'], 'limites-gemini': ['limites-gemini'], 'cle-secours': ['cle-secours'],
@@ -56,7 +57,7 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
   const mettre = (b: { element: HTMLElement; nettoyer: () => void }): HTMLElement => prendre(b).element;
   const corps: (HTMLElement | null)[] = [];
   if (id === 'planning') {
-    corps.push(mettre(blocHoraires()), paire({}, ...[blocAgenda(), blocJoursCM(), blocRattrapage(), blocAnatomieJour(), blocVacances(), blocEquilibre(), blocReglesJ()].map(mettre)));
+    corps.push(mettre(blocHoraires()), paire({}, ...[blocAgenda(), blocJoursCM(), blocMatieresUE(), blocRattrapage(), blocAnatomieJour(), blocVacances(), blocEquilibre(), blocReglesJ()].map(mettre)));
   } else if (id === 'flashcards') {
     corps.push(mettre(blocReglagesFlashcards()), mettre(blocIntervalles()), paire({}, ...[blocPlafond(), blocEclairReglage(), blocReglageFin()].map(mettre)));
   } else if (id === 'cours') {

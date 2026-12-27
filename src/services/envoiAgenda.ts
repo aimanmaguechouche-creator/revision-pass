@@ -1,16 +1,18 @@
 // Écriture dans Google Agenda (étape 13, livraison 3) : le seul fichier qui y écrit, et seulement dans l'agenda du site, « Révisions » (« Révisions (TEST) »
 // pour la version de test), reconnu par sa marque et vérifié avant le premier envoi. Un J = un événement, à l'identifiant calculé : un envoi répété, coupé ou
-// fait par deux appareils ne donne jamais de double. Le site fait foi : rien de ce qui est lu ici ne change mes données. Dépendances passées : testé sans navigateur.
+// fait par deux appareils ne donne jamais de double. Version stable seulement (étape 13 bis) : une deuxième instance, `personnel`, écrit mes cours et le tutorat dans
+// mon agenda principal ; là, avant de changer ou de retirer un événement, elle le relit et vérifie qu'il est bien créé et marqué par le site.
+// Le site fait foi : rien de ce qui est lu ici ne change mes données. Dépendances passées : testé sans navigateur.
 import type { AgendaBrut } from '../domain/agenda';
-import { agendasDuSite, agendaNeuf, comparer, corps, differences, garderHeures, idGoogle, lireEnvoye, type Envoi, type Envoye, type EvenementSite, type Voulu } from '../domain/envoiAgenda';
-import { ETIQUETTE } from '../domain/agenda';
+import { agendasDuSite, agendaNeuf, comparer, corps, differences, estCalcule, estFixe, garderHeures, idGoogle, lireEnvoye, type Envoi, type Envoye, type EvenementSite, type Voulu } from '../domain/envoiAgenda';
+import { ETIQUETTE, PRINCIPAL } from '../domain/agenda';
 import type { Edition } from '../domain/espace';
 import { attenteAvantEssai, classerErreur, refusDe } from '../domain/google';
 import { jourRevision } from '../domain/revision';
 import { ErreurGoogle, type DepsDrive } from './drive';
 
 const BASE = 'https://www.googleapis.com/calendar/v3';
-const CHAMPS = 'kind,nextPageToken,items(id,status,summary,start(date,dateTime),end(date,dateTime),transparency,recurringEventId,recurrence,colorId,reminders,extendedProperties(private))';
+const CHAMPS = 'kind,nextPageToken,items(id,status,summary,description,start(date,dateTime),end(date,dateTime),transparency,recurringEventId,recurrence,colorId,reminders,extendedProperties(private))';
 export const DELAI_MS = 60_000; // envoi une minute après le dernier changement
 export const OUVERTURE_MS = 5_000; // à l'ouverture et au retour dans l'app : ce qui attendait part presque tout de suite
 const ATTENTE_MAX_MS = 5 * 60_000; // des changements sans fin ne repoussent pas l'envoi plus loin
@@ -22,8 +24,9 @@ const REPRISES_MIN = [1, 5, 15, 30, 60];
 const GARDER_TOUS_LES = 10;
 
 export const ID_ENVOI = 'envoi';
+export const ID_ENVOI_PERSO = 'envoi-personnel';
 interface Garde { // magasin `placements` : recréable, jamais sauvegardé
-  id: typeof ID_ENVOI;
+  id: typeof ID_ENVOI | typeof ID_ENVOI_PERSO;
   compte: string | null;
   agenda: string | null;
   creation: number | null; // demande de création partie, réponse pas encore reçue
@@ -34,6 +37,7 @@ interface Garde { // magasin `placements` : recréable, jamais sauvegardé
 }
 export interface DepsEnvoi {
   google: DepsDrive;
+  personnel?: true; // mon agenda principal, version stable seulement
   version: Edition;
   compte: () => string | null;
   lire: () => Promise<Record<string, unknown>[]>;
@@ -71,8 +75,12 @@ export class EnvoiAgenda {
   private echecs = 0;
   private derniere = 0; // heure du dernier appel
   private ecouteurs = new Set<() => void>();
-  constructor(private d: DepsEnvoi) { this.g = this.neuf(); }
-  private neuf = (): Garde => ({ id: ID_ENVOI, compte: this.d.compte(), agenda: null, creation: null, depuis: this.aujourdhui(), controle: null, recree: null, envoyes: [] });
+  constructor(private d: DepsEnvoi) {
+    if (d.personnel && d.version !== 'stable') throw new Error('La version de test n\'écrit jamais dans l\'agenda personnel.');
+    this.g = this.neuf();
+  }
+  private get ident(): Garde['id'] { return this.d.personnel ? ID_ENVOI_PERSO : ID_ENVOI; }
+  private neuf = (): Garde => ({ id: this.ident, compte: this.d.compte(), agenda: null, creation: null, depuis: this.aujourdhui(), controle: null, recree: null, envoyes: [] });
   private aujourdhui = (): number => jourRevision(this.d.horloge());
   surChangement = (f: () => void): (() => void) => { this.ecouteurs.add(f); return () => this.ecouteurs.delete(f); };
   private notifier(): void { this.ecouteurs.forEach((f) => f()); }
@@ -82,7 +90,7 @@ export class EnvoiAgenda {
 
   // Au démarrage, et quand mes données ont été remplacées (`remplacees`) : ce que je croyais avoir envoyé ne vaut plus, tout est vérifié avant d'écrire.
   async charger(remplacees = false): Promise<void> {
-    const l = (await this.d.lire()).find((x) => x.id === ID_ENVOI) as unknown as Garde | undefined;
+    const l = (await this.d.lire()).find((x) => x.id === this.ident) as unknown as Garde | undefined;
     const valable = l && Array.isArray(l.envoyes) && l.envoyes.every((e) => typeof e?.id === 'string' && typeof e.v?.objet === 'string') && Number.isInteger(l.depuis);
     this.g = valable ? { ...this.neuf(), ...l } : this.neuf();
     if (remplacees) Object.assign(this.g, { controle: null, envoyes: [] });
@@ -162,7 +170,9 @@ export class EnvoiAgenda {
   private async unEnvoi(encore = true): Promise<boolean> {
     const compte = this.d.compte(), auj = this.aujourdhui(), { lecture } = this;
     if (this.g.compte !== compte) { this.g = this.neuf(); this.envoyes.clear(); this.verifie = null; }
-    const voulus = this.d.voulus(), reste = (): Envoi[] => differences(garderHeures(voulus, this.envoyes, auj), this.envoyes, this.g.depuis, auj);
+    const voulus = this.d.voulus(), reste = (): Envoi[] => differences(garderHeures(voulus, this.envoyes, auj), this.envoyes, this.g.depuis, auj)
+      .filter((x) => !this.d.personnel || (x.quoi === 'poser' ? x.v.jour : this.envoyes.get(x.objet)?.v.jour ?? auj) >= auj); // agenda personnel : le passé n'est plus touché
+    if (this.d.personnel && !voulus.length && this.g.agenda === null) return true; // rien d'importé : mon agenda n'est même pas lu
     const complet = this.demande || this.g.controle !== auj || !this.g.agenda;
     if (!complet && !reste().length) return true;
     try {
@@ -219,6 +229,7 @@ export class EnvoiAgenda {
   private async trouver(creer: boolean): Promise<boolean | null> {
     const compte = this.d.compte(), avant = this.g.agenda;
     if (this.verifie?.compte === compte) return false;
+    if (this.d.personnel) { this.g.agenda = PRINCIPAL; this.verifie = { id: PRINCIPAL, autres: [], compte }; return avant !== PRINCIPAL; }
     const l = await this.pages<AgendaBrut & { accessRole?: string }>('users/me/calendarList', { maxResults: '250', showHidden: 'true', fields: 'kind,nextPageToken,items(id,description,primary,deleted,accessRole)' }, 'calendar#calendarList');
     let [id, ...autres] = agendasDuSite(l, this.d.version);
     if (!id) {
@@ -261,7 +272,12 @@ export class EnvoiAgenda {
   }
   // Pas `singleEvents` : un J que j'aurais répété à la main redevient un seul événement.
   private contenu = async (agenda: string): Promise<Envoye[]> => (await this.pages<EvenementSite>(`calendars/${encodeURIComponent(agenda)}/events`, { maxResults: '2500', privateExtendedProperty: `${ETIQUETTE.version}=${this.d.version}`, fields: CHAMPS }, 'calendar#events'))
-    .map((e) => lireEnvoye(e, this.d.version)).filter((e) => e !== null);
+    .map((e) => (this.d.personnel && !this.aMoi(e) ? null : lireEnvoye(e, this.d.version))).filter((e) => e !== null);
+  // Agenda personnel : créé par le site (identifiant calculé) ET marqué par lui (étiquette de cette version, type de cours ou de tutorat). Tout le reste est à moi.
+  private aMoi(e: EvenementSite): boolean {
+    const p = e.extendedProperties?.private, objet = p?.[ETIQUETTE.objet];
+    return !!e.id && !!objet && p?.[ETIQUETTE.version] === this.d.version && estFixe(p[ETIQUETTE.type]) && estCalcule(e.id, this.d.version, objet);
+  }
 
   // ---- un événement ----------------------------------------------------------------------------------------------------------------------------------------------
   private async retirer(id: string, agenda?: string): Promise<void> {
@@ -295,10 +311,15 @@ export class EnvoiAgenda {
     }
   }
   // La seule porte vers un événement : toujours dans l'agenda vérifié depuis l'ouverture, du compte lié.
-  private evenement<T>(methode: 'POST' | 'PUT' | 'DELETE', id: string | null, envoi?: Record<string, unknown>, agenda = this.verifie?.id): Promise<T> {
+  private async evenement<T>(methode: 'POST' | 'PUT' | 'DELETE', id: string | null, envoi?: Record<string, unknown>, agenda = this.verifie?.id): Promise<T> {
     const a = this.verifie;
     if (!a || !agenda || a.compte !== this.d.compte() || (agenda !== a.id && !(methode === 'DELETE' && a.autres.includes(agenda)))) throw new Interrompu();
-    return this.demander<T>(methode, `calendars/${encodeURIComponent(agenda)}/events${id === null ? '' : `/${encodeURIComponent(id)}`}`, envoi, a.compte);
+    const adresse = `calendars/${encodeURIComponent(agenda)}/events${id === null ? '' : `/${encodeURIComponent(id)}`}`;
+    if (this.d.personnel && id !== null) { // relu juste avant : pas à nous, il est traité comme introuvable, donc jamais touché
+      const lu = await this.demander<EvenementSite>('GET', adresse, undefined, a.compte);
+      if (lu?.id !== id || !this.aMoi(lu)) throw new ErreurGoogle('definitive', 404, 'Cet événement n\'a pas été créé par le site.');
+    }
+    return this.demander<T>(methode, adresse, envoi, a.compte);
   }
 
   // ---- appels ---------------------------------------------------------------------------------------------------------------------------------------------------------

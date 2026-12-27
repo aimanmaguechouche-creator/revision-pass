@@ -2,6 +2,7 @@
 // JPEG pour Gemini. Une page à la fois, chaque page et chaque canvas libérés juste après usage (mémoire limitée de Safari).
 // Les fonctions de lecture prennent le document pdf.js déjà ouvert : les mêmes servent dans les tests (Node).
 import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import type { PageTexte } from '../domain/emploiDuTemps';
 import type { PageBrute } from '../domain/pages';
 import type { PageElements, Zone } from '../domain/texteFiche';
 
@@ -102,6 +103,17 @@ export async function lireElements(doc: PDFDocumentProxy, n: number, ops: CodesD
     const elements = (tc.items as { str?: string; transform?: number[]; width?: number; height?: number; fontName?: string }[]).filter((e) => e.str?.trim() && e.transform)
       .map((e) => ({ t: e.str!, x: e.transform![4]!, y: e.transform![5]!, l: e.width ?? 0, h: e.height || Math.abs(e.transform![3]!) || 10, police: e.fontName ? police(e.fontName) : null }));
     return { elements, traits, bleus, images };
+  } finally {
+    page.cleanup();
+  }
+}
+
+// Textes d'une page et leur place, pour un emploi du temps (domain/emploiDuTemps.ts).
+export async function lirePositions(doc: PDFDocumentProxy, n: number): Promise<PageTexte> {
+  const page = await doc.getPage(n);
+  try {
+    const tc = await page.getTextContent();
+    return { largeur: page.getViewport({ scale: 1 }).width, textes: (tc.items as { str?: string; transform?: number[]; width?: number; height?: number }[]).filter((e) => e.str?.trim() && e.transform).map((e) => ({ t: e.str!, x: e.transform![4]!, y: e.transform![5]!, l: e.width ?? 0, h: e.height || Math.abs(e.transform![3]!) || 10 })) };
   } finally {
     page.cleanup();
   }

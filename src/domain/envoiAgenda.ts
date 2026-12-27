@@ -19,8 +19,12 @@ export const agendasDuSite = (l: (AgendaBrut & { accessRole?: string })[], v: Ed
   l.filter((a) => typeof a.id === 'string' && !a.primary && !a.deleted && a.accessRole === 'owner' && (a.description ?? '').includes(marqueAgenda(v))).map((a) => a.id!).sort();
 
 // ---- un événement voulu ------------------------------------------------------------------------------------------------------------------------------
-export type TypeEnvoi = 'j' | 'renfort' | 'eclair';
-const TYPES: readonly string[] = ['j', 'renfort', 'eclair'] satisfies TypeEnvoi[];
+// Horaires fixes (étape 13 bis) : mes cours importés, le stage, la mineure, les colles et séances du tutorat. Leur heure ne vient jamais du plan.
+export type TypeFixe = 'cours' | 'stage' | 'mineure' | 'colle' | 'seance';
+export type TypeEnvoi = 'j' | 'renfort' | 'eclair' | TypeFixe;
+const FIXES: readonly string[] = ['cours', 'stage', 'mineure', 'colle', 'seance'] satisfies TypeFixe[];
+const TYPES: readonly string[] = ['j', 'renfort', 'eclair', ...FIXES];
+export const estFixe = (type: string | undefined): type is TypeFixe => FIXES.includes(type ?? '');
 export interface Voulu {
   objet: string; // identifiant du J, du renfort, ou « eclair:<date> » : un objet n'a jamais qu'un événement
   type: TypeEnvoi;
@@ -28,6 +32,8 @@ export interface Voulu {
   heures: { debut: number; fin: number } | null; // minutes du jour de révision ; null : toute la journée
   titre: string;
   couleur: string;
+  description?: string; // cours : enseignant et sous-partie
+  perso?: true; // dans mon agenda personnel : créneau occupé, rappel un jour avant
   fait?: true;
   siDeja?: true; // plus de place aujourd'hui : gardé seulement s'il y avait déjà un créneau
   commence?: true; // séance en cours : pendant qu'elle dure, le plan déplace ce qui reste à faire, l'événement garde son créneau
@@ -71,8 +77,25 @@ export function idGoogle(v: Edition, objet: string, n = 0): string {
   return `pass${v === 'test' ? 't' : 's'}${r}${bits ? LETTRES[(reste << (5 - bits)) & 31] : ''}`;
 }
 
+// Le contraire : cet identifiant est-il celui que le site a calculé pour cet objet ? Un événement que j'ai copié dans Google garde l'étiquette, pas l'identifiant.
+export function estCalcule(id: string, v: Edition, objet: string): boolean {
+  const debut = idGoogle(v, '');
+  if (!id.startsWith(debut)) return false;
+  const octets: number[] = [];
+  let bits = 0, reste = 0;
+  for (const c of id.slice(debut.length)) {
+    const k = LETTRES.indexOf(c);
+    if (k < 0) return false;
+    reste = (reste << 5) | k;
+    if ((bits += 5) >= 8) { octets.push((reste >> (bits - 8)) & 255); bits -= 8; }
+    reste &= (1 << bits) - 1;
+  }
+  const t = new TextDecoder().decode(new Uint8Array(octets));
+  return t === objet || (t.startsWith(`${objet}#`) && /^\d+$/.test(t.slice(objet.length + 1)));
+}
+
 // ---- vers Google, et retour ---------------------------------------------------------------------------------------------------------------------------------
-export interface EvenementSite extends EvenementBrut { colorId?: string; reminders?: { useDefault?: boolean; overrides?: unknown[] }; recurrence?: string[] }
+export interface EvenementSite extends EvenementBrut { colorId?: string; description?: string; reminders?: { useDefault?: boolean; overrides?: unknown[] }; recurrence?: string[] }
 // L'heure est celle de Paris, sans décalage écrit : Google applique l'heure d'été.
 const instant = (jour: number, minute: number): { dateTime: string; timeZone: string } => {
   const m = Math.round(minute), dans = m % MINUIT;
@@ -86,10 +109,12 @@ function lirePlace(t: string | undefined): Place | null {
   const m = /^(\d{4}-\d\d-\d\d) (?:(\d{1,4})-(\d{1,4})|journee)$/.exec(t ?? ''), jour = m && jourDe(m[1]!);
   return m && jour ? { jour, heures: m[2] ? { debut: Number(m[2]), fin: Number(m[3]) } : null } : null;
 }
-// L'événement complet, jamais un morceau : passer de « toute la journée » à une heure ne laisse rien d'avant. Ni lien, ni rappel, ni créneau bloqué.
+const RAPPEL = { method: 'popup', minutes: 24 * 60 }; // un jour avant
+// L'événement complet, jamais un morceau : passer de « toute la journée » à une heure ne laisse rien d'avant. Ni lien, ni rappel, ni créneau bloqué, sauf dans mon
+// agenda personnel (`perso`).
 export function corps(v: Voulu, version: Edition): Record<string, unknown> {
   return {
-    status: 'confirmed', summary: v.titre, colorId: v.couleur, transparency: 'transparent', reminders: { useDefault: false, overrides: [] },
+    status: 'confirmed', summary: v.titre, colorId: v.couleur, transparency: v.perso ? 'opaque' : 'transparent', reminders: { useDefault: false, overrides: v.perso ? [RAPPEL] : [] }, ...(v.description ? { description: v.description } : {}),
     start: v.heures ? instant(v.jour, v.heures.debut) : { date: isoDe(v.jour) }, end: v.heures ? instant(v.jour, v.heures.fin) : { date: isoDe(v.jour + 1) },
     extendedProperties: { private: { [ETIQUETTE.version]: version, [ETIQUETTE.type]: v.type, [ETIQUETTE.objet]: v.objet, ...ecrirePlace(v) } },
   };
@@ -105,15 +130,17 @@ export function lireEnvoye(b: EvenementSite, version: Edition): Envoye | null {
   const [debut, fin] = [Date.parse(b.start?.dateTime ?? ''), Date.parse(b.end?.dateTime ?? '')];
   const jour = de ?? (Number.isNaN(debut) ? 0 : jourRevision(debut));
   const heures = de !== null || Number.isNaN(debut) || Number.isNaN(fin) ? null : { debut: minuteDuJour(debut), fin: minuteDuJour(debut) + Math.round((fin - debut) / 60_000) };
-  const intact = (de !== null ? a === de + 1 : heures !== null) && b.transparency === 'transparent' && b.reminders?.useDefault === false && !b.reminders.overrides?.length && !b.recurrence?.length && !b.recurringEventId;
+  const rappels = (b.reminders?.overrides ?? []) as { method?: string; minutes?: number }[], fixe = estFixe(type);
+  const perso = fixe && b.transparency !== 'transparent' && rappels.length === 1 && rappels[0]!.method === RAPPEL.method && rappels[0]!.minutes === RAPPEL.minutes;
+  const intact = (de !== null ? a === de + 1 : heures !== null) && b.reminders?.useDefault === false && (perso || (b.transparency === 'transparent' && !rappels.length)) && !b.recurrence?.length && !b.recurringEventId;
   const place = lirePlace(p[HEURES]);
-  return { id: b.id, ...(place ? { place } : {}), v: { objet, type: type as TypeEnvoi, jour, heures, titre, couleur: b.colorId ?? '', ...(titre.startsWith(FAIT) ? { fait: true } : {}) }, ...(intact ? {} : { abime: true }) };
+  return { id: b.id, ...(place ? { place } : {}), v: { objet, type: type as TypeEnvoi, jour, heures, titre, couleur: b.colorId ?? '', ...(fixe && b.description ? { description: b.description } : {}), ...(perso ? { perso: true as const } : {}), ...(titre.startsWith(FAIT) ? { fait: true } : {}) }, ...(intact ? {} : { abime: true }) };
 }
 
 // ---- les différences -----------------------------------------------------------------------------------------------------------------------------------------
 export function pareil(e: Envoye, v: Voulu): boolean {
   const x = e.v;
-  if (e.abime || x.jour !== v.jour || x.titre !== v.titre || x.couleur !== v.couleur || x.type !== v.type) return false;
+  if (e.abime || x.jour !== v.jour || x.titre !== v.titre || x.couleur !== v.couleur || x.type !== v.type || !!x.perso !== !!v.perso || (x.description ?? '') !== (v.description ?? '')) return false;
   if (v.sansHeure && x.fait) return true;
   return x.heures === null || v.heures === null ? x.heures === v.heures : x.heures.debut === Math.round(v.heures.debut) && x.heures.fin === Math.round(v.heures.fin);
 }

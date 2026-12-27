@@ -23,11 +23,14 @@ import { idJournee, journeeVide, lireJournee, lireReglagesPlages, plagesParDefau
 import { ouverture } from '../domain/seance';
 import { lireReglagesAgenda, REGLAGE_AGENDA, type ReglagesAgenda } from '../domain/agenda';
 import { LecteurAgenda } from './agenda';
-import { EnvoiAgenda } from './envoiAgenda';
+import { EnvoiAgenda, type DepsEnvoi } from './envoiAgenda';
 import { evenementsVoulus } from './planAgenda';
 import { EDITION } from './espace';
 import { Revision } from './revision';
 import { Tableau } from './tableau';
+import { Emploi } from './emploi';
+import { estFixe } from '../domain/envoiAgenda';
+import { voulusCours } from '../domain/fixes';
 import { lireReglagesTableau, reglagesTableauParDefaut, type ReglagesTableau } from '../domain/tableau';
 import { trouverChapitre } from '../domain/chapitres';
 
@@ -78,10 +81,13 @@ const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   poserVacances(lireVacances(await valeur('vacances')));
   reglagesTableau = lireReglagesTableau(await valeur('tableau'));
   reglagesPlages = lirePlages(await valeur('plages'));
-  journees = new Map((await base.lireTout('reglages')).flatMap((r) => { const jour = String(r.id).startsWith(REGLAGE_JOURNEE) ? jourDe(String(r.id).slice(REGLAGE_JOURNEE.length)) : null; return jour === null ? [] : [[jour, lireJournee(r.valeur)] as const]; }));
+  const lignesReglages = await base.lireTout('reglages');
+  emploi.charger(lignesReglages);
+  journees = new Map(lignesReglages.flatMap((r) => { const jour = String(r.id).startsWith(REGLAGE_JOURNEE) ? jourDe(String(r.id).slice(REGLAGE_JOURNEE.length)) : null; return jour === null ? [] : [[jour, lireJournee(r.valeur)] as const]; }));
   reglagesAgenda = lireReglagesAgenda(await valeur(REGLAGE_AGENDA));
   await agenda.charger(); // avant le premier plan
   await envoi.charger(remplacees);
+  await envoiPerso?.charger(remplacees);
   remplacees = false;
   await revision.recharger();
   await tableau.recharger();
@@ -153,6 +159,20 @@ export const modifierRepos = (oui: number[], non: number[]): Promise<void> => re
   for (const [jour, j] of l) journees.set(jour, j);
   notifier();
 });
+// Mes cours de la fac et de la mineure (étape 13 bis) : `emploi` est le seul à écrire leurs lignes, dans les réglages.
+export const emploi = new Emploi({
+  lire: async (id) => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur,
+  ecrire: (ops) => enregistrer(ops),
+  enFile: (f) => reglagesBase.enFile(f),
+  aujourdhui: () => revision.aujourdhui(),
+  vacances: () => sansJ,
+  lignes: () => tableau.toutes().map((l) => l.id),
+  peutEcrire: () => charge && !base.lectureSeule,
+  notifier,
+});
+// Ce que Google Agenda montre à heure fixe. Version de test : avec les J, dans « Révisions (TEST) » ; version stable : dans mon agenda principal.
+const connu = (objet: string): boolean => objet.startsWith('edt:') && !!emploi.cours(objet.slice(4));
+const fixes = (): ReturnType<typeof voulusCours> => voulusCours(emploi.pourAgenda(), EDITION);
 // Google Agenda, en lecture seule (étape 13, livraison 2) : mes choix sont sauvegardés, ce qui est lu reste sur l'iPad (`agenda-lu`).
 let reglagesAgenda: ReglagesAgenda = lireReglagesAgenda(undefined);
 export const lesReglagesAgenda = (): ReglagesAgenda => reglagesAgenda;
@@ -164,6 +184,7 @@ export const agenda = new LecteurAgenda({
   reglages: () => reglagesAgenda,
   lire: () => base.lireTout('agenda-lu'),
   garder: (l) => { if (!base.lectureSeule) void base.ecrire([{ store: 'agenda-lu', vider: true }, ...l.map((put) => ({ store: 'agenda-lu' as const, put }))]).catch((e) => consigner('agenda', e)); },
+  double: (e) => estFixe(e.etiquette) && (e.edition === EDITION || (!!e.objet && connu(e.objet))),
   attendreSession: (tache) => mettreEnFile('agenda', tache),
   sessionExpiree: signalerSessionExpiree,
   horloge: () => Date.now(),
@@ -191,9 +212,9 @@ export const tableau = new Tableau({
   pause: () => plages(reglagesTableau.pause),
   plages: () => reglagesPlages,
   journee: laJournee,
-  agenda: (jour) => agenda.bloque(jour),
+  agenda: (jour) => [...agenda.bloque(jour), ...emploi.blocs(jour)],
   // Dans ce magasin : le plan du jour (ceux des jours passés s'en vont) et ce qui a été envoyé à Google Agenda. Une panne n'empêche rien, il se recalcule.
-  garder: (p) => { const envoye = envoi.ligne(); if (!base.lectureSeule) void base.ecrire([{ store: 'placements', vider: true }, ...[p as unknown as Record<string, unknown>, ...(envoye ? [envoye] : [])].map((put) => ({ store: 'placements' as const, put }))]).catch((e) => consigner('placement', e)); envoi.prevoir(); },
+  garder: (p) => { const envoyes = [envoi.ligne(), envoiPerso?.ligne()].filter((l) => !!l); if (!base.lectureSeule) void base.ecrire([{ store: 'placements', vider: true }, ...[p as unknown as Record<string, unknown>, ...envoyes].map((put) => ({ store: 'placements' as const, put }))]).catch((e) => consigner('placement', e)); prevoirEnvois(); },
   pret: () => charge && etatCours().charge,
   limite: () => reglagesTableau.limite,
   regles: () => reglagesTableau.j,
@@ -211,7 +232,7 @@ export const tableau = new Tableau({
   notifier,
 });
 // Écriture dans l'agenda « Révisions » (étape 13, livraison 3).
-export const envoi = new EnvoiAgenda({
+const depsEnvoi = (nom: string): Omit<DepsEnvoi, 'voulus'> => ({
   google: { ...depsDrive(), fetch: (u, o) => fetch(u, { ...o, signal: AbortSignal.timeout(DELAI_AGENDA_MS) }) },
   version: EDITION,
   compte: () => lireEtatGoogle().compte?.permissionId ?? null,
@@ -219,13 +240,19 @@ export const envoi = new EnvoiAgenda({
   garder: (l) => { if (!base.lectureSeule) void base.ecrire([{ store: 'placements', put: l }]).catch((e) => consigner('envoi agenda', e)); },
   pret: () => pretAGenerer() && !sauvegarde.occupee && tableau.charge && ['a-jour', 'echec'].includes(agenda.etat),
   arret: () => !charge || base.lectureSeule !== null,
-  voulus: () => evenementsVoulus({ tableau, heuresDuJ: revision.heuresDuJ, eclairsFaits: revision.eclairsFaits, eclair: (jour) => { const x = revision.eclair(jour); return 'm' in x ? x.m : null; }, enSeance: revision.enSeance, nomMatiere: (m) => matiere(m)!.nom }),
-  attendreSession: (tache) => mettreEnFile('agenda-envoi', tache),
+  attendreSession: (tache) => mettreEnFile(nom, tache),
   sessionExpiree: signalerSessionExpiree,
   horloge: () => Date.now(),
   minuteur: (f, ms) => { const t = setTimeout(f, ms); return () => clearTimeout(t); },
   journal: consigner,
 });
+export const envoi = new EnvoiAgenda({
+  ...depsEnvoi('agenda-envoi'),
+  voulus: () => [...evenementsVoulus({ tableau, heuresDuJ: revision.heuresDuJ, eclairsFaits: revision.eclairsFaits, eclair: (jour) => { const x = revision.eclair(jour); return 'm' in x ? x.m : null; }, enSeance: revision.enSeance, nomMatiere: (m) => matiere(m)!.nom }), ...(EDITION === 'test' ? fixes() : [])],
+});
+// Mes cours et mon tutorat, dans mon agenda principal : jamais dans la version de test.
+export const envoiPerso: EnvoiAgenda | null = EDITION === 'stable' ? new EnvoiAgenda({ ...depsEnvoi('agenda-envoi-personnel'), personnel: true, voulus: fixes }) : null;
+const prevoirEnvois = (ouverture = false): void => { envoi.prevoir(ouverture); envoiPerso?.prevoir(ouverture); };
 
 // « Ne pas compter » : cette date, ou toute la série. Le site ne modifie jamais l'événement.
 export const compterEvenements = (ids: string[], oui: boolean): Promise<boolean> => modifierReglagesAgenda((r) => { r.ignores = [...r.ignores.filter((i) => !ids.includes(i)), ...(oui ? [] : ids)]; });
@@ -371,20 +398,20 @@ const reprendre = (): void => {
 };
 
 export async function demarrerFlashcards(): Promise<void> {
-  const lireAgenda = (): void => { if (charge) { void agenda.siBesoin(); envoi.prevoir(true); } };
+  const lireAgenda = (): void => { if (charge) { void agenda.siBesoin(); prevoirEnvois(true); } };
   // Tout changement (J fait, cours ajouté, carte révisée, réglage, agenda relu, titre d'un chapitre) peut déplacer des J.
-  for (const surveiller of [surChangementFlashcards, surChangementCours, agenda.surChangement]) surveiller(() => { if (charge) envoi.prevoir(); });
+  for (const surveiller of [surChangementFlashcards, surChangementCours, agenda.surChangement]) surveiller(() => { if (charge) prevoirEnvois(); });
   const relire = (): Promise<void> => recharger().then(() => { suivreTravail(); reprendre(); lireAgenda(); }).catch((e) => { consigner('lecture des flashcards', e); relireBientot(e, () => { if (!charge) void relire(); }); });
   // Données remplacées (restauration, mise à jour depuis le Drive) : aucune génération ne repart avant de les avoir relues.
   surRestauration(() => { charge = false; remplacees = true; void relire(); });
   let pret = sauvegarde.phase === 'pret';
   sauvegarde.surChangement(() => {
     const p = sauvegarde.phase === 'pret';
-    if (envoi.manque && !sauvegarde.occupee) envoi.prevoir(); // le Drive est relu : ce qui attendait part
+    if ((envoi.manque || envoiPerso?.manque) && !sauvegarde.occupee) prevoirEnvois(); // le Drive est relu : ce qui attendait part
     if (p === pret) return;
     pret = p;
     notifier(); // le bouton « Générer » dépend de cet état
-    if (p) { reprendre(); envoi.prevoir(true); }
+    if (p) { reprendre(); prevoirEnvois(true); }
   });
   const gemini = (): string => `${JSON.stringify([etatCours().choixVersions, etatCours().mesLiens])} ${etatCours().charge} ${etatCours().aCle} ${modelesPourCartes(etatCours().reglagesGemini).length > 0} ${modelesPourCartes(etatCours().reglagesGemini, true).length > 0}`;
   let avant = gemini();

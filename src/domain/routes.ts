@@ -27,8 +27,11 @@ export interface FiltreChapitre { matiere: IdMatiere; chapitre: number }
 // #/flashcards/eclair. « onglet » : séance d'un chapitre lancée depuis l'onglet Flashcards, c'est là qu'on revient (sinon, page du chapitre).
 export type RouteSeance = { g: 'chapitre'; m: IdMatiere; c: number; p: number | null; onglet?: boolean } | { g: 'matiere'; m: IdMatiere } | { g: 'eclair' } | { g: 'anatomie' } | { g: 'j'; j: string }; // j : #/planning/j/<ligne>/7, ou /R7 pour le renfort laissé par le J7
 
+// Étape 13 bis : l'aperçu d'un emploi du temps, et la semaine du tutorat.
+export type VuePlanning = 'importer' | 'tutorat';
+export const ANCRE_IMPORTER = '#/planning/importer', ANCRE_TUTORAT = '#/planning/tutorat';
 export type Route =
-  | { page: IdOnglet; cours?: RouteCours; filtre?: FiltreChapitre; seance?: RouteSeance; gerer?: true } // gerer : choix du chapitre dont je veux la liste des cartes
+  | { page: IdOnglet; cours?: RouteCours; filtre?: FiltreChapitre; seance?: RouteSeance; gerer?: true; vue?: VuePlanning } // gerer : choix du chapitre dont je veux la liste des cartes
   | { page: 'reglages'; rubrique: string | null; onglet: IdOnglet | null };
 
 const IDS = new Set<string>(ONGLETS.map((o) => o.id));
@@ -56,6 +59,7 @@ export function analyserAncre(ancre: string, rubriquesValides: readonly string[]
   }
   if (page === 'planning' && a === 'anatomie') return { page, seance: { g: 'anatomie' } }; // les 15 min d'anatomie
   if (page === 'planning' && a === 'j') { const j = `${b}:${morceaux[3]}`; return b && lireIdJ(j) ? { page, seance: { g: 'j', j } } : { page }; }
+  if (page === 'planning' && (a === 'importer' || a === 'tutorat')) return { page, vue: a };
   const n = Number(b);
   const chapitre = !!a && estMatiere(a) && numeroValide(n);
   if (page === 'flashcards') {
@@ -105,6 +109,7 @@ export function ancreDe(route: Route): string {
     if (route.page === 'cours' && route.cours) return ancreCours(route.cours);
     if (route.seance) return ancreSeance(route.seance);
     if (route.gerer) return ANCRE_GERER;
+    if (route.vue) return `#/planning/${route.vue}`;
     if (route.filtre) return ancreFiltre(route.page, route.filtre);
     return `#/${route.page}`;
   }

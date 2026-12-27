@@ -109,6 +109,13 @@ export const REGLAGES: Reglage[] = [
     mots: ['cours', 'lundi', 'réserve', 'place', 'J0', 'planning'],
   },
   {
+    id: 'matieres-ue',
+    rubrique: 'planning',
+    nom: 'Matières de l\'emploi du temps',
+    explication: 'La matière de chaque UE écrite dans les PDF de la fac. Le site reconnaît les plus courantes ; si un nom change, corrige ici : tous ses cours suivent, déjà importés ou à venir.',
+    mots: ['UE', 'emploi du temps', 'import', 'PDF', 'fac', 'matière', 'couleur', 'cours'],
+  },
+  {
     id: 'limite-rattrapage',
     rubrique: 'planning',
     nom: 'Rattrapage par jour',

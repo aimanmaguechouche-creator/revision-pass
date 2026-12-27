@@ -4,7 +4,7 @@ import { nomEvenement, type Passage } from '../domain/agenda';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { DERNIER_TOUR, minuteDuJour } from '../domain/methodeJ';
 import type { Place, Prevue } from '../domain/placement';
-import { MINUIT, texteHeure, TYPES_BLOC, type Bloc, type TypeBloc } from '../domain/plages';
+import { MINUIT, REPAS, texteHeure, TYPES_BLOC, type Bloc, type TypeBloc } from '../domain/plages';
 import { dateLisible, isoDe, jourDe } from '../domain/revision';
 import { CIBLE_ANATOMIE } from '../domain/seance';
 import { nomEntree, texteDuree } from '../domain/tableau';
@@ -67,13 +67,13 @@ export function vueOccupe(redessine: () => void): HTMLElement | null {
     message, h('div', { class: 'actions' }, bouton('Ajouter', ajouter, 'accent', { 'data-ajouter-occupe': '', ...verrou() }), bouton('Annuler', () => { occupe = null; redessine(); })));
 }
 // « C'est fini » : seulement pendant le bloc ou l'événement, et on peut l'annuler ; ses heures ne changent pas.
-function boutonFini(jour: number, b: Bloc, redessine: () => void): HTMLElement | null {
+export function boutonFini(jour: number, b: Pick<Bloc, 'id' | 'debut' | 'fin'>, redessine: () => void): HTMLElement | null {
   const m = maintenant(), pendant = jour === tableau.aujourdhui() && m >= b.debut && m < b.fin;
   const changer = (f: Parameters<typeof modifierJournee>[1]): Promise<void> => enregistrement(modifierJournee(jour, f), 'planning').then(redessine);
   return laJournee(jour).finis[b.id] !== undefined ? bouton('Annuler « C\'est fini »', () => changer((j) => { delete j.finis[b.id]; }), '', { 'data-pas-fini': '', ...verrou() })
     : pendant ? bouton('C\'est fini', () => changer((j) => { j.finis[b.id] = maintenant(); }), 'accent', { 'data-cest-fini': '', ...verrou() }) : null;
 }
-const mentionFini = (jour: number, b: Bloc): HTMLElement | null => { const fini = laJournee(jour).finis[b.id]; return fini === undefined ? null : h('span', { class: 'mention', 'data-fini': '' }, `fini à ${texteHeure(fini)}`); };
+export const mentionFini = (jour: number, b: Pick<Bloc, 'id'>): HTMLElement | null => { const fini = laJournee(jour).finis[b.id]; return fini === undefined ? null : h('span', { class: 'mention', 'data-fini': '' }, `fini à ${texteHeure(fini)}`); };
 // Un événement de Google Agenda qui bloque, à sa place dans la journée. Le site ne le modifie jamais : il peut seulement ne pas le compter.
 export const heuresPassage = (p: Passage): string => (p.evenement.jours || (p.debut === 4 * 60 && p.fin === MINUIT + 4 * 60) ? 'toute la journée' : heures(p));
 export function neplusCompter(ids: string[], texte: string, redessine: () => void): Promise<void> {
@@ -121,6 +121,7 @@ export function vueMatin(jour: number, redessine: () => void): HTMLElement {
 export interface BlocJour {
   cle: string; // le même d'un dessin à l'autre : c'est lui qui garde le bloc choisi
   debut: number | null; fin: number | null; // null : sans heure
+  sansHeuresEnTete?: true; // son détail dit lui-même ses heures
   sansHeures?: string; // dit à la place des heures dans le détail ; la ligne n'en montre pas
   vers?: true; // heure indicative
   genre: 'travail' | 'libre' | 'fait';
@@ -145,6 +146,16 @@ export function ligneBloc(b: BlocJour, o: { vif: boolean; montre: boolean; touch
   x.addEventListener('click', () => choisir(b.cle));
   return h('li', { class: `bloc-jour ${b.genre} ${b.couleur}${o.vif ? ' vif' : ''}${o.touche ? ' touche' : ''}${b.vers ? ' indicative' : ''}`, ...b.attrs }, enDeuxLignes(b), h('span', { class: 'bj-fil', 'aria-hidden': 'true' }), x);
 }
+// « Pause du midi », entre les CM du matin et ce qui suit : une ligne à lire, jamais un bloc. Elle ne place ni ne déplace rien. `null` : pas de CM le matin, rien
+// après, ou pas la place d'une pause. `avant` : la clé du bloc au-dessus duquel elle se dessine.
+export function pauseMidi(l: BlocJour[]): { avant: string; debut: number; fin: number } | null {
+  const cours = l.filter((b) => b.attrs['data-cours-edt'] !== undefined && b.actif && b.debut !== null && b.fin !== null && b.debut < REPAS.debut);
+  const debut = Math.max(REPAS.debut, ...cours.map((b) => b.fin!)), suite = l.find((b) => b.debut !== null && !b.sansHeures && b.debut >= debut);
+  if (!cours.length || !suite) return null;
+  const fin = Math.min(suite.debut!, Math.max(REPAS.fin, debut + 30));
+  return fin - debut < 15 ? null : { avant: suite.cle, debut, fin };
+}
+export const lignePause = (p: { debut: number; fin: number }): HTMLElement => h('li', { class: 'bloc-jour pause-midi', 'data-pause-midi': `${p.debut}-${p.fin}` }, h('span', { class: 'heures' }, h('strong', {}, texteHeure(p.debut)), h('span', { class: 'cache' }, ' – '), h('span', {}, texteHeure(p.fin))), h('span', { class: 'bj-fil', 'aria-hidden': 'true' }), h('div', { class: 'pause-texte' }, 'Pause du midi'));
 // Le bloc en cours (un travail d'abord), sinon le prochain à faire.
 export function blocDuMoment(l: BlocJour[], m = maintenant()): BlocJour | null {
   const pendant = l.filter((b) => b.actif && b.debut !== null && b.fin !== null && !b.sansHeures && b.debut <= m && m < b.fin);
@@ -187,8 +198,8 @@ export const dansLOrdre = (l: BlocJour[]): BlocJour[] => [...l].sort((a, b) => (
 export type VueAVenir = ReturnType<typeof tableau.aVenir>;
 export interface VueSuite { avant: HTMLElement[]; blocs: BlocJour[]; attrs: Record<string, string>; vide: HTMLElement | null; apres: HTMLElement[]; facultatif?: BlocJour[] } // facultatif : « Si tu veux avancer »
 // `vue` : ce que services/tableau.ts a calculé pour ce jour-là (demain : des heures précises, après : indicatives). Rien ne s'y commence.
-export function vueSuite(jour: number, vue: { demain: ListeJour } | { aVenir: VueAVenir }, dire: { titre: (l: Prevue['ligne']) => string; pages: (l: Prevue['ligne']) => string }, redessine: () => void): VueSuite {
-  const occupes = vuesOccupees(jour, redessine);
+export function vueSuite(jour: number, vue: { demain: ListeJour } | { aVenir: VueAVenir }, dire: { titre: (l: Prevue['ligne']) => string; pages: (l: Prevue['ligne']) => string; cours: BlocJour[] }, redessine: () => void): VueSuite {
+  const occupes = [...vuesOccupees(jour, redessine), ...dire.cours];
   const prevu = (ligne: Prevue['ligne'], cle: string, nom: string, duree: number, attrs: Record<string, string>, plus: Partial<BlocJour>): BlocJour => {
     const [court, groupe] = nom.split(/, (.*)/s), titre = `${court} · ${dire.titre(ligne)}`;
     return {
