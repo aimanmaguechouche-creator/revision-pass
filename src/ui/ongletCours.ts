@@ -7,6 +7,7 @@ import {
   ouvrirChapitre, routeChapitre, sectionsDeMatiere, videosDeMatiere,
 } from '../domain/cours';
 import { ANNEE_ANCIENNE, ANNEE_COURANTE, MATIERES, matiere, type IdMatiere } from '../domain/matieres';
+import { iconeDeMatiere } from './tuile';
 import { ancreCours, ancreFiltre, type RouteCours } from '../domain/routes';
 import { nomChapitre } from '../domain/versions';
 import { chapitreRegarde, chapitres as chapitresMontres, etatCours, lesDeuxVersions, modifierFichier, retenirAnnee, surChangementCours } from '../services/cours';
@@ -14,7 +15,7 @@ import { consigner } from '../services/journal';
 import { apercuDuFond, lecture } from '../services/lectureCours';
 import { ErreurLecture } from '../services/lecturePdf';
 import { h, vider } from './dom';
-import { blocFlashcards } from './flashcards';
+import { blocFlashcards, boutonSeance } from './flashcards';
 import { retourSeance } from './seance';
 import { redessinPrudent } from './redessin';
 import { icone } from './icones';
@@ -23,6 +24,12 @@ import { blocVersion } from './versionCours';
 import { blocMemeCours } from './memeCours';
 import { fenetre, type Fenetre } from './fenetre';
 import { couleurDe, tuileMatiere, tuileOutil, type Outil } from './tuile';
+import { blocMatiere, NOM_BLOC, nomComplet, numeroChapitre } from './blocMatiere';
+import { boutonReglages } from './boutonReglages';
+import { etiquetteJ, infosChapitre, texteAFaire, texteVu, dateCourteJ } from './infosChapitre';
+import { rondMini } from './rond';
+import { segments } from './segments';
+import { revision } from '../services/flashcards';
 
 export interface EcranCours { element: HTMLElement; nettoyer: () => void }
 const titreChapitre = (c: Chapitre): string => `${ficheDe(c)}. ${c.titre}`; // l'année est à côté (`libelleEdition`)
@@ -51,47 +58,86 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     h('div', { class: 'entete-titre' },
       retour ? h('a', { class: 'retour', href: retour.route ? ancreCours(retour.route) : '#/cours', 'data-retour': '' }, icone('ChevronLeft', 18), retour.texte) : null,
       h('h1', {}, titre), ...plus),
-    h('a', { class: 'bouton-icone', href: '#/reglages/fonctions/cours', 'aria-label': 'Réglages de l\'onglet Cours', title: 'Réglages de l\'onglet Cours' }, icone('Settings', 18)));
+    boutonReglages('#/reglages/cours', 'Réglages de l\'onglet Cours'));
   const pasDeFiches = (): HTMLElement => h('p', { class: 'vide' }, 'Aucune fiche pour l\'instant. Suis ton dossier de cours (Réglages > Compte et Gemini, puis Mes cours et le Drive) et touche « Actualiser » : les fiches apparaissent ici.');
 
   // ---- 1. liste des matières ----------------------------------------------------------------------------------------------
+  const nbAReviser = (m: IdMatiere): number => { const p = revision.matiere(m); return p.dues.length + p.nouvelles.length; };
   function vueMatieres(): void {
-    ecran.append(entete('Cours', null), h('ul', { class: 'matieres', 'data-matieres': '' },
-      ...MATIERES.map((m) => h('li', {}, h('a', { class: 'carte-matiere', href: `#/cours/${m.id}`, 'data-matiere': m.id }, m.court)))));
+    ecran.classList.add('ecran-matieres');
+    ecran.append(entete('Cours', null), h('ul', { class: 'grille-matieres', 'data-matieres': '' },
+      ...MATIERES.map((m) => {
+        const n = nbAReviser(m.id), [nom, suite] = NOM_BLOC[m.id], nb = chapitresDe(chapitres, m.id).length;
+        return h('li', {}, blocMatiere(m.id, 'a', '', { href: `#/cours/${m.id}`, 'data-matiere': m.id },
+          h('span', { class: 'bm-haut' }, h('span', { class: 'bm-icone' }, icone(iconeDeMatiere(m.id), 50)), n ? h('span', { class: 'bm-arevoir', 'data-a-revoir-matiere': String(n) }, `${n} à revoir`) : null),
+          h('span', { class: 'bm-bas' }, h('span', { class: 'bm-nom' }, nom), suite ? h('span', { class: 'bm-suite' }, suite) : null, h('span', { class: 'bm-nb' }, nb ? `${nb} chapitre${nb > 1 ? 's' : ''}` : 'Aucune fiche'))));
+      })));
     if (!chapitres.length) ecran.append(pasDeFiches());
   }
 
   // ---- 2. page d'une matière ----------------------------------------------------------------------------------------------
-  const onglets = (m: IdMatiere, actif: 'chapitres' | 'fonds'): HTMLElement => h('nav', { class: 'sous-onglets', 'aria-label': 'Parties de la matière' },
-    h('a', { href: ancreCours(routeMatiere(m)), 'aria-current': actif === 'chapitres' ? 'page' : undefined, 'data-sous-onglet': 'chapitres' }, 'Chapitres'),
-    h('a', { href: ancreCours(routeFonds(m)), 'aria-current': actif === 'fonds' ? 'page' : undefined, 'data-sous-onglet': 'fonds' }, `Fonds de schéma (${nombreDeFonds(fichiers, m)})`));
+  // En-tête comme celui d'un chapitre ; en anatomie, « Chapitres » et « Fonds de schéma » à droite.
+  const enteteMatiere = (m: IdMatiere, actif: 'chapitres' | 'fonds'): HTMLElement => h('header', { class: `entete-chapitre ${couleurDe(m)}` }, tuileMatiere(m, 58),
+    h('div', { class: 'entete-textes' }, h('a', { class: 'retour', href: '#/cours', 'data-retour': '' }, icone('ChevronLeft', 18), 'Cours'), h('div', { class: 'entete-ligne' }, h('h1', {}, nomComplet(m)))),
+    h('div', { class: 'entete-outils' },
+      aDesFonds(m) ? segments([
+        { valeur: 'chapitres', texte: 'Chapitres', attrs: { 'data-sous-onglet': 'chapitres' } },
+        { valeur: 'fonds', texte: 'Fonds de schéma', nombre: nombreDeFonds(fichiers, m), attrs: { 'data-sous-onglet': 'fonds' } },
+      ], actif, (v) => { location.hash = ancreCours(v === 'fonds' ? routeFonds(m) : routeMatiere(m)); }, 'Parties de la matière') : null,
+      boutonReglages('#/reglages/cours', 'Réglages de l\'onglet Cours')));
 
+  const marquesChapitre = (c: Chapitre): HTMLElement[] => [
+    c.incomplete === true ? h('span', { class: 'mention', 'data-incomplete': '' }, 'incomplète') : null,
+    c.parties.length > 1 ? h('span', { class: 'mention' }, `${new Set(c.parties.map((p) => p.n)).size} parties`) : null,
+    libelleEdition(c) ? h('span', { class: 'mention' }, libelleEdition(c)!) : null,
+    c.choix && !fichePrincipale(c) ? h('span', { class: 'mention', 'data-version-a-choisir': '' }, 'fiche principale à cocher') : null,
+    c.aVerifier.length ? h('span', { class: 'mention alerte-texte', 'data-a-verifier-cours': '' }, 'à vérifier') : null,
+  ].filter((x): x is HTMLElement => !!x);
+  const numeroDe = (c: Chapitre): string => String(ficheDe(c));
+  // Un chapitre de la liste : bloc intérieur, numéro, nom, « Vu il y a… », rond du score.
   function ligneChapitre(c: Chapitre): HTMLElement {
-    const marques = [
-      c.incomplete === true ? h('span', { class: 'mention', 'data-incomplete': '' }, 'incomplète') : null,
-      c.parties.length > 1 ? h('span', { class: 'mention' }, `${new Set(c.parties.map((p) => p.n)).size} parties`) : null,
-      libelleEdition(c) ? h('span', { class: 'mention' }, libelleEdition(c)!) : null,
-      c.choix && !fichePrincipale(c) ? h('span', { class: 'mention', 'data-version-a-choisir': '' }, 'fiche principale à cocher') : null,
-      c.aVerifier.length ? h('span', { class: 'mention alerte-texte', 'data-a-verifier-cours': '' }, 'à vérifier') : null,
-    ];
-    return h('li', {}, lien(ouvrirChapitre(c), [h('span', { class: 'chapitre-titre' }, titreChapitre(c)), ...marques], { class: 'ligne-chapitre', 'data-chapitre-cours': String(c.numero) }));
+    const i = infosChapitre(c);
+    return h('li', {}, lien(ouvrirChapitre(c), [numeroChapitre(numeroDe(c), c.matiere, i.fraicheur), h('span', { class: 'chap-textes' }, h('span', { class: 'chap-nom chapitre-titre', 'data-titre': c.titre }, c.titre),
+      h('span', { class: 'chap-sous' }, h('span', {}, texteVu(i.fraicheur)), ...marquesChapitre(c))), rondMini(i.score, 58)],
+    { class: `chap-bloc bloc-interieur ${couleurDe(c.matiere)}`, 'data-chapitre-cours': String(c.numero) }));
+  }
+  // Un grand bloc : un chapitre qui a un J à faire ou des cartes à revoir.
+  function grandBloc(c: Chapitre, detail: string): HTMLElement {
+    const i = infosChapitre(c);
+    return h('li', {}, blocMatiere(c.matiere, 'a', 'bloc-chapitre', { href: ancreCours(ouvrirChapitre(c)), 'data-chapitre-cours': String(c.numero), 'data-grand-bloc': '' },
+      h('span', { class: 'bm-haut' }, numeroChapitre(numeroDe(c), c.matiere, i.fraicheur), h('span', { class: 'bm-vu' }, texteVu(i.fraicheur)), rondMini(i.score, 58)),
+      h('span', { class: 'bm-bas' }, h('span', { class: 'bm-nom chapitre-titre', 'data-titre': c.titre }, c.titre), detail ? h('span', { class: 'bm-suite', 'data-a-faire': '' }, detail) : null,
+        ...marquesChapitre(c).length ? [h('span', { class: 'chap-sous' }, ...marquesChapitre(c))] : [])));
+  }
+
+  function colonneDroite(m: IdMatiere): HTMLElement[] {
+    const n = nbAReviser(m);
+    const reviser = boutonSeance({ g: 'matiere', m }, 'Réviser', 'la matière', 'principal grand', { 'data-reviser-matiere': m });
+    const bloc = n
+      ? h('section', { class: 'grand-bloc bloc-revoir', 'data-bloc-revoir': String(n) }, h('p', { class: 'revoir-nombre' }, String(n)), h('p', { class: 'revoir-texte' }, `carte${n > 1 ? 's' : ''} à revoir aujourd'hui`), reviser)
+      : h('section', { class: 'grand-bloc bloc-revoir', 'data-bloc-revoir': '0' }, h('span', { class: 'coche-verte' }, icone('Check', 30)), h('div', { class: 'a-jour' }, h('strong', {}, 'Tu es à jour'), h('p', { class: 'revoir-texte' }, 'Aucune carte aujourd\'hui')));
+    const v = videosDeMatiere(fichiers, m, chapitres);
+    const videos = v.aClasser.length ? h('section', { class: 'grand-bloc' }, h('h2', {}, 'Vidéos à classer'),
+      h('ul', { class: 'liste-videos', 'data-videos': '' }, ...v.aClasser.map((f) => ligneVideo(f, chapitresDe(chapitres, m))))) : null;
+    return [bloc, videos].filter((x): x is HTMLElement => !!x);
   }
 
   function vueMatiere(m: IdMatiere): void {
-    const info = matiere(m)!;
-    ecran.append(entete(info.court, { route: null, texte: 'Cours' }));
-    if (aDesFonds(m)) ecran.append(onglets(m, 'chapitres'));
-    const sections = sectionsDeMatiere(m, chapitres);
-    if (!sections.length) ecran.append(pasDeFiches());
-    for (const s of sections) {
-      if (s.titre) ecran.append(h('h2', { class: 'groupe' }, s.titre));
-      ecran.append(h('ul', { class: 'liste-chapitres', 'data-chapitres': '' }, ...s.chapitres.map(ligneChapitre)));
-    }
-    const v = videosDeMatiere(fichiers, m, chapitres);
-    if (v.aClasser.length) {
-      ecran.append(h('h2', { class: 'groupe' }, 'Vidéos'), h('p', { class: 'detail' }, 'Vidéos pas encore classées. Donne-leur un nom lisible (ce nom ne vaut que dans le site) et rattache-les à un chapitre.'),
-        h('ul', { class: 'liste-videos', 'data-videos': '' }, ...v.aClasser.map((f) => ligneVideo(f, chapitresDe(chapitres, m)))));
-    }
+    ecran.classList.add('ecran-chapitre');
+    ecran.append(enteteMatiere(m, 'chapitres'));
+    const tous = sectionsDeMatiere(m, chapitres).flatMap((s) => s.chapitres);
+    if (!tous.length) ecran.append(pasDeFiches());
+    const infos = new Map(tous.map((c) => [c, infosChapitre(c)] as const));
+    const aRevoir = tous.filter((c) => infos.get(c)!.aFaire || infos.get(c)!.dues > 0);
+    // Rien à revoir : le prochain chapitre dont un J est prévu, seul ; aucun J prévu : pas de bloc.
+    const prochain = aRevoir.length ? null : tous.filter((c) => infos.get(c)!.prochain).sort((a, b) => infos.get(a)!.prochain!.date - infos.get(b)!.prochain!.date)[0] ?? null;
+    const haut = prochain ? [prochain] : aRevoir;
+    const gauche = h('div', { class: 'matiere-gauche' });
+    if (haut.length) gauche.append(h('h2', { class: 'groupe' }, prochain ? 'Prochain chapitre à revoir' : 'À revoir aujourd\'hui'), h('ul', { class: 'grille-2', 'data-chapitres': 'revoir' },
+      ...haut.map((c) => { const i = infos.get(c)!; return grandBloc(c, prochain ? `J${i.prochain!.r} le ${dateCourteJ(i.prochain!.date)}` : texteAFaire(i)); })));
+    const autres = tous.filter((c) => !haut.includes(c));
+    if (autres.length) gauche.append(h('h2', { class: 'groupe' }, haut.length ? 'Les autres chapitres' : 'Chapitres'), h('ul', { class: 'grille-2', 'data-chapitres': '' }, ...autres.map(ligneChapitre)));
+    ecran.append(h('div', { class: 'matiere-colonnes' }, gauche, h('div', { class: 'matiere-droite' }, ...colonneDroite(m))));
   }
 
   // ---- vidéos : nom lisible, rattachement ----------------------------------------------------------------------------------
@@ -132,21 +178,26 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     afficher();
     return zone;
   }
+  // Une vidéo à classer : son nom et « Classer », qui ouvre une petite fenêtre (ouvrir dans le Drive, renommer, rattacher, date).
   function ligneVideo(f: FichierSuivi, cibles: Chapitre[]): HTMLElement {
-    const ouvrir = h('a', { class: 'bouton petit', href: lienDrive(f.drive), target: '_blank', rel: 'noopener noreferrer', 'data-ouvrir-drive': '' }, icone('ExternalLink', 15), 'Ouvrir dans Drive');
-    const sel = h('select', { class: 'champ petit', 'aria-label': `Rattacher « ${nomLisible(f)} » à un chapitre`, 'data-rattacher': '' },
+    const ouvrir = h('a', { class: 'bouton', href: lienDrive(f.drive), target: '_blank', rel: 'noopener noreferrer', 'data-ouvrir-drive': '' }, icone('ExternalLink', 18), 'Ouvrir dans le Drive');
+    const sel = h('select', { class: 'champ', 'aria-label': `Rattacher « ${nomLisible(f)} » à un chapitre`, 'data-rattacher': '' },
       h('option', { value: '', selected: true }, 'Rattacher à un chapitre…'), ...cibles.map((c) => h('option', { value: String(c.commun ?? c.numero) }, nomDuChapitre(chapitres, c.matiere, c.numero))));
     sel.addEventListener('change', () => {
       if (!sel.value) return;
       sel.blur(); // choix fait : un menu qui garde le curseur retiendrait le dessin (`redessinPrudent`), et la vidéo ne bougerait pas
       void enregistrer(f, { rattache: Number(sel.value) });
     });
-    return h('li', { class: 'ligne-video', 'data-video': f.id }, h('span', { class: 'icone-video' }, icone('Video', 18)), nomRenommable(f, 'nom-video'), h('span', { class: 'date-video' }, dateCourte(f.modifie)), h('span', { class: 'actions-video' }, ouvrir, sel));
+    const classer = h('button', { class: 'bouton', type: 'button', 'data-classer': f.id, 'aria-label': `Classer « ${nomLisible(f)} »` }, 'Classer');
+    const w = petiteFenetre(classer, 'Classer la vidéo', `classer:${f.id}`, [h('div', { class: 'pile' },
+      h('p', { class: 'detail' }, 'Donne-lui un nom lisible (ce nom ne vaut que dans le site) et rattache-la à un chapitre.'),
+      nomRenommable(f, 'nom-video'), h('span', { class: 'date-video' }, dateCourte(f.modifie)), ouvrir, sel)]);
+    return h('li', { class: 'ligne-classer', 'data-video': f.id }, h('span', { class: 'nom-classer', 'data-nom-video': '' }, nomLisible(f)), classer, w.element);
   }
 
   // ---- 3. fonds de schéma (anatomie) ---------------------------------------------------------------------------------------
   const urlsApercu: string[] = [];
-  function carteFond(f: FichierSuivi): HTMLElement {
+  function carteFond(f: FichierSuivi, chap = '', groupe = ''): HTMLElement {
     const image = h('div', { class: 'apercu', 'data-apercu': '' }, icone('FileText', 28));
     const route: RouteCours = { vue: 'lecteur', matiere: f.matiere!, chapitre: null, fichier: f.id, page: 1 };
     // L'aperçu est fabriqué quand la carte arrive à l'écran, un à la fois (mémoire des canvas de Safari).
@@ -165,19 +216,16 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     });
     voir.observe(image);
     arretsObservateurs.push(() => voir.disconnect());
-    return h('li', { class: 'carte-fond', 'data-fond': f.id },
+    return h('li', { class: 'carte-fond', 'data-fond': f.id, 'data-groupe-fonds': groupe },
       lien(route, [image], { class: 'carte-fond-lien', 'aria-label': `Ouvrir « ${nomLisible(f)} »`, 'data-ouvrir-fond': '' }),
-      nomRenommable(f, 'nom-fond'));
+      nomRenommable(f, 'nom-fond'), chap ? h('span', { class: 'fond-chap' }, chap) : null);
   }
   function vueFonds(m: IdMatiere): void {
-    const info = matiere(m)!;
-    ecran.append(entete(info.court, { route: null, texte: 'Cours' }), onglets(m, 'fonds'));
+    ecran.classList.add('ecran-chapitre');
+    ecran.append(enteteMatiere(m, 'fonds'));
     const groupes = fondsDeMatiere(fichiers, m, chapitres);
     if (!groupes.length) ecran.append(h('p', { class: 'vide' }, 'Aucun fond de schéma pour cette matière pour l\'instant. Ils arrivent avec « Actualiser » (Réglages > Mes cours et le Drive).'));
-    for (const g of groupes) {
-      ecran.append(h('h2', { class: 'groupe', 'data-groupe-fonds': g.chapitre ? String(g.chapitre.numero) : 'autres' }, g.chapitre ? titreChapitre(g.chapitre) : 'Autres'),
-        h('ul', { class: 'cartes-fonds' }, ...g.fonds.map(carteFond)));
-    }
+    else ecran.append(h('ul', { class: 'fond-grille', 'data-fonds': '' }, ...groupes.flatMap((g) => g.fonds.map((f) => carteFond(f, g.chapitre ? titreChapitre(g.chapitre) : 'Autres', g.chapitre ? String(g.chapitre.numero) : 'autres')))));
   }
 
   // ---- 4. page d'un chapitre ----------------------------------------------------------------------------------------------
@@ -261,7 +309,8 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
         h('div', { class: 'entete-ligne' }, h('h1', {}, titreChapitre(c)),
           c.incomplete === true ? h('span', { class: 'mention', 'data-incomplete': '' }, 'incomplète') : null,
           c.aVerifier.length ? h('span', { class: 'mention alerte-texte', 'data-a-verifier-cours': '' }, 'à vérifier') : null)),
-      h('div', { class: 'entete-outils' }, h('span', { class: 'annee', 'data-edition': '' }, `édition ${editionMontree(c)}`), options)));
+      h('div', { class: 'entete-outils' }, h('span', { class: 'annee', 'data-edition': '' }, `édition ${editionMontree(c)}`),
+        (() => { const e = etiquetteJ(c); return e ? h('span', { class: 'etiquette-j', 'data-etiquette-j': '' }, h('strong', {}, e.fort), e.suite ? h('span', {}, e.suite) : null) : null; })(), options)));
 
     // Ce qui attend une réponse de moi reste sur la page ; le reste (arrivée d'une fiche, cours réunis) est dans « Options ».
     const version = blocVersion(c), reunir = blocMemeCours(c, () => wOptions.fermer());

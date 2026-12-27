@@ -104,7 +104,8 @@ test('onglet Cours : matières, chapitres, lecteur (pages à la demande, texte, 
   // 1. Liste des matières (noms seuls), puis la page d'une matière.
   await page.getByRole('link', { name: 'Cours', exact: true }).click();
   await expect(page.locator('[data-matiere]')).toHaveCount(8);
-  await expect(page.locator('[data-matiere="bca"]')).toHaveText('Biologie cellulaire');
+  await expect(page.locator('[data-matiere="bca"]')).toContainText('Biologie cellulaire');
+  await expect(page.locator('[data-matiere="bca"]')).toContainText('2 chapitres');
   await page.locator('[data-matiere="bca"]').click();
   await expect(page.locator('[data-chapitre-cours]')).toHaveCount(2);
   await expect(page.locator('[data-chapitre-cours="3"]')).toContainText('2 parties');
@@ -271,6 +272,7 @@ test('vidéos : nom lisible, rattachement à un chapitre, lien Drive ; tout est 
   // Nom lisible, puis rattachement : la vidéo quitte la liste de la matière.
   const idV1 = (await videos.filter({ hasText: 'VID 0042' }).getAttribute('data-video'))!;
   const v1 = page.locator(`[data-video="${idV1}"]`); // le nom change pendant la saisie : repérée par son identifiant
+  await v1.locator('[data-classer]').click(); // « Classer » ouvre une petite fenêtre : renommer, rattacher, ouvrir dans le Drive
   await v1.getByRole('button', { name: /Renommer/ }).click();
   await v1.getByLabel('Nom lisible').fill('Cours de Mme  X, chapitre 4');
   await v1.getByRole('button', { name: 'Enregistrer' }).click();
@@ -330,11 +332,12 @@ test('anatomie : onglet « Fonds de schéma » (aperçu, chapitre ou « Autres �
 
   await aller(page, '#/cours/anat-tete');
   await expect(page.locator('[data-sous-onglet]')).toHaveCount(2);
-  await expect(page.locator('[data-sous-onglet="fonds"]')).toContainText('Fonds de schéma (2)');
+  await expect(page.locator('[data-sous-onglet="fonds"]')).toContainText('Fonds de schéma');
+  await expect(page.locator('[data-sous-onglet="fonds"] .nb')).toHaveText('2');
   await page.locator('[data-sous-onglet="fonds"]').click();
   await expect(page.locator('[data-fond]')).toHaveCount(2);
   await expect(page.locator('[data-groupe-fonds="1"]')).toContainText('1. Chapitre fictif');
-  await expect(page.locator('[data-groupe-fonds="autres"]')).toHaveText('Autres');
+  await expect(page.locator('[data-groupe-fonds="autres"]')).toContainText('Autres');
   // Aperçu miniature, fabriqué par pdf.js, un à la fois.
   await expect(page.locator('[data-fond] [data-pret] img')).toHaveCount(2, { timeout: 30_000 });
   // Titre lisible renommable.

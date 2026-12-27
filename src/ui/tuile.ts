@@ -6,6 +6,7 @@ import { icone } from './icones';
 const ICONES: Record<IdMatiere, string> = {
   biomarqueurs: 'Dna', biostat: 'Sigma', biophysique: 'Atom', reproduction: 'Reproduction', bca: 'Microscope', 'anat-abdomen': 'Abdomen', 'anat-tronc': 'Bone', 'anat-tete': 'Brain',
 };
+export const iconeDeMatiere = (m: IdMatiere): string => ICONES[m];
 export const couleurDe = (m: IdMatiere): string => `couleur-${m}`; // classe CSS : contour, fond et texte secondaire de la matière
 export type Outil = 'fiche' | 'cartes' | 'qcm' | 'annales' | 'carnet';
 
