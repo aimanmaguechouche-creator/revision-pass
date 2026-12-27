@@ -4,6 +4,7 @@ import { aLieu, blocDe, dateSemaine, estAnnule, fusionnerSemaine, idSemaine, lir
 import { cleUE, lireTableUE, lundiDe, matiereDe, type TableUE } from '../domain/emploiDuTemps';
 import type { IdMatiere } from '../domain/matieres';
 import type { Bloc } from '../domain/plages';
+import { joursCouverts, PREFIXE_LIGNE, vientDe } from '../domain/prevus';
 import { vacancesLe, type Plage } from '../domain/revision';
 import type { Op } from './base';
 
@@ -18,7 +19,6 @@ export interface DepsEmploi {
   notifier: () => void;
 }
 export const CHANGE_EDT = 'Tes données ont changé entre-temps : rien n\'a été importé. Regarde l\'aperçu, puis recommence.';
-export const PREFIXE_LIGNE = 'edt-';
 export interface SemaineApercu extends Fusion { lundi: number; avant: Cours[] }
 // Ce que j'ai décidé dans l'aperçu, par cours : coché ou non, et le chapitre corrigé.
 export interface Choix { coche: boolean; corr?: Correction | null }
@@ -28,10 +28,13 @@ const propre = (l: Cours[]): Cours[] => lireSemaine({ cours: l }); // les champs
 export class Emploi {
   private semaines = new Map<number, Cours[]>(); // par lundi
   table: TableUE = {};
+  version = 0; // change avec les semaines : les J prévus sont recalculés
+  private couverts: { version: number; jours: Set<number> } | null = null;
   constructor(private d: DepsEmploi) {}
 
   charger(reglages: Record<string, unknown>[]): void {
     this.semaines = new Map(reglages.flatMap((r) => { const l = dateSemaine(String(r.id)); return l === null ? [] : [[l, lireSemaine(r.valeur)] as const]; }));
+    this.version++;
     this.table = lireTableUE(reglages.find((r) => r.id === REGLAGE_UE)?.valeur);
   }
 
@@ -45,10 +48,12 @@ export class Emploi {
   blocs = (jour: number): Bloc[] => this.du(jour).filter(aLieu).map(blocDe);
   // Tout ce que Google Agenda doit montrer.
   pourAgenda = (): Cours[] => this.tous().filter((c) => !!c.ag && this.compte(c) && aLieu(c));
+  // Tous les CM de ce jour-là sont importés, avec leur matière.
+  couvert = (jour: number): boolean => { if (this.couverts?.version !== this.version) this.couverts = { version: this.version, jours: joursCouverts(this.tous()) }; return this.couverts.jours.has(jour); };
   cours = (id: string): Cours | undefined => this.tous().find((c) => c.id === id);
   get importe(): boolean { return this.semaines.size > 0; }
   // La ligne de « Mes cours » faite depuis ce cours, tant qu'elle existe. Rien de plus n'est écrit : son identifiant le dit.
-  ligneDe(id: string): string | null { for (const l of this.d.lignes()) if (l.startsWith(`${PREFIXE_LIGNE}${id}-x`)) return l; return null; }
+  ligneDe(id: string): string | null { for (const l of this.d.lignes()) if (vientDe(l, id)) return l; return null; }
   nouvelleLigne = (id: string, hasard: string): string => `${PREFIXE_LIGNE}${id}-x${hasard}`;
   // Cours passés cochés à l'importation, pas encore ajoutés à Mes cours.
   aAjouter = (): Cours[] => this.tous().filter((c) => !!c.suivi && aLieu(c) && !this.ligneDe(c.id)).sort((a, b) => a.jour - b.jour || a.debut - b.debut);
@@ -91,6 +96,7 @@ export class Emploi {
     }
     if (ops.length) await this.d.ecrire(ops);
     for (const { lundi, apres } of l) this.semaines.set(lundi, propre(apres));
+    this.version++;
     this.d.notifier();
   }
 
@@ -108,6 +114,7 @@ export class Emploi {
       if (!avant.length) return null;
       await this.d.ecrire(ops);
       for (const [lundi, l] of neuves) this.semaines.set(lundi, l);
+      this.version++;
       this.d.notifier();
       return avant;
     });
@@ -135,6 +142,7 @@ export class Emploi {
       await this.d.ecrire(ops);
       this.table = table;
       for (const [lundi, n] of neuves) this.semaines.set(lundi, n);
+      this.version++;
       this.d.notifier();
     });
   }

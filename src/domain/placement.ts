@@ -267,14 +267,14 @@ export function reserveJ0(x: { minute: number; sansCours: boolean; ajoutes: numb
 }
 
 // ---- les heures indicatives : d'après-demain au 18 avril ---------------------------------------------------------------------------------------------------------
-export interface Prevue { id: string; ligne: Ligne; renfort: boolean; r: Rang; duree: number }
-// Les J à venir et les renforts déjà prévus à cette date : ni retard, ni report. Ordre fixe, sans le score : J1, autres J (cours le plus ancien d'abord), renforts.
+export interface Prevue { id: string; ligne: Ligne; renfort: boolean; r: Rang; duree: number; dispo?: number } // dispo : la fin de son CM, pour le J0 d'un cours importé
+// Les J à venir et les renforts déjà prévus à cette date : ni retard, ni report. Ordre fixe, sans le score : J0 des cours importés, J1, autres J (cours le plus ancien d'abord), renforts.
 export function seancesPrevues(lignes: Ligne[], joursDe: (id: string) => JourJ[], auj: number, jour: number, v: Plage[], regles?: ReglesJ): Prevue[] {
   if (jour >= DERNIER_TOUR || vacancesLe(jour, v)) return [];
-  const rang = (x: Prevue): number => (x.renfort ? 2 : x.r === 1 ? 0 : 1);
+  const rang = (x: Prevue): number => (x.renfort ? 2 : x.r === 0 ? -1 : x.r === 1 ? 0 : 1);
   return lignes.flatMap((l): Prevue[] => {
     const e = etatLigne(l, joursDe(l.id), auj, v, regles);
-    const j = e.cases.filter((c) => c.date === jour && (c.etat === 'a-venir' || c.etat === 'attend-j0')).map((c): Prevue => ({ id: idJ(l.id, c.r), ligne: l, renfort: false, r: c.r, duree: dureeJ(l, c.r, 'normal', 0, regles) }));
+    const j = e.cases.filter((c) => c.date === jour && (c.etat === 'a-venir' || c.etat === 'attend-j0')).map((c): Prevue => ({ id: idJ(l.id, c.r), ligne: l, renfort: false, r: c.r, duree: dureeJ(l, c.r, 'normal', 0, regles), ...(c.r === 0 && l.fin ? { dispo: l.fin } : {}) }));
     return e.renfort?.date === jour ? [...j, { id: idRenfort(l.id, e.renfort.r), ligne: l, renfort: true, r: e.renfort.r, duree: e.renfort.duree }] : j;
   }).sort((a, b) => rang(a) - rang(b) || a.ligne.j0 - b.ligne.j0 || a.ligne.cree - b.ligne.cree || a.ligne.id.localeCompare(b.ligne.id) || a.r - b.r);
 }
@@ -294,7 +294,7 @@ export function seancesApresRepos(lignes: Ligne[], joursDe: (id: string) => Jour
     for (const x of derniere) vus.add(x.ligne.id);
     return derniere;
   });
-  const reportes = reste.reverse().flat(), j1 = (x: Prevue): boolean => x.r === 1 && !x.renfort;
+  const reportes = reste.reverse().flat(), j1 = (x: Prevue): boolean => x.r <= 1 && !x.renfort; // un J0 à venir (cours importé) avec eux, en premier
   return [...siennes.filter(j1), ...reportes.filter(j1), ...siennes.filter((x) => !j1(x)), ...reportes.filter((x) => !j1(x))];
 }
 // Pendant un repos, un J0 attend le premier jour travaillé (`premier`) : il y passe avant tout, et les autres J de ce cours viennent au plus tôt le lendemain,
@@ -311,7 +311,7 @@ export function planIndicatif(plages: Horaire[], pris: Horaire[], l: Prevue[]): 
   let places: Place[] = [];
   const journee: string[] = [];
   l.forEach((x, rang) => {
-    for (const y of essais({ id: x.id, genre: 'j', duree: x.duree, dispo: 0, rang, premier: x.r === 1 && !x.renfort }, trous)) {
+    for (const y of essais({ id: x.id, genre: 'j', duree: x.duree, dispo: x.dispo ?? 0, rang, premier: x.r <= 1 && !x.renfort }, trous)) {
       const essai = [...acceptes, y];
       const p = remplir(trous, essai, 0);
       if (p) { acceptes = essai; places = p; return; }

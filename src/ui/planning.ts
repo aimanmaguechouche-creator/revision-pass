@@ -14,7 +14,8 @@ import { datesDesJ, nomEntree, REPORTE, texteContenu, texteDuree, texteRetard } 
 import { base } from '../services/donnees';
 import { chapitreMontre, chapitres, surChangementCours } from '../services/cours';
 import { generateur, agenda, cartesDe as cartesDuChapitre, emploi, etatFlashcards, generationDe, laJournee, modifierJournee, revision, surChangementFlashcards, tableau, tutorat } from '../services/flashcards';
-import type { ListeJour } from '../services/tableau';
+import type { EntreePlacee, ListeJour } from '../services/tableau';
+import { longueurDe, PREFIXE_PREVU } from '../domain/prevus';
 import { consigner } from '../services/journal';
 import { estAnnule, proposerChapitre, remplacement, vuDe, type Cours } from '../domain/emploi';
 import { fermerChange, vueAAjouter, vueChange, vueCours, type GestesCours } from './coursImportes';
@@ -26,7 +27,7 @@ import { enregistrement, erreursDans, messageAnnulable, messageDiscret } from '.
 import { champHeure } from './heure';
 import { icone } from './icones';
 import { agendaEnErreur, suivreEnvoi, vueAgenda } from './agenda';
-import { autresPlaces, blocDuMoment, boutonFini, boutonOccupe, dansLOrdre, fermerOccupe, ligneBloc, lignePause, mentionFini, parPoints, pauseMidi, texteHeuresDetail, titreDetail, vueMatin, vueOccupe, vueRetard, vuesOccupees, vueSuite, type BlocJour, type VueAVenir, type VueSuite } from './journee';
+import { CLASSE_PREVU, mentionPrevu, phrasePrevu, prevusSansPlace, autresPlaces, blocDuMoment, boutonFini, boutonOccupe, dansLOrdre, fermerOccupe, ligneBloc, lignePause, mentionFini, parPoints, pauseMidi, texteHeuresDetail, titreDetail, vueMatin, vueOccupe, vueRetard, vuesOccupees, vueSuite, type BlocJour, type VueAVenir, type VueSuite } from './journee';
 import { nomChap } from './nomChapitre';
 import { redessinPrudent } from './redessin';
 import { boutonRepos, fermerChoixRepos, titreChoixRepos, vueChoixRepos, vueRepos } from './repos';
@@ -164,9 +165,9 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
   const boutonImporter = (classe = 'petit'): HTMLElement => { const b = bouton('Importer', () => { toutFermer(); choisirPdf(); redessine(); }, classe, { 'data-importer-edt': '', disabled: base.lectureSeule !== null }); b.prepend(icone('CalendarPlus', 20)); return b; };
   // Le formulaire habituel, déjà rempli : matière, chapitre (celui que j'ai corrigé, sinon proposé d'après l'intitulé), partie, date, fin et durée.
   function depuis(c: Cours, file: boolean): Formulaire {
-    const v = vuDe(c), r = remplacement(c), f = neuf(isoDe(c.jour), v.m ?? ''), liste = chapitres().filter((x) => x.matiere === v.m), duree = c.fin - c.debut;
+    const v = vuDe(c), r = remplacement(c), f = neuf(isoDe(c.jour), v.m ?? ''), liste = chapitres().filter((x) => x.matiere === v.m);
     const propose = r?.m && r.c !== null ? { chapitre: trouverChapitre(chapitres(), r.m, chapitreMontre(r.m, r.c)), partie: r.p } : v.aChoisir ? null : proposerChapitre(v.titre, liste);
-    Object.assign(f, { id: emploi.nouvelleLigne(c.id, crypto.randomUUID()), edt: c.id, file, finCours: c.fin, long: duree <= 60 ? 'courte' : duree <= 120 ? 'moyenne' : 'longue' });
+    Object.assign(f, { id: emploi.nouvelleLigne(c.id, crypto.randomUUID()), edt: c.id, file, finCours: c.fin, long: longueurDe(c) });
     if (propose?.chapitre) { f.cle = propose.chapitre.cle; if (propose.partie !== null) Object.assign(f, rangsDePartie(propose.chapitre, propose.partie)); } else if (r) Object.assign(f, { cle: 'autre', titre: r.titre });
     return f;
   }
@@ -365,7 +366,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
       return nombreJ(jour);
     };
     const nombreJ = (jour: number): string => {
-      if (jour <= auj + 1) return `${(jour === auj ? listeDuJour() : listeDemain()).aujourdhui.length} J`;
+      if (jour <= auj + 1) { const x = jour === auj ? listeDuJour() : listeDemain(); return `${x.aujourdhui.length + x.prevus.length} J`; }
       const x = aVenir(jour);
       return `${x.places.length + x.journee.length} J`;
     };
@@ -432,7 +433,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     // Toute la journée dans l'ordre des heures : J, cartes, anatomie, J éclair, place gardée, mes blocs « Occupé », mes événements Google, et ce qui est fait.
     const anatomie = x.places.find((p) => p.genre === 'anatomie');
     const blocs = dansLOrdre([
-      ...x.aujourdhui.map((e) => vueEntree(e, x, e.place)), ...autresPlaces(x.places, auj, x.anatomie ? ['anatomie'] : []), ...(x.anatomie && (anatomie || !libre) ? [vueAnatomie(x.anatomie, anatomie)] : []),
+      ...x.aujourdhui.map((e) => vueEntree(e, x, e.place)), ...x.prevus.map(vuePrevu), ...autresPlaces(x.places, auj, x.anatomie ? ['anatomie'] : []), ...(x.anatomie && (anatomie || !libre) ? [vueAnatomie(x.anatomie, anatomie)] : []),
       ...vuesOccupees(auj, redessine), ...coursDu(auj), ...faits.map(({ l, j }) => vueFait(l, j)),
     ]);
     // Plus rien dans le plan, ni rien qui attende une place : le site le dit, il n'ajoute rien pour remplir mes plages.
@@ -446,10 +447,19 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
       ...vueRepos(redessine, toutFermer),
       ...(x.repos ? [] : vueRetard(x.sansPlace.length)),
       !libre && (x.aujourdhui.length || x.sansPlace.length) ? h('p', { class: 'detail', 'data-resume-jour': '' }, `${texteDuree(total)} de J${x.aujourdhui.some((e) => e.reel) ? ' (ton temps réel quand il est connu)' : ' (durées de départ)'}${resume(x)}`) : null,
-      x.aujourdhui.length || x.sansPlace.length || libre ? null : h('p', { class: 'vide court', 'data-rien-aujourdhui': '' }, finie ? 'Tout est fait pour aujourd\'hui : ta journée est finie.' : faits.length ? 'Tous les J d\'aujourd\'hui sont faits.' : 'Aucun J aujourd\'hui.'),
+      x.prevusSansPlace.length ? h('p', { class: 'detail', 'data-prevus-sans-place': String(x.prevusSansPlace.length) }, prevusSansPlace(x, 'aujourd\'hui', titreDe)) : null,
+      x.aujourdhui.length || x.sansPlace.length || x.prevus.length || x.prevusSansPlace.length || libre ? null : h('p', { class: 'vide court', 'data-rien-aujourdhui': '' }, finie ? 'Tout est fait pour aujourd\'hui : ta journée est finie.' : faits.length ? 'Tous les J d\'aujourd\'hui sont faits.' : 'Aucun J aujourd\'hui.'),
     ].filter((y): y is HTMLElement => y !== null);
     const facultatif = [...x.facultatif.map((e) => vueEntree(e, x)), ...(x.anatomie && libre && !anatomie ? [vueAnatomie(x.anatomie)] : [])];
     return { avant, blocs, attrs: { 'data-journee': '', 'data-faits-aujourdhui': String(faits.length) }, vide: null, apres: [], facultatif };
+  }
+  // Le J0 d'un cours importé d'aujourd'hui, pas encore ajouté : son heure est réservée, il ne se commence pas. Le geste est d'ajouter le cours.
+  function vuePrevu(e: EntreePlacee): BlocJour {
+    const l = e.ligne, titre = `J${e.r} · ${titreDe(l)}`, c = emploi.cours(l.id.slice(PREFIXE_PREVU.length));
+    return {
+      cle: `j:${e.id}`, debut: e.place.debut, fin: e.place.fin, genre: 'travail', attrs: { 'data-j-prevu': e.id }, couleur: `${couleurDe(l.m)}${CLASSE_PREVU}`, icone: iconeDeMatiere(l.m), titre, sous: [mentionPrevu(), matiere(l.m)!.court, texteDuree(e.duree)], aFaire: true, actif: true,
+      detail: () => [titreDetail(titre), h('p', {}, ...parPoints([matiere(l.m)!.court, texteDuree(e.duree)])), h('p', { class: 'detail', 'data-detail-prevu': '' }, phrasePrevu(l.j0)), h('div', { class: 'dj-actions' }, c ? bouton('Ajouter à mes cours', () => gestes.ajouter(c), 'principal grand', { 'data-ajouter-depuis': c.id, disabled: base.lectureSeule !== null }) : null)],
+    };
   }
   // Fait aujourd'hui : en gris, à son heure quand il a été fait dans le site.
   function vueFait(l: Ligne, j: JourJ): BlocJour {

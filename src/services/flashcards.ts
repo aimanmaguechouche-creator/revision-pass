@@ -20,6 +20,7 @@ import { ouvrirPdf } from './pdfjs';
 import { intervallesParDefaut, jourDe, lireIntervalles, lireVacances, plages, VACANCES_PAR_DEFAUT, type Intervalles, type Periode, type Plage, type Suivi } from '../domain/revision';
 import type { Contenu, Ouvert } from '../domain/methodeJ';
 import { idJournee, journeeVide, lireJournee, lireReglagesPlages, plagesParDefaut, REGLAGE_JOURNEE, type Journee, type ReglagesPlages } from '../domain/plages';
+import { lignesPrevues } from '../domain/prevus';
 import { ouverture } from '../domain/seance';
 import { lireReglagesAgenda, REGLAGE_AGENDA, type ReglagesAgenda } from '../domain/agenda';
 import { LecteurAgenda } from './agenda';
@@ -237,6 +238,7 @@ export const tableau = new Tableau({
   journee: laJournee,
   agenda: (jour) => [...agenda.bloque(jour), ...emploi.blocs(jour), ...tutorat.blocs(jour)],
   // Dans ce magasin : le plan du jour (ceux des jours passés s'en vont) et ce qui a été envoyé à Google Agenda. Une panne n'empêche rien, il se recalcule.
+  prevus: { version: () => emploi.version, lignes: (l, auj) => lignesPrevues(emploi.tous(), l, auj, (x) => tableau.chapitreDe(x)?.titre ?? x.titre), couvert: (jour) => emploi.couvert(jour) },
   garder: (p) => { const envoyes = [envoi.ligne(), envoiPerso?.ligne()].filter((l) => !!l); if (!base.lectureSeule) void base.ecrire([{ store: 'placements', vider: true }, ...[p as unknown as Record<string, unknown>, ...envoyes].map((put) => ({ store: 'placements' as const, put }))]).catch((e) => consigner('placement', e)); prevoirEnvois(); },
   pret: () => charge && etatCours().charge,
   limite: () => reglagesTableau.limite,

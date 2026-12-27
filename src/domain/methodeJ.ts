@@ -22,6 +22,7 @@ export interface Ligne {
   long: Longueur;
   attente: boolean; // pas encore de pages : proposées quand la fiche arrive
   cree: number;
+  prevu?: true; // CM importé, pas encore ajouté (domain/prevus.ts) : calculé, jamais enregistré
   fin?: number; // heure de fin du CM, en minutes depuis minuit : son J0 n'est jamais placé avant (étape 13, facultatif)
 }
 export type Ressenti = 0 | 33 | 67 | 100;

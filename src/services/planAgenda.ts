@@ -1,5 +1,5 @@
 // Ce que l'agenda « Révisions » doit montrer (étape 13, livraison 3), lu dans le même plan que l'écran : ce qui est fait à son jour, le plan d'aujourd'hui et
-// de demain, puis les heures indicatives. Rien n'est écrit ici. Un J n'y est jamais deux fois : fait, sinon aujourd'hui, sinon demain, sinon plus tard.
+// de demain, puis les heures indicatives, sans les J prévus des cours importés (`ligne.prevu`). Rien n'est écrit ici. Un J n'y est jamais deux fois : fait, sinon aujourd'hui, sinon demain, sinon plus tard.
 import type { IdMatiere } from '../domain/matieres';
 import { DERNIER_TOUR, estRenfort, idJ, idRenfort, type Entree, type JourJ, type Ligne, type Rang } from '../domain/methodeJ';
 import { COULEURS, FAIT_GRIS, idEclair, SANS_MATIERE, titreEnvoi, type Voulu } from '../domain/envoiAgenda';
@@ -62,8 +62,8 @@ export function evenementsVoulus({ tableau, heuresDuJ, eclairsFaits, eclair, vei
   sansPlace([...y.sansPlace, ...y.repousses], auj + 1);
   for (let jour = auj + 2; jour < DERNIER_TOUR; jour++) {
     const { places, journee } = tableau.aVenir(jour);
-    for (const { prevue: p, debut } of places) seance(p.ligne, p.r, p.renfort, [], jour, { debut, fin: debut + p.duree });
-    for (const p of journee) seance(p.ligne, p.r, p.renfort, [], jour, null);
+    for (const { prevue: p, debut } of places) if (!p.ligne.prevu) seance(p.ligne, p.r, p.renfort, [], jour, { debut, fin: debut + p.duree });
+    for (const p of journee) if (!p.ligne.prevu) seance(p.ligne, p.r, p.renfort, [], jour, null);
   }
   return [...r.values()];
 }

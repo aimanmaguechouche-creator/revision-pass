@@ -196,6 +196,10 @@ export function autresPlaces(places: Place[], jour: number, sauf: Place['genre']
 export const dansLOrdre = (l: BlocJour[]): BlocJour[] => [...l].sort((a, b) => (a.debut ?? Infinity) - (b.debut ?? Infinity) || 0);
 
 // ---- les jours suivants ---------------------------------------------------------------------------------------------------------------------------------
+// Un J d'un cours importé, pas encore ajouté : dit « prévu », jamais à commencer ni à noter.
+export const mentionPrevu = (): HTMLElement => h('span', { class: 'mention', 'data-prevu': '' }, 'prévu');
+export const CLASSE_PREVU = ' j-prevu';
+export const phrasePrevu = (j0: number): string => `Prévu d'après ton emploi du temps. ${j0 === tableau.aujourdhui() ? 'Après le CM, ajoute ce cours' : 'Le jour du CM, ajoute ce cours'} : le vrai J prendra sa place.`;
 export type VueAVenir = ReturnType<typeof tableau.aVenir>;
 export interface VueSuite { avant: HTMLElement[]; blocs: BlocJour[]; attrs: Record<string, string>; vide: HTMLElement | null; apres: HTMLElement[]; facultatif?: BlocJour[] } // facultatif : « Si tu veux avancer »
 // `vue` : ce que services/tableau.ts a calculé pour ce jour-là (demain : des heures précises, après : indicatives). Rien ne s'y commence.
@@ -204,19 +208,20 @@ export function vueSuite(jour: number, vue: { demain: ListeJour } | { aVenir: Vu
   const prevu = (ligne: Prevue['ligne'], cle: string, nom: string, duree: number, attrs: Record<string, string>, plus: Partial<BlocJour>): BlocJour => {
     const [court, groupe] = nom.split(/, (.*)/s), titre = `${court} · ${dire.titre(ligne)}`;
     return {
-      cle: `j:${cle}`, debut: null, fin: null, genre: 'travail', attrs, couleur: couleurDe(ligne.m), icone: iconeDeMatiere(ligne.m), titre, sous: [matiere(ligne.m)!.court, texteDuree(duree), groupe ?? null, plus.sansHeures?.toLowerCase() ?? null], aFaire: true, actif: true,
-      detail: () => [titreDetail(titre), h('p', {}, ...parPoints([matiere(ligne.m)!.court, texteDuree(duree)])), h('p', { class: 'detail' }, ...parPoints([groupe ?? null, `cours du ${dateLisible(ligne.j0)}`, dire.pages(ligne)]))], ...plus,
+      cle: `j:${cle}`, debut: null, fin: null, genre: 'travail', attrs, couleur: `${couleurDe(ligne.m)}${ligne.prevu ? CLASSE_PREVU : ''}`, icone: iconeDeMatiere(ligne.m), titre, sous: [ligne.prevu ? mentionPrevu() : null, matiere(ligne.m)!.court, texteDuree(duree), groupe ?? null, plus.sansHeures?.toLowerCase() ?? null], aFaire: true, actif: true,
+      detail: () => [titreDetail(titre), h('p', {}, ...parPoints([matiere(ligne.m)!.court, texteDuree(duree)])), h('p', { class: 'detail' }, ...parPoints([groupe ?? null, `cours du ${dateLisible(ligne.j0)}`, ligne.prevu ? null : dire.pages(ligne)])), ligne.prevu ? h('p', { class: 'detail', 'data-detail-prevu': '' }, phrasePrevu(ligne.j0)) : null], ...plus,
     };
   };
   const nomPrevue = (p: Prevue): string => (p.renfort ? `Renfort du J${p.r}` : `J${p.r}`);
   if ('demain' in vue) {
     const x = vue.demain;
-    const blocs = dansLOrdre([...occupes, ...x.aujourdhui.map((e) => prevu(e.ligne, e.id, nomEntree(e), e.duree, { 'data-demain': e.id }, { debut: e.place.debut, fin: e.place.fin })), ...autresPlaces(x.places, jour)]);
+    const blocs = dansLOrdre([...occupes, ...[...x.aujourdhui, ...x.prevus].map((e) => prevu(e.ligne, e.id, nomEntree(e), e.duree, { 'data-demain': e.id }, { debut: e.place.debut, fin: e.place.fin })), ...autresPlaces(x.places, jour)]);
     return {
       avant: [x.vacances ? h('p', { class: 'detail' }, 'C\'est les vacances : rien n\'est obligatoire.') : x.repos ? grandRepos({ 'data-demain-repos': '' }, null, null) : vueMatin(jour, redessine)],
-      blocs, attrs: { 'data-plan-demain': String(x.aujourdhui.length) }, vide: x.repos ? null : h('p', { class: 'vide', 'data-plan-demain': '0' }, 'Rien de prévu.'),
+      blocs, attrs: { 'data-plan-demain': String(x.aujourdhui.length + x.prevus.length) }, vide: x.repos ? null : h('p', { class: 'vide', 'data-plan-demain': '0' }, 'Rien de prévu.'),
       apres: [
         x.sansPlace.length ? h('p', { class: 'detail', 'data-demain-sans-place': String(x.sansPlace.length) }, `Pas de place demain : ${x.sansPlace.map((e) => `${nomEntree(e)} de « ${dire.titre(e.ligne)} »`).join(', ')}.`) : null,
+        x.prevusSansPlace.length ? h('p', { class: 'detail', 'data-prevus-sans-place': String(x.prevusSansPlace.length) }, prevusSansPlace(x, 'demain', dire.titre)) : null,
         x.repos ? null : h('p', { class: 'detail' }, 'En supposant que tu fais tout ce qui a une place aujourd\'hui.'),
       ].filter((y): y is HTMLParagraphElement => y !== null),
     };
@@ -227,9 +232,12 @@ export function vueSuite(jour: number, vue: { demain: ListeJour } | { aVenir: Vu
   return {
     avant: [], blocs: [...x.journee.map((p) => prevu(p.ligne, p.id, nomPrevue(p), p.duree, { 'data-toute-la-journee': p.id }, { sansHeures: 'Toute la journée' })), ...l], attrs: { 'data-plan-indicatif': String(x.places.length) },
     vide: h('p', { class: 'vide', 'data-plan-indicatif': '0' }, jour >= DERNIER_TOUR ? 'Depuis le 19 avril, plus aucun J.' : 'Rien de prévu pour l\'instant.'),
-    apres: [h('p', { class: 'detail' }, 'Heures indicatives : ni tes retards, ni les J0 de tes prochains cours n\'y sont.')],
+    apres: [h('p', { class: 'detail' }, `${finVers(x)}Heures indicatives : les J de tes cours importés y sont déjà (« prévu »), pas tes retards, ni les cours pas encore importés.`)],
   };
 }
+export const prevusSansPlace = (x: ListeJour, quand: string, titre: (l: Prevue['ligne']) => string): string => `Pas de place ${quand} pour ${x.prevusSansPlace.length > 1 ? 'des J prévus' : 'un J prévu'} : ${x.prevusSansPlace.map((e) => `${nomEntree(e)} de « ${titre(e.ligne)} »`).join(', ')}.`;
+// L'heure où finissent mes J ce jour-là, à peu près.
+const finVers = (x: VueAVenir): string => (x.places.length ? `Tes J finissent vers ${texteHeure(Math.max(...x.places.map((p) => p.debut + p.prevue.duree)))}. ` : '');
 // Le total qui attend, et l'alerte seulement s'il monte deux dimanches de suite.
 export function vueRetard(sansPlace: number): HTMLElement[] {
   const { attentes, monte } = tableau.retard();
