@@ -330,7 +330,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
       c.incomplete === true ? h('p', { class: 'detail', 'data-detail-incomplete': '' }, 'Cette fiche est incomplète : la dernière partie n\'est pas encore arrivée.') : null,
       ...c.aVerifier.map((a) => h('p', { class: 'detail alerte-texte', 'data-detail-a-verifier': '' }, `À vérifier : ${a}`)),
       c.decoupage ? h('p', { class: 'detail', 'data-decoupage': '' }, `Si la fiche ${ANNEE_COURANTE} est déjà complète, dis-le dans Réglages > Mes cours et le Drive > Fiches rangées, « Corriger » : coche « C'est la seule partie (ou la dernière) ». Les anciennes pages ne seront plus montrées.`) : null,
-      h('a', { class: 'bouton', href: '#/reglages/fonctions/cours', 'aria-label': 'Réglages de l\'onglet Cours' }, icone('Settings', 18), 'Réglages de l\'onglet Cours'),
+      h('a', { class: 'bouton', href: '#/reglages/cours', 'aria-label': 'Réglages de l\'onglet Cours' }, icone('Settings', 18), 'Réglages de l\'onglet Cours'),
     ]) if (x) zoneOptions.append(x);
 
     // Colonne de droite : s'entraîner, puis vidéos et fichiers.

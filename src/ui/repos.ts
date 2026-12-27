@@ -9,6 +9,7 @@ import { laJournee, modifierRepos, tableau } from '../services/flashcards';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement, messageAnnulable } from './enregistre';
+import { icone } from './icones';
 
 let choix: { de: string; a: string; remplace: number[] } | null = null; // formulaire ouvert, gardé tant que l'app est ouverte ; `remplace` : le repos que je modifie
 const verrou = (): { disabled: boolean } => ({ disabled: base.lectureSeule !== null });
@@ -31,8 +32,11 @@ function weekend(): { de: string; a: string } {
   return { de: isoDe(de < auj ? auj : de), a: isoDe(Math.min(samedi + 1, DERNIER_TOUR - 1)) };
 }
 
-export function boutonRepos(redessine: () => void): HTMLElement {
-  return bouton('Jour de repos', () => { if (!choix || choix.remplace.length) choix = { ...weekend(), remplace: [] }; redessine(); }, 'petit', { 'data-repos': '', disabled: base.lectureSeule !== null || tableau.aujourdhui() >= DERNIER_TOUR });
+export const fermerChoixRepos = (): void => { choix = null; };
+export const titreChoixRepos = (): string => (choix?.remplace.length ? 'Modifier le repos' : 'Jour de repos');
+// `avant` : ferme toute autre petite fenêtre (planning.ts).
+export function boutonRepos(redessine: () => void, avant: () => void): HTMLElement {
+  return bouton('Jour de repos', () => { avant(); choix = { ...weekend(), remplace: [] }; redessine(); }, 'petit', { 'data-repos': '', disabled: base.lectureSeule !== null || tableau.aujourdhui() >= DERNIER_TOUR });
 }
 // Ce que le repos change, dit avant de valider.
 function annonce(c: ChangementRepos, choisis: number): string[] {
@@ -75,7 +79,7 @@ export function vueChoixRepos(redessine: () => void): HTMLElement | null {
     redessine();
     if (oui.length + non.length) messageAnnulable(`Jour de repos : ${texteJours(bloc.filter((d) => d >= auj))}`, () => modifierRepos(non, oui).then(redessine));
   };
-  return h('section', { class: 'encadre formulaire', 'data-formulaire-repos': '', 'aria-label': 'Jour de repos' }, h('h3', { class: 'sous-groupe' }, o.remplace.length ? 'Modifier le repos' : 'Jour de repos'),
+  return h('section', { class: 'encadre formulaire', 'data-formulaire-repos': '', 'aria-label': 'Jour de repos' },
     // Le dernier jour suit le premier quand ils ne vont plus ensemble.
     date('Premier jour', o.de, (iso) => { o.de = iso; const d = jourDe(iso), fin = jourDe(o.a); if (d !== null && (fin === null || fin < d || fin - d >= REPOS_MAX)) o.a = iso; }),
     date('Dernier jour', o.a, (iso) => { o.a = iso; }),
@@ -83,11 +87,10 @@ export function vueChoixRepos(redessine: () => void): HTMLElement | null {
     h('div', { class: 'actions' }, bouton('Valider le repos', valider, 'accent', { 'data-valider-repos': '', disabled: !!c.erreur || base.lectureSeule !== null }), bouton('Fermer', () => { choix = null; redessine(); })));
 }
 // Les repos choisis, celui d'aujourd'hui compris : les jours qui se suivent ensemble, avec un seul bouton pour annuler. Un jour déjà passé reste un jour de repos.
-export function vueRepos(redessine: () => void): HTMLElement[] {
+export function vueRepos(redessine: () => void, avant: () => void): HTMLElement[] {
   const auj = tableau.aujourdhui(), blocs: number[][] = [];
   for (let d = auj; d < DERNIER_TOUR; d++) if (estRepos(d)) { const l = blocDe(d, estRepos).filter((x) => x >= auj); blocs.push(l); d = l.at(-1)!; }
   return blocs.map((jours) => {
-    const maintenant = jours.includes(auj);
     const annuler = async (): Promise<void> => {
       if (!(await enregistrement(modifierRepos([], jours), 'planning'))) return;
       choix = null; // resté ouvert, « Valider le repos » le remettrait
@@ -95,9 +98,12 @@ export function vueRepos(redessine: () => void): HTMLElement[] {
       messageAnnulable('Repos annulé', () => modifierRepos(jours, []).then(redessine));
     };
     const jusque = jours.length === 1 ? '' : jours.length === 2 ? ' ni demain' : `, ni jusqu'au ${dateLisible(jours.at(-1)!)} compris`;
-    return h('div', { class: 'encadre', [maintenant ? 'data-jour-repos' : 'data-repos-prevu']: String(jours.length) },
-      h('p', {}, h('strong', {}, maintenant ? 'Jour de repos' : 'Jour de repos prévu'), maintenant ? ` : rien à faire aujourd'hui${jusque}. Ce que tu fais quand même compte.` : ` : ${texteJours(jours)}.`),
-      h('div', { class: 'actions' }, bouton('Annuler le repos', annuler, 'petit', { 'data-annuler-repos': '', 'aria-label': `Annuler le repos : ${texteJours(jours)}`, ...verrou() }),
-        bouton('Modifier', () => { choix = { de: isoDe(jours[0]!), a: isoDe(jours.at(-1)!), remplace: jours }; redessine(); }, 'petit', { 'data-modifier-repos': '', 'aria-label': `Modifier le repos : ${texteJours(jours)}`, ...verrou() })));
+    const actions = h('div', { class: 'actions' }, bouton('Annuler le repos', annuler, 'petit', { 'data-annuler-repos': '', 'aria-label': `Annuler le repos : ${texteJours(jours)}`, ...verrou() }),
+      bouton('Modifier', () => { avant(); choix = { de: isoDe(jours[0]!), a: isoDe(jours.at(-1)!), remplace: jours }; redessine(); }, 'petit', { 'data-modifier-repos': '', 'aria-label': `Modifier le repos : ${texteJours(jours)}`, ...verrou() }));
+    return jours.includes(auj) ? grandRepos({ 'data-jour-repos': String(jours.length) }, `Rien à faire aujourd'hui${jusque}. Ce que tu fais quand même compte.`, actions)
+      : h('div', { class: 'message-court', 'data-repos-prevu': String(jours.length) }, icone('Moon', 18), h('span', {}, h('strong', {}, 'Jour de repos prévu'), ` : ${texteJours(jours)}.`), actions);
   });
 }
+// Le grand bloc d'un jour de repos : une lune, « Rien n'est prévu », et ce qu'on peut en faire.
+export const grandRepos = (attrs: Record<string, string>, texte: string | null, actions: HTMLElement | null): HTMLElement => h('div', { class: 'grand-bloc grand-repos', ...attrs },
+  h('span', { class: 'lune', 'aria-hidden': 'true' }, icone('Moon', 40)), h('h3', {}, 'Jour de repos'), h('p', { class: 'grand-repos-rien' }, 'Rien n\'est prévu'), texte ? h('p', { class: 'detail' }, texte) : null, actions);

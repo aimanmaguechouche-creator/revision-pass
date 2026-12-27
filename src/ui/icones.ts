@@ -1,10 +1,16 @@
 // Icônes fines d'un seul jeu (Lucide, open source, intégré au projet).
-import { AlignLeft, Check, ChevronRight, Zap, Atom, Bone, BookOpen, Brain, Calendar, ChartNoAxesColumn, ChevronLeft, Cloud, CloudAlert, CloudCheck, CloudOff, CloudUpload, Dna, Download, Ellipsis, ExternalLink, FileText, GraduationCap, House, Layers, Maximize, Microscope, Minimize, Minus, NotebookPen, Pencil, Play, Plus, Search, Settings, Shapes, Sigma, SlidersHorizontal, SquareCheck, Trash, Undo2, Video, X } from 'lucide';
+import { AlignLeft, Ban, Check, ChevronDown, Clock, ClipboardCheck, Lock, Moon, ChevronRight, Zap, Atom, Bone, BookOpen, Brain, Calendar, ChartNoAxesColumn, ChevronLeft, Cloud, CloudAlert, CloudCheck, CloudOff, CloudUpload, Dna, Download, Ellipsis, ExternalLink, FileText, GraduationCap, House, Layers, Maximize, Microscope, Minimize, Minus, NotebookPen, Pencil, Play, Plus, Search, Settings, Shapes, Sigma, SlidersHorizontal, SquareCheck, Trash, Undo2, Video, X } from 'lucide';
 
 type Noeud = [string, Record<string, string>][];
 const JEU: Record<string, Noeud> = {
   House: House as Noeud,
   Check: Check as Noeud,
+  Ban: Ban as Noeud,
+  ChevronDown: ChevronDown as Noeud,
+  Clock: Clock as Noeud,
+  ClipboardCheck: ClipboardCheck as Noeud,
+  Lock: Lock as Noeud,
+  Moon: Moon as Noeud,
   ChevronRight: ChevronRight as Noeud,
   Zap: Zap as Noeud,
   AlignLeft: AlignLeft as Noeud,
