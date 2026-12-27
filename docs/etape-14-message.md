@@ -4,7 +4,8 @@
 
 1. testé l'étape 13 bis sur l'iPad ;
 2. fusionné l'étape 13 bis dans `main` ;
-3. répondu aux questions de la partie 5 de `docs/etape-14-preparation.md`.
+3. fait coder, tester et fusionner la **correction de la 13 bis** (cartes et J éclair tous les jours, CM à valider) ;
+4. répondu aux questions de la partie 5 de `docs/etape-14-preparation.md`.
 
 Écris tes réponses à la place indiquée. Sans réponse, les propositions s'appliquent.
 
@@ -14,7 +15,7 @@
 
 Code l'étape 14 (onglet Agenda), avec deux vues au choix : Liste et Grille.
 
-Lis d'abord `docs/etape-14-preparation.md` (branche `claude/preparation-14`) et regarde les captures de `docs/apercu-14/`. Reprends ce document et ces captures dans ta branche. Vérifie que l'étape 13 bis est dans `main` ; sinon, arrête-toi et dis-le-moi. Vérifie aussi que le document correspond encore au code.
+Lis d'abord `docs/etape-14-preparation.md` (branche `claude/preparation-14`) et regarde les captures de `docs/apercu-14/`. Reprends ce document et ces captures dans ta branche. Vérifie que l'étape 13 bis et sa correction (cartes et J éclair tous les jours, CM à valider) sont dans `main` ; sinon, arrête-toi et dis-le-moi. Vérifie aussi que le document correspond encore au code.
 
 Mes réponses : Q1 … · Q2 … · Q3 … · Q4 … · Q5 … · Q6 … · Q7 … · Q8 … · Q9 … · Q10 …
 (sans réponse : la proposition du document)
@@ -47,6 +48,8 @@ Mes réponses : Q1 … · Q2 … · Q3 … · Q4 … · Q5 … · Q6 … · Q7 �
    Preuve : test d'écran qui mesure les positions (aucun bloc du soir à la hauteur d'un bloc d'après-midi) et vérifie la durée sur chaque J ; capture d'une semaine chargée.
 6 ter. **Grille à l'échelle** : 1 h = 120 px, au moins 44 px par bloc, titres sur deux lignes, défilement, ouverture sur l'heure utile (partie 1.7, point 3).
    Preuve : test des hauteurs (proportionnelles à partir de 22 min, jamais sous 44 px, aucun recouvrement), test de la position à l'ouverture, captures regardées.
+6 quater. **J éclair et cartes à revoir sur tous les jours**, avec leur durée estimée (« ≈ 15 min »), lançables le jour même seulement. L'Agenda affiche ce que rend la correction de la 13 bis, **sans rien recalculer**. Google Agenda ne change pas.
+   Preuve : test qui compare chaque jour de l'Agenda à ce que rend le service ; test « Commencer » aujourd'hui, « À lancer … » les autres jours ; tests de Google Agenda inchangés.
 7. **Fiche de J commune** : sors le détail d'un J de `src/ui/planning.ts` dans `src/ui/ficheJ.ts`, sans rien changer au Planning, dans son propre commit.
    Preuve : `e2e/planning.spec.ts` passe **sans être modifié**.
 8. **Fiche dans l'Agenda** : toucher un J l'ouvre (aujourd'hui, à venir, prévu, fait, sans place, renfort), avec les boutons de la partie 1.6 du document.

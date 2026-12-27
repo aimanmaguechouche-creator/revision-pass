@@ -69,7 +69,7 @@ Sommaire : 1. Ce que demande le cahier · 2. Ce qui existe déjà · 3. Les calc
 |---|---|---|
 | T1 | Google Agenda n'est lu **qu'à partir d'aujourd'hui**. Les jours passés de la semaine seraient donc sans mes événements personnels. | Lire depuis le lundi de la semaine en cours. Question Q1. |
 | T2 | Un J pas fait n'apparaît dans aucun jour passé : il passe à aujourd'hui, « en retard ». | Les jours passés montrent ce qui a eu lieu (J faits, cours, tutorat). Question Q8. |
-| T3 | Au-delà de demain, les heures sont approximatives, et il n'y a ni cartes à revoir, ni J éclair, ni anatomie. | Écrire « vers 14 h » et le dire en une ligne sous la semaine. |
+| T3 | Au-delà de demain, les heures sont approximatives, et il n'y a ni cartes à revoir, ni J éclair, ni anatomie. | Écrire « vers 14 h » et le dire en une ligne sous la semaine. Cartes et J éclair : décidé, sur tous les jours (1.7, point 4). |
 | T4 | « Masquer les J » : dans le site seulement, ou aussi dans Google Agenda ? Gardé après réouverture ? | Site seulement, non gardé. Question Q5. |
 | T5 | La fiche d'un J qui n'est pas à faire aujourd'hui (demain, plus tard, fait, prévu) n'est pas décrite. | Même panneau, sans « Commencer » : une phrase dit pourquoi. Tableau en 1.6. |
 | T6 | La journée du site va de 4 h à 4 h : un événement à 1 h du matin appartient à la veille. Le cahier ne le dit pas pour l'agenda. | Garder la règle du site, en bas de la veille. |
@@ -122,6 +122,16 @@ Elles l'emportent sur le cahier et sur la maquette.
 - **Défilement accepté** : de 8 h à 23 h cela fait 1 800 px ; on en voit environ 4 h 20 à la fois. Les jours et la ligne « journée » restent en haut.
 - **Ouverture sur l'heure utile** : sur la semaine en cours, 30 min avant maintenant ou avant la première chose pas encore faite d'aujourd'hui (la plus tôt des deux), jamais avant 8 h. Sur une autre semaine : 8 h. Un événement avant 8 h fait commencer la grille plus tôt.
 
+**4. J éclair et cartes à revoir : tous les jours**
+- Sur chaque jour, **à venir compris**, avec une **durée estimée** (« ≈ 15 min ») et une heure indicative.
+- **Lançables le jour même seulement.** Les autres jours, la fiche dit « À lancer jeudi 11 ».
+- **Codé avant l'étape 14**, dans une correction de l'étape 13 bis. L'Agenda affiche ce que cette correction calcule : il ne refait aucun calcul de son côté.
+- Aujourd'hui, le site ne les place que pour aujourd'hui et demain (`liste()`, `demain()`) ; `aVenir()` ne rend que les J et les renforts.
+
+Ce que la correction doit fournir à l'Agenda, pour chaque jour : cartes et J éclair, avec heure indicative, durée estimée et « fait » ou non.
+À ne pas changer sans te le demander : Google Agenda. Aujourd'hui, le J éclair n'y va que pour aujourd'hui et demain, les cartes jamais.
+Les 15 min d'anatomie ne sont pas concernées.
+
 ---
 
 ## 2. Ce qui existe déjà et se réutilise
@@ -140,6 +150,7 @@ Elles l'emportent sur le cahier et sur la maquette.
 | Mes blocs « Occupé » | `laJournee(jour).occupes` | `src/domain/plages.ts`, `src/ui/journee.ts` |
 | Jours de repos, vacances, pause | `tableau.repos()`, réglages | `src/domain/repos.ts`, `src/ui/repos.ts` |
 | Cartes à revoir, J éclair, anatomie, place gardée (aujourd'hui et demain) | `liste().places`, `demain().places` | `src/domain/placement.ts` |
+| Cartes et J éclair des jours d'après | **à créer par la correction de la 13 bis** (1.7, point 4) | `src/services/tableau.ts` |
 
 ### 2.2 Google Agenda
 - **Lecture** : `LecteurAgenda` (`src/services/agenda.ts`), lecture seule, déjà protégée (une lecture ratée ne veut jamais dire « vide », toutes les pages, compte vérifié). La semaine ne lit rien de plus, sauf si on élargit la période (question Q1).
@@ -181,7 +192,8 @@ Mesuré le 27/12/2026 sur des données **inventées** : le semestre simulé des 
 | Tutorat (colles, séances) | 2 à 3 | hypothèse |
 | Tes événements Google, « Occupé » | environ 10 | hypothèse |
 | Cartes à revoir, J éclair, anatomie (aujourd'hui et demain seulement) | 11 au plus | mesuré |
-| **Total de blocs** | **environ 70 à 80** | |
+| Cartes et J éclair des jours d'après (1.7, point 4) | 10 de plus au plus | calculé : 2 par jour, 5 jours |
+| **Total de blocs** | **environ 80 à 90** | |
 | J en retard **sans place** | jusqu'à **40**, moyenne 14 à 22 | mesuré |
 
 Conséquence pour l'écran : les J en retard sans place ne se dessinent **pas** un par un. Une seule pastille « 40 en attente » ouvre leur liste. Sinon la semaine est illisible.
@@ -213,6 +225,9 @@ L'écran ne montre qu'une semaine à la fois : le semestre ne pèse que sur le c
 | Calculer la semaine en cours (aujourd'hui, demain, 5 jours), 100 à 116 cours suivis | 14 à 18 ms au pire |
 | Calculer une semaine 6 semaines plus loin | 3 à 5 ms |
 | Dessiner 80 blocs (essai à part, navigateur Chromium sans écran) | environ 1 ms |
+
+(Mesures faites avant la correction de la 13 bis : à refaire au codage.)
+
 | Dessiner 200 blocs | environ 3 ms |
 
 Attendu sur l'iPad : bien moins que la demi-seconde demandée (12 bis). **Non mesuré sur l'iPad** : à vérifier.
@@ -285,6 +300,7 @@ Pourquoi : une coche à part demanderait d'enregistrer une nouvelle donnée, pou
 
 **Q5. « Masquer les J » : dans le site seulement, et remis à « Afficher » à la réouverture ?**
 Proposition : **oui aux deux**. Pourquoi : retirer les J de Google Agenda ferait des centaines d'écritures, et une semaine sans J à la réouverture ferait croire que tu n'as rien à faire.
+Le bouton cacherait les J et les J éclair ; les cartes à revoir resteraient.
 
 **Q6. Depuis la fiche dans l'Agenda, peut-on tout faire (Commencer, Déjà fait, Annuler, Placer ce soir) ?**
 Proposition : **oui, les mêmes boutons que dans « Ma journée »**. Pourquoi : une seule fiche, donc un seul comportement à retenir et à tester.
@@ -354,6 +370,7 @@ Chaque lot a son commit et ses tests.
 - Les blocs ont la couleur de leur matière ; les J remplis, les cours en contour ; la légende est là.
 - ‹ ›, « Cette semaine », dates en français.
 - « Liste / Grille » : mêmes blocs dans les deux vues ; le choix est gardé après rechargement de la page.
+- Cartes et J éclair : chaque jour de la semaine montre exactement ce que rend le service (aucun calcul dans `semaine.ts`) ; « Commencer » seulement aujourd'hui.
 - Grille : la hauteur de chaque bloc de 22 min et plus est proportionnelle à sa durée ; aucun bloc sous 44 px ; deux blocs qui ne se chevauchent pas en heures ne se recouvrent pas à l'écran ; titre visible sur deux lignes ; à l'ouverture, l'heure utile est à l'écran.
 - Liste : dans toute la semaine, aucun bloc d'une bande n'est à la hauteur d'un bloc d'une autre bande (positions mesurées à l'écran) ; chaque J porte sa durée.
 - Toucher un J ouvre sa fiche ; « Commencer » lance la séance ; le retour revient à l'Agenda, sur la même semaine.
