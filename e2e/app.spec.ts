@@ -1,10 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const ONGLETS = ['Accueil', 'Planning', 'Agenda', 'Cours', 'Flashcards', 'QCM', 'Carnet', 'Moyennes'];
-const RUBRIQUES = [
-  'Fonctions par onglet', 'Planning et horaires', 'Matières', 'Mes cours et le Drive', 'Flashcards', 'QCM et examens',
-  'Apparence et animations', 'Audio et voix', 'Tutorat', 'Compte et Gemini', 'Sauvegardes et données', 'Diagnostic et aide',
-];
+// Les rubriques montrées dans la liste, dans l'ordre ; Matières, QCM, Apparence, Audio et Tutorat (encore vides) sont cachées.
+const RUBRIQUES = ['Planning et horaires', 'Flashcards', 'Mes cours et le Drive', 'Compte et Gemini', 'Sauvegardes', 'Fonctions', 'Aide'];
 const FAUSSE_CLE = 'AIza' + 'z'.repeat(35);
 
 // Remplace le presse-papiers pour lire ce que le site copie (Safari exige un geste : le site l'appelle directement dans le clic).
@@ -120,13 +118,13 @@ test.describe('navigation', () => {
 });
 
 test.describe('réglages', () => {
-  test('l\'engrenage ouvre les réglages : 12 rubriques dans l\'ordre, la première ouverte', async ({ page }) => {
+  test('le bouton de réglages de l\'Accueil ouvre les réglages : 7 rubriques dans l\'ordre, « Planning et horaires » ouverte', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('link', { name: 'Réglages', exact: true }).first().click();
     await expect(page.locator('.reglages-liste h1')).toHaveText('Réglages');
     await expect(page.locator('.rubrique-lien')).toHaveText(RUBRIQUES);
-    await expect(page.locator('.rubrique h2')).toHaveText('Fonctions par onglet');
-    await expect(page.locator('.rubrique-lien[aria-current="page"]')).toHaveText('Fonctions par onglet');
+    await expect(page.locator('.rubrique h2')).toHaveText('Planning et horaires');
+    await expect(page.locator('.rubrique-lien[aria-current="page"]')).toHaveText('Planning et horaires');
     for (const nom of RUBRIQUES) {
       await page.locator('.rubriques').getByRole('link', { name: nom, exact: true }).click();
       await expect(page.locator('.rubrique h2')).toHaveText(nom);
@@ -148,7 +146,7 @@ test.describe('réglages', () => {
     await page.getByLabel('Chercher un réglage').fill('probleme');
     await expect(page.locator('.resultats li')).toContainText(['Signaler un problème']);
     await page.locator('.resultats a').first().click();
-    await expect(page.locator('.rubrique h2')).toHaveText('Diagnostic et aide');
+    await expect(page.locator('.rubrique h2')).toHaveText('Aide');
     await page.goto('/#/reglages');
     await page.getByLabel('Chercher un réglage').fill('zzzqqq');
     await expect(page.locator('.vide')).toContainText('Aucun réglage ne correspond à « zzzqqq »');

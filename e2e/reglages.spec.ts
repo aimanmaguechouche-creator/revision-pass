@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { FauxDrive } from '../tests/aides/fauxDrive';
+import { verifierZones } from '../tests/aides/zones';
 
 // Les réglages ne se perdent jamais : gardés après une fermeture complète de l'app, et jamais écrasés pendant le démarrage,
 // même quand Google répond lentement (test iPad du 22/12/2026). Google, le Drive et Gemini sont simulés.
@@ -365,4 +366,16 @@ test('second onglet en lecture seule : les vrais réglages sont montrés, un cha
   const p = await rouvrir(context, page, '#/reglages/compte');
   await expect(p.getByLabel('Marge de sécurité')).toHaveValue('5');
   await expect(p.locator('[data-modele]')).toHaveCount(2);
+});
+
+// Refonte du style, livraison 2 B : chaque rubrique des réglages, dans chaque taille, rien de coupé et tout se touche.
+test('zones de toucher 2 B : les sept rubriques des réglages', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.route(/googleapis\.com|accounts\.google\.com/, (r) => r.abort());
+  for (const rubrique of ['planning', 'flashcards', 'cours', 'compte', 'sauvegardes', 'fonctions', 'diagnostic']) {
+    await page.goto(`/#/reglages/${rubrique}`);
+    await expect(page.locator(`[data-rubrique="${rubrique}"]`)).toBeVisible();
+    await page.waitForTimeout(400);
+    await verifierZones(page, `Réglages, ${rubrique}`);
+  }
 });

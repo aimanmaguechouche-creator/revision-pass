@@ -17,6 +17,19 @@ import { blocGemini } from './gemini';
 import { blocHoraires, blocIntervalles, blocPause, blocReglesJ, blocSimuler, blocVacances } from './reglagesRevision';
 import { blocCorbeille, blocCorbeilleTableau, blocFonctionsFlashcards, blocReglagesFlashcards, remettreParDefaut } from './flashcards';
 
+// Ce que montre la liste de gauche : l'ordre, le nom court, la couleur et l'icône de chaque rubrique. Les rubriques encore vides ne sont pas montrées (les anciennes
+// adresses fonctionnent toujours). Le domaine garde ses noms longs : ils servent à la recherche.
+const AFFICHAGE: { id: string; nom: string; couleur: string; icone: string }[] = [
+  { id: 'planning', nom: 'Planning et horaires', couleur: '#8fdcff', icone: 'Calendar' },
+  { id: 'flashcards', nom: 'Flashcards', couleur: '#ff9cc9', icone: 'Layers' },
+  { id: 'cours', nom: 'Mes cours et le Drive', couleur: '#e9c06a', icone: 'BookOpen' },
+  { id: 'compte', nom: 'Compte et Gemini', couleur: '#b7a6f7', icone: 'Brain' },
+  { id: 'sauvegardes', nom: 'Sauvegardes', couleur: '#64b994', icone: 'CloudCheck' },
+  { id: 'fonctions', nom: 'Fonctions', couleur: '#5fd6c4', icone: 'SlidersHorizontal' },
+  { id: 'diagnostic', nom: 'Aide', couleur: '#ff9f8c', icone: 'GraduationCap' },
+];
+const nomAffiche = (id: string): string => AFFICHAGE.find((a) => a.id === id)?.nom ?? RUBRIQUES.find((x) => x.id === id)!.titre;
+
 let requete = ''; // la recherche reste affichée quand on change de rubrique
 let textePret = '';
 let nettoyagesBlocs: (() => void)[] = [];
@@ -176,10 +189,10 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
   afficherBouton();
 
   return h('div', { class: 'rubrique', 'data-rubrique': id },
-    h('h2', {}, rubrique.titre),
+    h('div', { class: 'rubrique-haut' }, h('h2', {}, nomAffiche(id)), zone),
     h('p', { class: 'intro' }, rubrique.intro),
     h('div', { class: 'rubrique-corps' }, ...corps),
-    h('footer', { class: 'rubrique-pied' }, zone, etat),
+    h('footer', { class: 'rubrique-pied' }, etat), // dans la page, après le contenu ; à l'écran, juste sous le titre (CSS)
   );
 }
 
@@ -201,7 +214,7 @@ function contenuRecherche(): HTMLElement {
 }
 
 export function ecranReglages(rubriqueDemandee: string | null, onglet: IdOnglet | null): { element: HTMLElement; nettoyer: () => void } {
-  const rubrique = rubriqueDemandee && IDS_RUBRIQUES.includes(rubriqueDemandee) ? rubriqueDemandee : 'fonctions';
+  const rubrique = rubriqueDemandee && IDS_RUBRIQUES.includes(rubriqueDemandee) ? rubriqueDemandee : 'planning';
   const droite = h('div', { class: 'reglages-contenu' });
   const dessiner = (): void => {
     nettoyagesBlocs.forEach((f) => f());
@@ -216,8 +229,9 @@ export function ecranReglages(rubriqueDemandee: string | null, onglet: IdOnglet 
     dessiner();
   });
 
-  const liens = RUBRIQUES.map((r) =>
-    h('a', { class: 'rubrique-lien', href: `#/reglages/${r.id}`, 'aria-current': !requete.trim() && r.id === rubrique ? 'page' : undefined }, r.titre));
+  const liens = AFFICHAGE.map((r) =>
+    h('a', { class: 'rubrique-lien', href: `#/reglages/${r.id}`, style: `--rc: ${r.couleur}`, 'aria-current': !requete.trim() && r.id === rubrique ? 'page' : undefined },
+      h('span', { class: 'rubrique-tuile', 'aria-hidden': 'true' }, icone(r.icone, 20)), h('span', {}, r.nom)));
   liens.forEach((a) => a.addEventListener('click', () => { requete = ''; }));
 
   const gauche = h('aside', { class: 'reglages-liste' },
