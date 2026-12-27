@@ -269,6 +269,7 @@ test('sauvegarde bloquée, lecture seule : l\'en-tête et la barre reviennent to
 test('au format d\'un vrai iPad en paysage, la carte remplit la place et l\'écran ne défile jamais', async ({ page }) => {
   await preparer(page);
   await lancer(page);
+  await expect(page.locator('.carte-seance')).toBeVisible(); // sinon, l'appui part parfois avant que la séance soit ouverte
   for (const [ipad, maj, visible] of [[true, false, false], [true, false, true], [true, true, false], [true, true, true], [false, true, true]] as const) {
     await vraiIpad(page, ipad);
     await page.evaluate((v) => { document.querySelector<HTMLElement>('.bandeau-maj')!.hidden = !v; }, maj);
