@@ -117,7 +117,7 @@ Concours (BCC-2 et BCC-3) : du lundi 3 au mercredi 5 mai 2027.
 - **Marque** : zone d'une fiche entourée au marqueur, avec l'un de ses 4 usages : « À revoir en priorité », « À reformuler », « Tombe à l'examen », « Formule à retenir » (section 7.5).
 - **Niveau d'une carte** : sans autre précision, c'est le **niveau de maîtrise** (1 à 4, section 9.4). À ne pas confondre avec le **niveau de détail** (1 à 3, section 9.1), qui dit seulement si une carte est affichée.
 - **Attention au mot « séance »**, qui a trois sens dans ce document (la majuscule « Séances » désigne toujours les fichiers SupMédical) :
-  - **séance du tutorat** : un événement de l'agenda (cours ou QCM organisé par le tutorat, souvent 2 h) ;
+  - **séance du tutorat** : un événement de l'agenda (cours ou QCM organisé par le tutorat, souvent 1 h 30) ;
   - **Séances SupMédical** : des fichiers du dossier `Séances`, QCM mélangeant plusieurs chapitres, utilisés comme examens blancs ;
   - **séance de QCM** (ou de flashcards) : une session d'entraînement que je fais sur le site (de l'ouverture à la correction ou à la dernière carte).
 - **✪, ✪✪, ✪✪✪** : notion tombée 1, 2, 3 fois ou plus au concours. **F** : notion présente dans le formulaire du concours.
@@ -1522,12 +1522,12 @@ Corrigé le 24/12/2026 (préparation de l'étape 13). Livraison 1 : placement da
 - Aperçu du programme jour par jour avant de valider ; je peux le modifier. Une fois validé, il est placé dans l'agenda du site.
 
 ### 10.6 Semaine prochaine (tutorat)
-- Formulaire à remplir chaque fin de semaine : **séances** et **colles** du tutorat (jour, heure, durée, matière ; durée proposée par défaut : 2 h, modifiable).
+- Formulaire à remplir chaque fin de semaine : **séances** et **colles** du tutorat (jour, heure, durée, matière ; durée proposée par défaut : 1 h 30, réglable).
 - **Chapitres d'une colle** : par défaut, **tous les chapitres déjà vus** de la matière (J0 fait avant la date de la colle). Option pour **préciser exactement les chapitres** quand les tuteurs les annoncent.
 - Le site les ajoute à Google Agenda avec un **rappel 1 jour avant**, et place une **pause de 15 min** après chacune.
 
 ### 10.6 bis Import de l'emploi du temps de la fac (PDF)
-- Bouton **« Importer un emploi du temps »** (onglet Planning, page Semaine prochaine, et onglet Agenda) : je téléverse le PDF fourni par la fac depuis l'iPad (Fichiers, Drive ou téléchargements). Je peux **sélectionner plusieurs PDF d'un coup** (un par semaine, par exemple toutes les semaines jusqu'à fin février, puis jusqu'à la fin de l'année quand la fac les publie) : l'aperçu les regroupe semaine par semaine. Un PDF d'une semaine déjà importée est traité comme un réimport (différences affichées).
+- Bouton **« Importer un emploi du temps »** (onglet Planning, page Semaine prochaine, et onglet Agenda) : je téléverse le PDF fourni par la fac depuis l'iPad (Fichiers, Drive ou téléchargements). Je peux **sélectionner plusieurs PDF d'un coup** (un par semaine, par exemple toutes les semaines jusqu'à fin février, puis jusqu'à la fin de l'année quand la fac les publie) : l'aperçu les regroupe semaine par semaine. Un PDF d'une semaine déjà importée est traité comme un réimport (voir plus bas).
 - **Format vérifié** sur deux exemples (semaines 02 et 06, 2027) :
   - un PDF par semaine, en-tête « PASS · lundi … au jeudi … · SEMAINE 06 » ;
   - **page 1 = matin** (créneaux d'1 h de 8 h à 12 h), **page 2 = après-midi** (créneaux d'1 h de 13 h 30 à 17 h 30) ;
@@ -1543,8 +1543,14 @@ Corrigé le 24/12/2026 (préparation de l'étape 13). Livraison 1 : placement da
 - **Aperçu avant import** : liste des cours détectés, semaine par semaine, avec ceux qui seront importés et ceux ignorés (et pourquoi). Je valide d'un clic ou je corrige une ligne, **notamment le nom du chapitre** quand le prof a traité autre chose que ce qui était prévu : c'est le nom corrigé qui est utilisé pour l'agenda, le rappel « cours du jour » et le tableau de suivi.
 - Les cours importés sont ajoutés à **mon agenda Google personnel** (pas à l'agenda « Révisions »), à la couleur de leur matière, avec un rappel 1 jour avant, et marqués comme créés par le site. **Attention** : Google Agenda n'accepte qu'une **liste fixe d'une dizaine de couleurs** d'événement, pas des couleurs libres. Dans Google Agenda, chaque matière prend la couleur de cette liste la plus proche de la sienne (table modifiable dans les réglages) ; les couleurs exactes de la section 11.3 ne s'appliquent que dans le site.
 - **Chaque cours devient un événement précis** : horaires exacts, et titre lisible formé de la matière et de l'**intitulé du cours** tel qu'écrit dans le PDF (ex. « Biologie cellulaire · Trafic intracellulaire 2 », « Biophysique · Rayons X et gamma »). L'enseignant et la sous-partie sont mis dans la description.
-- **Bilan des heures** : dans l'aperçu avant import et dans l'onglet Agenda, le total d'**heures de cours de la semaine** (filtre Médecine), et le détail par matière (« Biophysique : 3 h · Anatomie tête et cou : 2 h »). Ce total sert aussi au calcul du temps disponible pour les J (section 10.5).
-- **Réimport** d'une nouvelle version du PDF : le site compare avec ce qu'il a déjà importé et affiche les différences (cours ajoutés, déplacés, annulés) avant de mettre à jour. Les J touchés sont replacés automatiquement, avec une notification dans le pense-bête.
+- **Réimport** d'une nouvelle version du PDF (27/12/2026) : aucun doublon, mes corrections et mes cases décochées restent, les cours à venir qui n'y sont plus sont retirés du site et de Google Agenda. Pas de liste des différences (décision de l'utilisateur). Les J touchés sont replacés automatiquement.
+- **Écrans validés** (27/12/2026, aperçus du dépôt privé, `apercu-13bis/`) :
+  - Planning, à droite sous le détail : six boutons, dont « Tutorat » et « Importer » ; l'en-tête ne change pas.
+  - Aperçu avant import : deux semaines côte à côte, avec des flèches. Semaine à venir : coché = importé. Semaine passée : coché = à ajouter à Mes cours (section 10.1 bis), jamais dans Google Agenda.
+  - « Ma journée » : les cours du jour, dans la couleur de leur matière, avec « Ajouter à mes cours » (prérempli) et « Changer ce cours » (prévu, puis à la place : un autre chapitre, une autre matière, pas de cours ; tous les chapitres de la matière, avec une recherche, ceux déjà vus signalés).
+  - Une ligne « Pause du midi » entre les CM du matin et le travail de l'après-midi : affichage seulement, elle ne déplace aucun J.
+  - Toucher une deuxième fois le bloc choisi le désélectionne : le détail revient à l'affichage automatique.
+  - Tutorat : « Colle » ou « Séance », matière, jour, heure libre, durée, chapitres « tous ceux déjà vus » ou au choix ; modifiable et supprimable (corbeille 30 jours).
 
 ### 10.6 bis-2 Emploi du temps de la mineure (vendredi)
 - J'ai cours le **vendredi** pour ma **mineure « Sciences du médicament »**, en général de 8 h à 12 h ou de 8 h à 14 h.
@@ -1557,7 +1563,6 @@ Corrigé le 24/12/2026 (préparation de l'étape 13). Livraison 1 : placement da
   - les horaires sont irréguliers (8 h 30, 10 h 15, 13 h 15…), **lire l'horaire écrit dans la case**, pas la position de la case dans la grille.
 - **Lecture** : les dates d'en-tête et les horaires sont du vrai texte. Associer chaque horaire à son vendredi par sa **position horizontale** (colonne). Le nom du module s'obtient en comparant la couleur de la case à celles de la légende (couleurs de remplissage lues dans le PDF, ou Gemini sur l'image en secours) ; s'il est introuvable, le titre est simplement « Mineure ». Le module n'est qu'un **bonus d'affichage**, sans importance pour moi : seuls les horaires comptent. Ne pas y passer de temps ni de quota Gemini ; si la comparaison des couleurs ne marche pas simplement, garder « Mineure » partout. Bouton dédié **« Importer l'emploi du temps de la mineure »**, avec le même aperçu avant import (section 10.6 bis), la même gestion des réimports, et un import de toutes les semaines du semestre en une fois.
 - Les cours de mineure sont ajoutés à mon agenda Google personnel avec une **couleur neutre** (gris), le titre « Mineure · [intitulé] », un rappel 1 jour avant, et sont marqués comme créés par le site. Ils ne sont jamais rattachés à une de mes 8 matières.
-- Dans le bilan des heures, la mineure est comptée **à part** (« Majeure : 16 h · Mineure : 4 h »).
 - Les vendredis des périodes sans J (vacances) sont ignorés.
 
 ### 10.6 bis-3 Modifier un cours sur le moment (« Changer ce cours »)
