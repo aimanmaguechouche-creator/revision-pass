@@ -290,7 +290,7 @@ describe('la liste du jour', () => {
   it('jeudi 14, une journée trop pleine', () => {
     const l = b.liste('14/1', { h: [13, 18], soir: [19.5, 21.5] });
     expect(l.utile).toBe(261); // 5 h × 0,87
-    expect(l.places.map((x) => x.id)).toEqual(['P:0', 'M:1', 'N:1', 'O:1', 'G:7', 'eclair', 'Q:0']); // le J0 d'anatomie du jour, le soir
+    expect(l.places.map((x) => x.id)).toEqual(['P:0', 'M:1', 'N:1', 'O:1', 'G:7', 'Q:0']); // le J0 d'anatomie du jour, le soir ; plus de place pour le J éclair (il passe après tous les J)
     expect(noms(l.sansPlace)).toEqual(['I3', 'J3', 'H7', 'Y7']); // Y7, en retard depuis le 8 : regroupé avec le J14 demain
     expect(l.places.at(-1)).toMatchObject({ debut: 19.5 * 60, fin: 21.5 * 60 });
     expect(l.aujourdhui.find((x) => x.ligne.id === 'Q')).toMatchObject({ soir: true, duree: 120 });
@@ -357,7 +357,7 @@ describe('la liste du jour', () => {
     c.fait('u', '11/1');
     const l = c.liste('12/1', { h: [13, 13 + 460 / 60] }); // 460 × 0,87 − 20 = 380 ; moins z0, n0 et u1 (210) = 170 : a7 (60) et b3 (45) passent
     expect(noms(l.aujourdhui)).toEqual(['z0', 'n0', 'u1', 'a7', 'b3']);
-    const m = c.liste('12/1', { h: [13, 17 + 75 / 60 - 1 / 60] }); // de 17 h à 18 h 14, J éclair compris : 54 min, donc a7 (60) est sauté et b3 (45) rentre
+    const m = c.liste('12/1', { h: [13, 17 + 44 / 60] }); // de 17 h à 17 h 44, plus 15 min de marge : 59 min, donc a7 (60) est sauté et b3 (45) rentre
     expect([noms(m.aujourdhui), noms(m.sansPlace)]).toEqual([['z0', 'n0', 'u1', 'b3'], ['a7']]);
     const tard = c.liste('12/1', { h: [13, 21], a: 22 });
     expect([noms(tard.aujourdhui), noms(tard.sansPlace)]).toEqual([[], ['z0', 'n0', 'u1', 'a7', 'b3']]);

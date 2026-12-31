@@ -225,6 +225,7 @@ describe('le jour de repos', () => {
   it('rien dans la journée : ni J, ni renfort, ni cartes, ni anatomie, ni J éclair, ni réserve ; mais je peux avancer si je veux', async () => {
     const s = await semaine();
     s.e.plages.cours[5] = true; s.e.anatomie = 15;
+    s.e.plages.periodes[0]!.jours[5]!.plages = [h(10, 20)]; // assez long pour qu'il reste une place au J éclair
     (s.tableau as unknown as { d: { eclair: () => boolean; dues: () => unknown[] } }).d.eclair = () => true;
     a(s, SAMEDI, 9);
     expect(s.tableau.liste().places.map((p) => p.genre)).toContain('eclair');
