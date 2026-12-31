@@ -721,6 +721,7 @@ test('J0 sans place : en tête, « Placer ce soir », puis « Pas ce soir » ; j
   await expect(page.locator('[data-jours-suivants]')).toHaveAttribute('data-jours-suivants', '2027-01-19');
   await expect(page.locator('[data-a-venir="a:7"]')).toContainText('14 h – 15 h');
   await page.screenshot({ path: info.outputPath('indicatif.png'), fullPage: true });
+  await page.locator('[data-retour-aujourdhui]').click(); // la bande montrait la semaine du 19
   await jourDeLaBande(page, '2027-01-13').click();
   await expect(page.locator('[data-demain="a:0"]')).toContainText('14 h – 15 h 30');
 });
@@ -1561,7 +1562,7 @@ test('cartes à revoir lancées du Planning : à la fin, « Ensuite » mène à 
   await preparer(page, MARDI, { 'fichiers-drive': FICHES, flashcards: [...TROIS, autre] as never, 'niveaux-cartes': [...TROIS.map((c) => c.id), 'bp1'].map((id) => ({ id, h: [[J11 - 10, 3, 3]] })), reglages: [PLAGES([[9, 21]])], lignes: [LIGNE('e', '2027-01-07', { titre: 'Neurones fictifs' })], jours: [FAIT('e', 0, '2027-01-07'), FAIT('e', 1, '2027-01-08')] });
   await aller(page, '#/planning/cartes/bca');
   await page.locator('[data-commencer]').click();
-  while (await page.locator('.carte-seance').count()) { await noterCarte(page, 4); await page.waitForTimeout(400); }
+  for (let i = 1; i <= TROIS.length; i++) { await expect(page.locator('[data-ligne-progression]')).toHaveText(`${i} / ${TROIS.length}`); await noterCarte(page, 4); }
   await expect(page.locator('[data-fini]')).toHaveText('Retour au Planning');
   const suite = page.locator('[data-matiere-suivante="biophysique"]');
   await expect(suite).toHaveText(/^Ensuite : .+, 1 carte$/);
