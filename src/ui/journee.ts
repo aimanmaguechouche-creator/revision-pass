@@ -15,7 +15,7 @@ import type { JourAVenir, ListeJour, Manque } from '../services/tableau';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement, messageAnnulable } from './enregistre';
-import { champHeure } from './heure';
+import { champDate, champHeure } from './heure';
 import { icone } from './icones';
 import { grandRepos } from './repos';
 import { lancerSeance } from './seance';
@@ -46,7 +46,7 @@ export function vueOccupe(redessine: () => void): HTMLElement | null {
   if (!o) return null;
   const auj = tableau.aujourdhui();
   const message = h('p', { class: 'message alerte-texte', role: 'status', 'data-occupe-message': '' });
-  const date = h('input', { class: 'champ petit', type: 'date', value: o.iso, min: isoDe(auj), 'aria-label': 'Jour occupé' });
+  const date = champDate({ class: 'champ petit', value: o.iso, min: isoDe(auj), 'aria-label': 'Jour occupé' });
   date.addEventListener('input', () => { o.iso = date.value; });
   const type = h('select', { class: 'champ petit', 'aria-label': 'Type' }, ...TYPES_BLOC.map(([v, t]) => h('option', { value: v, selected: v === o.type }, t)));
   type.addEventListener('change', () => { o.type = type.value as TypeBloc; });

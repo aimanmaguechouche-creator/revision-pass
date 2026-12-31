@@ -12,7 +12,7 @@ import { agenda, etatFlashcards, lesPlages, lesReglagesAgenda, lesReglagesTablea
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement } from './enregistre';
-import { champHeure } from './heure';
+import { champDate, champHeure } from './heure';
 import { heures } from './journee';
 import { redessinPrudent } from './redessin';
 import { caseBouton, caseCommande, casePas, corbeille, demander, explication, fenetreReglage, groupe, interrupteur, montrerFenetre, paire, panneau, panneauExplique, pas, remplacer, rien } from './briques';
@@ -77,8 +77,8 @@ const jourMois = (iso: string): string => premier(dateLisible(jourDe(iso)!, { da
 const textePeriode = (p: Periode): string => (p.debut === p.fin ? jourMois(p.debut) : p.debut.slice(0, 7) === p.fin.slice(0, 7) ? `${premier(`${Number(p.debut.slice(8))} `).trim()} au ${jourMois(p.fin)}` : `${jourMois(p.debut)} au ${jourMois(p.fin)}`);
 const memes = (a: Periode, b: Periode): boolean => a.debut === b.debut && a.fin === b.fin;
 const triees = (l: Periode[]): Periode[] => [...l].sort((a, b) => a.debut.localeCompare(b.debut));
-const champDate = (nom: string, valeur: string, f: (v: string) => void): HTMLInputElement => {
-  const x = h('input', { class: 'champ grand', type: 'date', value: valeur, 'aria-label': nom });
+const champDateDe = (nom: string, valeur: string, f: (v: string) => void): HTMLInputElement => {
+  const x = champDate({ class: 'champ grand', value: valeur, 'aria-label': nom });
   x.addEventListener('input', () => f(x.value));
   return x;
 };
@@ -104,7 +104,7 @@ export function blocVacances(): Bloc {
         void enregistrement(o.modifier((x) => triees(x.map((y) => (memes(y, de) ? vers : y))))).then((ok) => { if (ok) garde = vers; });
       };
       return h('div', { [o.nom === 'vacances' ? 'data-periode' : 'data-pause']: `${p.debut}/${p.fin}` },
-        deuxDates(champDate(`${o.textes.debut} ${i + 1}`, p.debut, (v) => { saisie.debut = v; poser(); }), champDate(`${o.textes.fin} ${i + 1}`, p.fin, (v) => { saisie.fin = v; poser(); })), note);
+        deuxDates(champDateDe(`${o.textes.debut} ${i + 1}`, p.debut, (v) => { saisie.debut = v; poser(); }), champDateDe(`${o.textes.fin} ${i + 1}`, p.fin, (v) => { saisie.fin = v; poser(); })), note);
     };
     const partie = (o: Periodes): HTMLElement => {
       const l = o.lire(), neuve = neuves[o.nom]!;
@@ -116,7 +116,7 @@ export function blocVacances(): Bloc {
         return h('div', { class: 'case', [o.nom === 'vacances' ? 'data-periode' : 'data-pause']: `${p.debut}/${p.fin}` }, nom,
           corbeille(`${o.textes.supprimer} ${i + 1}`, `${o.textes.supprimer} : ${textePeriode(p)} ?`, () => enregistrement(o.modifier((x) => x.filter((y) => y.debut !== p.debut || y.fin !== p.fin)))));
       }) : [rien(o.vide)]),
-      ajout === o.nom ? h('div', { [`data-nouvelle-${o.nom === 'vacances' ? 'periode' : 'pause'}`]: '' }, deuxDates(champDate(o.textes.debutNeuf, neuve.debut, (v) => { neuve.debut = v; }), champDate(o.textes.finNeuf, neuve.fin, (v) => { neuve.fin = v; })), message,
+      ajout === o.nom ? h('div', { [`data-nouvelle-${o.nom === 'vacances' ? 'periode' : 'pause'}`]: '' }, deuxDates(champDateDe(o.textes.debutNeuf, neuve.debut, (v) => { neuve.debut = v; }), champDateDe(o.textes.finNeuf, neuve.fin, (v) => { neuve.fin = v; })), message,
         bouton(o.textes.ajouter, async () => {
           if (!periodeValable(neuve)) { message.textContent = 'Choisis le premier et le dernier jour, dans l\'ordre.'; return; }
           const p = { ...neuve };
@@ -194,7 +194,7 @@ export function blocHoraires(): Bloc {
           : [bouton('Mettre d\'autres heures ces jours-là', () => refaire((j) => { j.anatomie = { plages: retirer(j.plages, [{ debut: SOIR.debut - 30, fin: 2 * MINUIT }]), soir: { ...SOIR } }; }), 'large', { 'aria-label': `Autres heures les jours de CM d'anatomie : ${nom}, à partir du ${p.des}` })])));
     };
     const montrer = (x: string): void => { des = x; b.refaire(); };
-    const date = champDate('Date de début des nouvelles heures', nouvelle, (v) => { nouvelle = v; });
+    const date = champDateDe('Date de début des nouvelles heures', nouvelle, (v) => { nouvelle = v; });
     const ajouterPeriode = async (): Promise<void> => {
       const d = nouvelle;
       message = jourDe(d) === null ? 'Choisis la date de début.' : lesPlages().periodes.some((x) => x.des === d) ? 'Des heures commencent déjà ce jour-là : choisis-les dans la liste.' : '';
@@ -294,9 +294,9 @@ export function blocSimuler(): Bloc {
         h('tbody', {}, ...lignes.map(({ m, p }) => h('tr', { 'data-simulation-matiere': m.id }, h('td', {}, m.court), h('td', {}, String(p.dues.length)), h('td', {}, String(p.nouvelles.length)), h('td', {}, String(p.aPart)))))) : h('p', { class: 'vide' }, 'Aucune carte.'),
       ...simulerJ(jour));
   };
-  const x = h('input', { class: 'champ grand', type: 'date', 'aria-label': 'Date à simuler' });
+  const x = champDate({ class: 'champ grand', 'aria-label': 'Date à simuler' });
   x.addEventListener('input', () => { iso = x.value; calculer(); });
-  const demain = bouton('Demain', () => { iso = x.value = isoDe(revision.aujourdhui() + 1); calculer(); });
+  const demain = bouton('Demain', () => { iso = x.value = isoDe(revision.aujourdhui() + 1); x.removeAttribute('data-vide'); calculer(); });
   return { element: h('div', { class: 'zone-cases', 'data-bloc': 'simuler' }, caseBouton({ nom: 'Simuler une date', icone: 'Calendar', couleur: '#e9c06a', ouvre: 'simuler-date' }),
     fenetreReglage({ id: 'simuler-date', titre: 'Simuler une date', contenu: [explication('simuler-date'), h('div', { class: 'plage-date' }, x, demain), resultat] })), nettoyer: surChangementFlashcards(calculer) };
 }

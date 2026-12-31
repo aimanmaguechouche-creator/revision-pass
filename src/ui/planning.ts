@@ -25,7 +25,7 @@ import { fenetreTutorat, fermerTutorat, vueCreneau, vueTutorat } from './tutorat
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement, erreursDans, messageAnnulable, messageDiscret } from './enregistre';
-import { champHeure } from './heure';
+import { champDate, champHeure } from './heure';
 import { icone } from './icones';
 import { agendaEnErreur, suivreEnvoi, vueAgenda } from './agenda';
 import { CLASSE_PREVU, mentionDeplace, mentionPrevu, cartesCommencees, eclairFacultatif, phraseFin, phraseManque, phrasePartis, phrasePrevu, texteAilleurs, autresPlaces, blocDuMoment, boutonFini, boutonOccupe, dansLOrdre, fermerOccupe, ligneBloc, lignePause, mentionFini, parPoints, pauseMidi, texteHeuresDetail, titreDetail, vueMatin, vueOccupe, vueRetard, vuesOccupees, vueSuite, type BlocJour, type VueSuite } from './journee';
@@ -239,7 +239,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     const auj = tableau.aujourdhui();
     const j0 = jourDe(f.iso);
     const c = f.cle && f.cle !== 'autre' ? trouver(f.cle) : undefined;
-    const date = h('input', { class: 'champ petit', type: 'date', value: f.iso, max: isoDe(auj), 'aria-label': 'Date du cours' });
+    const date = champDate({ class: 'champ petit', value: f.iso, max: isoDe(auj), 'aria-label': 'Date du cours' });
     date.addEventListener('change', () => { f.iso = date.value; f.memeCm = false; date.blur(); redessine(); });
     const liste = f.m ? chapitres().filter((x) => x.matiere === f.m).sort((a, b) => rangDe(a) - rangDe(b)) : [];
     const p = c && !aCocher(c) ? pages(c, f, null, (v) => Object.assign(f, v)) : null;
@@ -407,7 +407,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
   // N'importe quelle date, au-delà des 7 jours compris : tout en bas de la colonne.
   function autreJour(): HTMLElement {
     const auj = tableau.aujourdhui(), jour = jourVu();
-    const date = h('input', { class: 'champ petit', type: 'date', value: isoDe(jour), min: isoDe(auj), 'aria-label': 'Jour à regarder' });
+    const date = champDate({ class: 'champ petit', value: isoDe(jour), min: isoDe(auj), 'aria-label': 'Jour à regarder' });
     date.addEventListener('change', () => { const n = jourDe(date.value); date.blur(); allerAu(n); ecran.querySelector('[data-bande]')?.scrollIntoView({ block: 'nearest' }); });
     return h('div', { class: 'autre-jour', 'data-autre-jour': '' }, h('span', { class: 'detail' }, 'Un autre jour'), bouton('‹', () => allerAu(jour - 1), 'petit pas', { 'aria-label': 'Jour d\'avant', disabled: jour === auj }), date,
       bouton('›', () => allerAu(jour + 1), 'petit pas', { 'aria-label': 'Jour d\'après' }), jour === auj ? null : bouton('Aujourd\'hui', () => allerAu(null), 'petit', { 'data-retour-aujourdhui': '' }));
@@ -621,7 +621,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     const derJ = dernierFait(jours);
     const lecture = base.lectureSeule !== null;
     const corriger = (x: Parameters<typeof tableau.corriger>[1]): void => { void enregistrement(tableau.corriger(l.id, x), 'planning').then(redessine); };
-    const date = h('input', { class: 'champ petit', type: 'date', value: isoDe(l.j0), max: isoDe(auj), 'aria-label': 'Date du cours' });
+    const date = champDate({ class: 'champ petit', value: isoDe(l.j0), max: isoDe(auj), 'aria-label': 'Date du cours' });
     date.addEventListener('change', () => { const j0 = jourDe(date.value); date.blur(); if (j0 !== null && j0 !== l.j0) void agir(() => tableau.corriger(l.id, { j0 })); });
     const liste = chapitres().filter((x) => x.matiere === l.m).sort((a, b) => rangDe(a) - rangDe(b));
     const p = c && !aCocher(c) && v.pages.etat === 'ok' ? pages(c, corrections.get(l.id) ?? { morceau: null, fin: null }, v.pages.plage, (x) => corrections.set(l.id, x), l.id) : null;
