@@ -8,7 +8,7 @@ import { base } from '../services/donnees';
 import type { ErreurGoogle } from '../services/drive';
 import { nomAgenda } from '../domain/envoiAgenda';
 import { EDITION } from '../services/espace';
-import { agenda, cocherAgenda, compterEvenements, envoi, lesReglagesAgenda, modifierReglagesAgenda, tableau } from '../services/flashcards';
+import { agenda, cocherAgenda, compterEvenements, emploi, envoi, envoiPerso, lesReglagesAgenda, modifierReglagesAgenda, tableau } from '../services/flashcards';
 import { lireEtatGoogle } from '../services/google';
 import { bouton } from './bouton';
 import { h } from './dom';
@@ -73,31 +73,42 @@ function etatEnvoi(): { texte: string; alerte: string[] } {
     envoi.autres ? `Il y a un agenda ${nom} en trop dans ton compte Google : le site l'a vidé, tu peux supprimer celui qui est vide.` : '',
   ].filter(Boolean) };
 }
+// Version stable : mes cours importés vont dans mon agenda personnel. Rien d'importé, rien d'écrit : rien à dire.
+function etatPerso(): { texte: string; alerte: string[] } | null {
+  if (!envoiPerso || (!emploi.importe && envoiPerso.etat !== 'echec')) return null;
+  const { etat, erreur, fini, total, fait } = envoiPerso;
+  return { texte: etat === 'controle' ? 'Vérification de tes cours dans ton agenda personnel…' : etat === 'envoi' ? `Envoi de tes cours dans ton agenda personnel${total ? ` : ${fait} sur ${total}` : ''}…`
+    : etat === 'echec' ? 'Tes cours ne sont pas à jour dans ton agenda personnel.' : etat === 'attente-session' ? 'Tes cours iront dans ton agenda personnel dès que tu seras reconnecté à Google.'
+    : etat === 'attente' ? 'Tes cours iront dans ton agenda personnel une fois ta sauvegarde et ton agenda lus.' : `Tes cours importés sont dans ton agenda personnel${fini === null ? '' : `, mis à jour ${quandLu(fini)}`}.`,
+  alerte: etat === 'echec' ? [`${cause(erreur, 'écrire tes cours', 'Tout vérifier')}${erreur?.refus ? '' : ' Le site réessaiera tout seul.'}`] : [] };
+}
+const enTravail = (e: string | undefined): boolean => e === 'controle' || e === 'envoi';
 export function vueEnvoi(): HTMLElement {
-  const { texte, alerte } = etatEnvoi(), occupe = envoi.etat === 'controle' || envoi.etat === 'envoi';
-  return h('div', { 'data-envoi': envoi.etat }, h('div', { class: 'actions' }, h('span', { class: 'detail', role: 'status' }, texte),
-    bouton('Tout vérifier', () => { void envoi.toutVerifier(); }, 'petit', { 'data-tout-verifier': '', disabled: occupe || base.lectureSeule !== null })),
+  const { texte, alerte } = etatEnvoi(), perso = etatPerso(), occupe = enTravail(envoi.etat) || enTravail(envoiPerso?.etat);
+  return h('div', { 'data-envoi': envoi.etat }, perso ? h('p', { class: 'detail', role: 'status', 'data-envoi-personnel': envoiPerso!.etat }, perso.texte) : null, ...(perso?.alerte ?? []).map((t) => h('p', { class: 'message alerte-texte', 'data-envoi-alerte': '' }, t)), h('div', { class: 'actions' }, h('span', { class: 'detail', role: 'status' }, texte),
+    bouton('Tout vérifier', () => { void envoi.toutVerifier(); void envoiPerso?.toutVerifier(); }, 'petit', { 'data-tout-verifier': '', disabled: occupe || base.lectureSeule !== null })),
   ...alerte.map((t) => h('p', { class: 'message alerte-texte', 'data-envoi-alerte': '' }, t)));
 }
 // Onglet Planning : une seule ligne discrète ; la toucher montre tout le reste. Une alerte montre toujours tout, avec ses boutons.
 let deplie = false;
-const enAlerte = (): boolean => etatLecture().alerte.length + (lireEtatGoogle().compte ? etatEnvoi().alerte.length : 0) > 0;
+const enAlerte = (): boolean => etatLecture().alerte.length + (lireEtatGoogle().compte ? etatEnvoi().alerte.length + (etatPerso()?.alerte.length ?? 0) : 0) > 0;
 // Une vraie erreur est en haut de l'onglet, sur toute la largeur ; attendre la session Google n'en est pas une (elle revient toute seule à chaque ouverture).
-export const agendaEnErreur = (): boolean => enAlerte() && !(agenda.etat === 'attente-session' && lireEtatGoogle().etat !== 'mauvais-compte' && etatLecture().alerte.length === 1 && !etatEnvoi().alerte.length);
+export const agendaEnErreur = (): boolean => enAlerte() && !(agenda.etat === 'attente-session' && lireEtatGoogle().etat !== 'mauvais-compte' && etatLecture().alerte.length === 1 && !etatEnvoi().alerte.length && !etatPerso()?.alerte.length);
 function resumeAgenda(): string {
   const lecture = !lesReglagesAgenda().coches.length ? 'aucun agenda coché, tes événements ne comptent pas' : agenda.etat === 'lecture' ? 'lecture…' : agenda.lu === null ? 'pas encore lu, tes événements ne comptent pas' : `lu ${quandLu(agenda.lu)}`;
   const e = envoi.etat, ecriture = e === 'controle' ? 'vérification…' : e === 'envoi' ? `envoi${envoi.total ? ` ${envoi.fait} sur ${envoi.total}` : ''}…` : e === 'echec' ? 'J pas à jour' : e === 'attente' || e === 'attente-session' ? 'J en attente' : envoi.cree ? 'J à jour' : null;
   return ['Google Agenda', lecture, lireEtatGoogle().compte ? ecriture : null].filter(Boolean).join(' · ');
 }
 // La progression ne redessine que ces lignes, jamais tout l'onglet, ni le bouton que je suis en train de toucher.
-export const suivreEnvoi = (ecran: HTMLElement): (() => void) => envoi.surChangement(() => {
+export const suivreEnvoi = (ecran: HTMLElement): (() => void) => { const f = suivi(ecran), arrets = [envoi.surChangement(f), envoiPerso?.surChangement(f)]; return () => arrets.forEach((a) => a?.()); };
+const suivi = (ecran: HTMLElement) => (): void => {
   ecran.querySelector('[data-envoi]')?.replaceWith(vueEnvoi());
   const texte = ecran.querySelector('[data-agenda-resume]'), corps = ecran.querySelector<HTMLElement>('[data-agenda-corps]');
   if (texte) texte.textContent = resumeAgenda();
   const ligne = ecran.querySelector<HTMLButtonElement>('[data-agenda-ligne]');
   if (corps && ligne) { corps.hidden = !deplie && !enAlerte(); ligne.setAttribute('aria-expanded', String(!corps.hidden)); ligne.disabled = enAlerte(); }
   if (agendaEnErreur()) { const etat = ecran.querySelector('.planning-droite [data-agenda]'); if (etat) ecran.querySelector('.planning-colonnes')!.before(etat); }
-});
+};
 
 // ---- l'écran des 7 jours --------------------------------------------------------------------------------------------------------------------------------------
 const boutonsCompte = (e: Evenement, quand: string, redessine: () => void): HTMLElement[] => {
@@ -125,7 +136,7 @@ function vueSemaine(redessine: () => void): HTMLElement {
   const l = jours.map((jour) => ({ jour, passages: agenda.jour(jour).filter((p) => p.etat !== 'site' && !vieux.has(p.evenement.id)) })).filter((x) => x.passages.length);
   const fermer = async (): Promise<void> => { if (!vu && !(await enregistrement(modifierReglagesAgenda((r) => { r.vu = true; }), 'agenda'))) return; ouvert = false; redessine(); };
   return h('section', { class: 'encadre', 'data-agenda-7-jours': '', 'aria-label': 'Mon agenda, 7 jours' }, h('h3', { class: 'sous-groupe' }, 'Mon agenda, les 7 prochains jours'),
-    h('p', { class: 'detail' }, `${vu ? '' : 'Vérifie ce que le site a lu. '}Tes J évitent ce qui est marqué « bloque ». Le site ne modifie jamais tes événements : il n'écrit que dans son propre agenda, « ${nomAgenda(EDITION)} ».`),
+    h('p', { class: 'detail' }, `${vu ? '' : 'Vérifie ce que le site a lu. '}Tes J évitent ce qui est marqué « bloque ». Le site ne modifie jamais tes événements : il n'écrit que ${envoiPerso ? `les siens, dans « ${nomAgenda(EDITION)} » et, pour tes cours importés, dans ton agenda personnel` : `dans son propre agenda, « ${nomAgenda(EDITION)} »`}.`),
     ids.length ? h('div', { 'data-anciens-j': String(ids.length) }, h('h4', {}, 'Anciens J ?'),
       h('p', { class: 'detail' }, `${ids.length > 1 ? `${ids.length} événements commencent` : '1 événement commence'} par « J » et un nombre, d'ici au 18 avril${proches.length < ids.length ? ` (${proches.length ? `${proches.length} ces 7 jours` : 'aucun ces 7 jours'})` : ''}. S'ils viennent de ton ancien système, mets-les de côté : sinon, tes J les évitent.`),
       h('div', { class: 'actions' }, bouton(ids.length > 1 ? `Ne pas compter ces ${ids.length} événements` : 'Ne pas compter cet événement', () => neplusCompter(ids, `${pluriel(ids.length, 'événement')} non compté${ids.length > 1 ? 's' : ''}`, redessine), 'accent petit', { 'data-ecarter-anciens': '', ...verrou() })),

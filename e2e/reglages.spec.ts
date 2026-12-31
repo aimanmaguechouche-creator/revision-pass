@@ -246,6 +246,14 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await aller(page, '#/reglages/fonctions/flashcards');
   await changer(() => page.locator('[data-relecture]').click());
   await changer(() => page.locator('[data-j-eclair]').click());
+  await changer(() => page.locator('[data-cartes-avance]').click());
+  await aller(page, '#/reglages/flashcards');
+  await ouvrirReglage(page, 'matieres-stables');
+  await expect(page.locator('[data-stable]:checked')).toHaveCount(0); // aucune au départ
+  await expect(page.locator('[data-stable^="anat"]')).toHaveCount(0);
+  await changer(() => page.locator('[data-stable="bca"]').click());
+  await changer(() => page.locator('[data-fenetre="matieres-stables"] [data-segment="2"]').click());
+  await fermerReglage(page);
 
   const p = await rouvrir(context, page, '#/reglages/compte');
   for (const [nom, v] of nombres) { await montrer(p, nom); await expect(p.getByLabel(nom, { exact: true })).toHaveValue(v); }
@@ -272,6 +280,13 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await aller(p, '#/reglages/fonctions/flashcards');
   await expect(p.locator('[data-relecture]')).not.toBeChecked();
   await expect(p.locator('[data-j-eclair]')).not.toBeChecked();
+  await expect(p.locator('[data-cartes-avance]')).not.toBeChecked();
+  await aller(p, '#/reglages/flashcards');
+  await ouvrirReglage(p, 'matieres-stables');
+  await expect(p.locator('[data-stable="bca"]')).toBeChecked();
+  await expect(p.locator('[data-stable]:checked')).toHaveCount(1);
+  await expect(p.locator('[data-fenetre="matieres-stables"] [data-segment="2"]')).toHaveAttribute('aria-pressed', 'true');
+  await fermerReglage(p);
   await aller(p, '#/reglages/flashcards');
   for (const [nom, v] of rythme) await expect(p.getByLabel(nom, { exact: true })).toHaveValue(v);
   await aller(p, '#/reglages/planning');

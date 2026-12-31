@@ -220,7 +220,10 @@ test('boutons de pages : toujours la même largeur, de 1 à 5 morceaux', async (
   await preparer(page, { 'fichiers-drive': fiches });
   await aller(page, '#/cours/bca/1');
   await expect(page.locator('[data-bloc-partie]')).toHaveCount(5);
-  const lignes = (): Promise<{ n: number; largeurs: number; coupe: boolean; petit: boolean }[]> => page.locator('.partie-pages').evaluateAll((l) => l.map((x) => {
+  type Mesure = { n: number; largeurs: number; coupe: boolean; petit: boolean };
+  // La page se redessine une fois après son ouverture : des boutons déjà retirés de la page n'ont plus de taille, il faut mesurer ceux qui les remplacent.
+  const lignes = async (): Promise<Mesure[]> => { for (;;) { const m = await mesurer(); if (m) return m; } };
+  const mesurer = (): Promise<Mesure[] | null> => page.locator('.partie-pages').evaluateAll((l) => l.some((x) => !x.isConnected) ? null : l.map((x) => {
     const b = [...x.querySelectorAll<HTMLElement>('.bouton')], r = b.map((y) => y.getBoundingClientRect());
     return { n: b.length, parLigne: r.filter((y) => Math.abs(y.top - r[0]!.top) < 2).length, largeurs: new Set(r.map((y) => Math.round(y.width))).size, coupe: b.some((y) => y.scrollWidth > y.clientWidth || y.scrollHeight > y.clientHeight), petit: r.some((y) => y.height < 44 || y.width < 44) };
   }));

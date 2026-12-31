@@ -33,10 +33,10 @@ export function lireReglagesAgenda(brut: unknown): ReglagesAgenda {
 // Étiquette privée des événements créés par le site (livraison 3) : version (stable ou test), type et identifiant de l'objet.
 export const ETIQUETTE = { version: 'passVersion', type: 'passType', objet: 'passObjet' } as const;
 const SANS_BLOQUER = ['j', 'renfort', 'eclair', 'bloc']; // J, renfort, J éclair, bloc de révision : jamais, quelle que soit la version. Tout autre type, même inconnu, bloque
-const PAUSE_APRES = ['colle', 'tutorat'];
+const PAUSE_APRES = ['colle', 'seance', 'tutorat'];
 export type Raison = 'site' | 'anniversaire' | 'lieu' | 'refuse' | 'journee' | 'disponible' | 'vide';
 export const TEXTES_RAISON: Record<Raison, string> = { site: 'créé par le site', anniversaire: 'anniversaire', lieu: 'lieu de travail', refuse: 'invitation refusée', journee: 'toute la journée', disponible: 'marqué « disponible »', vide: 'sans durée' };
-interface Commun { id: string; serie?: string; titre: string; raison?: Raison; etiquette?: string } // `serie` : événement répété ; `raison` : pourquoi il ne bloque pas ; `etiquette` : le type posé par le site
+interface Commun { id: string; serie?: string; titre: string; raison?: Raison; etiquette?: string; objet?: string; edition?: string } // `serie` : événement répété ; `raison` : pourquoi il ne bloque pas ; `etiquette`, `objet`, `edition` : le type, l'identifiant et la version posés par le site
 export type Evenement = Commun & ({ jours: Plage } | { jours?: undefined; debut: number; fin: number }); // toute la journée, ou deux instants (millisecondes)
 interface Moment { date?: string; dateTime?: string }
 export interface EvenementBrut {
@@ -48,7 +48,7 @@ export function lireEvenement(b: EvenementBrut): Evenement | null {
   if (b.status === 'cancelled') return null;
   const prive = b.extendedProperties?.private;
   const etiquette = prive && Object.values(ETIQUETTE).some((c) => c in prive) ? prive[ETIQUETTE.type] ?? '' : undefined;
-  const commun: Commun = { id: b.id ?? '', titre: (b.summary ?? '').trim().slice(0, 200), ...(b.recurringEventId ? { serie: b.recurringEventId } : {}), ...(etiquette === undefined ? {} : { etiquette }) };
+  const commun: Commun = { id: b.id ?? '', titre: (b.summary ?? '').trim().slice(0, 200), ...(b.recurringEventId ? { serie: b.recurringEventId } : {}), ...(etiquette === undefined ? {} : { etiquette }), ...(prive?.[ETIQUETTE.objet] ? { objet: prive[ETIQUETTE.objet] } : {}), ...(prive?.[ETIQUETTE.version] ? { edition: prive[ETIQUETTE.version] } : {}) };
   const [de, a] = [jourDe(b.start?.date ?? ''), jourDe(b.end?.date ?? '')];
   const [debut, fin] = [Date.parse(b.start?.dateTime ?? ''), Date.parse(b.end?.dateTime ?? '')];
   const journee = de !== null && a !== null;

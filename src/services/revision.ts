@@ -7,7 +7,7 @@ import type { IdMatiere } from '../domain/matieres';
 import { jourRevision, noter, vacancesLe, type Entree, type Intervalles, type Maitrise, type Plage, type Regles, type Suivi } from '../domain/revision';
 import {
   apresReponse, aRefaire, clePartie, duChapitre, eclairDuJour, heuresDe, jourDeSeance, memeCible, moderne, paquetMatiere, partiesCommencees, place, restantes, terminee, tourSuivant, travailFini,
-  aRelire, cartesDues, duesAnatomie, duJ, entamee, PAUSE_MAX_MS, relectureCommencee, relectureFinie, toutVu, type DonneesJ, type Cible, type Derniere, type Etat, type EtatEclair, type Heures, type PaquetMatiere, type Place, type Seance,
+  aRelire, cartesDues, duesAnatomie, duJ, entamee, PAUSE_MAX_MS, relectureCommencee, retours, relectureFinie, toutVu, type DonneesJ, type Cible, type Colle, type Derniere, type Etat, type EtatEclair, type Heures, type PaquetMatiere, type Place, type Seance,
 } from '../domain/seance';
 import { ErreurBase, type Op } from './base';
 
@@ -37,6 +37,7 @@ export interface DepsRevision {
   lignesCommencees?: () => ReadonlySet<string>;
   intervalles: () => Intervalles;
   vacances: () => Plage[];
+  colles?: (jour: number) => Colle[]; // les colles d'un jour (étape 13 bis)
   eclair: () => boolean; // fonction facultative (section 13.1)
   repos?: (jour: number) => boolean; // « Jour de repos » : pas de J éclair à commencer
   peutEcrire: () => boolean;
@@ -78,7 +79,7 @@ export class Revision {
 
   // ---- lecture ------------------------------------------------------------------------------------------------------------------
   etat(): Etat {
-    return { cartes: [...this.d.cartes().values()], suivis: new Map([...this.suivis].map(([id, s]) => [id, s.h])), seances: [...this.seances.values()].map((s) => this.montree(s)), visible: this.d.visible, paquets: this.d.paquets, vacances: this.d.vacances(), ...(this.d.ligneDe ? { ligneDe: this.d.ligneDe } : {}), ...(this.d.lignesCommencees ? { lignesCommencees: this.d.lignesCommencees() } : {}) };
+    return { cartes: [...this.d.cartes().values()], suivis: new Map([...this.suivis].map(([id, s]) => [id, s.h])), seances: [...this.seances.values()].map((s) => this.montree(s)), visible: this.d.visible, ...(this.d.colles ? { colles: this.d.colles } : {}), paquets: this.d.paquets, vacances: this.d.vacances(), ...(this.d.ligneDe ? { ligneDe: this.d.ligneDe } : {}), ...(this.d.lignesCommencees ? { lignesCommencees: this.d.lignesCommencees() } : {}) };
   }
   historique = (carte: string): Entree[] => this.suivis.get(carte)?.h ?? [];
   revisee = (carte: string): boolean => this.historique(carte).length > 0;
@@ -156,6 +157,11 @@ export class Revision {
     const e = eclairDuJour(this.etat(), jour);
     return e.etat === 'pret' && this.d.repos?.(jour) ? { etat: 'repos' } : e;
   }
+  // Pour les jours à venir du Planning : un J éclair chaque soir travaillé si demain en a un, et le jour où chaque carte revient. Lecture seule.
+  suite(): { eclair: boolean; retours: { c: Carte; jour: number }[] } {
+    const e = this.etat();
+    return { eclair: this.d.eclair() && eclairDuJour({ ...e, vacances: [] }, this.aujourdhui() + 1).etat === 'pret', retours: retours(e) };
+  }
   contenu(cible: Cible, jour = this.aujourdhui()): Carte[] {
     if (cible.g === 'chapitre') { const x = this.montree(cible); return this.chapitre(x.m, x.c!, x.p); }
     if (cible.g === 'j') return [];
@@ -206,8 +212,9 @@ export class Revision {
       const cartes = depart ? duJ(this.etat(), depart.cartes, depart.renfort, depart.donnees.ct) : this.contenu(cible);
       const anatomie = cible.g === 'anatomie' ? this.d.j?.().anatomie(this.aujourdhui()) ?? null : null;
       if (cible.g === 'j' ? !depart : !cartes.length) return null;
+      const e = cible.g === 'eclair' ? this.eclair() : null, veille = e?.etat === 'pret' && !!e.veille;
       const t = this.d.horloge();
-      const s: Seance = { id: this.d.nouvelId(), g: cible.g, m: cible.m, c: this.montree(cible).c, p: cible.p, jour: jourRevision(t), debut: t, dernier: t, file: cartes.map((c) => c.id), revoir: [], faits: 0, tour: 1, vus: 0, niv: [0, 0, 0, 0], ms: 0, fin: null, ...(depart ? { m: depart.m, c: depart.c, l: depart.l, j: cible.j!, ...depart.donnees, tous: cartes.map((c) => c.id) } : {}), ...(anatomie ? { max: anatomie.min } : {}) };
+      const s: Seance = { id: this.d.nouvelId(), g: cible.g, m: cible.m, c: this.montree(cible).c, p: cible.p, jour: jourRevision(t), debut: t, dernier: t, file: cartes.map((c) => c.id), revoir: [], faits: 0, tour: 1, vus: 0, niv: [0, 0, 0, 0], ms: 0, fin: null, ...(veille ? { vc: true as const } : {}), ...(depart ? { m: depart.m, c: depart.c, l: depart.l, j: cible.j!, ...depart.donnees, tous: cartes.map((c) => c.id) } : {}), ...(anatomie ? { max: anatomie.min } : {}) };
       const ops: Op[] = depart ? [...depart.gardes] : [];
       const apres: (() => void)[] = [];
       // La même séance encore ouverte, et celles qu'on ne peut plus reprendre, se ferment. Un J éclair d'un autre soir n'est pas « terminé ».

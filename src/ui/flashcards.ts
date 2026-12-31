@@ -16,11 +16,12 @@ import { COURTS_MAITRISE, dateLisible, isoDe, retour } from '../domain/revision'
 import type { PaquetMatiere } from '../domain/seance';
 import { chapitreMontre, dort, etatCours, lesDeuxVersions, remettreGeminiParDefaut, remettreMatieresParDefaut, surChangementCours } from '../services/cours';
 import {
-  attendContinuer, cartesDe, cartesSupprimees, cocherPrincipale, etatFlashcards, generateur, generationDe, modifierReglagesFlashcards, pretAGenerer, reglerEclair, reglerRelecture, restaurerCarte, revision, supprimerCarte, surChangementFlashcards, tableau,
+  attendContinuer, cartesDe, cartesSupprimees, cocherPrincipale, etatFlashcards, generateur, generationDe, modifierReglagesFlashcards, pretAGenerer, reglerAvance, reglerEclair, reglerRelecture, restaurerCarte, revision, supprimerCarte, surChangementFlashcards, tableau, tutorat,
 } from '../services/flashcards';
 import { brouillons, garderBrouillon, type Brouillon } from '../services/brouillons';
 import { base } from '../services/donnees';
 import { consigner } from '../services/journal';
+import { heuresTutorat, titreTutorat } from '../domain/tutorat';
 import { bouton } from './bouton';
 import { h, vider } from './dom';
 import { editeurCarte } from './editeurCarte';
@@ -223,7 +224,8 @@ export function blocFlashcards(c: Chapitre, fermerOptions: () => void = () => un
     zoneParties.replaceChildren(h('h2', {}, seule ? 'La fiche' : `Les ${numeros.length} parties`), h('ul', { class: 'parties', 'data-sommaire-cours': sommairePages(c) }, ...numeros.map(bloc)));
   }
   function dessiner(): void {
-    const g = generationDe(c.matiere, c.numero);
+    const enregistree = generationDe(c.matiere, c.numero), avancee = !!enregistree?.travail?.avance;
+    const g = avancee ? { ...enregistree!, travail: null } : enregistree; // une préparation d'avance ne bloque rien ici : « Créer » en fait ma demande
     const cartes = cartesDe(c.matiere, c.numero);
     const toutes = cartes.filter((x) => x.etat === 'active');
     const actives = toutes.filter((x) => !tableau.endormie(x));
@@ -232,6 +234,8 @@ export function blocFlashcards(c: Chapitre, fermerOptions: () => void = () => un
     const visibles = actives.filter((x) => estVisible(x, detail));
     const fichiers = etatCours().fichiersSuivis;
     const parties = etatParties(c, fichiers, g, cartes);
+    for (const p of parties) if (!p.aFaire) p.aFaire = generateur.reserve(c, p.n).length || (avancee ? generateur.resteAFaire(c, p.n, null) : 0); // prêtes d'avance, ou en train de l'être : « Créer » les montre
+    const reserve = generateur.reserve(c).length;
     const aFaire = parties.reduce((s, p) => s + p.aFaire, 0);
     const enSommeil = dort(c.matiere, c.numero); // ma version n'a plus sa fiche : celle-ci n'est montrée que pour la lire
     const score = tableau.scoreDuChapitre(c);
@@ -241,7 +245,7 @@ export function blocFlashcards(c: Chapitre, fermerOptions: () => void = () => un
     const aCreer = !enSommeil && etatFlashcards().charge && !g?.travail && !question && !pasLues && aFaire > 0;
     const lancer = (partie: number | null) => avecVersion((n) => generateur.demander(c.matiere, n, partie), partie !== null);
     const attente = parties.filter((p) => p.aFaire);
-    const boutonCreer = (classe: string): HTMLElement => bouton('Créer les flashcards', lancer(null), classe, { 'data-generer': '', disabled: !pret || !!manque });
+    const boutonCreer = (classe: string): HTMLElement => bouton(reserve ? 'Montrer les flashcards' : 'Créer les flashcards', lancer(null), classe, { 'data-generer': '', disabled: !pret || !!manque });
 
     // En haut : combien de cartes, « Réviser » et « Lire la fiche », le score. Un seul bouton principal : « Réviser », ou « Créer les flashcards » avant.
     const seance = visibles.length && !enSommeil ? boutonSeance({ g: 'chapitre', m: c.matiere, c: c.numero, p: null }, 'Réviser', '', 'principal grand', { 'data-reviser': '' }) : null;
@@ -253,7 +257,7 @@ export function blocFlashcards(c: Chapitre, fermerOptions: () => void = () => un
       : seance ? [pluriel(visibles.length, 'carte'), h('p', { class: 'a-revoir-jour', 'data-a-revoir': String(dues) }, texteAFaire(dues, neuves))] as const
       : actives.length ? ['Aucune carte à ce niveau', h('p', { class: 'message' }, `${pluriel(actives.length, 'carte')} au total : choisis un autre niveau dans « Options ».`)] as const
       : toutes.length ? ['Cartes en sommeil', dormantes(toutes.length)] as const
-      : ['Pas encore de cartes', aCreer ? h('p', { class: 'message', 'data-pages-a-creer': String(aFaire) }, `Gemini les écrit à partir de la fiche, ${pluriel(aFaire, 'page')}.`) : null] as const;
+      : ['Pas encore de cartes', aCreer ? h('p', { class: 'message', 'data-pages-a-creer': String(aFaire) }, reserve ? `${pluriel(reserve, 'carte')} ${reserve > 1 ? 'déjà prêtes' : 'déjà prête'} d'avance.` : `Gemini les écrit à partir de la fiche, ${pluriel(aFaire, 'page')}.`) : null] as const;
     const contenu: (Node | null)[] = [h('div', { class: 'chapitre-haut' },
       h('div', { class: 'chapitre-principal' },
         h('p', { class: 'grand-nombre', ...(actives.length && !enSommeil ? { 'data-nb-cartes': String(actives.length), 'data-nb-visibles': String(visibles.length) } : {}) }, haut[0]), haut[1],
@@ -276,7 +280,7 @@ export function blocFlashcards(c: Chapitre, fermerOptions: () => void = () => un
     else if (pasLues) contenu.push(h('p', { class: 'message', 'data-pas-lue': '' }, 'Fiche pas encore lue : touche « Actualiser » dans ', h('a', { class: 'lien', href: '#/reglages/cours' }, 'Réglages > Mes cours et le Drive'), '.'));
     else if (!aFaire) { if (!actives.length) contenu.push(toutTraite()); } else {
       // Des pages sans carte à côté de cartes déjà faites (partie suivante, fiche actualisée) : un bouton simple, sous le principal.
-      if (actives.length) contenu.push(h('div', { class: 'actions pages-neuves' }, boutonCreer(''), h('span', { class: 'detail' }, `${pluriel(aFaire, 'page')} à traiter (les pages déjà traitées ne sont pas refaites).`)));
+      if (actives.length) contenu.push(h('div', { class: 'actions pages-neuves' }, boutonCreer(''), h('span', { class: 'detail' }, reserve ? `${pluriel(reserve, 'carte')} ${reserve > 1 ? 'déjà prêtes' : 'déjà prête'} d'avance.` : `${pluriel(aFaire, 'page')} à traiter (les pages déjà traitées ne sont pas refaites).`)));
       if (manque) contenu.push(manque);
       else if (!pret) contenu.push(h('p', { class: 'message', 'data-sauvegarde-attendue': '' }, 'Possible quand la sauvegarde sera prête : son état est en haut à droite de l\'Accueil, et le nuage apparaît à droite de la barre du bas si elle attend quelque chose de toi.'));
     }
@@ -476,6 +480,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
       : e.etat === 'repos' ? 'Jour de repos : pas de J éclair aujourd\'hui.'
       : e.etat === 'vide' ? 'Rien pour l\'instant : il reprend les cartes notées « Pas du tout » ou « Partiellement ».'
       : e.etat === 'fait' ? `${nom} : fait aujourd'hui.`
+      : e.etat === 'pret' && e.veille ? `Colle demain, ${e.veille.map((m) => matiere(m)!.court).join(' et ')} : ${pluriel(e.cartes.length, 'carte')} de ses chapitres`
       : e.etat === 'pret' ? `${nom}, ${pluriel(e.cartes.length, 'carte')}` : `${nom} : séance commencée.`;
     const lance = e.etat === 'pret' || e.etat === 'encours';
     return [h('section', { class: `grand-bloc eclair-bloc${'m' in e ? ` ${couleurDe(e.m)}` : ''}`, 'data-eclair': e.etat, 'data-eclair-matiere': 'm' in e ? e.m : undefined },
@@ -648,9 +653,10 @@ export async function remettreParDefaut(rubrique: string): Promise<boolean> {
   }
   if (rubrique === 'planning') return remettreRevisionParDefaut(rubrique);
   if (rubrique === 'fonctions') {
-    if (e.relecture && e.jEclair) return false;
+    if (e.relecture && e.jEclair && e.cartesAvance) return false;
     if (!e.relecture) await reglerRelecture(true);
     if (!e.jEclair) await reglerEclair(true);
+    if (!e.cartesAvance) await reglerAvance(true);
     return true;
   }
   if (rubrique === 'compte') return remettreGeminiParDefaut();
@@ -679,6 +685,11 @@ export const blocCorbeilleTableau = (): Bloc => blocSupprimees('corbeille-tablea
   return { nom: x.enregistrement.titre, attrs: { 'data-ligne-supprimee': x.idOrigine }, sous: `${matiere(x.enregistrement.m)?.court ?? ''}, cours du ${isoDe(x.enregistrement.j0).slice(5).split('-').reverse().join('/')}, ${faits} J fait${faits > 1 ? 's' : ''}, supprimé le ${leJour(x.date).slice(0, 5)}`,
     restaurer: () => tableau.restaurer(x.id).catch((e) => { throw new Error(`Pas restauré : ${e instanceof Error ? e.message : 'réessaie.'}`); }) };
 }));
+// Colles et séances supprimées du tutorat (étape 13 bis).
+export const blocCorbeilleTutorat = (): Bloc => blocSupprimees('corbeille-tutorat', 'Tutorat supprimé', '#b7a6f7', 'Aucun créneau supprimé.', async () => (await tutorat.supprimes()).map((x) => ({
+  nom: titreTutorat(x.creneau), attrs: { 'data-tutorat-supprime': x.creneau.id }, sous: `${dateLisible(x.creneau.jour)}, ${heuresTutorat(x.creneau)}, supprimé le ${leJour(x.date).slice(0, 5)}`,
+  restaurer: () => tutorat.restaurer(x.cle),
+})));
 // Corbeille (section 13.2, « Sauvegardes et données ») : cartes supprimées depuis moins de 30 jours.
 export const blocCorbeille = (): Bloc => blocSupprimees('corbeille', 'Cartes supprimées', '#ff9cc9', 'Aucune carte supprimée.', async () => (await cartesSupprimees()).map((x) => ({
   nom: texteCarte(x.carte.recto, 'coupe'), attrs: { 'data-supprimee': x.carte.id }, sous: `${matiere(x.carte.matiere)?.court ?? ''}, ${nomChapitre(x.carte.chapitre).toLowerCase()}, supprimée le ${leJour(x.date)}`, restaurer: () => restaurerCarte(x.cle),

@@ -24,11 +24,14 @@ export interface RouteCours { vue: VueCours; matiere: IdMatiere; chapitre: numbe
 export interface FiltreChapitre { matiere: IdMatiere; chapitre: number }
 
 // Séance de flashcards (étape 10) : #/flashcards/<matière>/<n>/seance[/<partie>][/onglet], #/flashcards/<matière>/seance (paquet du jour),
-// #/flashcards/eclair. « onglet » : séance d'un chapitre lancée depuis l'onglet Flashcards, c'est là qu'on revient (sinon, page du chapitre).
-export type RouteSeance = { g: 'chapitre'; m: IdMatiere; c: number; p: number | null; onglet?: boolean } | { g: 'matiere'; m: IdMatiere } | { g: 'eclair' } | { g: 'anatomie' } | { g: 'j'; j: string }; // j : #/planning/j/<ligne>/7, ou /R7 pour le renfort laissé par le J7
+// #/flashcards/eclair. `planning` : lancée depuis « Ma journée », elle y ramène (#/planning/cartes/<matière>, #/planning/eclair). « onglet » : séance d'un chapitre lancée depuis l'onglet Flashcards, c'est là qu'on revient (sinon, page du chapitre).
+export type RouteSeance = { g: 'chapitre'; m: IdMatiere; c: number; p: number | null; onglet?: boolean } | { g: 'matiere'; m: IdMatiere; planning?: true } | { g: 'eclair'; planning?: true } | { g: 'anatomie' } | { g: 'j'; j: string }; // j : #/planning/j/<ligne>/7, ou /R7 pour le renfort laissé par le J7
 
+// Étape 13 bis : l'aperçu d'un emploi du temps, et la semaine du tutorat.
+export type VuePlanning = 'importer' | 'tutorat';
+export const ANCRE_IMPORTER = '#/planning/importer', ANCRE_TUTORAT = '#/planning/tutorat';
 export type Route =
-  | { page: IdOnglet; cours?: RouteCours; filtre?: FiltreChapitre; seance?: RouteSeance; gerer?: true } // gerer : choix du chapitre dont je veux la liste des cartes
+  | { page: IdOnglet; cours?: RouteCours; filtre?: FiltreChapitre; seance?: RouteSeance; gerer?: true; vue?: VuePlanning } // gerer : choix du chapitre dont je veux la liste des cartes
   | { page: 'reglages'; rubrique: string | null; onglet: IdOnglet | null };
 
 const IDS = new Set<string>(ONGLETS.map((o) => o.id));
@@ -55,7 +58,10 @@ export function analyserAncre(ancre: string, rubriquesValides: readonly string[]
     return cours ? { page, cours } : { page };
   }
   if (page === 'planning' && a === 'anatomie') return { page, seance: { g: 'anatomie' } }; // les 15 min d'anatomie
+  if (page === 'planning' && a === 'eclair') return { page, seance: { g: 'eclair', planning: true } };
+  if (page === 'planning' && a === 'cartes') return b && estMatiere(b) ? { page, seance: { g: 'matiere', m: b, planning: true } } : { page };
   if (page === 'planning' && a === 'j') { const j = `${b}:${morceaux[3]}`; return b && lireIdJ(j) ? { page, seance: { g: 'j', j } } : { page }; }
+  if (page === 'planning' && (a === 'importer' || a === 'tutorat')) return { page, vue: a };
   const n = Number(b);
   const chapitre = !!a && estMatiere(a) && numeroValide(n);
   if (page === 'flashcards') {
@@ -96,7 +102,7 @@ export function ancreCours(r: RouteCours): string {
   if (r.vue === 'chapitre' && r.chapitre !== null) return `${base}${chapitre}`;
   return base;
 }
-export const ancreSeance = (r: RouteSeance): string => (r.g === 'j' ? `#/planning/j/${r.j.split(':').map(enc).join('/')}` : r.g === 'anatomie' ? '#/planning/anatomie' : r.g === 'eclair' ? '#/flashcards/eclair' : r.g === 'matiere' ? `#/flashcards/${r.m}/seance` : `#/flashcards/${r.m}/${r.c}/seance${r.p !== null ? `/${r.p}` : ''}${r.onglet ? '/onglet' : ''}`);
+export const ancreSeance = (r: RouteSeance): string => (r.g === 'j' ? `#/planning/j/${r.j.split(':').map(enc).join('/')}` : r.g === 'anatomie' ? '#/planning/anatomie' : r.g === 'eclair' ? (r.planning ? '#/planning/eclair' : '#/flashcards/eclair') : r.g === 'matiere' ? (r.planning ? `#/planning/cartes/${r.m}` : `#/flashcards/${r.m}/seance`) : `#/flashcards/${r.m}/${r.c}/seance${r.p !== null ? `/${r.p}` : ''}${r.onglet ? '/onglet' : ''}`);
 export const ANCRE_GERER = '#/flashcards/gerer';
 export const ancreFiltre = (onglet: IdOnglet, f: FiltreChapitre): string => `#/${onglet}/${f.matiere}/${f.chapitre}`;
 
@@ -105,6 +111,7 @@ export function ancreDe(route: Route): string {
     if (route.page === 'cours' && route.cours) return ancreCours(route.cours);
     if (route.seance) return ancreSeance(route.seance);
     if (route.gerer) return ANCRE_GERER;
+    if (route.vue) return `#/planning/${route.vue}`;
     if (route.filtre) return ancreFiltre(route.page, route.filtre);
     return `#/${route.page}`;
   }

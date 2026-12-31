@@ -4,14 +4,14 @@ import { aChoisir, anneeRegardee, arrivees, construireCours, endormi, regarder, 
 import { CONSIGNE_COUVERTURE, SCHEMA_COUVERTURE } from '../domain/consignes';
 import { couvertureDepuisGemini, identifier, indicesDuNom, lireCouverture, type Couverture, type Identification } from '../domain/fiches';
 import { analyserPages, lecture, type InfoPage } from '../domain/pages';
-import { seuilReserve, type UsageGemini } from '../domain/gemini';
+import { seuilReserve, type CoursDuJour, type UsageGemini } from '../domain/gemini';
 import { avecPlafondTest, completer, lireReglagesGemini, nomModele, preselectionner, reglagesGeminiParDefaut, type ModeleDispo, type ReglagesGemini } from '../domain/modeles';
 import { reglagesMatieresParDefaut, type ReglagesMatieres } from '../domain/rangement';
 import type { IdMatiere } from '../domain/matieres';
 import { avecLien, lienPour, lireLiens, numeroMontre, sansNumeros, type Lien } from '../domain/memeCours';
 import type { Generation } from '../domain/flashcards';
 import { annulerChoix, avecChoix, choixPour, ErreurChoix, lireChoix, occupationDe, type ChoixVersion, type Occupation } from '../domain/versions';
-import { apresTache, delaiAvantSoir, tachesAFaire } from '../domain/soir';
+import { apresTache, delaiAvantSoir, soirDe, tachesAFaire } from '../domain/soir';
 import type { Proprietes } from '../domain/sauvegarde';
 import type { Op } from './base';
 import { base, enregistrer, reglagesBase, relireBientot, sauvegarde, surRestauration } from './donnees';
@@ -254,7 +254,9 @@ async function retrouverModeles(): Promise<void> {
 
 // ---- Gemini ----------------------------------------------------------------------------------------------------------
 // Budget du jour : tant que l'emploi du temps n'est pas importé et que le tableau de suivi est vide, 6 appels réservés.
-export const seuilDuJour = () => seuilReserve({ aujourdhui: null, demainNonPrets: null, podcast: false, marge: reglagesGemini.marge });
+let coursBudget: () => CoursDuJour[] | null = () => null; // donné par `flashcards.ts`, qui connaît le tableau et l'emploi du temps
+export const brancherBudget = (f: () => CoursDuJour[] | null): void => { coursBudget = f; };
+export const seuilDuJour = () => seuilReserve({ aujourdhui: coursBudget(), demainNonPrets: null, podcast: false, marge: reglagesGemini.marge });
 let miseEnVeille: number | null = null;
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') miseEnVeille = Date.now(); });
 export const gemini = new ClientGemini({
@@ -427,6 +429,8 @@ export async function verifierMaintenant(): Promise<Resultat> {
 
 // ---- tâches du soir (section 6.4) -----------------------------------------------------------------------------------------
 let soirEnCours = false;
+let soirFait: string | null = null; // le soir dont toutes les tâches ont réussi (la préparation d'avance passe après)
+export const soirTermine = (): boolean => !soirEnCours && soirFait === soirDe(Date.now());
 let attendPret = false; // une vérification attend que la sauvegarde soit prête
 export async function tachesDuSoir(): Promise<void> {
   if (soirEnCours || !charge || base.lectureSeule) return;
@@ -442,10 +446,12 @@ export async function tachesDuSoir(): Promise<void> {
       if (!reussie) break; // erreur passagère : retentée à la prochaine occasion, sans refaire ce qui a réussi
     }
     await base.ecrireMeta({ soirs: suivi });
+    soirFait = tachesAFaire(suivi, Date.now()).taches.length ? null : soir;
   } catch (e) {
     consigner('tâches du soir', e);
   } finally {
     soirEnCours = false;
+    if (soirTermine()) notifier();
   }
 }
 let minuteurSoir: ReturnType<typeof setTimeout> | null = null;

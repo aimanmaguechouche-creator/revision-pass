@@ -107,7 +107,7 @@ async function preparer(context: BrowserContext, page: Page): Promise<FauxDrive>
   await expect(page.locator('[data-message-sauvegardes]')).toContainText('Avant un essai inventé', { timeout: 15_000 });
   fiches.length = 0;
   attente();
-  await ecrireBase(page, { 'fichiers-drive': fiches });
+  await ecrireBase(page, { 'fichiers-drive': fiches, reglages: [{ id: 'edt:2026-12-14', valeur: { cours: ['UE Biologie inventée', 'UE au nom volontairement très long, pour voir s\'il tient dans sa case', 'UE Biophysique'].map((ue, i) => ({ id: `2026-12-14T${480 + 60 * i}`, jour: 20801, debut: 480 + 60 * i, fin: 540 + 60 * i, genre: 'cours', ue, sous: 'Cours', titre: `Sujet ${i}`, prof: '', m: null, ag: true })) } }] });
   await page.evaluate(() => localStorage.setItem('preview.pass.journal', JSON.stringify([{ date: '2026-12-24T17:05:09.000Z', source: 'réglages Gemini', message: 'Erreur inventée : code 503, une réponse volontairement très longue du serveur, avec plusieurs mots techniques, pour voir le détail.' }, { date: '2026-12-26T08:15:00.000Z', source: 'archive des cours', message: 'Autre erreur inventée' }])));
   await page.reload();
   await expect(page.locator('[data-rubrique]')).toBeVisible();
@@ -122,17 +122,17 @@ const texte = (id: string, nom: string | RegExp) => (page: Page) => fen(page, id
 const RUBRIQUES: [string, string, Fenetre[]][] = [
   ['planning', '1', [
     ['horaires', ['samedi', toucher('horaires', '[data-jour="5"]')], ['anatomie', async (p) => { await toucher('horaires', '[data-jour="1"]')(p); await texte('horaires', /^Autres heures/)(p); await expect(fen(p, 'horaires').getByLabel(/soir du J0/).first()).toBeVisible(); }]],
-    ['agenda'], ['jours-cm']]],
+    ['agenda'], ['jours-cm'], ['matieres-ue']]],
   ['planning', '2', [['vacances', ['ajouter', toucher('vacances', '[data-ouvrir-ajout="vacances"]')], ['une periode', toucher('vacances', '[data-changer-periode]')]],
     ['regles-j', ['court ou complet', toucher('regles-j', '[data-segment="contenu"]')], ['renforts', toucher('regles-j', '[data-segment="renforts"]')]]]],
-  ['flashcards', '', [['detail-matiere'], ['reglage-fin']]],
+  ['flashcards', '', [['detail-matiere'], ['matieres-stables'], ['reglage-fin']]],
   ['cours', '1', [['ajouter-dossier'], ['dossier', ['ne plus suivre', texte('dossier', 'Ne plus suivre')]], ['fichiers-a-confirmer', ['detail', toucher('fichiers-a-confirmer', '[data-attente="a-confirmer"]')], ['technique', toucher('fichiers-a-confirmer', '[data-savoir-plus] > summary')], ['corriger', texte('fichiers-a-confirmer', 'Corriger')]],
     ['fiches-principales', ['remplacees', toucher('fiches-principales', '[data-repli] > summary')], ['changer', toucher('fiches-principales', '[data-changer-fiche]')]]]],
   ['cours', '2', [['fiches-rangees', ['a verifier', toucher('fiches-rangees', '[data-a-verifier] [data-chapitre]')], ['technique', toucher('fiches-rangees', '[data-savoir-plus] > summary')],
       ['matiere', async (p) => { await toucher('fiches-rangees', '[data-retour-fenetre]')(p); await toucher('fiches-rangees', '[data-fiches-matiere="bca"]')(p); }], ['fiche', toucher('fiches-rangees', '[data-chapitre="bca:1"]')]],
-    ['place'], ['liste-fichiers', ['un fichier', toucher('liste-fichiers', '.fichier')]], ['fichiers-disparus', ['un disparu', toucher('fichiers-disparus', '[data-disparu]')]], ['import-precedente', ['savoir plus', toucher('import-precedente', 'summary')]]]],
+    ['bilan-cours', ['matiere', toucher('bilan-cours', '[data-bilan="bca"]')]], ['place'], ['liste-fichiers', ['un fichier', toucher('liste-fichiers', '.fichier')]], ['fichiers-disparus', ['un disparu', toucher('fichiers-disparus', '[data-disparu]')]], ['import-precedente', ['savoir plus', toucher('import-precedente', 'summary')]]]],
   ['compte', '', [['cle-gemini'], ['modeles-gemini', ['un modele', toucher('modeles-gemini', '[data-modele]')]], ['niveaux-taches', ['contenu', toucher('niveaux-taches', 'summary')]], ['limites-gemini', ['un modele', toucher('limites-gemini', '[data-limites]')]], ['cle-secours'], ['connexion-avancee']]],
-  ['sauvegardes', '', [['copie-nommee'], ['restaurer', ['une copie', toucher('restaurer', '[data-copie]')], ['confirmer', async (p) => { await texte('restaurer', 'Voir le contenu')(p); await texte('restaurer', 'Restaurer')(p); }]], ['importer'], ['corbeille'], ['corbeille-tableau']]],
+  ['sauvegardes', '', [['copie-nommee'], ['restaurer', ['une copie', toucher('restaurer', '[data-copie]')], ['confirmer', async (p) => { await texte('restaurer', 'Voir le contenu')(p); await texte('restaurer', 'Restaurer')(p); }]], ['importer'], ['corbeille'], ['corbeille-tableau'], ['corbeille-tutorat']]],
   ['fonctions', '', []],
   ['diagnostic', '', [['version'], ['journal', ['une erreur', toucher('journal', '.ligne-liste')]], ['diagnostic-lecture'], ['copie-stable'], ['simuler-date'], ['effacer-local', ['confirmer', toucher('effacer-local', '[data-effacer-local]')]]]],
 ];

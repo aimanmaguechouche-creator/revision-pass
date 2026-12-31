@@ -19,6 +19,7 @@ export interface DepsAgenda {
   reglages: () => ReglagesAgenda;
   lire: () => Promise<Record<string, unknown>[]>; // magasin `agenda-lu`
   garder: (l: Record<string, unknown>[]) => void; // le remplace en entier
+  double?: (e: Evenement) => boolean; // cours ou tutorat que le site connaît déjà : il le bloque lui-même, l'événement ne compte pas une deuxième fois
   attendreSession: (tache: () => Promise<void>) => void;
   sessionExpiree: () => void;
   horloge: () => number;
@@ -60,7 +61,8 @@ export class LecteurAgenda {
   jour(jour: number): Passage[] {
     const r = this.d.reglages(), auj = jourRevision(this.d.horloge()), compte = this.d.compte();
     if (this.memo?.r !== r || this.memo.auj !== auj || this.memo.compte !== compte) this.memo = { r, auj, compte, jours: parJour(this.evenements(), new Set(r.ignores), auj) };
-    return this.memo.jours.get(jour) ?? [];
+    const { double } = this.d;
+    return (this.memo.jours.get(jour) ?? []).filter((x) => !double?.(x.evenement));
   }
   // Ce qui bloque ce jour-là : le seul point d'entrée du placement.
   bloque = (jour: number): Passage[] => this.jour(jour).filter((x) => x.etat === 'bloque');

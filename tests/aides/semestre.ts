@@ -1,5 +1,6 @@
 // Un semestre entier, jour par jour et minute par minute, avec le vrai tableau et le vrai plan : je fais tout ce qui a une place, à la durée prévue.
 // Emploi du temps, horaires, colles et rendez-vous INVENTÉS. Tirages fixes : le même numéro donne toujours le même semestre.
+import { plagesDuSite, verifierEnsemble } from './ensemble';
 import { expect } from 'vitest';
 import { construireCours, trouverChapitre, type FichierSuivi } from '../../src/domain/chapitres';
 import type { Carte } from '../../src/domain/flashcards';
@@ -45,7 +46,7 @@ const MARS5: Cm[][] = [[['bca', 'moyenne']], [['bca', 'courte'], ['anat-tronc', 
 export interface Colle { s: number; de: number; a: number; deux?: true }
 const COLLES: Colle[] = [{ s: 0, de: 17.5, a: 19 }, { s: 3, de: 17.5, a: 19 }, { s: 4, de: 16, a: 17.5, deux: true }];
 const ACTIFS = MATIERES.map((m) => m.id);
-export interface Resultat { fevrier7: number; minutes7: number; repousses7: number; repousses: number; fin: number; ecart: number; duCours: string; cartesMax: number; cours: number; chevauchements: number; ecarts: number; ecartsSansSoir: number; ecartTotal: number; paires: number; avances: number; repoussesDemain: number; lundis: string }
+export interface Resultat { fevrier7: number; minutes7: number; repousses7: number; repousses: number; fin: number; ecart: number; duCours: string; cartesMax: number; cours: number; chevauchements: number; ecarts: number; ecartsSansSoir: number; ecartTotal: number; paires: number; avances: number; repoussesDemain: number; sansJour: number; lundis: string }
 
 export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof typeof SEMAINES; vite?: number; plages?: ReglagesPlages; colles?: Colle[]; equilibre?: boolean; repos?: string[]; suivre?: string[]; observer?: (tableau: Tableau, t: number, eclair: boolean) => Promise<void> }): Promise<Resultat> {
   const tire = hasard(graine);
@@ -67,7 +68,7 @@ export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof 
     cartes: () => cartes, versionCartes: () => version, affichee: () => true,
     historique: (id) => [[0, Number(id.split('-')[1]) % 3 ? 3 : 2, 1]] as Entree[], // score normal, comme dans la préparation
     dues, anatomie: { minutes: () => 15, dues: (jour) => ACTIFS.filter((m) => matiere(m)!.anatomie).flatMap((m) => dues(m, jour)), seance: () => (e.anatomie ? { min: 15, etat: 'fait', cartes: [] } as never : null) },
-    equilibre: () => o.equilibre ?? false, eclair: () => e.eclair, vacances: () => vacances, pause: () => pause, plages: () => o.plages ?? PLAGES, journee: (jour) => journees.get(jour) ?? journeeVide(), limite: () => 180,
+    equilibre: () => o.equilibre ?? false, eclair: () => e.eclair, suite: () => ({ eclair: true, retours: [...quand].flatMap(([id, jour]) => { const c = cartes.get(id); return c ? [{ c, jour }] : []; }) }), vacances: () => vacances, pause: () => pause, plages: () => o.plages ?? PLAGES, journee: (jour) => journees.get(jour) ?? journeeVide(), limite: () => 180,
     preparer: () => null, oublier: () => null, pasEcrites: () => () => false, seulGeneration: (f) => f(), lancer: () => undefined, peutEcrire: () => true, horloge: () => t, notifier: () => undefined,
   });
   await tableau.recharger();
@@ -86,10 +87,11 @@ export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof 
     await tableau.ajouter({ id, m, chapitre: c, titre: '', j0, plage: [libre.de, libre.a], dif: 'moyen', long, ...(fin ? { fin } : {}), ...(reponses ? { reponses } : {}) });
     if (reponses) for (const x of cartes.values()) if (x.source.fichier === `f${id}`) poser(x.id, j0);
   };
-  const r: Resultat = { fevrier7: 0, minutes7: 0, repousses7: 0, repousses: 0, fin: 0, ecart: 0, duCours: '', cartesMax: 0, cours: 0, chevauchements: 0, ecarts: 0, ecartsSansSoir: 0, ecartTotal: 0, paires: 0, avances: 0, repoussesDemain: 0, lundis: '' };
+  const r: Resultat = { fevrier7: 0, minutes7: 0, repousses7: 0, repousses: 0, fin: 0, ecart: 0, duCours: '', cartesMax: 0, cours: 0, chevauchements: 0, ecarts: 0, ecartsSansSoir: 0, ecartTotal: 0, paires: 0, avances: 0, repoussesDemain: 0, sansJour: 0, lundis: '' };
   const fins = new Map<number, number>(); // fin réelle de chaque journée
   const soirs = new Set<number>(); // jours finis par un J0 d'anatomie dans son soir réservé
   const debut = J('2027-01-04');
+  const plagesDe = plagesDuSite({ e: { plages: o.plages ?? PLAGES, journees }, tableau });
   // Rendez-vous : trois après-midi tirés en janvier. TD et colles : toutes les semaines hors pause.
   for (let k = 0; k < 3; k++) { const jour = debut + 7 * Math.floor(tire() * 5) + Math.floor(tire() * 5), a = 14 + Math.floor(tire() * 4); occuper(jour, a, a + 100 / 60, 'autre'); }
   for (let jour = debut; jour < J('2027-04-10'); jour++) {
@@ -112,6 +114,7 @@ export async function semestre(graine: number, o: { mars: 5 | 9; semaine: keyof 
     if (jour < J('2027-04-03') && !enPause) for (const c of (jour >= J('2027-03-08') && o.mars === 5 ? MARS5 : SEMAINES[o.semaine])[s] ?? []) { await ajouter(c, jour); r.cours++; }
     let cartesDuJour = 0;
     if (suivis.has(jour)) r.lundis += ` ${tableau.enAttente().nombre}`;
+    r.sansJour = Math.max(r.sansJour, verifierEnsemble(tableau, plagesDe, Infinity));
     await o.observer?.(tableau, t, e.eclair);
     for (let pas = 0; pas < 80; pas++) {
       const x = tableau.liste();

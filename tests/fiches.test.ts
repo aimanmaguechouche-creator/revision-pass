@@ -304,3 +304,11 @@ describe('test iPad du 24/12/2026 : noms « FC actualisée - N°… » et partie
     for (const p of [{ partie: 1, debut: 'un', fin: 4 }, { partie: 1, debut: 0, fin: 4 }, { partie: null, debut: null, fin: 4 }, { partie: 1, debut: 6, fin: 4 }, null]) expect(couvertureDepuisGemini({ ...brute, plages: [p, { partie: 2, debut: 5, fin: 9 }] }, 9), JSON.stringify(p)).toBeNull();
   });
 });
+
+describe('un numéro entre « FC » et « actu » (31/12/2026)', () => {
+  it('numéro, titre et partie lus comme pour « FC actu 4 »', () => {
+    for (const nom of ['FC 4 actu - Chapitre fictif 1sur2.pdf', 'FC4 actu Chapitre fictif 1sur2.pdf', 'FC-4 actu Chapitre fictif 1sur2.pdf', 'FC 4 - actu Chapitre fictif 1sur2.pdf', 'FC 4 actualisée - Chapitre fictif 1sur2.pdf']) {
+      expect(indicesDuNom(nom), nom).toMatchObject({ genre: 'fiche', numero: 4, titre: 'Chapitre fictif', partie: { n: 1, total: 2 } });
+    }
+  });
+});

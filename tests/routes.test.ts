@@ -27,6 +27,12 @@ describe('navigation par ancre', () => {
       expect(ancreDe(analyserAncre(a, IDS_RUBRIQUES))).toBe(a);
     }
   });
+  it('séances lancées depuis « Ma journée » : leur adresse ramène au Planning', () => {
+    expect(analyserAncre('#/planning/eclair', IDS_RUBRIQUES)).toEqual({ page: 'planning', seance: { g: 'eclair', planning: true } });
+    expect(analyserAncre('#/planning/cartes/bca', IDS_RUBRIQUES)).toEqual({ page: 'planning', seance: { g: 'matiere', m: 'bca', planning: true } });
+    expect(analyserAncre('#/planning/cartes/zzz', IDS_RUBRIQUES)).toEqual({ page: 'planning' });
+    for (const a of ['#/planning/eclair', '#/planning/cartes/bca', '#/flashcards/eclair', '#/flashcards/bca/seance']) expect(ancreDe(analyserAncre(a, IDS_RUBRIQUES))).toBe(a);
+  });
   it('flashcards : séance (avec l\'endroit d\'où elle est lancée), liste d\'un chapitre, choix du chapitre à gérer', () => {
     for (const a of ['#/flashcards/bca/3', '#/flashcards/gerer', '#/flashcards/eclair', '#/flashcards/bca/seance', '#/flashcards/bca/3/seance', '#/flashcards/bca/3/seance/2', '#/flashcards/bca/3/seance/onglet', '#/flashcards/bca/3/seance/2/onglet']) expect(ancreDe(analyserAncre(a, IDS_RUBRIQUES))).toBe(a);
     expect(analyserAncre('#/flashcards/bca/3/seance/onglet', IDS_RUBRIQUES)).toEqual({ page: 'flashcards', seance: { g: 'chapitre', m: 'bca', c: 3, p: null, onglet: true } });

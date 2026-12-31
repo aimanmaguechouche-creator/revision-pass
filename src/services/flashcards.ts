@@ -8,7 +8,7 @@ import { cartesVues, generationsVues, numeroPour, pourLaBase, type Lien } from '
 import type { PageElements } from '../domain/texteFiche';
 import { nomChapitre } from '../domain/versions';
 import type { Op } from './base';
-import { chapitreMontre, chapitres, choisirVersion, dort, etatCours, gemini, noterOccupation, reunirCours, surChangementCours, versionAChoisir } from './cours';
+import { brancherBudget, chapitreMontre, chapitres, choisirVersion, dort, etatCours, gemini, noterOccupation, reunirCours, soirTermine, surChangementCours, versionAChoisir } from './cours';
 import { base, enregistrer, reglagesBase, relireBientot, sauvegarde, surRestauration } from './donnees';
 import { Generateur, type DocumentOuvert } from './generation';
 import { depsDrive, jetonActuel, lireEtatGoogle, mettreEnFile, signalerSessionExpiree, surChangementGoogle } from './google';
@@ -18,18 +18,28 @@ import { ErreurLecture } from './lecturePdf';
 import { lireElements, pageEnJpeg } from './pdf';
 import { ouvrirPdf } from './pdfjs';
 import { intervallesParDefaut, jourDe, lireIntervalles, lireVacances, plages, VACANCES_PAR_DEFAUT, type Intervalles, type Periode, type Plage, type Suivi } from '../domain/revision';
-import type { Contenu, Ouvert } from '../domain/methodeJ';
+import { minuteDuJour, type Contenu, type Ouvert } from '../domain/methodeJ';
 import { idJournee, journeeVide, lireJournee, lireReglagesPlages, plagesParDefaut, REGLAGE_JOURNEE, type Journee, type ReglagesPlages } from '../domain/plages';
+import { lignesPrevues } from '../domain/prevus';
 import { ouverture } from '../domain/seance';
 import { lireReglagesAgenda, REGLAGE_AGENDA, type ReglagesAgenda } from '../domain/agenda';
 import { LecteurAgenda } from './agenda';
-import { EnvoiAgenda } from './envoiAgenda';
+import { EnvoiAgenda, type DepsEnvoi } from './envoiAgenda';
 import { evenementsVoulus } from './planAgenda';
 import { EDITION } from './espace';
 import { Revision } from './revision';
 import { Tableau } from './tableau';
+import { Emploi } from './emploi';
+import { Avance } from './avance';
+import { Validation } from './validation';
+import { estLeSoir, lireReglagesAvance, REGLAGE_AVANCE, type ReglagesAvance } from '../domain/avance';
+import { prochaineRemiseAZero } from '../domain/gemini';
+import { Tutorat } from './tutorat';
+import { voulusTutorat, type Creneau } from '../domain/tutorat';
+import { estFixe, type Voulu } from '../domain/envoiAgenda';
+import { voulusCours } from '../domain/fixes';
 import { lireReglagesTableau, reglagesTableauParDefaut, type ReglagesTableau } from '../domain/tableau';
-import { trouverChapitre } from '../domain/chapitres';
+import { nomDuChapitre, trouverChapitre } from '../domain/chapitres';
 
 // ---- état en mémoire ---------------------------------------------------------------------------------------------------
 // `cartes` et `generations` : exactement ce qui est dans la base. Tout le reste du site lit `vues()`, où deux fiches d'un même cours (« C'est le même
@@ -49,11 +59,13 @@ let intervalles: Intervalles = intervallesParDefaut();
 let vacances: Periode[] = structuredClone(VACANCES_PAR_DEFAUT);
 let sansJ: Plage[] = plages(vacances); // les mêmes, prêtes pour les calculs
 let jEclair = true;
+let cartesAvance = true; // préparation d'avance, facultative (section 13.1) ; sans matière cochée, elle ne fait rien
+let reglagesAvance: ReglagesAvance = lireReglagesAvance(undefined);
 let charge = false;
 const ecouteurs = new Set<() => void>();
 const notifier = (): void => ecouteurs.forEach((f) => f());
 export const surChangementFlashcards = (f: () => void): (() => void) => { ecouteurs.add(f); return () => ecouteurs.delete(f); };
-export const etatFlashcards = () => ({ cartes: [...vues().cartes.values()], generations: vues().generations, reglages, relecture, intervalles, vacances, jEclair, charge, enCours: generateur.enCours, detail: generateur.detail, relais: generateur.relais, surcharge: generateur.surcharge });
+export const etatFlashcards = () => ({ cartes: [...vues().cartes.values()], generations: vues().generations, reglages, relecture, intervalles, vacances, jEclair, cartesAvance, reglagesAvance, charge, enCours: generateur.enCours, detail: generateur.detail, relais: generateur.relais, surcharge: generateur.surcharge });
 export const cartesDe = (m: IdMatiere, n: number): Carte[] => [...vues().cartes.values()].filter((c) => c.matiere === m && c.chapitre === n);
 export const generationDe = (m: IdMatiere, n: number): Generation | null => vues().generations.get(cleChapitre(m, n)) ?? null;
 // Cartes actives rangées sous ces numéros dans la base, même si elles sont montrées sous un autre.
@@ -61,7 +73,7 @@ export const cartesSous = (m: IdMatiere, numeros: readonly number[]): number => 
 // Mes choix de version sont lus avec les cours : sans eux, une version en sommeil repartirait.
 export const pretAGenerer = (): boolean => charge && etatCours().charge && !base.lectureSeule && sauvegarde.phase === 'pret';
 
-interface Fonctions { relectureCartes?: boolean; jEclair?: boolean }
+interface Fonctions { relectureCartes?: boolean; jEclair?: boolean; cartesAvance?: boolean }
 let remplacees = false; // données remplacées depuis la dernière lecture
 const poserVacances = (l: Periode[]): void => { vacances = l; sansJ = plages(l); };
 const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
@@ -74,14 +86,20 @@ const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   const fonctions = (await valeur('fonctions')) as Fonctions | undefined;
   relecture = fonctions?.relectureCartes !== false;
   jEclair = fonctions?.jEclair !== false;
+  cartesAvance = fonctions?.cartesAvance !== false;
   intervalles = lireIntervalles(await valeur('intervalles'));
   poserVacances(lireVacances(await valeur('vacances')));
   reglagesTableau = lireReglagesTableau(await valeur('tableau'));
   reglagesPlages = lirePlages(await valeur('plages'));
-  journees = new Map((await base.lireTout('reglages')).flatMap((r) => { const jour = String(r.id).startsWith(REGLAGE_JOURNEE) ? jourDe(String(r.id).slice(REGLAGE_JOURNEE.length)) : null; return jour === null ? [] : [[jour, lireJournee(r.valeur)] as const]; }));
+  const lignesReglages = await base.lireTout('reglages');
+  emploi.charger(lignesReglages);
+  tutorat.charger(lignesReglages);
+  reglagesAvance = lireReglagesAvance(await valeur(REGLAGE_AVANCE));
+  journees = new Map(lignesReglages.flatMap((r) => { const jour = String(r.id).startsWith(REGLAGE_JOURNEE) ? jourDe(String(r.id).slice(REGLAGE_JOURNEE.length)) : null; return jour === null ? [] : [[jour, lireJournee(r.valeur)] as const]; }));
   reglagesAgenda = lireReglagesAgenda(await valeur(REGLAGE_AGENDA));
   await agenda.charger(); // avant le premier plan
   await envoi.charger(remplacees);
+  await envoiPerso?.charger(remplacees);
   remplacees = false;
   await revision.recharger();
   await tableau.recharger();
@@ -117,6 +135,7 @@ export const revision = new Revision({
   paquets: (m, n) => paquetsDe(profilDe(reglages, m, n)),
   intervalles: () => intervalles,
   vacances: () => sansJ,
+  colles: (jour) => tutorat.colles(jour).map((c) => ({ m: c.m, chapitres: c.chapitres?.map((n) => chapitreMontre(c.m, n)) ?? null })),
   eclair: () => jEclair,
   repos: (jour) => tableau.repos(jour),
   peutEcrire: () => charge && !base.lectureSeule,
@@ -153,6 +172,33 @@ export const modifierRepos = (oui: number[], non: number[]): Promise<void> => re
   for (const [jour, j] of l) journees.set(jour, j);
   notifier();
 });
+// Mes cours de la fac et de la mineure (étape 13 bis) : `emploi` est le seul à écrire leurs lignes, dans les réglages.
+export const emploi = new Emploi({
+  lire: async (id) => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur,
+  ecrire: (ops) => enregistrer(ops),
+  enFile: (f) => reglagesBase.enFile(f),
+  aujourdhui: () => revision.aujourdhui(),
+  minute: () => minuteDuJour(Date.now()),
+  vacances: () => sansJ,
+  lignes: () => tableau.toutes().map((l) => l.id),
+  peutEcrire: () => charge && !base.lectureSeule,
+  notifier,
+});
+// Mes colles et mes séances (étape 13 bis) : `tutorat` est le seul à écrire leurs lignes.
+export const tutorat = new Tutorat({
+  lire: async (id) => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur,
+  ecrire: (ops) => enregistrer(ops),
+  enFile: (f) => reglagesBase.enFile(f),
+  corbeille: () => base.lireTout('corbeille'),
+  restaurer: async (cle) => { const oui = await base.restaurerDeCorbeille(cle); if (oui) sauvegarde.apresModification(); return oui; },
+  peutEcrire: () => charge && !base.lectureSeule,
+  horloge: () => Date.now(),
+  notifier,
+});
+// Ce que Google Agenda montre à heure fixe. Version de test : avec les J, dans « Révisions (TEST) » ; version stable : dans mon agenda principal.
+const connu = (objet: string): boolean => (objet.startsWith('edt:') && !!emploi.cours(objet.slice(4))) || (objet.startsWith('tut:') && !!tutorat.un(objet.slice(4)));
+export const nomsChapitres = (c: Creneau): string => (c.chapitres === null ? 'Tous les chapitres déjà vus' : c.chapitres.map((n) => nomDuChapitre(chapitres(), c.m, chapitreMontre(c.m, n))).join('\n'));
+const fixes = (): Voulu[] => [...voulusCours(emploi.pourAgenda(), EDITION), ...voulusTutorat(tutorat.tous(), EDITION === 'stable', nomsChapitres)];
 // Google Agenda, en lecture seule (étape 13, livraison 2) : mes choix sont sauvegardés, ce qui est lu reste sur l'iPad (`agenda-lu`).
 let reglagesAgenda: ReglagesAgenda = lireReglagesAgenda(undefined);
 export const lesReglagesAgenda = (): ReglagesAgenda => reglagesAgenda;
@@ -164,6 +210,7 @@ export const agenda = new LecteurAgenda({
   reglages: () => reglagesAgenda,
   lire: () => base.lireTout('agenda-lu'),
   garder: (l) => { if (!base.lectureSeule) void base.ecrire([{ store: 'agenda-lu', vider: true }, ...l.map((put) => ({ store: 'agenda-lu' as const, put }))]).catch((e) => consigner('agenda', e)); },
+  double: (e) => estFixe(e.etiquette) && (e.edition === EDITION || (!!e.objet && connu(e.objet))),
   attendreSession: (tache) => mettreEnFile('agenda', tache),
   sessionExpiree: signalerSessionExpiree,
   horloge: () => Date.now(),
@@ -187,13 +234,15 @@ export const tableau = new Tableau({
   dues: (m, jour) => revision.matiere(m, jour).dues,
   anatomie: { minutes: () => reglagesTableau.anatomie, dues: (jour) => revision.duesAnatomie(jour), seance: () => revision.seanceAnatomie() },
   eclair: (jour) => ['pret', 'encours'].includes(revision.eclair(jour).etat),
+  suite: () => revision.suite(),
   vacances: () => sansJ,
   pause: () => plages(reglagesTableau.pause),
   plages: () => reglagesPlages,
   journee: laJournee,
-  agenda: (jour) => agenda.bloque(jour),
+  agenda: (jour) => [...agenda.bloque(jour), ...emploi.blocs(jour), ...tutorat.blocs(jour)],
   // Dans ce magasin : le plan du jour (ceux des jours passés s'en vont) et ce qui a été envoyé à Google Agenda. Une panne n'empêche rien, il se recalcule.
-  garder: (p) => { const envoye = envoi.ligne(); if (!base.lectureSeule) void base.ecrire([{ store: 'placements', vider: true }, ...[p as unknown as Record<string, unknown>, ...(envoye ? [envoye] : [])].map((put) => ({ store: 'placements' as const, put }))]).catch((e) => consigner('placement', e)); envoi.prevoir(); },
+  prevus: { version: () => emploi.version, lignes: (l, auj) => lignesPrevues(emploi.tous(), l, auj, (x) => tableau.chapitreDe(x)?.titre ?? x.titre), couvert: (jour) => emploi.couvert(jour) },
+  garder: (p) => { const envoyes = [envoi.ligne(), envoiPerso?.ligne()].filter((l) => !!l); if (!base.lectureSeule) void base.ecrire([{ store: 'placements', vider: true }, ...[p as unknown as Record<string, unknown>, ...envoyes].map((put) => ({ store: 'placements' as const, put }))]).catch((e) => consigner('placement', e)); prevoirEnvois(); },
   pret: () => charge && etatCours().charge,
   limite: () => reglagesTableau.limite,
   regles: () => reglagesTableau.j,
@@ -211,7 +260,7 @@ export const tableau = new Tableau({
   notifier,
 });
 // Écriture dans l'agenda « Révisions » (étape 13, livraison 3).
-export const envoi = new EnvoiAgenda({
+const depsEnvoi = (nom: string): Omit<DepsEnvoi, 'voulus'> => ({
   google: { ...depsDrive(), fetch: (u, o) => fetch(u, { ...o, signal: AbortSignal.timeout(DELAI_AGENDA_MS) }) },
   version: EDITION,
   compte: () => lireEtatGoogle().compte?.permissionId ?? null,
@@ -219,13 +268,19 @@ export const envoi = new EnvoiAgenda({
   garder: (l) => { if (!base.lectureSeule) void base.ecrire([{ store: 'placements', put: l }]).catch((e) => consigner('envoi agenda', e)); },
   pret: () => pretAGenerer() && !sauvegarde.occupee && tableau.charge && ['a-jour', 'echec'].includes(agenda.etat),
   arret: () => !charge || base.lectureSeule !== null,
-  voulus: () => evenementsVoulus({ tableau, heuresDuJ: revision.heuresDuJ, eclairsFaits: revision.eclairsFaits, eclair: (jour) => { const x = revision.eclair(jour); return 'm' in x ? x.m : null; }, enSeance: revision.enSeance, nomMatiere: (m) => matiere(m)!.nom }),
-  attendreSession: (tache) => mettreEnFile('agenda-envoi', tache),
+  attendreSession: (tache) => mettreEnFile(nom, tache),
   sessionExpiree: signalerSessionExpiree,
   horloge: () => Date.now(),
   minuteur: (f, ms) => { const t = setTimeout(f, ms); return () => clearTimeout(t); },
   journal: consigner,
 });
+export const envoi = new EnvoiAgenda({
+  ...depsEnvoi('agenda-envoi'),
+  voulus: () => [...evenementsVoulus({ tableau, heuresDuJ: revision.heuresDuJ, eclairsFaits: revision.eclairsFaits, eclair: (jour) => { const x = revision.eclair(jour); return 'm' in x ? x.m : null; }, veille: (jour) => { const x = revision.eclair(jour); return x.etat === 'pret' && !!x.veille; }, enSeance: revision.enSeance, nomMatiere: (m) => matiere(m)!.nom }), ...(EDITION === 'test' ? fixes() : [])],
+});
+// Mes cours et mon tutorat, dans mon agenda principal : jamais dans la version de test.
+export const envoiPerso: EnvoiAgenda | null = EDITION === 'stable' ? new EnvoiAgenda({ ...depsEnvoi('agenda-envoi-personnel'), personnel: true, voulus: fixes }) : null;
+const prevoirEnvois = (ouverture = false): void => { envoi.prevoir(ouverture); envoiPerso?.prevoir(ouverture); };
 
 // « Ne pas compter » : cette date, ou toute la série. Le site ne modifie jamais l'événement.
 export const compterEvenements = (ids: string[], oui: boolean): Promise<boolean> => modifierReglagesAgenda((r) => { r.ignores = [...r.ignores.filter((i) => !ids.includes(i)), ...(oui ? [] : ids)]; });
@@ -264,8 +319,10 @@ export async function restaurerCarte(cle: string): Promise<void> {
 export const modifierReglagesFlashcards = (f: (r: ReglagesFlashcards) => void): Promise<boolean> =>
   reglagesBase.changer('flashcards', lireReglagesFlashcards, f, (n) => { reglages = n; notifier(); });
 const reglerFonction = (f: (v: Fonctions) => void): Promise<boolean> =>
-  reglagesBase.changer('fonctions', (v) => ({ ...((v as object | undefined) ?? {}) }) as Fonctions, f, (v) => { relecture = v.relectureCartes !== false; jEclair = v.jEclair !== false; notifier(); });
+  reglagesBase.changer('fonctions', (v) => ({ ...((v as object | undefined) ?? {}) }) as Fonctions, f, (v) => { relecture = v.relectureCartes !== false; jEclair = v.jEclair !== false; cartesAvance = v.cartesAvance !== false; notifier(); });
 export const reglerRelecture = (oui: boolean): Promise<boolean> => reglerFonction((v) => { v.relectureCartes = oui; });
+export const reglerAvance = (oui: boolean): Promise<boolean> => reglerFonction((v) => { v.cartesAvance = oui; });
+export const modifierAvance = (f: (r: ReglagesAvance) => void): Promise<boolean> => reglagesBase.changer(REGLAGE_AVANCE, lireReglagesAvance, f, (n) => { reglagesAvance = n; notifier(); });
 export const reglerEclair = (oui: boolean): Promise<boolean> => reglerFonction((v) => { v.jEclair = oui; });
 export const modifierIntervalles = (f: (r: Intervalles) => void): Promise<boolean> => reglagesBase.changer('intervalles', lireIntervalles, f, (n) => { intervalles = n; notifier(); });
 export const modifierVacances = (f: (l: Periode[]) => Periode[]): Promise<boolean> => reglagesBase.changer('vacances', lireVacances, f, (l) => { poserVacances(l); notifier(); });
@@ -290,6 +347,8 @@ const enPause = (m: IdMatiere, n: number): boolean => dort(m, n) || versionAChoi
 const chapitreDe = (m: IdMatiere, n: number): Chapitre | undefined => chapitres().find((c) => c.matiere === m && c.numero === n);
 // Elle attendait que je dise quelle fiche garder, et 2026-2027 est arrivée : rien ne repart sans moi (« Continuer »).
 export const attendContinuer = (g: Generation): boolean => attendMonAccord(chapitreDe(g.matiere, g.chapitre), g) && !generateur.continuee(g.id);
+// Tout seul : version stable, le soir, une fois les tâches du soir faites. Version de test : seulement par le bouton des réglages.
+const avancePossible = (): boolean => cartesAvance && EDITION === 'stable' && soirTermine() && estLeSoir(Date.now(), prochaineRemiseAZero(Date.now()));
 export const generateur = new Generateur({
   fichiers: () => etatCours().fichiersSuivis,
   chapitre: chapitreDe,
@@ -305,6 +364,7 @@ export const generateur = new Generateur({
   relecture: () => relecture,
   pagesLignes: (ids) => tableau.pagesDesLignes(ids),
   duJour: (ids) => tableau.duJour(ids),
+  avancePossible,
   revisee: revision.revisee,
   commencee: revision.commencee,
   peutTravailler: pretAGenerer,
@@ -315,6 +375,40 @@ export const generateur = new Generateur({
   nouvelId: () => crypto.randomUUID(),
   journal: consigner,
   notifier: () => { suivreTravail(); notifier(); },
+});
+
+// Cartes préparées d'avance et budget du jour (étape 13 bis).
+export const avance = new Avance({
+  reglages: () => reglagesAvance, actif: () => cartesAvance && !base.lectureSeule, aujourdhui: () => revision.aujourdhui(), du: emploi.du, cours: emploi.cours, importe: () => emploi.importe, ajoute: (id) => emploi.ligneDe(id) !== null,
+  chapitres, trouver: (m, n) => trouverChapitre(chapitres(), m, chapitreMontre(m, n)), lignes: () => tableau.toutes(),
+  pagesLigne: (id) => { const l = tableau.ligne(id), c = l && tableau.chapitreDe(l); return c ? { chapitre: c, pages: tableau.pages(l).pages } : null; },
+  ligneDe: tableau.ligneDe, aFaire: (c, partie, pages) => generateur.resteAFaire(c, partie, pages), occupe: (c) => !!vues().generations.get(c.cle)?.travail, preparer: (m, n, partie, cours) => generateur.preparerAvance(m, n, partie, cours),
+});
+brancherBudget(() => (charge && tableau.charge ? avance.budget() : null));
+// « Préparer maintenant » (version de test, où rien ne part tout seul).
+export async function preparerMaintenant(): Promise<number> {
+  const n = await avance.demander(), l = [...vues().generations.values()].filter((g) => g.travail?.avance);
+  for (const g of l) generateur.lancer(g.id);
+  return Math.max(n, l.length);
+}
+let avanceEnCours = false, avanceEncore = false;
+async function suivreAvance(): Promise<void> {
+  if (avanceEnCours) { avanceEncore = true; return; }
+  if (!charge || !tableau.charge || !etatCours().charge || base.lectureSeule || sauvegarde.phase !== 'pret') return;
+  avanceEnCours = true;
+  try {
+    await generateur.accorderAvance(avance.suite, avance.attendu);
+    if (avancePossible() && await avance.demander()) reprendre();
+  } catch (e) { consigner('cartes préparées d\'avance', e); } finally { avanceEnCours = false; }
+  if (avanceEncore) { avanceEncore = false; void suivreAvance(); }
+}
+
+// Les CM finis, ajoutés tout seuls à « Mes cours » (étape 13 bis). Pas encore connecté à Google : 20 secondes d'attente, le temps de relire la sauvegarde.
+const ATTENTE_GOOGLE_MS = 20_000;
+const pretAValider = (): boolean => charge && tableau.charge && etatCours().charge && !base.lectureSeule && !sauvegarde.occupee
+  && (sauvegarde.phase === 'pret' || (['attente-connexion', 'recherche-echec'].includes(sauvegarde.phase) && performance.now() > ATTENTE_GOOGLE_MS));
+export const validation = new Validation({
+  emploi, tableau, chapitres, trouver: (m, n) => trouverChapitre(chapitres(), m, chapitreMontre(m, n)), pret: pretAValider, minute: () => minuteDuJour(Date.now()), horloge: () => Date.now(), journal: consigner,
 });
 
 // « C'est le même cours » (`avec` : l'autre fiche) et son annulation (null). Pendant une génération, le site attend : ses pages en route appartiennent
@@ -349,7 +443,7 @@ function suivreTravail(): void {
   // Quota du jour atteint : alerte dans le nuage, et reprise toute seule à la remise à zéro. Autre arrêt passager : reprise à l'heure notée.
   let prochaine = Infinity;
   for (const g of vues().generations.values()) {
-    const e = enPause(g.matiere, g.chapitre) || attendContinuer(g) ? null : g.travail?.erreur; // version en sommeil ou à choisir : ni alerte, ni reprise à prévoir
+    const e = enPause(g.matiere, g.chapitre) || attendContinuer(g) || g.travail?.avance ? null : g.travail?.erreur; // version en sommeil ou à choisir : ni alerte, ni reprise à prévoir
     const id = `flashcards-${g.id}`;
     if (e?.code === 'attente' && e.reprise && !sansModele(e)) {
       prochaine = Math.min(prochaine, e.reprise);
@@ -371,20 +465,22 @@ const reprendre = (): void => {
 };
 
 export async function demarrerFlashcards(): Promise<void> {
-  const lireAgenda = (): void => { if (charge) { void agenda.siBesoin(); envoi.prevoir(true); } };
+  const lireAgenda = (): void => { if (charge) { void agenda.siBesoin(); prevoirEnvois(true); } };
   // Tout changement (J fait, cours ajouté, carte révisée, réglage, agenda relu, titre d'un chapitre) peut déplacer des J.
-  for (const surveiller of [surChangementFlashcards, surChangementCours, agenda.surChangement]) surveiller(() => { if (charge) envoi.prevoir(); });
+  for (const surveiller of [surChangementFlashcards, surChangementCours, agenda.surChangement]) surveiller(() => { if (charge) { prevoirEnvois(); void suivreAvance(); void validation.suivre(); } });
+  setTimeout(() => void validation.suivre(), ATTENTE_GOOGLE_MS + 500);
+  setInterval(() => { if (document.visibilityState === 'visible') void validation.suivre(); }, 30_000); // la fin d'un CM, le soir
   const relire = (): Promise<void> => recharger().then(() => { suivreTravail(); reprendre(); lireAgenda(); }).catch((e) => { consigner('lecture des flashcards', e); relireBientot(e, () => { if (!charge) void relire(); }); });
   // Données remplacées (restauration, mise à jour depuis le Drive) : aucune génération ne repart avant de les avoir relues.
   surRestauration(() => { charge = false; remplacees = true; void relire(); });
   let pret = sauvegarde.phase === 'pret';
   sauvegarde.surChangement(() => {
     const p = sauvegarde.phase === 'pret';
-    if (envoi.manque && !sauvegarde.occupee) envoi.prevoir(); // le Drive est relu : ce qui attendait part
+    if ((envoi.manque || envoiPerso?.manque) && !sauvegarde.occupee) prevoirEnvois(); // le Drive est relu : ce qui attendait part
     if (p === pret) return;
     pret = p;
     notifier(); // le bouton « Générer » dépend de cet état
-    if (p) { reprendre(); envoi.prevoir(true); }
+    if (p) { reprendre(); prevoirEnvois(true); void validation.suivre(); }
   });
   const gemini = (): string => `${JSON.stringify([etatCours().choixVersions, etatCours().mesLiens])} ${etatCours().charge} ${etatCours().aCle} ${modelesPourCartes(etatCours().reglagesGemini).length > 0} ${modelesPourCartes(etatCours().reglagesGemini, true).length > 0}`;
   let avant = gemini();

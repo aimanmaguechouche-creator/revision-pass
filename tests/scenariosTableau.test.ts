@@ -1,5 +1,7 @@
 // Étape 12, point 10 du document : parties au hasard sur le tableau de suivi. Un modèle simple, écrit à part et sans rien reprendre du code testé, dit à
 // chaque pas quels J existent, à quelle date, et ce qui doit être proposé. SCENARIOS=n : n parties au lieu des quelques-unes gardées ici.
+import { MARGE_FIN } from '../src/domain/placement';
+import { verifierEnsemble } from './aides/ensemble';
 import { expect, it } from 'vitest';
 import type { FichierSuivi } from '../src/domain/chapitres';
 import { jourPlagesLe } from '../src/domain/plages';
@@ -123,12 +125,13 @@ async function partie(n: number, stats: Record<string, number>): Promise<void> {
       expect(x.aujourdhui.every((e) => e.place.id === e.id && e.place.fin - e.place.debut === e.duree)).toBe(true);
       for (const [i, p] of places.entries()) {
         if (i) expect(p.debut).toBeGreaterThanOrEqual(places[i - 1]!.fin);
-        expect(de.plages.some((q) => p.debut >= q.debut && p.fin <= q.fin), JSON.stringify(p)).toBe(true);
+        expect(de.plages.some((q) => p.debut >= q.debut && p.debut < q.fin && p.fin <= q.fin + (p.genre === 'j' && q === de.plages.at(-1) ? MARGE_FIN : 0)), JSON.stringify(p)).toBe(true);
         if (jour === auj) expect(p.fin).toBeGreaterThan(minuteDuJour(s.e.t));
       }
       if (rattrapage > 120) compter('gros rattrapages');
       expect(x.utile).toBeLessThanOrEqual(de.plages.reduce((t, p) => t + p.fin - p.debut, 0));
     }
+    verifierEnsemble(s.tableau, (d) => jourPlagesLe(s.e.plages.periodes, d).plages, Infinity);
     // Pages : jamais données à deux cours ; cartes : aucune perdue, celles d'un cours suivi ne dorment pas.
     for (const c of s.cours().chapitres) {
       const vues = [...s.tableau.vueChapitre(c).situation.vues.values()].flatMap((y) => (y.plage ? Array.from({ length: y.plage[1] - y.plage[0] + 1 }, (_, i) => y.plage![0] + i) : []));

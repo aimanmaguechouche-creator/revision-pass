@@ -4,8 +4,10 @@
 import { NOUVELLE_PAS_LUE, nouvellePasLue, type FichierSuivi, type VersionAncienne } from '../domain/chapitres';
 import { identifier, indicesDuNom, lireCouverture, partieEnDesaccord, sansLegende, type Couverture, type Identification } from '../domain/fiches';
 import type { FichierDrive } from '../domain/google';
+import { devinerMatiere } from '../domain/matieres';
 import { analyserPages, compterMots, lecture, type PageBrute } from '../domain/pages';
 import { classer, type Classement, type ReglagesMatieres } from '../domain/rangement';
+import { sansAccents } from '../domain/reglages';
 import { comparerListes, messageDisparus, messageIllisibles, tropDeDisparus, type DossierIllisible, type Ecart, type FichierListe } from '../domain/verification';
 import type { Op } from './base';
 import { ErreurGoogle } from './drive';
@@ -29,6 +31,13 @@ const aTitreAvecLegende = (s: FichierSuivi): boolean => !!s.identification?.titr
 const profiteDesRegles6 = (s: FichierSuivi): boolean => (s.statut === 'signale' && /^première page (?:illisible|déjà lue) par Gemini/.test(s.raison ?? ''))
   || (s.statut === 'a-confirmer' && /partie différente dans le nom|première page non reconnue/.test(s.raison ?? ''));
 const aRelire = (s: FichierSuivi): boolean => (s.regles ?? 1) < (s.statut === 'a-confirmer' ? 4 : 3) || ((s.regles ?? 1) < 5 && aTitreAvecLegende(s)) || ((s.regles ?? 1) < 6 && profiteDesRegles6(s));
+// Deuxième passage (31/12/2026) : un PDF laissé dehors à cause de son seul nom (`Classement.ouvrir`) est ouvert une fois. Le jugement vaut pour ce
+// contenu et cette matière ; sa réponse (« proposé », mon choix, ou `juge`) évite toute nouvelle lecture.
+export const PAS_PAR_SON_NOM = 'son nom ne dit pas que c\'est une fiche de cours, mais sa première page y ressemble';
+export const OUVERT_PLUS_TARD = 'première page scannée, pas encore lue';
+// La couverture d'un QCM supplémentaire porte aussi « Fiche de cours n°10 » (section 6.3) : ce n'est pas une fiche.
+const couvertureQcm = (lignes: readonly string[]): boolean => lignes.some((x) => /\bqcm\b|^\s*(?:enonce|corrige)s?\s*$/.test(sansAccents(x)));
+const jugement = (f: { md5: string | null; modifie: string }, m: string | null): string => `${f.md5 ?? f.modifie}:${m}`;
 export type Resultat = 'fait' | 'passagere'; // « passagère » : réseau, jeton expiré… la vérification sera refaite
 type ResultatFichier = Resultat | 'panne'; // « panne » : ce fichier seulement ; « passagère » : tout le monde, la vérification s'arrête
 // Fichiers lus par Gemini avant le 20/12/2026 : sa réponse n'était gardée que sous forme d'identification.
@@ -188,21 +197,27 @@ export class Rangement {
     for (const groupe of parContenu.values()) {
       if (groupe.length < 2) continue;
       const rang = (f: FichierDrive): number => {
-        if (!this.classer(f, nomRacine(f.racine)).aLire) return 2; // jamais garder l'exemplaire d'un dossier ignoré
+        const cls = this.classer(f, nomRacine(f.racine));
         const s = parDrive.get(f.id);
+        // Reconnu par son contenu seulement : celui que j'ai accepté, puis celui déjà proposé ou refusé par moi, après tout exemplaire bien nommé.
+        if (cls.ouvrir) return s?.confirme && s.statut === 'range' ? 0 : s?.confirme || s?.statut === 'a-confirmer' ? 2 : 3;
+        if (!cls.aLire) return 4; // jamais garder l'exemplaire d'un dossier ignoré
         return s && !s.raison?.startsWith('doublon') && s.statut !== 'autre' ? 0 : 1;
       };
       const [principal, ...autres] = [...groupe].sort((a, b) => rang(a) - rang(b) || a.nom.length - b.nom.length || a.nom.localeCompare(b.nom) || a.id.localeCompare(b.id));
       for (const f of autres) if (!parDrive.get(f.id)?.confirme) doublons.set(f.id, principal!);
     }
-    const aRevoir = stockes.filter((s) => s.disparu === null && vus.has(s.drive) && (this.redemandes.has(s.id) || s.statut === 'attente-gemini' || s.statut === 'a-lire' || (s.statut === 'autre' && !s.confirme && (s.genre === 'fiche' || s.genre === 'fond'))
+    const ouvrir = (f: FichierDrive): boolean => !!this.classer(f, nomRacine(f.racine)).ouvrir;
+    // Classé « autre » par une ancienne lecture de son nom ou de son dossier, et maintenant à lire ou à ouvrir.
+    const aReclasser = (s: FichierSuivi, f: FichierDrive): boolean => { const c = this.classer(f, nomRacine(f.racine)); return c.aLire || (!!c.ouvrir && s.juge !== jugement(f, c.matiere)); };
+    const aRevoir = stockes.filter((s) => s.disparu === null && vus.has(s.drive) && (this.redemandes.has(s.id) || s.statut === 'attente-gemini' || s.statut === 'a-lire' || (s.statut === 'autre' && !s.confirme && (s.genre === 'fiche' || s.genre === 'fond' || aReclasser(s, vus.get(s.drive)!)))
       || (s.statut === 'autre' && s.raison === 'pas un PDF' && (s.regles ?? 1) < 5) // fichiers non-PDF vus avant les vidéos : reclassés une fois
       || (aRelire(s) && (!s.confirme || (s.genre === 'fiche' && s.statut === 'range')))));
     const candidats: { f: FichierDrive; ancien: FichierSuivi | null }[] = [
       ...ecart.nouveaux.map((l) => ({ f: vus.get(l.id)!, ancien: null })),
       ...ecart.modifies.map((l) => ({ f: vus.get(l.id)!, ancien: stockes.find((s) => s.drive === l.id)! })),
       ...aRevoir.filter((s) => !ecart.modifies.some((l) => l.id === s.drive)).map((s) => ({ f: vus.get(s.drive)!, ancien: s })),
-    ].filter((c) => !doublons.has(c.f.id));
+    ].filter((c) => !doublons.has(c.f.id)).sort((a, b) => Number(ouvrir(a.f)) - Number(ouvrir(b.f))); // les fiches bien nommées d'abord
     for (const [id, principal] of doublons) {
       const f = vus.get(id)!;
       const ancien = parDrive.get(id) ?? null;
@@ -344,6 +359,10 @@ export class Rangement {
   private async traiter(f: FichierDrive, ancien: FichierSuivi | null, nomRacine: string): Promise<ResultatFichier | 'change'> {
     const cls = this.classer(f, nomRacine);
     const nouvelleVersion = !!ancien && !memeContenu(ancien, f);
+    // Pas nommé comme une fiche : ouvert pour voir, sauf s'il est déjà rangé ou proposé (sa nouvelle version suit alors le chemin habituel).
+    const suivie = !!cls.ouvrir && ancien?.genre === 'fiche' && (ancien.statut === 'range' || ancien.statut === 'a-confirmer');
+    const essai = !!cls.ouvrir && !suivie;
+    if (suivie) cls.genre = 'fiche';
     const r = this.base(f, ancien);
     Object.assign(r, { genre: cls.genre, matiere: cls.matiere, annee: cls.annee });
     // Nouvelle version d'un fichier déjà lu : l'ancienne est gardée (ses flashcards resteront rattachées, étape 16), rien n'est effacé.
@@ -358,8 +377,12 @@ export class Rangement {
     const garderAncien = (pages?: FichierSuivi['pages']): Promise<'fait' | 'change'> =>
       this.poser({ ...ancien!, nom: f.nom, chemin: f.chemin, racine: f.racine, canCopy: f.canCopy, ...(pages ? { pages } : {}), regles: REGLES }, f, ancien);
     if (relectureSeule && !cls.aLire) return garderAncien();
-    if (!cls.aLire) {
-      r.raison = cls.raison;
+    const juge = jugement(f, cls.matiere);
+    const dejaJuge = essai && ancien?.statut === 'autre' && ancien.juge === juge;
+    const pasUneFiche = (raison: string): Promise<'fait' | 'change'> => this.poser({ ...r, genre: cls.genre, statut: 'autre', raison, identification: null, pages: null, juge }, f, ancien);
+    if ((!cls.aLire && !cls.ouvrir) || dejaJuge) {
+      r.raison = dejaJuge ? ancien.raison : cls.raison;
+      if (dejaJuge) Object.assign(r, { juge, modele: ancien.modele, couvGemini: ancien.couvGemini });
       // Rien de changé pour un fichier non lu : rien n'est réécrit (pas de sauvegarde inutile à chaque vérification).
       if (ancien && !nouvelleVersion && ancien.regles === REGLES && ancien.statut === 'autre' && ancien.raison === r.raison && ancien.matiere === r.matiere && ancien.nom === r.nom && ancien.chemin === r.chemin) return 'fait';
       return this.poser(r, f, ancien);
@@ -381,7 +404,7 @@ export class Rangement {
     } catch (e) {
       if (e instanceof ErreurGoogle && e.classe === 'definitive') {
         const motif = `téléchargement refusé par Google (code ${e.statut})`;
-        return relectureSeule ? garderAncien() : remplace ? garderVersion(motif) : this.ecrireSignale(r, f, ancien, motif);
+        return relectureSeule ? garderAncien() : remplace ? garderVersion(motif) : essai ? pasUneFiche(motif) : this.ecrireSignale(r, f, ancien, motif);
       }
       if (e instanceof ErreurGoogle && e.classe === 'session') this.d.sessionExpiree();
       else this.d.journal('téléchargement d\'une fiche', e);
@@ -393,7 +416,7 @@ export class Rangement {
       pdf = await this.d.ouvrirPdf(octets);
     } catch (e) {
       this.d.journal('lecture d\'un PDF', e);
-      return relectureSeule ? garderAncien() : remplace ? garderVersion('PDF illisible') : this.ecrireSignale(r, f, ancien, 'PDF illisible');
+      return relectureSeule ? garderAncien() : remplace ? garderVersion('PDF illisible') : essai ? pasUneFiche('PDF illisible') : this.ecrireSignale(r, f, ancien, 'PDF illisible');
     }
     try {
       const info = analyserPages(pdf.pages);
@@ -445,6 +468,11 @@ export class Rangement {
             const rates = illisible ? [] : (e instanceof ErreurGemini && e.inutilisables) || dejaRates;
             const aRetenir = rates.length ? { modelesRates: { version, modeles: [...rates] } } : {};
             if (remplace) return await garderVersion(motif, rates);
+            if (essai && illisible) return await pasUneFiche(PAGE_ILLISIBLE);
+            if (essai) { // Gemini pas disponible : rien à me demander, l'essai sera refait à la prochaine vérification
+              Object.assign(r, aRetenir, { raison: `${OUVERT_PLUS_TARD} : ${motif}`, pages: null, lecture: null });
+              return ancien && !nouvelleVersion && ancien.raison === r.raison && ancien.nom === r.nom && ancien.chemin === r.chemin && JSON.stringify(ancien.modelesRates) === JSON.stringify(r.modelesRates) ? 'fait' : await this.poser(r, f, ancien);
+            }
             if (!illisible && (signalee || reponse)) {
               // Gemini en panne pendant une nouvelle demande : la proposition et ses boutons restent, et je sais pourquoi.
               const debut = ancien!.raison?.startsWith(PAGE_ILLISIBLE) ? PAGE_ILLISIBLE : 'première page illisible par Gemini'; // signalée avant les règles 6 : un seul modèle essayé
@@ -465,6 +493,12 @@ export class Rangement {
           }
         }
         r.couverture = !!couv?.reconnue;
+        if (essai) {
+          const autre = couv?.matiere ? devinerMatiere(couv.matiere) : undefined;
+          if (!couv?.reconnue || couvertureQcm(pdf.pages[0]?.lignes ?? [])) return await pasUneFiche('sa première page n\'est pas celle d\'une fiche de cours');
+          if (autre && autre !== cls.matiere) return await pasUneFiche(`sa première page est celle d'une autre matière (« ${couv.matiere} »)`);
+          r.genre = 'fiche';
+        }
         const id = identifier(nom, couv, cls.annee, cls.matiere, info);
         r.identification = id.identification;
         // Anatomie : jamais la fiche de l'année précédente, même si le dossier ne donnait pas l'année.
@@ -474,7 +508,12 @@ export class Rangement {
         } else {
           r.statut = id.identification && !id.doutes.length ? 'range' : 'a-confirmer';
           r.raison = id.doutes.length ? id.doutes.join(' ; ') : null;
+          if (cls.ouvrir) { // jamais rangé tout seul : c'est moi qui accepte ou refuse
+            r.statut = 'a-confirmer';
+            r.raison = [PAS_PAR_SON_NOM, ...id.doutes].join(' ; ');
+          }
         }
+        if (essai && r.statut === 'autre') return await pasUneFiche(r.raison!);
         // Nouvelle version d'une fiche que j'avais confirmée ou corrigée : ma décision passe avant la lecture automatique.
         // Même identification : reste rangée et confirmée ; sinon, ma correction est gardée et proposée, à confirmer.
         if (ancien?.confirme && ancien.statut === 'range' && ancien.identification) {

@@ -28,6 +28,7 @@ export interface Seance extends Cible, Partial<DonneesJ> {
   ms: number; // temps actif
   fin: number | null;
   ab?: true; // J éclair commencé un autre soir et jamais terminé : la même matière revient
+  vc?: true; // J éclair d'une veille de colle : il ne compte pas dans la rotation des matières
 }
 // Ce qu'il faut pour annuler la toute dernière réponse, toutes séances confondues : l'historique de la carte et la séance, tels qu'avant.
 export interface Derniere { id: 'derniere'; seance: string; carte: string; niveau: Maitrise; h: Entree[] | null; avant: Seance }
@@ -42,6 +43,7 @@ export const PAUSE_MAX_MS = 2 * 3_600_000;
 // pour ce jour-là : sinon une carte notée 1 aujourd'hui reviendrait « demain »… d'il y a trois jours.
 export const jourDeSeance = (s: Seance, maintenant: number): number => (maintenant - s.dernier < PAUSE_MAX_MS ? s.jour : Math.max(s.jour, jourRevision(maintenant)));
 
+export interface Colle { m: IdMatiere; chapitres: number[] | null } // null : tous ceux déjà vus
 export interface Etat {
   cartes: Carte[];
   suivis: ReadonlyMap<string, Entree[]>; // historique vide : jamais vue, mais d'une partie déjà commencée avant d'être refaite
@@ -53,6 +55,7 @@ export interface Etat {
   // paquet du jour les cartes du CM suivant de la même partie. Sans ligne : par partie, comme avant.
   ligneDe?: (c: Carte) => string | null;
   lignesCommencees?: ReadonlySet<string>; // J0 noté fait dans le tableau, même hors du site
+  colles?: (jour: number) => Colle[]; // les colles de ce jour-là (étape 13 bis)
 }
 
 // ---- les tours, et la place dans la séance ----------------------------------------------------------------------------------------
@@ -175,6 +178,8 @@ export function cartesDues(e: Etat, l: Carte[], jour: number): Carte[] {
   return l.filter((c) => { const j = quand.get(c.id); return j !== null && j! <= jour; })
     .sort((a, b) => quand.get(a.id)! - quand.get(b.id)! || b.etoiles - a.etoiles || ordre.get(a.id)! - ordre.get(b.id)!);
 }
+// Le jour où revient chaque carte déjà révisée.
+export const retours = (e: Etat): { c: Carte; jour: number }[] => e.cartes.flatMap((c) => { const jour = e.visible(c) ? retour(e.suivis.get(c.id), e.vacances) : null; return jour === null ? [] : [{ c, jour }]; });
 export const duesAnatomie = (e: Etat, jour: number): Carte[] => cartesDues(e, e.cartes.filter((c) => ANATOMIES.includes(c.matiere) && e.visible(c)), jour);
 export function paquetMatiere(e: Etat, m: IdMatiere, jour: number): PaquetMatiere {
   const l = e.cartes.filter((c) => c.matiere === m && e.visible(c));
@@ -188,7 +193,7 @@ export function paquetMatiere(e: Etat, m: IdMatiere, jour: number): PaquetMatier
 
 // ---- J éclair (section 9.7) ---------------------------------------------------------------------------------------------------------
 const ECLAIR_JOURS = 14;
-const dernierEclair = (e: Etat, m?: IdMatiere): Seance | undefined => e.seances.filter((s) => s.g === 'eclair' && s.fin !== null && !s.ab && (!m || s.m === m)).sort((a, b) => b.debut - a.debut)[0];
+const dernierEclair = (e: Etat, m?: IdMatiere): Seance | undefined => e.seances.filter((s) => s.g === 'eclair' && s.fin !== null && !s.ab && !s.vc && (!m || s.m === m)).sort((a, b) => b.debut - a.debut)[0];
 // Cartes pas vues au dernier J éclair de la matière en tête, puis celles notées 1 ou 2 depuis (14 jours au plus), étoilées d'abord.
 export function contenuEclair(e: Etat, m: IdMatiere, jour: number): Carte[] {
   const avant = dernierEclair(e, m);
@@ -201,13 +206,23 @@ export function contenuEclair(e: Etat, m: IdMatiere, jour: number): Carte[] {
   const ordre = new Map(dansLOrdre(e, vues).map((c, i) => [c.id, i]));
   return [...reste, ...vues.sort((a, b) => b.etoiles - a.etoiles || ordre.get(a.id)! - ordre.get(b.id)!)];
 }
-export type EtatEclair = { etat: 'vacances' | 'vide' } | { etat: 'fait'; m: IdMatiere } | { etat: 'pret'; m: IdMatiere; cartes: Carte[] };
+export type EtatEclair = { etat: 'vacances' | 'vide' } | { etat: 'fait'; m: IdMatiere } | { etat: 'pret'; m: IdMatiere; cartes: Carte[]; veille?: IdMatiere[] }; // `veille` : les matières des colles de demain
+// Veille de colle : les cartes déjà vues de ses chapitres, sans limite de date. Celles notées 1 et 2 d'abord, étoilées en tête, puis les mieux sues ; en dernier celles
+// jamais vues d'un cours dont le J0 est fait. Les 20 minutes décident de la fin.
+export function contenuVeille(e: Etat, colles: Colle[]): Carte[] {
+  const niveau = (c: Carte): number => niveauDe(e.suivis.get(c.id)) ?? 9;
+  const l = e.cartes.filter((c) => e.visible(c) && colles.some((x) => x.m === c.matiere && (x.chapitres === null || x.chapitres.includes(c.chapitre))) && (niveau(c) < 9 || !!e.lignesCommencees?.has(e.ligneDe?.(c) ?? '')));
+  const ordre = new Map(dansLOrdre(e, l).map((c, i) => [c.id, i])), rang = (c: Carte): number => (niveau(c) <= 2 ? 0 : niveau(c));
+  return l.sort((a, b) => rang(a) - rang(b) || b.etoiles - a.etoiles || ordre.get(a.id)! - ordre.get(b.id)!);
+}
 // Une matière par jour, dans l'ordre des matières, après celle du dernier J éclair terminé. Un soir manqué, ou commencé sans être terminé, ne
 // fait donc pas perdre son tour ; une matière sans rien à revoir est sautée.
 export function eclairDuJour(e: Etat, jour: number): EtatEclair {
   if (vacancesLe(jour, e.vacances)) return { etat: 'vacances' };
-  const der = dernierEclair(e);
-  if (der && der.jour >= jour) return { etat: 'fait', m: der.m };
+  const der = dernierEclair(e), veille = e.seances.find((s) => s.g === 'eclair' && s.vc && s.fin !== null && !s.ab && s.jour === jour);
+  if (veille || (der && der.jour >= jour)) return { etat: 'fait', m: (veille ?? der)!.m };
+  const colles = e.colles?.(jour + 1) ?? [], pourColle = colles.length ? contenuVeille(e, colles) : [];
+  if (pourColle.length) return { etat: 'pret', m: pourColle[0]!.matiere, cartes: pourColle, veille: [...new Set(colles.map((c) => c.m))] };
   const depart = der ? MATIERES.findIndex((x) => x.id === der.m) + 1 : 0;
   for (let i = 0; i < MATIERES.length; i++) {
     const m = MATIERES[(depart + i) % MATIERES.length]!.id;

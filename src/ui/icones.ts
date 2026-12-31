@@ -1,8 +1,10 @@
 // Icônes fines d'un seul jeu (Lucide, open source, intégré au projet).
-import { Sun, Scale, Folder, CircleHelp, Key, Gauge, User, History, Share, Import, RefreshCw, Info, Copy, Trash2, AlignLeft, Ban, Check, ChevronDown, Clock, ClipboardCheck, Lock, Moon, ChevronRight, Zap, Atom, Bone, BookOpen, Brain, Calendar, ChartNoAxesColumn, ChevronLeft, Cloud, CloudAlert, CloudCheck, CloudOff, CloudUpload, Dna, Download, Ellipsis, ExternalLink, FileText, GraduationCap, House, Layers, Maximize, Microscope, Minimize, Minus, NotebookPen, Pencil, Play, Plus, Search, Settings, Shapes, Sigma, SlidersHorizontal, SquareCheck, Trash, Undo2, Video, X } from 'lucide';
+import { ArrowRight, CalendarPlus, Sun, Scale, Folder, CircleHelp, Key, Gauge, User, History, Share, Import, RefreshCw, Info, Copy, Trash2, AlignLeft, Ban, Check, ChevronDown, Clock, ClipboardCheck, Lock, Moon, ChevronRight, Zap, Atom, Bone, BookOpen, Brain, Calendar, ChartNoAxesColumn, ChevronLeft, Cloud, CloudAlert, CloudCheck, CloudOff, CloudUpload, Dna, Download, Ellipsis, ExternalLink, FileText, GraduationCap, House, Layers, Maximize, Microscope, Minimize, Minus, NotebookPen, Pencil, Play, Plus, Search, Settings, Shapes, Sigma, SlidersHorizontal, SquareCheck, Trash, Undo2, Video, X } from 'lucide';
 
 type Noeud = [string, Record<string, string>][];
 const JEU: Record<string, Noeud> = {
+  ArrowRight: ArrowRight as Noeud,
+  CalendarPlus: CalendarPlus as Noeud,
   House: House as Noeud,
   Check: Check as Noeud,
   Ban: Ban as Noeud,

@@ -155,7 +155,7 @@ button.chap-bloc:disabled { opacity: .6; cursor: default; }
 
 /* ---- Planning (2 B) ---- */
 .entete-planning { flex-wrap: wrap; gap: 12px 18px; }
-.entete-planning .segments { margin-left: 8px; }
+.entete-planning .segments { margin-left: 8px; } @media (max-width: 760px) { .entete-planning .segments { margin-left: 0; width: 100%; } .entete-planning .segments > button { flex: 1 1 auto; padding: 0 6px; } }
 .entete-planning .entete-droite { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 .bouton.ajouter-grand { min-height: 50px; padding: 0 20px; font-size: 16px; display: inline-flex; align-items: center; gap: 8px; }
 .planning-colonnes { margin-top: 16px; display: grid; grid-template-columns: minmax(0, 1fr) 364px; gap: 20px; align-items: start; }
@@ -207,7 +207,7 @@ button.chap-bloc:disabled { opacity: .6; cursor: default; }
 .dj-actions > .principal + :last-child { grid-column: 1 / -1; } .dj-question { color: var(--titre); font-weight: 600; }
 .ressenti-bouton { min-height: 56px; border-width: 1.5px; font-size: 16px; }
 /* Les quatre gestes, puis ce qui passe à demain */
-.quatre-boutons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.quatre-boutons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .quatre-boutons > :last-child:nth-child(odd) { grid-column: 1 / -1; justify-content: center; }
 .quatre-boutons .bouton { min-height: 60px; font-size: 15px; justify-content: flex-start; text-align: left; gap: 10px; padding: 6px 12px; }
 .quatre-boutons .bouton > svg { color: var(--accent); } .quatre-boutons .bouton:disabled > svg { color: inherit; }
 .fin-cm { display: grid; line-height: 1.25; } .fin-cm .detail { margin: 0; font-size: 13px; font-weight: 500; }
@@ -373,3 +373,60 @@ input[type='checkbox'].interrupteur { -webkit-appearance: none; appearance: none
 .fen .repli > summary { display: flex; align-items: center; justify-content: space-between; }
 .fen .repli > summary::after { content: ''; flex: none; width: 8px; height: 8px; margin-right: 6px; border: solid #a9b3cc; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .fen .repli[open] > summary::after { transform: rotate(-135deg); }
+/* Étape 13 bis : emploi du temps importé (docs/style.md, « Emploi du temps »). Mesures des aperçus validés par l'utilisateur. */
+.ecran.importer { display: flex; flex-direction: column; height: 100%; padding-top: 0; padding-bottom: 0; }
+.importer-haut { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 76px; }
+.importer-haut h1 { font-size: 26px; font-weight: 700; }
+.importer-semaines { display: flex; align-items: center; gap: 12px; font-weight: 600; } .bouton.fleche-semaine { width: 46px; min-width: 46px; height: 46px; padding: 0; font-size: 20px; }
+.importer-messages { flex: none; max-height: 30%; overflow: auto; margin-bottom: 8px; } .importer-messages .message { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .importer-messages p { margin: 0 0 6px; }
+.importer-vide { display: grid; gap: 14px; justify-items: center; align-content: center; min-height: 50%; text-align: center; } .importer-vide > .principal { width: min(420px, 100%); }
+.importer-panneaux { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; } .importer-panneaux.seule { grid-template-columns: minmax(0, 620px); justify-content: center; }
+.semaine-import { min-height: 0; overflow: auto; overscroll-behavior: contain; background: #141a2c; border: 1px solid #242d48; border-radius: 18px; padding: 14px 16px 16px; }
+.semaine-haut { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .semaine-haut h2 { margin: 0; font-size: 19px; font-weight: 600; }
+.pilule { flex: none; font-size: 14px; line-height: 20px; font-weight: 600; border-radius: 9px; padding: 4px 10px; background: #17415f; color: #aee6ff; }
+.jour-import { margin: 12px 0 6px; font-size: 15px; font-weight: 600; color: #c5cde2; }
+/* En colonne et pas en grille : l'iPad tourné, Safari garde un instant l'ancienne hauteur des rangs d'une grille, et ils se chevauchent. */
+.liste-import, .liste-chapitres { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; } .liste-import > li, .liste-chapitres > li { flex: none; }
+.cours-import { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 0 12px 0 0; border-radius: 14px; border: 1.5px solid var(--c); background: var(--c-fond); color: var(--c-texte); font-size: 14px; }
+.cours-import.couleur-libre { border-color: #33446a; background: #1b2740; } .cours-import.non { border-color: #2f3a5b; background: #141a2c; color: #8f9ab6; --c: #5a6690; } .cours-import.non strong { color: #a3aec8; }
+.cours-coche { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 0 6px 12px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; } .cours-coche:disabled { cursor: default; }
+.cours-import .bouton.petit { flex: none; border-color: transparent; background: #0b0f1c66; color: inherit; padding: 0 10px; gap: 4px; min-height: 44px; } .cours-icone { flex: none; display: grid; }
+.rond-choix { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--c); } .rond-choix.oui { background: #f5f7fd; border-color: #f5f7fd; color: #0b0f1c; } .rond-choix:not(.oui) svg { visibility: hidden; }
+.choix-textes { flex: 1 1 0; min-width: 0; display: grid; line-height: 1.3; } .choix-textes strong { font-size: 16px; font-weight: 600; color: var(--titre); overflow-wrap: anywhere; }
+.signale-import { padding: 10px 14px; border-radius: 14px; border: 1.5px dashed #5a6690; color: #bcc5dd; font-size: 14px; }
+.importer-bas { flex: none; display: flex; justify-content: center; padding: 14px 0 20px; } .importer-bas .bouton { width: min(420px, 100%); min-height: 56px; font-size: 18px; }
+@media (max-width: 760px) { .ecran.importer { height: auto; min-height: 100%; } .importer-panneaux { flex: none; grid-template-columns: minmax(0, 1fr); } .semaine-import { overflow: visible; } }
+/* Choisir un chapitre : toute la liste, qui défile. */
+.choix-cours { display: grid; gap: 10px; margin-top: 10px; } .choix-cours > .champ { width: 100%; min-height: 48px; font-size: 16px; }
+.liste-chapitres { max-height: 246px; overflow: auto; overscroll-behavior: contain; padding: 2px; }
+.choix-chapitre { width: 100%; min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 6px 14px; border-radius: 14px; border: 1.5px solid #33446a; background: #1b2740; color: #bcc5dd; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.choix-chapitre[aria-checked='true'] { border-color: var(--c); background: var(--c-fond); color: var(--c-texte); }
+/* « Changer ce cours » : prévu par la fac, à la place, trois réponses. */
+.changer { display: grid; gap: 14px; } .changer .question { margin: 0; font-size: 16px; font-weight: 600; color: var(--titre); flex: 1 0 100%; }
+.prevu-place { display: grid; grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr); gap: 8px; align-items: end; } .fleche-place { height: 86px; display: grid; place-items: center; color: #8fdcff; }
+.mini-titre { margin: 0 0 6px; font-size: 13px; font-weight: 700; color: #a9b3cc; text-transform: uppercase; }
+.boite-cours { min-height: 86px; display: grid; align-content: center; gap: 2px; padding: 10px 14px; border-radius: 14px; border: 1.5px solid var(--c); background: var(--c-fond); color: var(--c-texte); font-size: 14px; } .boite-cours strong { font-size: 19px; line-height: 1.25; color: var(--titre); overflow-wrap: anywhere; } .boite-cours.couleur-libre { border-color: #33446a; background: #1b2740; }
+.boite-cours.prevue { border: 1.5px dashed #5a6690; background: none; color: #a3aec8; } .boite-cours.prevue strong { color: #a3aec8; text-decoration: line-through; }
+.trois-choix { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; } .trois-choix button { min-height: 70px; padding: 8px; border-radius: 14px; border: 1.5px solid #33446a; background: #1b2740; color: #f5f7fd; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; } .trois-choix button[aria-pressed='true'] { border-color: #8fdcff; background: #1c3148; color: #aee6ff; }
+/* Mes cours et la pause du midi dans « Ma journée ». */
+.dj-cours { display: flex; align-items: center; gap: 14px; } .dj-cours > div { min-width: 0; } .dj-cours h2 { margin: 2px 0 0; font-size: 23px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.bloc-jour[data-cours-edt]:not(.couleur-libre, .fait) .bj-bloc { border-color: var(--c); }
+.pause-midi { margin: 8px 0; --c: #3a4460; } .pause-texte { min-height: 46px; display: grid; place-items: center; border: 1.5px dashed #3b4d77; border-radius: 12px; color: #a9b3cc; font-size: 15px; font-weight: 600; }
+.ue-liste { display: grid; gap: 10px; } .ue-matiere { display: grid; gap: 6px; } .ue-matiere > span { color: var(--titre); font-weight: 600; overflow-wrap: anywhere; } .ue-matiere select { width: 100%; min-height: 46px; } .changer .puces-matieres { margin: 0; }
+/* Tutorat (aperçus 4 et 5). Fond sombre et bord épais : jamais pris pour un J de la même matière, dont le fond est coloré. */
+.etiquette-tutorat { display: inline-flex; align-items: center; gap: 5px; width: max-content; padding: 2px 8px; border-radius: 7px; background: #e8ecf8; color: #161b2e; font-size: 12px; font-weight: 700; letter-spacing: .04em; line-height: 1.5; vertical-align: middle; }
+/* J prévu d'un cours importé : bord en pointillés, fond éteint. */
+.bloc-jour.j-prevu .bj-bloc { border: 1.5px dashed var(--c); background: color-mix(in srgb, var(--c-fond) 45%, #10162a); }
+.bloc-jour.du-tutorat .bj-bloc { border: 4px solid var(--c); background: #161b2e; }
+.tutorat-haut { display: flex; align-items: center; gap: 12px; margin: 4px 0 14px; } .tutorat-haut h2 { margin: 0; font-size: 21px; font-weight: 600; min-width: 0; }
+.tutorat { display: grid; gap: 14px; } .liste-tutorat { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; } .tutorat > .principal { width: 100%; min-height: 56px; }
+.rang-tutorat { width: 100%; min-height: 104px; display: grid; grid-template-columns: 74px 58px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 18px; border-radius: 18px; border: 4px solid var(--c); background: #161b2e; color: var(--c-texte); font: inherit; font-size: 15px; text-align: left; cursor: pointer; } .rang-tutorat.passe { opacity: .7; }
+.rang-date { display: grid; justify-items: center; font-size: 14px; } .rang-date strong { font-size: 28px; line-height: 1.15; color: var(--titre); } .rang-textes { min-width: 0; display: grid; gap: 2px; } .rang-textes strong { font-size: 20px; color: var(--titre); font-weight: 600; overflow-wrap: anywhere; }
+.badge-eclair { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px; border-radius: 10px; background: #0b0f1ccc; color: #f2cb67; font-size: 14px; font-weight: 600; }
+.form-tutorat { display: grid; gap: 16px; } .form-tutorat .segments { width: 100%; } .form-tutorat .segments > button { flex: 1 1 0; }
+.jours-tutorat { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 8px; width: 100%; } .jour-tutorat { min-height: 56px; display: grid; align-content: center; justify-items: center; border-radius: 14px; border: 1.5px solid #242d48; background: #141a2c; color: #c5cde2; font: inherit; font-size: 14px; line-height: 1.3; cursor: pointer; } .jour-tutorat strong { font-size: 16px; color: var(--titre); } .jour-tutorat[aria-pressed='true'] { border-color: #8fdcff; background: #1c3148; color: #8fdcff; } .jour-tutorat[aria-pressed='true'] strong { color: #8fdcff; }
+.heure-tutorat { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px; width: 100%; } .heure-tutorat > .detail { grid-column: 1 / -1; margin: 0; } .heure-tutorat .segments > button { padding: 0 4px; min-width: 0; } .form-tutorat .pages-cadre { width: 100%; min-width: 0; min-height: 52px; }
+.form-tutorat .liste-chapitres { width: 100%; } .chapitres-colle { margin: 0; padding-left: 20px; }
+@media (max-width: 760px) { .heure-tutorat { grid-template-columns: minmax(0, 1fr); } .rang-tutorat { grid-template-columns: 56px 58px minmax(0, 1fr); } .badge-eclair { grid-column: 2 / -1; justify-self: start; } }
+/* Cartes préparées d'avance (étape 13 bis) */
+.liste-avance { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 10px; } .liste-avance > li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; } .liste-avance strong { color: var(--titre); }

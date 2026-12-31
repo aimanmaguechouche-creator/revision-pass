@@ -5,7 +5,7 @@ import { changerRepos, REPOS_MAX } from '../src/domain/repos';
 import { jourDe } from '../src/domain/revision';
 import type { ListeJour } from '../src/services/tableau';
 import { h } from './aides/plan';
-import { a, annuler, avances, cible, cours, enBase, ids, indicatifs, journee, ouvrir, repos, RIEN, rien, type Site } from './aides/repos';
+import { suivants, a, annuler, avances, cible, cours, enBase, ids, indicatifs, journee, ouvrir, repos, RIEN, rien, type Site } from './aides/repos';
 
 const LUNDI = jourDe('2027-01-11')!, [MARDI, MERCREDI, JEUDI, VENDREDI, SAMEDI, DIMANCHE] = [1, 2, 3, 4, 5, 6].map((k) => LUNDI + k) as [number, number, number, number, number, number];
 const suite = (de: number, a: number): number[] => Array.from({ length: a - de + 1 }, (_, k) => de + k);
@@ -91,7 +91,7 @@ describe('n\'importe quels jours', () => {
     expect(avances(s)).toEqual(jours.slice(0, 2).map((d) => id(d - LUNDI)).sort());
     expect(x.aujourdhui.slice(0, sans.aujourdhui.length).map((e) => [e.id, e.place])).toEqual(sans.aujourdhui.map((e) => [e.id, e.place]));
     const reste = jours.slice(2).map((d) => id(d - LUNDI));
-    if (apres > veille + 1) expect(indicatifs(s, apres)).toEqual([id(apres - LUNDI), ...reste]);
+    if (apres > veille + 1) { expect(indicatifs(s, apres)[0]).toBe(id(apres - LUNDI)); expect(suivants(s, apres).filter((y) => reste.includes(y)).sort()).toEqual([...reste].sort()); } // au-delà de 3 h de rattrapage : les jours d'après, avec une heure
     for (const d of jours) expect(d === veille + 1 ? s.tableau.demain().aujourdhui : indicatifs(s, d)).toEqual([]);
     await toutFaire(s);
     for (const d of jours) { a(s, d, 10); expect(rien(s.tableau.liste())).toEqual(RIEN); }

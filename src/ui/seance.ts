@@ -157,16 +157,16 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   const numeroFiche = (m: IdMatiere, n: number): number => ficheDe(trouverChapitre(lesDeuxVersions(), m, n) ?? { numero: n });
   // La version de ce cours que je n'ai pas choisie : ni carte ni bilan ici, et sa séance reste ouverte pour plus tard.
   const dormante = (): boolean => route.g === 'chapitre' && dort(route.m, route.c);
-  // Quitter ou terminer ramène là d'où la séance a été lancée : la page du chapitre ou l'onglet Flashcards.
+  // Quitter ou terminer ramène là d'où la séance a été lancée : la page du chapitre, l'onglet Flashcards ou le Planning.
   const versChapitre = route.g === 'chapitre' && !route.onglet ? `#/cours/${route.m}/${route.c}` : null;
-  const planning = route.g === 'j' || route.g === 'anatomie';
+  const planning = route.g === 'j' || route.g === 'anatomie' || ('planning' in route && route.planning === true);
   const quitter = planning ? '#/planning' : versChapitre ?? '#/flashcards';
   const lienRetour = (): HTMLElement => h('a', { class: 'bouton icone', href: quitter, 'data-quitter': '', title: 'Quitter la séance' }, icone('ChevronLeft', 24), cache(planning ? 'Planning' : versChapitre ? 'Page du chapitre' : 'Flashcards'));
   const lienFin = (classe: string): HTMLElement => h('a', { class: classe, href: quitter, 'data-fini': '' }, planning ? 'Retour au Planning' : versChapitre ? 'Page du chapitre' : 'Retour aux flashcards');
   const nomJ = (j: string): string => { const x = lireIdJ(j); return x ? nomEntree({ renfort: x.renfort, r: x.r, regroupes: [] }) : 'J'; };
   const ceJ = (): string => (route.g === 'j' && lireIdJ(route.j)?.renfort ? 'ce renfort' : 'ce J');
-  const titreLigne = (l: Ligne | undefined): string => (l ? tableau.chapitreDe(l)?.titre ?? l.titre : 'Cours supprimé');
-  const sousTitre = (s: Cible): string => (s.g === 'anatomie' ? 'Cartes à revoir des 3 anatomies' : s.g === 'j' ? `${nomJ(s.j!)} · ${matiere(s.m)!.court}` : '') || `Flashcards · ${matiere(s.m)!.court}${s.g === 'matiere' ? ' · cartes à revoir aujourd\'hui' : s.g === 'eclair' ? ' · 20 minutes au plus' : ''}`;
+  const titreLigne = (l: Ligne | undefined): string => (l ? tableau.nomDe(l) : 'Cours supprimé');
+  const sousTitre = (s: Cible): string => (s.g === 'anatomie' ? 'Cartes à revoir des 3 anatomies' : s.g === 'j' ? `${nomJ(s.j!)} · ${matiere(s.m)!.court}` : '') || `Flashcards · ${matiere(s.m)!.court}${s.g === 'matiere' ? ' · cartes à revoir aujourd\'hui' : s.g === 'eclair' ? `${(s as Partial<Seance>).vc ? ' · veille de colle' : ''} · 20 minutes au plus` : ''}`;
   const titre = (s: Cible & { max?: number }): string => (s.g === 'anatomie' ? `${texteDuree(s.max ?? tableau.anatomie()?.min ?? lesReglagesTableau().anatomie)} d'anatomie` : s.g === 'j' ? titreLigne(tableau.ligne(s.l!)) : s.g === 'eclair' ? 'J éclair' : s.g === 'matiere' ? 'Paquet par matière' : `${numeroFiche(s.m, s.c!)}. ${titreChapitre(s.m, s.c!)}${s.p !== null ? `, partie ${s.p}` : ''}`);
   const entete = (s: Cible | null, ...droite: (Node | null)[]): HTMLElement => h('header', { class: 'entete-seance hors-plein-ecran' },
     lienRetour(), plein.bouton, s ? tuileMatiere(s.m, 48) : tuileOutil('cartes', 'Layers', 48),

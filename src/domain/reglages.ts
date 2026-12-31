@@ -67,6 +67,22 @@ export const REGLAGES: Reglage[] = [
     mots: ['maximum', 'répétition espacée', 'intervalle'],
   },
   {
+    id: 'cartes-avance',
+    rubrique: 'fonctions',
+    nom: 'Préparation à l\'avance',
+    explication: 'Le soir, à partir de 18 h et app ouverte, Gemini prépare les flashcards de tes prochains cours, dans les matières que tu coches. Elles restent cachées jusqu\'à ce que tu ajoutes le cours, puis arrivent sans attendre. Rien n\'est coché au départ. Désactivée : celles déjà prêtes servent quand même.',
+    gemini: true,
+    mots: ['flashcards', 'avance', 'préparer', 'stable', 'demain', 'cours', 'matières', 'jours'],
+  },
+  {
+    id: 'matieres-stables',
+    rubrique: 'flashcards',
+    nom: 'Matières stables et jours d\'avance',
+    explication: 'Coche une matière si ses cours suivent d\'habitude ta fiche. Les cartes des cours importés des prochains jours y sont préparées le soir, avec le quota qui reste une fois tes cours du jour servis (marge : Compte et Gemini, « Limites »). Un cours dont le chapitre n\'est pas sûr attend que tu le corriges avec « Changer ce cours ». L\'anatomie n\'est jamais préparée d\'avance.',
+    gemini: true,
+    mots: ['avance', 'préparer', 'stable', 'demain', 'jours', 'matières', 'marge', 'quota'],
+  },
+  {
     id: 'j-eclair',
     rubrique: 'fonctions',
     nom: 'J éclair',
@@ -107,6 +123,13 @@ export const REGLAGES: Reglage[] = [
     nom: 'Jours où tu as cours',
     explication: 'Ces jours-là, jusqu\'à 15 h, le site garde 2 h 30 pour les J0 des cours que tu n\'as pas encore ajoutés. Jamais pendant la pause, les vacances ou un jour férié.',
     mots: ['cours', 'lundi', 'réserve', 'place', 'J0', 'planning'],
+  },
+  {
+    id: 'matieres-ue',
+    rubrique: 'planning',
+    nom: 'Matières de l\'emploi du temps',
+    explication: 'La matière de chaque UE écrite dans les PDF de la fac. Le site reconnaît les plus courantes ; si un nom change, corrige ici : tous ses cours suivent, déjà importés ou à venir.',
+    mots: ['UE', 'emploi du temps', 'import', 'PDF', 'fac', 'matière', 'couleur', 'cours'],
   },
   {
     id: 'limite-rattrapage',
@@ -156,6 +179,13 @@ export const REGLAGES: Reglage[] = [
     nom: 'Renforts',
     explication: 'Après un J qui en regroupe un raté : le score choisit un renfort long (comme un J complet), moyen ou court (ces deux-là s\'arrêtent au chronomètre).',
     mots: ['score', 'seuil', 'chronomètre', 'raté', 'rattrapage'],
+  },
+  {
+    id: 'corbeille-tutorat',
+    rubrique: 'sauvegardes',
+    nom: 'Colles et séances supprimées',
+    explication: 'Une colle ou une séance du tutorat supprimée reste ici 30 jours. Restaurée, elle revient à son heure, aussi dans Google Agenda.',
+    mots: ['restaurer', 'supprimer', 'tutorat', 'colle', 'séance', 'corbeille'],
   },
   {
     id: 'corbeille-tableau',
@@ -242,10 +272,17 @@ export const REGLAGES: Reglage[] = [
     mots: ['fiches', 'chapitres', 'parties', 'cours', 'édition'],
   },
   {
+    id: 'bilan-cours',
+    rubrique: 'cours',
+    nom: 'Fiches par matière',
+    explication: 'Pour chaque matière : combien de fiches sont rangées, et pourquoi les autres PDF d\'un dossier « Cours » ne le sont pas. Rien ne se change ici ; c\'est l\'état de la dernière vérification du Drive.',
+    mots: ['fiches', 'matière', 'manque', 'refusé', 'pas rangé', 'raison', 'page vide', 'actualiser'],
+  },
+  {
     id: 'fichiers-a-confirmer',
     rubrique: 'cours',
     nom: 'Fichiers en attente',
-    explication: 'Fiches à confirmer (nom et première page en désaccord, fond de schéma douteux), fichiers signalés et fichiers en attente de Gemini. Rien n\'est rangé de travers.',
+    explication: 'Fiches à confirmer (nom et première page en désaccord, fiche mal nommée, fond de schéma douteux), fichiers signalés et fichiers en attente de Gemini. Rien n\'est rangé de travers.',
     mots: ['confirmer', 'signalés', 'doute', 'attente', 'gemini', 'illisible'],
   },
   {

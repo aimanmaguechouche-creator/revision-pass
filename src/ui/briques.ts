@@ -61,7 +61,7 @@ function poser(zone: HTMLElement, enfants: Contenu[], garder: boolean): void {
 
 // ---- explications -----------------------------------------------------------------------------------------------------------------------------------------
 // Ce qui touche à mes données ou peut coûter de l'argent est écrit en entier ; pour le reste : une phrase, la suite derrière « En savoir plus ».
-const TOUJOURS = new Set(['cle-gemini', 'cle-secours', 'copie-nommee', 'restaurer', 'importer', 'corbeille', 'corbeille-tableau', 'copie-stable', 'effacer-local', 'fichiers-disparus', 'google-client', 'google-methode']);
+const TOUJOURS = new Set(['cle-gemini', 'cle-secours', 'copie-nommee', 'restaurer', 'importer', 'corbeille', 'corbeille-tableau', 'corbeille-tutorat', 'copie-stable', 'effacer-local', 'fichiers-disparus', 'google-client', 'google-methode']);
 const reglage = (id: string) => REGLAGES.find((r) => r.id === id)!;
 const deplies = new Map<string, { ouvert: boolean }>();
 // `phrase` : une phrase choisie à la place de la première ; `plus` : ce qui s'ajoute derrière « En savoir plus ».

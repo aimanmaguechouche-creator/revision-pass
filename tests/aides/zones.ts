@@ -46,8 +46,17 @@ export function defautsDeZones(o: { barreSeule: boolean; margeHaut: number; marg
       if (!touche(e, x, y)) defauts.push(`${quand} : ${nom(e)}, ${ou} : l'appui va à ${quiEst(x, y)}`);
     }
   };
+  // Une liste qui défile dans l'écran (aperçu d'un import, tous les chapitres d'une matière) : seul ce qui en dépasse est caché.
+  const listeDe = (e: Element): Element | null => { for (let p = e.parentElement; p && p !== cadre && cadre.contains(p); p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight + 1) return p; return null; };
+  const visibleDe = (e: Element): DOMRect => {
+    const r = e.getBoundingClientRect(), l = listeDe(e)?.getBoundingClientRect();
+    if (!l) return r;
+    const haut = Math.max(r.top, l.top), bas = Math.max(haut, Math.min(r.bottom, l.bottom));
+    return new DOMRect(r.left, haut, r.width, bas - haut);
+  };
+  const commun = (a: DOMRect, b: DOMRect): DOMRect => { const x = Math.max(a.left, b.left), y = Math.max(a.top, b.top); return new DOMRect(x, y, Math.max(0, Math.min(a.right, b.right) - x), Math.max(0, Math.min(a.bottom, b.bottom) - y)); };
   const chevauchements = (l: Element[]): void => {
-    const rs = l.map((e) => e.getBoundingClientRect());
+    const rs = l.map(visibleDe);
     l.forEach((a, i) => l.slice(i + 1).forEach((b, j) => {
       const r = rs[i]!, s = rs[i + 1 + j]!;
       if (a.contains(b) || b.contains(a)) return;
@@ -73,12 +82,12 @@ export function defautsDeZones(o: { barreSeule: boolean; margeHaut: number; marg
   // Sans défilement, puis tout en bas : ce qui est visible répond sous le doigt.
   const depart = cadre.scrollTop;
   const fixes = contenu.filter((e) => !cadre.contains(e)); // bandeaux du haut, croix d'une petite fenêtre : toujours entiers
-  const cadreDe = (e: Element): DOMRect | null => (fixes.includes(e) ? null : cadre.getBoundingClientRect());
+  const cadreDe = (e: Element): DOMRect | null => { if (fixes.includes(e)) return null; const c = cadre.getBoundingClientRect(), l = listeDe(e)?.getBoundingClientRect(); return l ? commun(c, l) : c; };
   for (const [quand, y] of [['sans défilement', 0], ['défilé en bas', cadre.scrollHeight]] as const) { cadre.scrollTop = y; for (const e of contenu) examiner(e, quand, cadreDe(e)); }
   // Chacun, amené à l'écran : il doit pouvoir y être entier, au-dessus de la barre du bas.
   for (const e of contenu) {
     e.scrollIntoView({ block: 'center', inline: 'nearest' });
-    const r = e.getBoundingClientRect(), c = cadre.getBoundingClientRect();
+    const r = e.getBoundingClientRect(), c = cadreDe(e) ?? cadre.getBoundingClientRect();
     if (r.left < 0 || r.right > innerWidth + 0.5) defauts.push(`hors de l'écran : ${nom(e)}`);
     if (!fixes.includes(e) && r.height <= c.height && (r.top < c.top - 0.5 || r.bottom > Math.min(c.bottom, fenetre ? innerHeight - o.margeBas : basLibre) + 0.5)) defauts.push(`pas entier à l'écran, même en défilant : ${nom(e)}`);
     examiner(e, 'défilé jusqu\'à lui', r.height > c.height && !fixes.includes(e) ? c : null);
@@ -135,6 +144,7 @@ export async function verifierZones(page: Page, etat: string, o: { tailles?: Tai
   const tout: string[] = [];
   const uneSeule = o.tailles?.length === 1;
   const seance = !o.barreSeule && (await page.locator('.fenetre:visible').count()) === 0 && (await page.locator('.coque.en-activite').count()) > 0;
+  const sansBarre = (await page.locator('.coque.sans-barre:not(.en-activite)').count()) > 0; // l'aperçu d'un import : tout l'écran, sans les boutons de la barre
   for (const t of o.tailles ?? (['paysage', 'portrait', 'etroit', 'ipad'] as Taille[])) {
     if (!uneSeule) { await page.setViewportSize(TAILLES[t]); await redessinee(page, TAILLES[t].width); }
     if (t === 'ipad') await vraiIpad(page, true);
@@ -142,7 +152,7 @@ export async function verifierZones(page: Page, etat: string, o: { tailles?: Tai
       if (barre) await autreEtat(page);
       const marges = t === 'ipad' ? MARGES_IPAD : { haut: 0, bas: 0 };
       const r = await page.evaluate(defautsDeZones, { barreSeule: o.barreSeule ?? false, margeHaut: marges.haut, margeBas: marges.bas });
-      expect(r.vus, `${etat} (${t}${barre}) : des éléments à toucher`).toBeGreaterThan(!seance ? 7 : (await page.locator('.coque.plein-total').count()) ? 0 : 2); // plein écran : seulement ceux de l'écran
+      expect(r.vus, `${etat} (${t}${barre}) : des éléments à toucher`).toBeGreaterThan(!seance ? (sansBarre ? 1 : 7) : (await page.locator('.coque.plein-total').count()) ? 0 : 2); // plein écran : seulement ceux de l'écran
       tout.push(...r.defauts.map((d) => `${etat} (${t}${barre}) : ${d}`));
       if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/${etat.replace(/[^\p{L}\d]+/gu, '-')}--${t}${barre ? '-barre' : ''}.png` });
       if (barre) await autreEtat(page);

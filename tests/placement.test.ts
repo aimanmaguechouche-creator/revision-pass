@@ -11,7 +11,7 @@ const J = (iso: string): number => jourDe(iso)!;
 
 describe('placer dans de vrais créneaux', () => {
   it('le total de minutes suffirait, mais les trous sont trop petits : pas de place', () => {
-    const p = planDuJour(options([entree('a', 4, 60)], { plages: [h(14, 14.75), h(16, 16.75)] }));
+    const p = planDuJour(options([entree('a', 4, 61)], { plages: [h(14, 14.75), h(16, 16.75)] }));
     expect([p.places, p.sansPlace]).toEqual([[], ['a']]);
   });
   it('un J sans place n\'empêche jamais de placer les autres', () => {
@@ -61,11 +61,11 @@ describe('pauses', () => {
 
 describe('ce qui cède, du premier au dernier', () => {
   const cartes = (n: number) => () => n;
-  it('le J éclair prend les 20 dernières minutes de la dernière plage ; il cède pour un J0 ou un J1, pas pour un J7', () => {
+  it('le J éclair ne prend que la place qui reste : il cède pour un J0, un J1, et tout autre J (règle du 31/12/2026)', () => {
     const plages = [h(14, 15), h(16, 17)];
     const id = (l: Entree[]): string[] => texte(planDuJour(options(l, { plages, eclair: 20 })));
     expect(id([entree('a', 4, 50)])).toEqual(['a 14 h-14 h 50', 'eclair 16 h-16 h 20']);
-    expect(id([entree('a', 4, 60), entree('b', 4, 60)])).toEqual(['a 14 h-15 h', 'eclair 16 h-16 h 20']);
+    expect(id([entree('a', 4, 60), entree('b', 4, 60)])).toEqual(['a 14 h-15 h', 'b 16 h-17 h']);
     expect(id([entree('a', 1, 60), entree('b', 1, 60)])).toEqual(['a 14 h-15 h', 'b 16 h-17 h']);
     expect(id([entree('a', 1, 60), entree('b', 2, 45)])).toEqual(['a 14 h-15 h', 'b 16 h-16 h 45']);
   });
@@ -98,7 +98,7 @@ describe('ce qui cède, du premier au dernier', () => {
     expect(planDuJour(options(l, { plages, limite: 0 })).sansPlace).toEqual(['vieux', 'r1', 'r2', 'petit']);
   });
   it('réserve pour les J0 : passe avant les J1, mais jamais montrée avant ce que je peux faire maintenant', () => {
-    const p = planDuJour(options([entree('j1', 2, 30), entree('a', 4, 60)], { plages: [h(14, 18)], reserve: 150 }));
+    const p = planDuJour(options([entree('j1', 2, 30), entree('a', 4, 61)], { plages: [h(14, 18)], reserve: 150 }));
     expect([texte(p), p.sansPlace]).toEqual([['j1 14 h-14 h 30', 'reserve:1 14 h 30-16 h', 'reserve:2 16 h 15-17 h 15'], ['a']]);
     expect(planDuJour(options([entree('j1', 2, 30)], { plages: [h(14, 16.75)], reserve: 150 })).sansPlace).toEqual(['j1']);
   });
@@ -111,10 +111,10 @@ describe('la fin d\'une plage est une limite, pas un objectif', () => {
     expect(heures([], { plages: [h(14, 18), h(19, 21)] })).toEqual(['eclair 14 h-14 h 20']);
     expect(heures([], { plages: [h(14, 18)], minute: 15 * 60 + 7 })).toEqual(['eclair 15 h 07-15 h 27']);
   });
-  it('journée pleine : les mêmes J placés qu\'avant ; plus de créneau après la dernière activité, il reste où il est', () => {
-    expect(heures([entree('a', 4, 90), entree('b', 4, 60)], { plages: [h(14, 17)] })).toEqual(['a 14 h-15 h 30', 'b 15 h 35-16 h 35', 'eclair 16 h 35-16 h 55']);
-    expect(planDuJour(options([entree('a', 4, 90), entree('b', 4, 70)], { plages: [h(14, 17)], eclair: 20 })).sansPlace).toEqual(['b']); // il garde sa place, comme avant
-    expect(heures([entree('a', 4, 40), entree('petit', 4, 15)], { plages: [h(14, 15), h(16, 16.25)] })).toEqual(['a 14 h-14 h 40', 'eclair 14 h 40-15 h', 'petit 16 h-16 h 15']);
+  it('journée pleine : les J gardent leur place, leur heure et leur pause ; plus de créneau après la dernière activité : le dernier trou, sinon rien', () => {
+    expect(heures([entree('a', 4, 90), entree('b', 4, 60)], { plages: [h(14, 17)] })).toEqual(['a 14 h-15 h 30', 'b 15 h 45-16 h 45']);
+    expect(planDuJour(options([entree('a', 4, 90), entree('b', 4, 70)], { plages: [h(14, 17)], eclair: 20 })).sansPlace).toEqual([]);
+    expect(heures([entree('a', 4, 40), entree('petit', 4, 15)], { plages: [h(14, 15), h(16, 16.25)] })).toEqual(['a 14 h-14 h 40', 'petit 14 h 40-14 h 55']);
   });
   it('après la réserve pour les J0, et après un J commencé', () => {
     expect(heures([], { reserve: 60 })).toEqual(['reserve:1 14 h-15 h', 'eclair 15 h-15 h 20']);
@@ -144,7 +144,7 @@ describe('jour de CM d\'anatomie', () => {
   });
   it('soir pris par un événement, trop court, ou J0 en retard : l\'après-midi, comme les autres', () => {
     expect(texte(planDuJour(options([j0('anat')], { ...jour, pris: [h(18.5, 19)] })))).toEqual(['anat 14 h-16 h', 'eclair 16 h-16 h 20']);
-    expect(texte(planDuJour(options([j0('anat', { duree: 125 })], { ...jour, eclair: 0 })))).toEqual(['anat 14 h-16 h 05']);
+    expect(texte(planDuJour(options([j0('anat', { duree: 140 })], { ...jour, eclair: 0 })))).toEqual(['anat 14 h-16 h 20']);
     expect(texte(planDuJour(options([entree('retard', 1, 120)], { ...jour, eclair: 0 })))).toEqual(['retard 14 h-16 h']);
   });
 });
@@ -246,7 +246,7 @@ describe('demain, puis les jours d\'après', () => {
     const l = seancesPrevues(s.lignes, s.de, J('2027-01-12'), J('2027-01-14'), []);
     expect(l.map((x) => x.id)).toEqual(['neuf:1', 'vieux:7', 'milieu:3']);
     const p = planIndicatif([h(14, 15), h(16, 17)], [], l);
-    expect([texte(p), p.journee]).toEqual([['neuf:1 14 h-14 h 30', 'vieux:7 16 h-17 h'], ['milieu:3']]);
+    expect([texte(p), p.reste]).toEqual([['neuf:1 14 h-14 h 30', 'vieux:7 16 h-17 h'], ['milieu:3']]);
     expect(seancesPrevues(s.lignes, s.de, J('2027-01-20'), J('2027-01-22'), []).map((x) => x.id)).toEqual([]); // le J3 et le J7 en retard n'y sont pas
   });
   it('vacances et période de révision finale : rien', () => {
@@ -260,7 +260,7 @@ describe('demain, puis les jours d\'après', () => {
     for (const [i, l] of s.lignes.entries()) s.faire(l.id, `2027-01-0${4 + i}`);
     s.faire('l1', '2027-01-06').faire('l1', '2027-01-08'); // J1 et J3 à leur date : son J7 ne regroupe rien
     const jours = Array.from({ length: 30 }, (_, i) => J('2027-01-14') + i);
-    const plan = (occupe = -1): string[] => jours.map((j) => { const p = planIndicatif([h(14, 17)], j === occupe ? [h(14, 16)] : [], seancesPrevues(s.lignes, s.de, J('2027-01-12'), j, [])); return JSON.stringify([texte(p), p.journee]); });
+    const plan = (occupe = -1): string[] => jours.map((j) => { const p = planIndicatif([h(14, 17)], j === occupe ? [h(14, 16)] : [], seancesPrevues(s.lignes, s.de, J('2027-01-12'), j, [])); return JSON.stringify([texte(p), p.reste]); });
     const avant = plan();
     s.faire('l1', '2027-01-12'); // le J7 de l1, dont la date est aujourd'hui
     expect(plan()).toEqual(avant);
@@ -334,8 +334,9 @@ describe('journées au hasard', () => {
         if (avant) expect(x.debut, dire).toBeGreaterThanOrEqual(avant.fin); // jamais deux choses en même temps
         expect(x.debut, dire).toBeGreaterThanOrEqual(o.minute);
         const e = de.get(x.id);
-        const permis = e?.soir && soir ? [...plages, soir] : plages;
-        expect(permis.some((h2) => h2.debut <= x.debut && x.fin <= h2.fin), dire).toBe(true); // dans une seule de mes plages
+        // Dans une seule de mes plages ; seule la fin de la journée a une marge : un J commencé avant elle la dépasse de 15 min au plus.
+        const finJour = Math.max(plages.at(-1)!.fin, soir?.fin ?? 0);
+        expect([...plages, ...(e?.soir && soir ? [soir] : [])].some((h2) => h2.debut <= x.debut && x.debut < h2.fin && x.fin <= h2.fin + (e && h2.fin === finJour ? 15 : 0)), dire).toBe(true);
         expect(pris.some((b) => b.debut < x.fin && b.fin > x.debut), dire).toBe(false); // jamais sur un événement
         if (e) { expect(x.fin - x.debut, dire).toBe(e.duree); expect(x.debut, dire).toBeGreaterThanOrEqual(e.dispo); }
         travail = avant && x.debut - avant.fin < 5 ? travail + avant.fin - avant.debut : 0;

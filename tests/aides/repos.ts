@@ -24,7 +24,9 @@ export const annuler = (s: Site, ...l: number[]): void => { for (const n of l) d
 export const cours = (s: Site, id: string, r: Rang, date: number, x: { s?: Ressenti; sauf?: Rang[]; m?: 'bca' | 'anat-tronc' } = {}) => s.tableau.ajouter({ id, m: x.m ?? 'bca', chapitre: null, titre: `Cours ${id}`, j0: date - r, plage: null, dif: 'moyen', long: 'moyenne', reponses: Object.fromEntries(RANGS.filter((y) => y < r && !x.sauf?.includes(y)).map((y) => [y, x.s ?? 67])) });
 export const ids = (x: ListeJour): string[] => x.aujourdhui.map((e) => `${e.id}${e.avance ? ' avancé' : ''}`).sort();
 export const avances = (s: Site): string[] => s.tableau.liste().aujourdhui.filter((e) => e.avance).map((e) => e.id).sort();
-export const indicatifs = (s: Site, jour: number): string[] => { const x = s.tableau.aVenir(jour); return [...x.places.map((p) => p.prevue.id), ...x.journee.map((p) => p.id)]; };
+export const indicatifs = (s: Site, jour: number): string[] => { const x = s.tableau.aVenir(jour); return [...x.places.map((p) => p.prevue.id), ...x.reste.map((p) => p.id)]; };
+// Ce que les jours à venir montrent, à partir de celui-ci : une journée trop pleine en laisse aux suivantes.
+export const suivants = (s: Site, des: number, n = 14): string[] => { const { aVenir } = s.tableau.ensemble(); return Array.from({ length: n }, (_, k) => aVenir(des + k).places.map((p) => p.prevue.id)).flat(); };
 export const enBase = async (s: Site) => JSON.stringify([await s.base.lireTout('lignes'), await s.base.lireTout('jours'), await s.base.lireTout('seances')]);
 export const cible = (j: string): Cible => ({ g: 'j', m: 'bca', c: null, p: null, j });
 export const rien = (x: ListeJour) => [x.repos, x.places, x.aujourdhui, x.sansPlace, x.repousses, x.notables, x.retires];

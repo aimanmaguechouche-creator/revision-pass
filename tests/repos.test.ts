@@ -4,7 +4,7 @@ import { idJ, RANGS } from '../src/domain/methodeJ';
 import { lireJournee } from '../src/domain/plages';
 import { jourDe } from '../src/domain/revision';
 import { h } from './aides/plan';
-import { a, annuler, avances, cible, cours, DIMANCHE, enBase, ids, indicatifs, LUNDI, ouvrir, repos, RIEN, rien, SAMEDI, VENDREDI, type Site } from './aides/repos';
+import { suivants, a, annuler, avances, cible, cours, DIMANCHE, enBase, ids, indicatifs, LUNDI, ouvrir, repos, RIEN, rien, SAMEDI, VENDREDI, type Site } from './aides/repos';
 
 // Un J le vendredi, deux le samedi, deux le dimanche, un le lundi.
 async function semaine(plages = [h(14, 20)]): Promise<Site> {
@@ -16,6 +16,7 @@ async function semaine(plages = [h(14, 20)]): Promise<Site> {
   return s;
 }
 
+const DU_WEEKEND = ['d1:14', 'd2:14', 'l:7', 's1:7', 's2:7'];
 describe('la veille du repos', () => {
   it.each([
     ['samedi seul', [SAMEDI], VENDREDI, ['s1:7', 's2:7']],
@@ -48,9 +49,8 @@ describe('la veille du repos', () => {
     const x = s.tableau.liste();
     expect([ids(x).length, avances(s).length, x.sansPlace]).toEqual([2, 1, []]);
     const partis = avances(s);
-    const lundi = indicatifs(s, LUNDI);
-    expect(lundi[0]).toBe('l:7'); // ceux du jour d'abord
-    expect([...lundi, ...partis].sort()).toEqual(['d1:14', 'd2:14', 'l:7', 's1:7', 's2:7']);
+    expect(indicatifs(s, LUNDI)[0]).toBe('l:7'); // ceux du jour d'abord
+    expect([...suivants(s, LUNDI), ...partis].filter((x) => DU_WEEKEND.includes(x)).sort()).toEqual(['d1:14', 'd2:14', 'l:7', 's1:7', 's2:7']);
   });
   it('vendredi plein : rien n\'est avancé, personne n\'y perd sa place', async () => {
     const s = await semaine([h(14, 15.25)]);
@@ -60,7 +60,7 @@ describe('la veille du repos', () => {
     repos(s, SAMEDI, DIMANCHE);
     const x = s.tableau.liste();
     expect([x.aujourdhui, x.sansPlace, x.notables]).toEqual([sans.aujourdhui, sans.sansPlace, []]);
-    expect(indicatifs(s, LUNDI).sort()).toEqual(['d1:14', 'd2:14', 'l:7', 's1:7', 's2:7']);
+    expect(suivants(s, LUNDI).filter((y) => DU_WEEKEND.includes(y)).sort()).toEqual(DU_WEEKEND);
   });
   it('un J sans place à cause de la limite de rattrapage : rien n\'est avancé', async () => {
     const s = await semaine();
@@ -68,7 +68,9 @@ describe('la veille du repos', () => {
     await cours(s, 'r', 7, VENDREDI - 2);
     repos(s, SAMEDI);
     expect(s.tableau.liste().sansPlace.map((e) => e.id)).toEqual(['r:7']);
-    expect(avances(s)).toEqual([]);
+    expect((s.e.garde[0] as unknown as { avances?: string[] }).avances).toEqual([]);
+    // Règle du 31/12/2026 : ceux que la même limite empêche de mettre à un jour suivant peuvent encore venir aujourd'hui, sans prendre la place de personne.
+    expect(avances(s)).toEqual(['s1:7', 's2:7']);
   });
   it('réserve pour les J0 encore à placer : elle garde sa place', async () => {
     const s = await semaine([h(14, 18)]);
@@ -106,8 +108,7 @@ describe('la veille du repos', () => {
     repos(s, SAMEDI, DIMANCHE);
     const demain = s.tableau.demain();
     expect(ids(demain)).toHaveLength(2);
-    const lundi = indicatifs(s, LUNDI);
-    expect([...lundi, ...ids(demain).map((x) => x.replace(' avancé', ''))].sort()).toEqual(['d1:14', 'd2:14', 'l:7', 's1:7', 's2:7', 'v:7']);
+    expect([...suivants(s, LUNDI).filter((y) => DU_WEEKEND.includes(y)), ...ids(demain).map((x) => x.replace(' avancé', ''))].sort()).toEqual(['d1:14', 'd2:14', 'l:7', 's1:7', 's2:7', 'v:7']);
     a(s, VENDREDI, 8);
     expect(ids(s.tableau.liste())).toEqual(ids(demain));
   });
@@ -117,7 +118,8 @@ describe('la veille du repos', () => {
     a(s, VENDREDI, 20.5);
     repos(s, SAMEDI, DIMANCHE);
     expect([ids(s.tableau.liste()), s.tableau.liste().notables]).toEqual([[], []]);
-    expect(indicatifs(s, LUNDI).sort()).toEqual(['d1:14', 'd2:14', 'l:7', 's1:7', 's2:7']);
+    expect(indicatifs(s, LUNDI).sort()).toEqual(['d1:14', 'l:7', 's1:7', 's2:7']); // 3 h de rattrapage : le quatrième passe au mardi, avec une heure
+    expect(indicatifs(s, LUNDI + 1)).toContain('d2:14');
   });
   it('vendredi en vacances ou en repos lui-même : rien n\'est avancé, rien ne casse', async () => {
     const s = await semaine();
@@ -223,6 +225,7 @@ describe('le jour de repos', () => {
   it('rien dans la journée : ni J, ni renfort, ni cartes, ni anatomie, ni J éclair, ni réserve ; mais je peux avancer si je veux', async () => {
     const s = await semaine();
     s.e.plages.cours[5] = true; s.e.anatomie = 15;
+    s.e.plages.periodes[0]!.jours[5]!.plages = [h(10, 20)]; // assez long pour qu'il reste une place au J éclair
     (s.tableau as unknown as { d: { eclair: () => boolean; dues: () => unknown[] } }).d.eclair = () => true;
     a(s, SAMEDI, 9);
     expect(s.tableau.liste().places.map((p) => p.genre)).toContain('eclair');

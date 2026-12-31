@@ -52,6 +52,7 @@ export class FauxAgenda {
     if (methode === 'GET') {
       if (this.crees.has(agenda)) this.controles++; else this.lectures++;
       if (!l) return this.agendas.some((y) => y.id === agenda) ? page('calendar#events', []) : [404];
+      if (m[2]) { const e = l.find((x) => x.id === decodeURIComponent(m[2]!)); return e ? [200, { ...e, start: avecDecalage(e.start), end: avecDecalage(e.end) }] : [404]; }
       const p = u.searchParams.get('privateExtendedProperty')?.split('=');
       return page('calendar#events', l.filter((e) => e.status !== 'cancelled' && (!p || e.extendedProperties?.private?.[p[0]!] === p[1])).map((e) => ({ ...e, start: avecDecalage(e.start), end: avecDecalage(e.end) })));
     }

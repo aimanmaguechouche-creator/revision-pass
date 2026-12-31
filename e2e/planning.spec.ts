@@ -636,7 +636,7 @@ test('équilibrer les fins de journée : « repoussé à demain », à part, jam
   await preparer(page, '2027-01-12T12:00:00Z', { reglages: [PLAGES([[14, 21]]), { id: 'vacances', valeur: [] }, EQUILIBRE], ...suivis([...['a', 'b', 'c', 'd'].map(duMardi), duMercredi('e')]) });
   await expect(page.locator('[data-repousses] [data-entree]')).toHaveCount(1);
   await page.locator('[data-repousses] [data-choisir]').click();
-  await expect(detail(page).locator('[data-repousse]')).toHaveText('repoussé à demain');
+  await expect(detail(page).locator('[data-repousse]')).toHaveText('repoussé');
   await expect(page.locator('[data-sans-place]')).toHaveCount(0);
   await expect(page.locator('[data-journee] [data-entree]')).toHaveCount(3);
   await page.screenshot({ path: info.outputPath('repousse.png') });
@@ -699,11 +699,11 @@ test('matin fini plus tôt : des J dès 30 min après, jamais pendant le repas ;
   await page.screenshot({ path: info.outputPath('matin.png'), fullPage: true });
 });
 
-test('J0 sans place : en tête, « Placer ce soir », puis « Pas ce soir » ; jour suivant : heures indicatives en deux plages', async ({ page }, info) => {
+test('J0 sans place : en tête, « Placer ce soir », puis « Pas ce soir » ; jour suivant : avec ses heures', async ({ page }, info) => {
   await preparer(page, '2027-01-12T17:00:00Z', { // mardi, 18 h : il reste 1 h
     reglages: [PLAGES([[14, 16], [18, 19]])], lignes: [LIGNE('a', '2027-01-12'), LIGNE('b', '2027-01-11')], jours: [FAIT('b', 0, '2027-01-11')],
   });
-  await expect(page.locator('[data-j0-sans-place]')).toContainText('Pas de place aujourd\'hui');
+  await expect(page.locator('[data-j0-sans-place]')).toContainText('Demain, 14 h – 15 h 30'); // jamais « toute la journée » : une heure, demain
   expect(await placees(page)).toEqual(['b:1 18 h – 18 h 30']);
   await choisir(page, 'a:0');
   await page.locator('[data-placer-soir="a:0"]').click();
@@ -719,7 +719,7 @@ test('J0 sans place : en tête, « Placer ce soir », puis « Pas ce soir » ; j
   await page.getByLabel('Jour à regarder').fill('2027-01-19');
   await page.getByLabel('Jour à regarder').blur();
   await expect(page.locator('[data-jours-suivants]')).toHaveAttribute('data-jours-suivants', '2027-01-19');
-  await expect(page.locator('[data-indicative="a:7"]')).toContainText('vers 14 h');
+  await expect(page.locator('[data-a-venir="a:7"]')).toContainText('14 h – 15 h');
   await page.screenshot({ path: info.outputPath('indicatif.png'), fullPage: true });
   await jourDeLaBande(page, '2027-01-13').click();
   await expect(page.locator('[data-demain="a:0"]')).toContainText('14 h – 15 h 30');
@@ -750,8 +750,8 @@ test('jour de repos : choisi pour le week-end, le vendredi prend ce qui tient, l
   await page.getByLabel('Jour d\'après').click(); // dimanche
   await expect(page.locator('[data-indicatif-repos]')).toBeVisible();
   await page.getByLabel('Jour d\'après').click(); // lundi : le sien d'abord, puis les deux qui restent
-  await expect(page.locator('[data-indicative], [data-toute-la-journee]')).toHaveCount(3);
-  await expect(page.locator('[data-indicative]').first()).toHaveAttribute('data-indicative', 'l:7');
+  await expect(page.locator('[data-a-venir]')).toHaveCount(3);
+  await expect(page.locator('[data-a-venir]').first()).toHaveAttribute('data-a-venir', 'l:7');
   await page.screenshot({ path: info.outputPath('repos-vendredi.png'), fullPage: true });
   // App rouverte : pareil. Annulé : exactement comme avant.
   await page.reload();
@@ -837,8 +837,8 @@ test('jour de repos en semaine : posé à midi, prolongé en touchant un autre r
   await expect(page.locator('[data-journee] > li:not([data-fait-jour])')).toHaveCount(0);
   await expect(page.locator('[data-facultatif]')).toContainText('Cours du jeudi');
   await jourDeLaBande(page, '2027-01-16').click(); // samedi
-  await expect(page.locator('[data-indicative]').first()).toContainText('Cours du jeudi');
-  await expect(page.locator('[data-indicative]').first()).toContainText('J0');
+  await expect(page.locator('[data-a-venir]').first()).toContainText('Cours du jeudi');
+  await expect(page.locator('[data-a-venir]').first()).toContainText('J0');
   await page.clock.setFixedTime(new Date('2027-01-16T07:00:00Z'));
   await page.reload();
   await expect(page.locator('[data-journee] [data-entree]').first()).toContainText('Cours du jeudi');
@@ -983,7 +983,7 @@ test('Google Agenda : « C\'est fini », « Ne pas compter » puis annuler, dema
   await page.getByLabel('Jour à regarder').fill('2027-01-15');
   await page.getByLabel('Jour à regarder').blur();
   await expect(suite.locator('[data-evenement]')).toContainText('Fictif vendredi');
-  await expect(suite.locator('[data-indicative="b:3"] .heures')).toHaveText('vers 16 h');
+  await expect(suite.locator('[data-a-venir="b:3"] .heures')).toHaveText(/^16 h – 16 h/);
   // L'écran des 7 jours se rouvre et se ferme quand je veux.
   await page.locator('[data-agenda-ligne]').click();
   await page.locator('[data-voir-agenda]').click();
@@ -1115,11 +1115,11 @@ test('Ma journée, annuler : par le message, ou plus tard depuis le J fait, seul
     expect(await jours(page)).toEqual(['0 fait']);
   }
 });
-test('Ma journée, Placer ce soir puis Pas ce soir : depuis « À reprendre demain », le J0 en premier', async ({ page }) => {
+test('Ma journée, Placer ce soir puis Pas ce soir : depuis « Passés à un autre jour », le J0 en premier', async ({ page }) => {
   await preparer(page, '2027-01-12T17:00:00Z', { reglages: [PLAGES([[14, 16], [18, 18.5]]), { id: 'vacances', valeur: [] }], lignes: [LIGNE('a', '2027-01-12'), LIGNE('b', '2027-01-11'), LIGNE('c', '2027-01-11')], jours: [FAIT('b', 0, '2027-01-11'), FAIT('c', 0, '2027-01-11')] });
   const reprendre = page.locator('[data-a-reprendre-demain] [data-entree]');
   await expect(reprendre.first()).toHaveAttribute('data-entree', 'a:0');
-  await expect(reprendre.first().locator('[data-reprise]')).toHaveText('Pas de place aujourd\'hui');
+  await expect(reprendre.first().locator('[data-reprise]')).toHaveText('Demain, 14 h – 15 h 30');
   await choisir(page, 'a:0');
   await page.locator('[data-placer-soir="a:0"]').click();
   await expect(page.locator('[data-journee] [data-entree="a:0"]')).toBeVisible();
@@ -1130,9 +1130,9 @@ test('Ma journée, Placer ce soir puis Pas ce soir : depuis « À reprendre dema
 });
 test('Ma journée : un J sans place la veille d\'un repos dit quand il passera vraiment', async ({ page }) => {
   await preparer(page, '2027-01-15T19:30:00Z', { ...SEMAINE_REPOS(17), reglages: [...SEMAINE_REPOS(17).reglages, ...['16', '17'].map((d) => ({ id: `journee:2027-01-${d}`, valeur: { occupes: [], finis: {}, soir: [], repos: true } }))] }); // vendredi, 20 h 30
-  await expect(page.locator('[data-entree="v:7"] [data-reprise]')).toHaveText('après ton repos, lun. 18');
+  await expect(page.locator('[data-entree="v:7"] [data-reprise]')).toHaveText('Mardi 19, 14 h – 15 h'); // le lundi est déjà plein : ses 3 h de J
   await choisir(page, 'v:7');
-  await expect(detail(page)).toContainText('Il passera après ton repos, le lundi 18 janvier.');
+  await expect(detail(page)).toContainText('mardi 19');
   await jourDeLaBande(page, '2027-01-18').click(); // un autre jour : cette liste ne parle que d'aujourd'hui
   await expect(page.locator('[data-a-reprendre-demain]')).toHaveCount(0);
   await expect(detail(page).locator('button, a')).toHaveCount(0);
@@ -1144,7 +1144,7 @@ test('bande des 7 jours : chaque jour à la place de la liste, sans aucune actio
   await expect(jourDeLaBande(page, '2027-01-12')).toHaveText('mar. 122 J');
   await jourDeLaBande(page, '2027-01-14').click();
   await expect(page.locator('[data-journee]')).toHaveCount(0);
-  await expect(page.locator('[data-indicative="a:3"]')).toContainText('vers 14 h');
+  await expect(page.locator('[data-a-venir="a:3"]')).toContainText('14 h – 14 h 45');
   await expect(detail(page)).toHaveAttribute('data-detail-jour', 'j:a:3');
   await expect(detail(page).locator('button, a')).toHaveCount(0);
   await page.getByLabel('Jour à regarder').fill('2027-02-10'); await page.getByLabel('Jour à regarder').blur();
@@ -1245,12 +1245,36 @@ test('zones de toucher 2 B : journée chargée, chaque détail, ressenti, autre 
   await jourDeLaBande(page, '2027-01-14').click();
   await verifierZones(page, 'Ma journée, dans deux jours');
 });
-test('Ma journée : le J éclair se lance d\'ici, la même séance que dans l\'onglet Flashcards ; « Cartes à revoir » y mène', async ({ page }) => {
+test('Ma journée : le J éclair se lance d\'ici, la même séance que dans l\'onglet Flashcards ; « Cartes à revoir » aussi ; leur fin ramène ici', async ({ page }, info) => {
+  test.slow();
   await preparer(page, MARDI, { ...CHARGEE(), reglages: [PLAGES([[9, 21]])], 'niveaux-cartes': TROIS.map((c, i) => ({ id: c.id, h: [[J11 - 10, i ? 1 : 3, i ? 1 : 3]] })), lignes: [LIGNE('e', '2027-01-07', { titre: 'Neurones fictifs' })], jours: [FAIT('e', 0, '2027-01-07'), FAIT('e', 1, '2027-01-08')] });
   await page.locator('[data-journee] [data-place-cartes] [data-choisir]').first().click();
-  await page.locator('[data-detail-jour] [data-ouvrir-flashcards]').click();
-  await expect(page.locator('[data-eclair]')).toBeVisible();
-  await page.goBack();
+  const fin = page.locator('[data-fin-journee]');
+  await expect(fin).toHaveText(/^Ta journée finit à \d+ h( \d\d)?\.$/);
+  const [derniere] = (await page.locator('[data-journee] [data-heures]').evaluateAll((l) => l.map((x) => Number(x.getAttribute('data-heures')!.split('-')[1])))).sort((a, b) => b - a);
+  await expect(fin).toHaveAttribute('data-fin-journee', String(derniere)); // cartes et J éclair compris
+  await verifierZones(page, 'Ma journée, cartes à revoir choisies');
+  await page.screenshot({ path: info.outputPath('cartes-du-soir.png'), fullPage: true });
+  // Les cartes : d'ici, reprises après une réouverture, et la fin ramène au Planning.
+  await page.locator('[data-detail-jour] [data-commencer-cartes]').click();
+  await expect(page).toHaveURL(/#\/planning\/cartes\/bca/);
+  await noterCarte(page, 4);
+  await expect(page.locator('[data-ligne-progression]')).toHaveText('2 / 3'); // réponse écrite, avant de rouvrir
+  await page.reload();
+  await expect(page.locator('.carte-seance')).toBeVisible();
+  await page.keyboard.press('Escape'); // hors du plein écran
+  await page.locator('[data-quitter]').click();
+  await expect(page.locator('[data-ecran="planning"]')).toBeVisible();
+  const reprendre = page.locator('[data-cartes-commencees] button');
+  await expect(reprendre).toContainText('Reprendre');
+  await reprendre.click();
+  await expect(page.locator('[data-ligne-progression]')).toHaveText('2 / 3');
+  while (await page.locator('.carte-seance').count()) { await noterCarte(page, 4); await page.waitForTimeout(400); }
+  await page.locator('[data-fini]').click();
+  await expect(page).toHaveURL(/#\/planning$/);
+  await expect(page.locator('[data-journee] [data-place-cartes]')).toHaveCount(0);
+  await ecrireBase(page, { 'niveaux-cartes': TROIS.map((c, i) => ({ id: c.id, h: [[J11 - 10, i ? 1 : 3, i ? 1 : 3]] })) as never });
+  await page.reload();
   await page.locator('[data-journee] [data-place-eclair] [data-choisir]').click();
   await verifierZones(page, 'Ma journée, J éclair choisi');
   // Un style des Réglages s'appliquait aussi ici (27/12/2026) : heures l'une sur l'autre et hors de l'écran.
@@ -1258,14 +1282,58 @@ test('Ma journée : le J éclair se lance d\'ici, la même séance que dans l\'o
   expect(heures.length).toBeGreaterThan(2);
   expect(heures.filter((x) => x.gauche < 0 || !x.dessus)).toEqual([]);
   await page.locator('[data-commencer-eclair]').click();
-  await expect(page).toHaveURL(/#\/flashcards\/eclair/);
+  await expect(page).toHaveURL(/#\/planning\/eclair/);
   await expect(page.locator('.carte-seance')).toBeVisible();
   await noterCarte(page, 3); // sans réponse, une séance quittée n'est pas commencée
-  await aller(page, '#/planning');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-quitter]').click();
   await page.locator('[data-journee] [data-place-eclair] [data-choisir]').click();
   await expect(page.locator('[data-reprendre-eclair]')).toHaveText('Reprendre');
   await jourDeLaBande(page, '2027-01-13').click(); // demain : rien à lancer
-  await expect(page.locator('[data-commencer-eclair], [data-reprendre-eclair], [data-ouvrir-flashcards]')).toHaveCount(0);
+  await expect(page.locator('[data-commencer-eclair], [data-reprendre-eclair], [data-commencer-cartes]')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('demain-eclair.png'), fullPage: true });
+});
+test('J éclair sans place aujourd\'hui : un bouton « facultatif » lance la même séance, sans heure', async ({ page }, info) => {
+  await preparer(page, MARDI, { ...CHARGEE(), reglages: [PLAGES([[14, 15]]), { id: 'journee:2027-01-12', valeur: { occupes: [{ id: 'o1', debut: 840, fin: 900, type: 'cours' }], finis: {}, soir: [] } }], 'niveaux-cartes': TROIS.map((c, i) => ({ id: c.id, h: [[J11 - 10, i ? 1 : 3, i ? 1 : 3]] })), lignes: [LIGNE('e', '2027-01-07', { titre: 'Neurones fictifs' })], jours: [FAIT('e', 0, '2027-01-07'), FAIT('e', 1, '2027-01-08')] });
+  const b = page.locator('[data-eclair-facultatif] button');
+  await expect(b).toHaveText('J éclair (facultatif)');
+  await expect(page.locator('[data-journee] [data-place-eclair]')).toHaveCount(0);
+  await expect(page.locator('[data-manque*="eclair"]')).toHaveCount(0);
+  await verifierZones(page, 'Ma journée, J éclair facultatif');
+  await page.screenshot({ path: info.outputPath('eclair-facultatif.png'), fullPage: true });
+  await b.click();
+  await expect(page).toHaveURL(/#\/planning\/eclair/);
+  while (await page.locator('.carte-seance').count()) { await noterCarte(page, 4); await page.waitForTimeout(400); }
+  await page.locator('[data-fini]').click();
+  await expect(page).toHaveURL(/#\/planning$/);
+  await expect(b).toHaveCount(0); // fait : plus rien à proposer
+});
+test('deux cours au même titre : « · A » et « · B » dans Ma journée et Mes cours', async ({ page }, info) => {
+  await preparer(page, MARDI, { reglages: [PLAGES([[9, 21]])], lignes: [LIGNE('b', '2027-01-12', { titre: 'Chapitre test 2' }), LIGNE('a', '2027-01-11', { titre: 'Chapitre test 2' }), LIGNE('u', '2027-01-11', { titre: 'Titre unique' })], jours: [FAIT('a', 0, '2027-01-11'), FAIT('u', 0, '2027-01-11')] });
+  const journee = page.locator('[data-journee]');
+  for (const t of ['J1 · Chapitre test 2 · A', 'J0 · Chapitre test 2 · B', 'J1 · Titre unique']) await expect(journee.getByText(t, { exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('lettres.png'), fullPage: true });
+  await page.goto(page.url().replace(/#.*/, '#/planning'));
+  await page.getByRole('button', { name: 'Mes cours', exact: true }).click();
+  for (const t of ['Chapitre test 2 · A', 'Chapitre test 2 · B', 'Titre unique']) await expect(page.locator('.paquet-titre').getByText(t, { exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('lettres-cours.png'), fullPage: true });
+});
+test('J éclair et cartes à revoir : un jour à venir, un jour de repos, les vacances', async ({ page }, info) => {
+  const vues = TROIS.map((c, i) => ({ id: c.id, h: [[J11 - 1, i ? 1 : 3, i ? 1 : 3]] })), cours = { lignes: [LIGNE('e', '2027-01-07', { titre: 'Neurones fictifs' })], jours: [FAIT('e', 0, '2027-01-07'), FAIT('e', 1, '2027-01-08')] };
+  const avec = (x: Record<string, unknown>[]) => ({ 'fichiers-drive': FICHES as never, flashcards: TROIS as never, 'niveaux-cartes': vues as never, reglages: [PLAGES([[9, 21]]), ...x] as never, ...cours });
+  await preparer(page, MARDI, avec([{ id: 'journee:2027-01-15', valeur: { occupes: [], finis: {}, soir: [], repos: true } }]));
+  await jourDeLaBande(page, '2027-01-14').click();
+  await expect(page.locator('[data-jours-suivants] [data-place-eclair]')).toContainText('20 min');
+  await expect(page.locator('[data-fin-journee]')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('soir-a-venir.png'), fullPage: true });
+  await jourDeLaBande(page, '2027-01-15').click();
+  await expect(page.locator('[data-place-eclair], [data-place-cartes], [data-manque], [data-fin-journee]')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('soir-repos.png'), fullPage: true });
+  await ecrireBase(page, { reglages: [{ id: 'vacances', valeur: [{ debut: '2027-01-10', fin: '2027-01-20' }] }] });
+  await page.reload();
+  await expect(page.locator('[data-vacances]')).toBeVisible();
+  await expect(page.locator('[data-place-eclair]')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('soir-vacances.png'), fullPage: true });
 });
 test('zones de toucher 2 B : journée vide, finie, repos, vacances, J sans place le soir, fin des CM', async ({ page }) => {
   test.setTimeout(240_000);
@@ -1432,11 +1500,40 @@ test('zones de toucher 2 B : réglages, heures de révision et corbeilles', asyn
   await verifierZones(page, 'Réglages, fenêtre des heures');
   await fermerReglage(page);
   await aller(page, '#/reglages/sauvegardes');
-  await expect(page.locator('[data-voir-corbeille]')).toHaveCount(2);
+  await expect(page.locator('[data-voir-corbeille]')).toHaveCount(3); // cartes, cours, tutorat (étape 13 bis)
   await verifierZones(page, 'Réglages, corbeilles');
   await page.locator('[data-voir-corbeille="corbeille"]').click();
   await verifierZones(page, 'Réglages, cartes supprimées');
   await fermerReglage(page);
   await page.locator('[data-voir-corbeille="corbeille-tableau"]').click();
   await verifierZones(page, 'Réglages, cours supprimés');
+});
+
+// 31/12/2026 : jamais de J « toute la journée ». Un mercredi trop plein, vu le lundi : tout a une heure, le reste change de jour, une seule fois.
+test('journée à venir trop pleine : chaque J a ses heures, ce qui ne tient pas est à un autre jour, avec le jour prévu', async ({ page }, info) => {
+  const le = (id: string, date: string, r: number): ReturnType<typeof J7le> => { const d = Date.parse(date) - r * 86_400_000, iso = (n: number): string => new Date(d + n * 86_400_000).toISOString().slice(0, 10); return J7(id, iso(0), [0, 1, 3, 7].filter((x) => x < r).map(iso) as [string, string, string]); };
+  const l = [...['a', 'b', 'c', 'd', 'e', 'f'].map((x) => le(x, '2027-01-13', 7)), le('g', '2027-01-13', 14), le('h', '2027-01-14', 7), le('i', '2027-01-12', 7)];
+  const base = suivis(l), dejaVus = { ...base, jours: [...base.jours, FAIT('g', 7, '2027-01-06')] };
+  await preparer(page, '2027-01-11T12:00:00Z', { reglages: [PLAGES([[14, 18.5]]), { id: 'vacances', valeur: [] }], ...dejaVus });
+  const vus: string[] = [];
+  for (const [n, jour] of ['2027-01-12', '2027-01-13', '2027-01-14', '2027-01-15', '2027-01-16'].entries()) {
+    await jourDeLaBande(page, jour).click();
+    const blocs = page.locator('[data-demain], [data-a-venir]:not([data-a-venir=""])');
+    await expect(blocs.first()).toBeVisible();
+    for (const b of await blocs.all()) {
+      const id = (await b.getAttribute('data-demain')) ?? (await b.getAttribute('data-a-venir')), texte = (await b.locator('.heures').innerText()).replace(/\s+/g, ' ');
+      expect(texte, id!).toMatch(/^\d+ h( \d+)? – \d+ h( \d+)?$/);
+      const [h1, m1] = texte.split(' – ')[1]!.split(' h').map((x) => Number(x || 0));
+      expect(h1! * 60 + m1!, `${id} ${texte}`).toBeLessThanOrEqual(18.5 * 60 + 15);
+      vus.push(id!);
+    }
+    await expect(page.getByText('Toute la journée')).toHaveCount(0);
+    if (n === 1) await expect(page.locator('[data-partis]')).toContainText('Passé');
+    await page.screenshot({ path: info.outputPath(`trop-plein-${jour}.png`), fullPage: true });
+  }
+  await jourDeLaBande(page, '2027-01-11').click();
+  await page.screenshot({ path: info.outputPath('trop-plein-lundi.png'), fullPage: true });
+  vus.push(...await page.locator('[data-journee] [data-entree]').evaluateAll((x) => x.map((y) => y.getAttribute('data-entree')!)));
+  expect([...vus].sort()).toEqual(['a:7', 'b:7', 'c:7', 'd:7', 'e:7', 'f:7', 'g:14', 'h:7', 'i:7']);
+  await expect(page.locator('[data-deplace="2027-01-13"], [data-avance]').first()).toBeVisible();
 });

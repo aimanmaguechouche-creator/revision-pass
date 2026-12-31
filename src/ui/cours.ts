@@ -10,6 +10,7 @@ import { ANNEE_COURANTE, dossiersDe, EDITIONS, matiere, MATIERES, situer, type I
 import { texteHeure } from '../domain/plages';
 import { minuteDuJour } from '../domain/methodeJ';
 import { jourRevision } from '../domain/revision';
+import { bilanCours } from '../domain/bilanCours';
 import { etatAncienne, importDe, matiereDuDossier } from '../domain/rangement';
 import { messageIllisibles } from '../domain/verification';
 import { actualiserListe, ajouterDossier, lireListe, retirerDossier, surChangementFichiers } from '../services/fichiers';
@@ -18,7 +19,7 @@ import { sauvegarde } from '../services/donnees';
 import { surChangementFlashcards } from '../services/flashcards';
 import { getReglagesGoogle, jetonActuel, lireEtatGoogle, surChangementGoogle } from '../services/google';
 import { consigner } from '../services/journal';
-import { PAGE_ILLISIBLE } from '../services/rangement';
+import { PAGE_ILLISIBLE, PAS_PAR_SON_NOM } from '../services/rangement';
 import { lignesPages } from './parties';
 import { bouton } from './bouton';
 import { boutonChoix, boutonFort, caseBouton, caseCommande, caseListe, confirmation, detailsTechniques, explication, faits, fenetreOuverte, fenetreReglage, grandEtat, groupe, interrupteur, montrerFenetre, paire, panneau, remplacerEnGardant, rien, surFenetre, toutEnSavoirPlus, valeursParDefaut, type Fait } from './briques';
@@ -232,6 +233,7 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
       const confirmable = (f.statut === 'a-confirmer' && (!!id || f.genre === 'fond')) || (sansReponse && !!id && !!f.pages);
       const aFaire = neuve ? `En attendant, l'ancienne version et son rangement sont gardés.${illisible ? '' : ' Le site réessaie à chaque vérification du Drive.'}`
         : f.statut === 'attente-gemini' ? (confirmable ? 'Gemini la relira plus tard. Si la proposition est bonne, tu peux déjà la confirmer.' : 'Gemini la lira dès qu\'il sera disponible : tu n\'as rien à faire.')
+        : f.statut === 'a-confirmer' && f.raison?.startsWith(PAS_PAR_SON_NOM) ? `Son nom ne dit pas que c'est une fiche de cours, mais sa première page y ressemble. ${confirmable ? 'Confirme-la si c\'en est une, sinon ignore-la' : 'Range-la avec « Corriger », ou ignore-la'} : ton choix sera retenu.`
         : f.genre === 'fond' ? 'Vérifie que c\'est bien un fond de schéma de cette matière.'
         : confirmable ? 'Vérifie que cette proposition est la bonne.'
         : rangeable ? 'Le site n\'a pas su lire cette fiche : essaie encore, ou range-la toi-même avec « Corriger ».' : 'Le site n\'a pas pu lire ce fichier : essaie encore, ou ignore-le.';
@@ -297,6 +299,17 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
       aVoir.length ? groupe('À vérifier', h('div', { class: 'fen-liste', 'data-a-verifier': '' }, ...aVoir.map((ch) => ligneChapitre(ch, matiere(ch.matiere)!.court)))) : null,
       parMatiere.length ? groupe('Par matière', h('div', { class: 'fen-liste' }, ...parMatiere.map(({ m, n }) => caseListe({ nom: m.court, sous: pluriel(n, 'chapitre'), attrs: { 'data-fiches-matiere': m.id } }, () => { matiereRangee = m.id; ouvrir(null); })))) : null,
       toutEnSavoirPlus('fiches-rangees', ...etatAncienne(getReglagesGoogle().dossiers, c.fichiersSuivis, c.reglagesMatieres).map((t) => h('p', { class: 'detail', 'data-annee-ancienne': '' }, t)))] });
+  };
+
+  // ---- fiches par matière : combien sont rangées, et pourquoi les autres PDF des dossiers « Cours » ne le sont pas (lecture seule) ------------------------
+  const nomBilan = (m: IdMatiere | null): string => (m ? nomMatiere(m) : 'Dossiers sans matière');
+  const fenetreBilan = (l: ReturnType<typeof bilanCours>): HTMLElement => {
+    const b = fenetreOuverte() === 'bilan-cours' ? l.find((x) => (x.matiere ?? 'aucune') === detail) : undefined;
+    const compte = (x: (typeof l)[number]): string => (x.matiere ? `${x.rangees ? (x.rangees > 1 ? `${x.rangees} fiches rangées` : '1 fiche rangée') : 'aucune fiche rangée'}, ` : '') + (x.dehors.length ? `${x.dehors.length} PDF non ${x.dehors.length > 1 ? 'rangés' : 'rangé'}` : 'aucun PDF laissé dehors');
+    if (b) return fenetreReglage({ id: 'bilan-cours', titre: nomBilan(b.matiere), retour: () => ouvrir(null), fermer: () => ouvrir(null), contenu: [h('p', { class: 'fen-phrase', 'data-bilan-compte': '' }, `${compte(b).replace(/^./, (x) => x.toUpperCase())}.`),
+      b.dehors.length ? h('div', { class: 'fen-liste' }, ...b.dehors.map((x) => caseCommande({ nom: x.nom, classeNom: 'fichier-nom', sous: x.raison, attrs: { 'data-dehors': x.id } }))) : null] });
+    return fenetreReglage({ id: 'bilan-cours', titre: 'Fiches par matière', contenu: [explication('bilan-cours', 'Touche une matière pour voir les PDF de ses dossiers « Cours » qui ne sont pas rangés, et pourquoi.'),
+      h('div', { class: 'fen-liste' }, ...l.map((x) => caseListe({ nom: nomBilan(x.matiere), sous: compte(x), attrs: { 'data-bilan': x.matiere ?? 'aucune' } }, () => ouvrir(x.matiere ?? 'aucune'))))] });
   };
 
   // ---- place, fichiers disparus, année précédente --------------------------------------------------------------------------------------------------------
@@ -371,12 +384,14 @@ export function blocCours(remettre: () => Promise<boolean>): { element: HTMLElem
     actu.disabled = c.progres.phase !== 'repos';
     const attente = enAttente(), rangees = lesDeuxVersions(), disparus = c.fichiersSuivis.filter((x) => x.disparu !== null && x.statut !== 'autre'), l = lireListe();
     const aVoir = rangees.filter((x) => x.aVerifier.length).length;
+    const bilan = bilanCours(c.fichiersSuivis, (id) => suivis.find((d) => d.id === id)?.nom ?? null, c.reglagesMatieres), dehors = bilan.reduce((t, b) => t + b.dehors.length, 0);
     const importees = MATIERES.filter((m) => Object.values(importDe(c.reglagesMatieres, m.id)).some(Boolean)).length;
     remplacerEnGardant(zone,
       grandEtat({ icone: e.bien ? 'Check' : c.progres.phase !== 'repos' || l.etat === 'lecture' ? 'RefreshCw' : 'CircleHelp', couleur: e.bien ? '#64b994' : c.progres.phase !== 'repos' || l.etat === 'lecture' ? '#8fdcff' : '#ff9f8c', titre: e.titre, sous: h('span', { role: 'status', 'data-etat-verif': c.progres.phase }, e.sous), action: actu, reglage: 'actualiser' }),
       dire, questionDisparus(), panneauDossiers(), fenetreAjouter(), fenetreDossier(),
       paire({}, caseBouton({ nom: 'Fichiers à confirmer', sous: attente.length ? pluriel(attente.length, 'fichier') : 'aucun', icone: 'CircleHelp', couleur: '#ff9f8c', ouvre: 'fichiers-a-confirmer' }), fenetreAttente(attente),
-        ...principales, caseBouton({ nom: 'Fiches rangées', sous: pluriel(rangees.length, 'chapitre'), etiquette: aVoir ? `${aVoir} à vérifier` : null, icone: 'BookOpen', couleur: '#b7a6f7', ouvre: 'fiches-rangees' }), fenetreRangees(rangees), ...place,
+        ...principales, caseBouton({ nom: 'Fiches rangées', sous: pluriel(rangees.length, 'chapitre'), etiquette: aVoir ? `${aVoir} à vérifier` : null, icone: 'BookOpen', couleur: '#b7a6f7', ouvre: 'fiches-rangees' }), fenetreRangees(rangees),
+        caseBouton({ nom: 'Fiches par matière', sous: dehors ? `${dehors} PDF non ${dehors > 1 ? 'rangés' : 'rangé'}` : 'aucun PDF laissé dehors', icone: 'ClipboardCheck', couleur: '#8fdcff', ouvre: 'bilan-cours' }), fenetreBilan(bilan), ...place,
         l.fichiers.length ? caseBouton({ nom: 'Liste des fichiers', sous: pluriel(l.fichiers.length, 'fichier'), icone: 'Layers', couleur: '#8fdcff', ouvre: 'liste-fichiers' }) : null, fenetreListe(),
         disparus.length ? caseBouton({ nom: 'Fichiers disparus', sous: pluriel(disparus.length, 'fichier'), icone: 'Ban', couleur: '#ff9f8c', ouvre: 'fichiers-disparus' }) : null, disparus.length ? fenetreDisparus(disparus) : null,
         caseBouton({ nom: 'Année précédente', sous: importees ? `importée pour ${pluriel(importees, 'matière')}` : 'pas importée', icone: 'History', couleur: '#e9c06a', ouvre: 'import-precedente' }), fenetreImport()));
