@@ -243,14 +243,14 @@ export function texteAilleurs(a: Ailleurs | undefined): string {
 export const phrasePartis = (l: Entree[], ailleurs: ReadonlyMap<string, Ailleurs>, titre: (l: Ligne) => string): HTMLElement[] => (l.length ? [h('p', { class: 'detail', 'data-partis': String(l.length) }, `${l.length > 1 ? 'Passés à un autre jour' : 'Passé à un autre jour'}, faute de place : ${l.map((e) => `${nomEntree(e)} de « ${titre(e.ligne)} » (${texteAilleurs(ailleurs.get(e.id))})`).join(' ; ')}.`)] : []);
 
 export interface VueSuite { avant: HTMLElement[]; blocs: BlocJour[]; attrs: Record<string, string>; vide: HTMLElement | null; apres: HTMLElement[]; facultatif?: BlocJour[] } // facultatif : « Si tu veux avancer »
-// `vue` : ce que services/tableau.ts a calculé pour ce jour-là, avec une heure de début et de fin pour chaque J. Rien ne s'y commence.
-export function vueSuite(jour: number, vue: { demain: ListeJour } | { aVenir: JourAVenir }, dire: { titre: (l: Ligne) => string; pages: (l: Ligne) => string; cours: BlocJour[] }, redessine: () => void): VueSuite {
+// `vue` : ce que services/tableau.ts a calculé pour ce jour-là, avec une heure de début et de fin pour chaque J. Un J déjà dû aujourd'hui s'y commence et s'y note ; les autres ne donnent que leur fiche (`dire.actions`).
+export function vueSuite(jour: number, vue: { demain: ListeJour } | { aVenir: JourAVenir }, dire: { titre: (l: Ligne) => string; pages: (l: Ligne) => string; cours: BlocJour[]; actions: (e: Entree, cle: string) => (HTMLElement | null)[] }, redessine: () => void): VueSuite {
   const occupes = [...vuesOccupees(jour, redessine), ...dire.cours];
   const prevu = (e: Entree, place: { debut: number; fin: number }, attrs: Record<string, string>): BlocJour => {
     const { ligne } = e, [court, groupe] = nomEntree(e).split(/, (.*)/s), titre = `${court} · ${dire.titre(ligne)}`;
     return {
       cle: `j:${e.id}`, debut: place.debut, fin: place.fin, genre: 'travail', attrs, couleur: `${couleurDe(ligne.m)}${ligne.prevu ? CLASSE_PREVU : ''}`, icone: iconeDeMatiere(ligne.m), titre, sous: [ligne.prevu ? mentionPrevu() : null, matiere(ligne.m)!.court, texteDuree(e.duree), groupe ?? null, mentionDeplace(e)], aFaire: true, actif: true,
-      detail: () => [titreDetail(titre), h('p', {}, ...parPoints([matiere(ligne.m)!.court, texteDuree(e.duree), mentionDeplace(e)])), h('p', { class: 'detail' }, ...parPoints([groupe ?? null, `cours du ${dateLisible(ligne.j0)}`, ligne.prevu ? null : dire.pages(ligne)])), ligne.prevu ? h('p', { class: 'detail', 'data-detail-prevu': '' }, phrasePrevu(ligne.j0)) : null],
+      detail: () => [titreDetail(titre), h('p', {}, ...parPoints([matiere(ligne.m)!.court, texteDuree(e.duree), mentionDeplace(e)])), h('p', { class: 'detail' }, ...parPoints([groupe ?? null, `cours du ${dateLisible(ligne.j0)}`, ligne.prevu ? null : dire.pages(ligne)])), ligne.prevu ? h('p', { class: 'detail', 'data-detail-prevu': '' }, phrasePrevu(ligne.j0)) : null, ...dire.actions(e, `j:${e.id}`)],
     };
   };
   if ('demain' in vue) {

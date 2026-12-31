@@ -93,18 +93,19 @@ let choisi: string | null = null;
 const etroit = window.matchMedia('(max-width: 900px)'); // une seule colonne : le détail est juste sous la ligne touchée (même seuil dans src/ecrans.css)
 // Une seule petite fenêtre peut exister : en ouvrir une, ou en fermer une, remet toutes les autres à zéro. Aucune ne peut donc réapparaître derrière.
 // « Lire le cours » : au retour de la fiche, le même bloc est de nouveau ouvert. Dans « Mes cours », la ligne ouverte est déjà retenue.
-let aRetrouver: string | null = null;
+let aRetrouver: { bloc: string; jour: number | null } | null = null;
 function lireCours(href: string, classe: string, bloc: string | null = null): HTMLElement {
   const a = h('a', { class: classe, href, 'data-lire-cours': '' }, 'Lire le cours');
-  a.addEventListener('click', () => partirLire(href, { texte: 'Planning', ancre: location.hash || '#/planning', ...(bloc ? { revenir: () => { aRetrouver = bloc; } } : {}) }));
+  const jour = jourChoisi;
+  a.addEventListener('click', () => partirLire(href, { texte: 'Planning', ancre: location.hash || '#/planning', ...(bloc ? { revenir: () => { aRetrouver = { bloc, jour }; } } : {}) }));
   return a;
 }
 function toutFermer(): void { form = null; ouverte = aSupprimer = null; saisie = null; matinOuvert = false; fermerOccupe(); fermerChoixRepos(); fermerChange(); fermerTutorat(); }
 
 export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoyer: () => void } {
   const ecran = h('section', { class: 'ecran', 'data-ecran': 'planning' });
-  jourChoisi = null;
-  choisi = aRetrouver;
+  jourChoisi = aRetrouver?.jour ?? null;
+  choisi = aRetrouver?.bloc ?? null;
   aRetrouver = null;
   // Un même plan pour tous les jours, calculé une seule fois par dessin.
   let calculs: ReturnType<typeof tableau.ensemble> | null = null;
@@ -416,7 +417,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     const auj = tableau.aujourdhui();
     if (jourChoisi !== null && jourChoisi <= auj) jourChoisi = null; // resté choisi jusqu'au lendemain
     const jour = jourVu(), x = listeDuJour();
-    const v: VueSuite = jour === auj ? vueJour(x) : vueSuite(jour, jour === auj + 1 ? { demain: listeDemain() } : { aVenir: aVenir(jour) }, { titre: titreDe, pages: pagesTexte, cours: coursDu(jour) }, redessine);
+    const v: VueSuite = jour === auj ? vueJour(x) : vueSuite(jour, jour === auj + 1 ? { demain: listeDemain() } : { aVenir: aVenir(jour) }, { titre: titreDe, pages: pagesTexte, cours: coursDu(jour), actions: actionsAilleurs }, redessine);
     const reprendre = jour === auj ? aReprendre(x) : [], avancer = v.facultatif ?? [];
     const moment = jour === auj ? blocDuMoment(v.blocs) : null;
     // Le bloc que j'ai touché, tant qu'il existe ; sinon celui du moment. Un autre jour : son premier bloc.
@@ -531,17 +532,34 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     const r = [x.retires.cartes ? `${texteDuree(x.retires.cartes)} de cartes à revoir` : '', x.retires.anatomie ? `${texteDuree(x.retires.anatomie)} d'anatomie` : '', x.retires.eclair ? '20 min de J éclair' : ''].filter(Boolean);
     return `${x.utile ? ` · encore ${texteDuree(x.utile)} possibles dans tes plages, sans les pauses` : ' · tes plages d\'aujourd\'hui sont finies, ou presque'}${r.length ? `, dont ${r.join(', ')}` : ''}`;
   }
+  // Les gestes d'un J à faire aujourd'hui, sur la page d'aujourd'hui comme sur celle du jour où il est passé. `bloc` : la clé du bloc ouvert.
+  function actionsJ(e: Entree, x: ListeJour, place: Place | undefined, bloc: string): HTMLElement {
+    const l = e.ligne, id = idDe(l.id, e.r, e.renfort), cle = `${l.id} ${e.renfort ? 'R' : ''}${e.r}`, lien = lienCours(l), ceSoir = x.ceSoir[id];
+    const noter = (s: Ressenti | null): Promise<void> => finir(e, s);
+    const soir = (oui: boolean): Promise<void> => enregistrement(modifierJournee(tableau.aujourdhui(), (j) => { j.soir = [...j.soir.filter((y) => y !== id), ...(oui ? [id] : [])]; }), 'planning').then(redessine);
+    return aNoter === cle
+      ? h('div', { class: 'dj-actions', role: 'group', 'aria-label': 'Ressenti', 'data-ressenti': '' }, h('span', { class: 'dj-question' }, 'Comment tu maîtrises ce cours ?'), ...RESSENTIS.map((y, i) => bouton(y.nom, () => noter(y.valeur), `ressenti-bouton niveau-${i + 1}`, { 'data-ressenti-valeur': String(y.valeur) })), bouton('Annuler', () => { aNoter = null; redessine(); }, 'large', { 'data-ressenti-annuler': '' }))
+      : h('div', { class: 'dj-actions' },
+        !place && ceSoir !== undefined ? bouton(`Placer ce soir, vers ${texteHeure(ceSoir)}`, () => soir(true), 'accent large', { 'data-placer-soir': id, 'aria-label': `Placer ce soir, vers ${texteHeure(ceSoir)} : ${titreDe(l)}`, disabled: base.lectureSeule !== null }) : null,
+        place?.tard && !e.commence ? bouton('Pas ce soir', () => soir(false), 'large', { 'data-pas-ce-soir': id, disabled: base.lectureSeule !== null }) : null,
+        boutonJ(id, `${nomEntree(e)}, ${titreDe(l)}`, 'principal grand'), lien ? lireCours(lien, 'bouton', bloc) : null,
+        bouton('Déjà fait', async () => { if (e.renfort) await noter(null); else { choisi = bloc; aNoter = cle; redessine(); } }, '', { 'data-fait': '', 'aria-label': `${nomEntree(e)} fait, ${titreDe(l)}`, disabled: base.lectureSeule !== null }));
+  }
+  // Page d'un autre jour. Déjà dû aujourd'hui (seul, ou regroupé dans celui-ci) : les mêmes gestes qu'aujourd'hui. Pas encore dû : sa fiche seulement.
+  function actionsAilleurs(e: Entree, bloc: string): (HTMLElement | null)[] {
+    const x = listeDuJour(), auj = tableau.aujourdhui();
+    const dus = [...x.sansPlace, ...x.repousses, ...x.facultatif].filter((y) => y.date <= auj && y.ligne.id === e.ligne.id);
+    const du = dus.find((y) => y.id === e.id) ?? dus.find((y) => { const a = x.ailleurs.get(y.id); return a !== undefined && 'avec' in a && a.avec === e.id; });
+    if (du) return [du.id === e.id ? null : h('p', { class: 'detail', 'data-du-aujourdhui': '' }, `Aujourd'hui, c'est le ${nomEntree(du)} qui est à faire.`), actionsJ(du, x, undefined, bloc)];
+    const lien = lienCours(e.ligne);
+    return [lien ? h('div', { class: 'dj-actions' }, lireCours(lien, 'bouton', bloc)) : null];
+  }
   // Un J ou un renfort d'aujourd'hui. `place` : son heure dans le plan ; absente, il n'a pas de place (ou rien n'est obligatoire).
   function vueEntree(e: Entree, x: ListeJour, place?: Place): BlocJour {
     const l = e.ligne;
-    const cle = `${l.id} ${e.renfort ? 'R' : ''}${e.r}`;
     const reporte = tableau.reporte(e), avance = e.date - tableau.aujourdhui(), ailleurs = texteAilleurs(x.ailleurs.get(e.id));
     const retard = !reporte && !e.deplace && (e.groupe === 3 || e.groupe === 5 || (e.retard > 0 && !e.renfort));
-    const lien = lienCours(l);
     const id = idDe(l.id, e.r, e.renfort);
-    const noter = (s: Ressenti | null): Promise<void> => finir(e, s);
-    const ceSoir = x.ceSoir[id];
-    const soir = (oui: boolean): Promise<void> => enregistrement(modifierJournee(tableau.aujourdhui(), (j) => { j.soir = [...j.soir.filter((y) => y !== id), ...(oui ? [id] : [])]; }), 'planning').then(redessine);
     const [nom, groupe] = nomEntree(e).split(/, (.*)/s) as [string, string | undefined], titre = `${nom} · ${titreDe(l)}`;
     const [repousse, notable, facultatif] = [x.repousses.includes(e), x.notables.includes(e), x.facultatif.includes(e)];
     const mentions = (): HTMLElement[] => [
@@ -552,20 +570,13 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     ].filter((y): y is HTMLElement => y !== null);
     const passe = /^(plus|regroupé)/.test(ailleurs) ? `${ailleurs.replace(/^./, (c) => c.toUpperCase())}.` : `Passé à ${ailleurs}.`;
     const pourquoi = place || facultatif ? null : notable ? `${passe} Si tu l'as déjà fait, note-le ici.` : `${repousse ? 'Pour finir moins tard aujourd\'hui.' : 'Pas de place aujourd\'hui.'} ${passe} Tu peux quand même le faire maintenant.`;
-    const actions = (): HTMLElement => (aNoter === cle
-      ? h('div', { class: 'dj-actions', role: 'group', 'aria-label': 'Ressenti', 'data-ressenti': '' }, h('span', { class: 'dj-question' }, 'Comment tu maîtrises ce cours ?'), ...RESSENTIS.map((y, i) => bouton(y.nom, () => noter(y.valeur), `ressenti-bouton niveau-${i + 1}`, { 'data-ressenti-valeur': String(y.valeur) })), bouton('Annuler', () => { aNoter = null; redessine(); }, 'large', { 'data-ressenti-annuler': '' }))
-      : h('div', { class: 'dj-actions' },
-        !place && ceSoir !== undefined ? bouton(`Placer ce soir, vers ${texteHeure(ceSoir)}`, () => soir(true), 'accent large', { 'data-placer-soir': id, 'aria-label': `Placer ce soir, vers ${texteHeure(ceSoir)} : ${titreDe(l)}`, disabled: base.lectureSeule !== null }) : null,
-        place?.tard && !e.commence ? bouton('Pas ce soir', () => soir(false), 'large', { 'data-pas-ce-soir': id, disabled: base.lectureSeule !== null }) : null,
-        boutonJ(id, `${nomEntree(e)}, ${titreDe(l)}`, 'principal grand'), lien ? lireCours(lien, 'bouton', `j:${id}`) : null,
-        bouton('Déjà fait', async () => { if (e.renfort) await noter(null); else { choisi = `j:${id}`; aNoter = cle; redessine(); } }, '', { 'data-fait': '', 'aria-label': `${nomEntree(e)} fait, ${titreDe(l)}`, disabled: base.lectureSeule !== null })));
     return {
       cle: `j:${id}`, debut: place?.debut ?? null, fin: place?.fin ?? null, genre: 'travail', attrs: { 'data-entree': `${l.id}:${e.renfort ? 'R' : ''}${e.r}`, 'data-groupe': String(e.groupe) }, couleur: couleurDe(l.m), icone: iconeDeMatiere(l.m), titre,
       sous: [matiere(l.m)!.court, texteDuree(e.duree), ...mentions()], aFaire: !!place, actif: true, ...(place ? {} : { sansHeures: facultatif ? 'Si tu veux avancer' : ailleurs.replace(/^./, (c) => c.toUpperCase()) }),
       detail: () => [titreDetail(titre, e.score),
         h('p', {}, ...parPoints([h('span', { 'data-duree': String(e.duree) }, e.reel ? `environ ${texteDuree(e.duree)} (ton temps réel)` : `${texteDuree(e.duree)} (${e.renfort && e.contenu !== 'complet' ? 'au chronomètre' : 'durée de départ'})`), texteContenu(e)])),
         h('p', { class: 'detail' }, ...parPoints([matiere(l.m)!.court, `cours du ${court(l.j0)}`, pagesTexte(l)])),
-        mentions().length ? h('p', { class: 'dj-mentions' }, ...mentions()) : null, pourquoi ? h('p', { class: 'detail' }, pourquoi) : null, actions()],
+        mentions().length ? h('p', { class: 'dj-mentions' }, ...mentions()) : null, pourquoi ? h('p', { class: 'detail' }, pourquoi) : null, actionsJ(e, x, place, `j:${id}`)],
     };
   }
   async function finir(e: Entree, s: Ressenti | null): Promise<void> {

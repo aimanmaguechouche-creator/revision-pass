@@ -53,6 +53,10 @@ const choisir = async (page: Page, id: string): Promise<void> => {
   await expect(page.locator('[data-detail-jour]')).toHaveAttribute('data-detail-jour', `j:${id}`);
 };
 const detail = (page: Page) => page.locator('[data-detail-jour]');
+const choisirSur = async (page: Page, attribut: string, id: string): Promise<void> => {
+  await page.locator(`[${attribut}="${id}"] [data-choisir]`).click();
+  await expect(page.locator('[data-detail-jour]')).toHaveAttribute('data-detail-jour', `j:${id}`);
+};
 const jourDeLaBande = (page: Page, iso: string) => page.locator(`[data-jour="${iso}"]`);
 const matiereDuCours = (page: Page, m: string): Promise<void> => page.locator(`[data-formulaire] [data-puce-matiere="${m}"]`).click();
 const LUNDI = '2027-01-11T17:00:00Z';
@@ -1571,4 +1575,33 @@ test('cartes à revoir lancées du Planning : à la fin, « Ensuite » mène à 
   await noterCarte(page, 4);
   await expect(page.locator('[data-fin-seance]')).toBeVisible();
   await expect(page.locator('[data-matiere-suivante]')).toHaveCount(0);
+});
+test('page d\'un autre jour : un J dû aujourd\'hui s\'y commence, s\'y note et montre sa fiche ; « ‹ Planning » rouvre ce jour et ce bloc', async ({ page }) => {
+  await preparer(page, '2027-01-12T17:00:00Z', { // mardi, 18 h : le J0 de b n'a plus de place aujourd'hui
+    'fichiers-drive': FICHES as never, flashcards: TROIS as never, reglages: [PLAGES([[14, 16], [18, 19]]), { id: 'vacances', valeur: [] }],
+    lignes: [LIGNE('a', '2027-01-11'), ligneDe('b', -1)], jours: [FAIT('a', 0, '2027-01-11')],
+  });
+  await jourDeLaBande(page, '2027-01-13').click();
+  await choisirSur(page, 'data-demain', 'b:0');
+  await expect(detail(page)).toHaveAttribute('data-detail-jour', 'j:b:0');
+  await expect(detail(page).locator('[data-commencer-j="b:0"], [data-lire-cours], [data-fait]')).toHaveCount(3);
+  await detail(page).locator('[data-lire-cours]').click();
+  await expect(page.locator('[data-retour-ailleurs]')).toHaveText('Planning');
+  await page.locator('[data-retour-ailleurs]').click();
+  await expect(page.locator('[data-jours-suivants="2027-01-13"]')).toBeVisible();
+  await expect(detail(page)).toHaveAttribute('data-detail-jour', 'j:b:0');
+  // Un J pas encore dû : aucun geste de J.
+  await page.getByLabel('Jour à regarder').fill('2027-01-19');
+  await page.getByLabel('Jour à regarder').blur();
+  await choisirSur(page, 'data-a-venir', 'b:7');
+  await expect(detail(page).locator('[data-commencer-j], [data-fait]')).toHaveCount(0);
+  await expect(detail(page).locator('[data-lire-cours]')).toHaveCount(1);
+  // « Déjà fait » depuis le 13 : le J0 est noté aujourd'hui.
+  await page.locator('[data-retour-aujourdhui]').click();
+  await jourDeLaBande(page, '2027-01-13').click();
+  await choisirSur(page, 'data-demain', 'b:0');
+  await detail(page).locator('[data-fait]').click();
+  await detail(page).locator('[data-ressenti-valeur="67"]').click();
+  await expect(page.locator('[data-demain="b:0"]')).toHaveCount(0);
+  expect((await lireBase(page, 'jours')).find((j) => j.id === 'b:0')).toMatchObject({ etat: 'fait', d: J11 + 1 });
 });
