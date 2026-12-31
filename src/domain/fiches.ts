@@ -48,7 +48,7 @@ export function indicesDuNom(nom: string): IndicesNom {
   if (num && (genre === 'fiche' || genre === 'fond')) { numero = Number(num[1]); reste = reste.slice(num.index + num[0].length); }
   else if (genre === 'fiche') reste = reste.replace(/^\s*(fc\s*actualis[ée]e?s?(?![\p{L}])|fc\s*actu\b|fc\b|fiche\b|f\b)/iu, ' ');
   if (/^\s*fc\s*actualis/.test(n)) reste = reste.replace(/^[\s–:-]*chapitre\b[\s–:-]*/i, ' ');
-  const titre = genre === 'fiche' || genre === 'fond' ? nettoyerTitre(reste.replace(/^\s*actu\b/i, ' ')) : null;
+  const titre = genre === 'fiche' || genre === 'fond' ? nettoyerTitre(reste.replace(/^[\s–-]*actu(?:alis[ée]e?s?)?(?!\p{L})/iu, ' ')) : null;
   return { genre, numero, partie, titre, pages: plage };
 }
 

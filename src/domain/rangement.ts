@@ -9,7 +9,9 @@ export interface ReglagesMatieres { associations: Associations; imports: Partial
 export const reglagesMatieresParDefaut = (): ReglagesMatieres => ({ associations: {}, imports: {} });
 export const importDe = (r: ReglagesMatieres, m: IdMatiere): ImportPrecedente => r.imports[m] ?? importParDefaut(m);
 
-export interface Classement { genre: Genre; matiere: IdMatiere | null; annee: Annee | null; aLire: boolean; raison: string | null; cleDossier: string | null }
+export interface Classement { genre: Genre; matiere: IdMatiere | null; annee: Annee | null; aLire: boolean; raison: string | null; cleDossier: string | null;
+  // Laissé dehors seulement à cause de son nom, dans un dossier « Cours » de SupMédical : sa première page est lue, et je décide (31/12/2026).
+  ouvrir?: true }
 export const MIME_PDF = 'application/pdf';
 export const RAISON_VIDEO = 'vidéo : listée dans la page de sa matière (onglet Cours)';
 
@@ -60,25 +62,24 @@ export function classer(f: { nom: string; chemin: string; mime: string }, nomRac
   if (m === undefined) return { ...c, raison: `dossier « ${p.dossierMatiere} » pas encore associé à une matière (Réglages > Mes cours et le Drive)` };
   if (m === null) return { ...c, raison: `dossier « ${p.dossierMatiere} » ignoré` };
   c.matiere = m;
-  if (p.annee === 'ancienne' && (f.mime !== MIME_PDF || ind.genre !== 'fiche')) return { ...c, genre: ind.genre, raison: `année ${ANNEE_ANCIENNE} : seules les fiches de cours servent` };
+  if (p.annee === 'ancienne' && f.mime !== MIME_PDF) return { ...c, raison: `année ${ANNEE_ANCIENNE} : seules les fiches de cours servent` };
   // Vidéo (section 6.7) : jamais lue ni téléchargée, seulement listée dans la page de sa matière (nom, date, lien Drive).
   if (f.mime.startsWith('video/')) return { ...c, genre: 'video', raison: RAISON_VIDEO };
   if (f.mime !== MIME_PDF) return { ...c, raison: 'pas un PDF' };
   const anat = infoMatiere(m)!.anatomie;
-  if (ind.genre === 'fond') {
-    if (!anat) return { ...c, raison: 'fond de schéma hors anatomie' };
-    return { ...c, aLire: true };
-  }
-  if (ind.genre !== 'fiche') return { ...c, raison: 'lu à une étape suivante (annales, QCM, examens blancs, Séances)' };
+  const dansCours = p.reste.length === 1 && sansAccents(p.reste[0]!) === 'cours';
+  const precedente = p.annee !== 'precedente' ? null : anat ? 'anatomie : jamais la fiche de l\'année précédente' : !importDe(r, m).cours ? 'import des cours de l\'année précédente décoché pour cette matière' : null;
+  const ouvrir = dansCours && !precedente && p.source !== 'cappec' ? { ouvrir: true as const } : {};
+  if (ind.genre === 'fond' && anat) return { ...c, aLire: true };
+  if (ind.genre === 'fond') return { ...c, ...ouvrir, raison: 'fond de schéma hors anatomie' };
+  if (ind.genre !== 'fiche') return { ...c, ...ouvrir, raison: 'lu à une étape suivante (annales, QCM, examens blancs, Séances)' };
   // CAPEC : seules ses annales servent (section 6.1) ; ses cours ne sont jamais importés.
   if (p.source === 'cappec') return { ...c, raison: 'cours du CAPEC : jamais importés (seules les annales du CAPEC servent)' };
-  // SupMédical : seules les fiches « FC actu … » (section 6.1). L'anatomie garde ses fiches « FC2-… » (format vérifié).
-  if (!anat && !/^\s*fc\s*-?\s*actu/.test(sansAccents(f.nom))) return { ...c, raison: 'fiche sans « FC actu » dans son nom : seules les « FC actu » sont importées (section 6.1)' };
+  // SupMédical : seules les fiches « FC actu … », avec ou sans numéro au milieu (« FC 4 actu », « FC4 actu », « FC-4 actu » ; section 6.1).
+  // L'anatomie garde ses fiches « FC2-… » (format vérifié).
+  if (!anat && !/^\s*fc\s*-?\s*(?:\d{1,2}\s*-?\s*)?actu/.test(sansAccents(f.nom))) return { ...c, ...ouvrir, raison: 'fiche sans « FC actu » dans son nom : seules les « FC actu » sont importées (section 6.1)' };
   // Seules les fiches directement dans « Cours » : « FC Anticipées », « BCCA » et tout autre sous-dossier sont ignorés.
-  if (p.reste.length !== 1 || sansAccents(p.reste[0]!) !== 'cours') return { ...c, raison: p.reste.length > 1 ? `sous-dossier « ${p.reste.at(-1)} » ignoré` : 'fiche hors du dossier « Cours »' };
-  if (p.annee === 'precedente') {
-    if (anat) return { ...c, raison: 'anatomie : jamais la fiche de l\'année précédente' };
-    if (!importDe(r, m).cours) return { ...c, raison: 'import des cours de l\'année précédente décoché pour cette matière' };
-  }
+  if (!dansCours) return { ...c, raison: p.reste.length > 1 ? `sous-dossier « ${p.reste.at(-1)} » ignoré` : 'fiche hors du dossier « Cours »' };
+  if (precedente) return { ...c, raison: precedente };
   return { ...c, aLire: true };
 }

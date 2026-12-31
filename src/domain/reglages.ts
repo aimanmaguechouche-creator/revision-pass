@@ -272,10 +272,17 @@ export const REGLAGES: Reglage[] = [
     mots: ['fiches', 'chapitres', 'parties', 'cours', 'édition'],
   },
   {
+    id: 'bilan-cours',
+    rubrique: 'cours',
+    nom: 'Fiches par matière',
+    explication: 'Pour chaque matière : combien de fiches sont rangées, et pourquoi les autres PDF d\'un dossier « Cours » ne le sont pas. Rien ne se change ici ; c\'est l\'état de la dernière vérification du Drive.',
+    mots: ['fiches', 'matière', 'manque', 'refusé', 'pas rangé', 'raison', 'page vide', 'actualiser'],
+  },
+  {
     id: 'fichiers-a-confirmer',
     rubrique: 'cours',
     nom: 'Fichiers en attente',
-    explication: 'Fiches à confirmer (nom et première page en désaccord, fond de schéma douteux), fichiers signalés et fichiers en attente de Gemini. Rien n\'est rangé de travers.',
+    explication: 'Fiches à confirmer (nom et première page en désaccord, fiche mal nommée, fond de schéma douteux), fichiers signalés et fichiers en attente de Gemini. Rien n\'est rangé de travers.',
     mots: ['confirmer', 'signalés', 'doute', 'attente', 'gemini', 'illisible'],
   },
   {

@@ -44,6 +44,7 @@ export interface FichierSuivi {
   rattache?: number | null; // numéro du chapitre (de la même matière) auquel j'ai rattaché cette vidéo
   modelesRates?: { version: string; modeles: string[] }; // modèles Gemini qui ont mal lu la première page de cette version du fichier : plus rappelés pour elle
   dernierePartie?: number | null; // « C'est la seule partie (ou la dernière) » : le numéro de cette partie. Une partie suivante qui arrive passe avant.
+  juge?: string; // ouvert à cause de son nom (`Classement.ouvrir`) et pas reconnu comme fiche : pour quel contenu et quelle matière ; plus relu tant qu'ils ne changent pas
   verifie?: Verifie | null; // « C'est bon, j'ai vérifié » (27/12/2026), sur la fiche principale du chapitre : seul l'avertissement est masqué
 }
 // Ce que j'ai vérifié : les raisons (chaque nom de fichier remplacé par son identifiant, un fichier renommé ne change rien) et le contenu exact de tous les

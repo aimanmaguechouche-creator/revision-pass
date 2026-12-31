@@ -72,6 +72,13 @@ describe('dossiers suivis nommés « S2 » : source et année lues dans le chemi
       expect(classer(pdf(nom, 'Biomarqueurs & Génétique / Cours'), RACINE_SUP, r), nom).toMatchObject({ aLire: false, raison: expect.stringMatching(/FC actu/) });
     }
     expect(classer(pdf('FC actu 3 - Enzymologie 1sur2.pdf', 'Biomarqueurs & Génétique / Cours'), RACINE_SUP, r).aLire).toBe(true);
+    // Un numéro entre « FC » et « actu » (demande du 31/12/2026).
+    for (const nom of ['FC 4 actu - Chapitre fictif.pdf', 'FC4 actu Chapitre fictif 1sur2.pdf', 'FC-4 actu Chapitre fictif.pdf', 'fc 12 ACTU chapitre fictif.PDF', 'FC 4 - actu Chapitre fictif.pdf']) {
+      expect(classer(pdf(nom, 'Biologie de la reproduction / Cours'), RACINE_SUP, r), nom).toMatchObject({ aLire: true, matiere: 'reproduction', genre: 'fiche' });
+      expect(classer(pdf(nom, 'Biologie de la reproduction / Cours / Anciennes'), RACINE_SUP, r).aLire, nom).toBe(false);
+      expect(classer(pdf(nom, 'Biologie de la reproduction / ACC'), RACINE_SUP, r).aLire, nom).toBe(false);
+    }
+    expect(classer(pdf('FC 4 actu - Chapitre fictif.pdf', 'Biologie moléculaire / Cours'), RACINE_CAPEC, r).aLire).toBe(false);
     expect(classer(pdf('FC2-Parois-du-thorax-Partie3.pdf', 'Anatomie par module / Paroi du tronc / Cours'), RACINE_COUR, r).aLire).toBe(true);
   });
 });
@@ -1098,5 +1105,116 @@ describe('test iPad du 24/12/2026 : première page illisible, parties annoncées
     await w.r.verifier();
     expect(w.m.telecharges).toEqual([]);
     expect(JSON.stringify([...w.m.store.entries()])).toBe(photo);
+  });
+});
+
+describe('« FC 4 actu » et fiches mal nommées (31/12/2026)', () => {
+  const REPRO = `${SUP} / Biologie de la reproduction / Cours`;
+  const cours = (n: number, o: { titre?: string; edition?: string; nb?: number; graine?: string } = {}) =>
+    [couverture({ numero: n, titre: o.titre ?? `Chapitre inventé ${n}`, edition: o.edition ?? '2025-2026' }), ...Array.from({ length: o.nb ?? 3 }, (_, i) => tapee(i + 1, `${o.graine ?? 'g'}${n}-${i}`))];
+  const autrePdf = () => [tapee(1, 'annonce inventée'), tapee(2, 'suite inventée')];
+  const statuts = (m: ReturnType<typeof mondeDrive>['m']) => Object.fromEntries([...m.store.values()].map((f) => [f.id, f.statut]));
+
+  it('fiches refusées par la version d\'avant : reclassées à la vérification suivante, sans rien faire', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('f4', 'FC 4 actu - Chapitre inventé.pdf', cours(4), { chemin: REPRO });
+    await r.verifier();
+    const s = m.store.get('f4')!;
+    expect(s).toMatchObject({ statut: 'range', matiere: 'reproduction', identification: { numero: 4 } });
+    // L'état laissé sur l'iPad par la version d'avant.
+    m.store.set('f4', { ...s, statut: 'autre', raison: 'fiche sans « FC actu » dans son nom : seules les « FC actu » sont importées (section 6.1)', identification: null, pages: null, lecture: null, couverture: false, archive: null });
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect(m.telecharges).toEqual(['f4']);
+    expect(m.store.get('f4')).toMatchObject({ statut: 'range', matiere: 'reproduction', identification: { numero: 4 } });
+  });
+  it('chaque PDF en double : contenu identique, un seul ; contenu différent, un seul chapitre', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('a', 'FC 4 actu - Chapitre inventé.pdf', cours(4), { chemin: REPRO, md5: 'MEME' });
+    m.ajouter('b', 'FC 4 actu - Chapitre inventé (1).pdf', cours(4), { chemin: REPRO, md5: 'MEME' });
+    m.ajouter('c', 'FC 5 actu - Autre inventé.pdf', cours(5), { chemin: REPRO });
+    m.ajouter('d', 'FC 5 actu - Autre inventé (1).pdf', cours(5, { nb: 4 }), { chemin: REPRO });
+    m.ajouter('e', 'FC 6 actu - Encore inventé.pdf', cours(6, { graine: 'x' }), { chemin: REPRO });
+    m.ajouter('f', 'FC 6 actu - Encore inventé (1).pdf', cours(6, { graine: 'y' }), { chemin: REPRO });
+    await r.verifier();
+    expect(m.telecharges).not.toContain('b');
+    expect(m.store.get('b')).toMatchObject({ statut: 'autre', raison: expect.stringMatching(/^doublon/) });
+    expect(construireChapitres([...m.store.values()]).map((c) => c.numero).sort()).toEqual([4, 5, 6]);
+  });
+  it('mal nommée mais c\'est une fiche : à confirmer, jamais rangée toute seule ; accepter ou refuser est retenu', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('ok', 'Cours du mardi.pdf', cours(7), { chemin: REPRO });
+    m.ajouter('non', 'FC 8 inventé.pdf', cours(8), { chemin: REPRO });
+    await r.verifier();
+    expect(m.store.get('ok')).toMatchObject({ statut: 'a-confirmer', genre: 'fiche', matiere: 'reproduction', raison: expect.stringMatching(/son nom ne dit pas/), identification: { numero: 7, titre: 'Chapitre inventé 7' } });
+    expect(construireChapitres([...m.store.values()])).toEqual([]);
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect([m.telecharges, m.gemini]).toEqual([[], []]);
+    m.store.set('ok', { ...m.store.get('ok')!, statut: 'range', confirme: true, raison: null });
+    m.store.set('non', { ...m.store.get('non')!, statut: 'autre', confirme: true, raison: 'ignoré par moi' });
+    // Le même contenu revient sous un autre nom : le choix vaut pour lui aussi.
+    m.ajouter('non2', 'A.pdf', cours(8), { chemin: REPRO, md5: 'md5-non' });
+    m.fichiers.get('non2')!.f.taille = m.fichiers.get('non')!.f.taille;
+    await r.verifier();
+    expect(statuts(m)).toEqual({ ok: 'range', non: 'autre', non2: 'autre' });
+    expect(m.telecharges).toEqual([]);
+    expect(construireChapitres([...m.store.values()]).map((c) => c.numero)).toEqual([7]);
+    // Nouvelle version de celle que j'ai acceptée : elle reste rangée.
+    m.ajouter('ok', 'Cours du mardi.pdf', cours(7, { nb: 5 }), { chemin: REPRO, md5: 'V2' });
+    await r.verifier();
+    expect(m.store.get('ok')).toMatchObject({ statut: 'range', confirme: true, md5: 'V2' });
+    expect(m.store.get('ok')!.pages).toHaveLength(6);
+  });
+  it('mal nommée et pas une fiche, ou d\'une autre matière : laissée dehors avec sa raison, plus jamais relue tant qu\'elle ne change pas', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('x', 'Planning inventé.pdf', autrePdf(), { chemin: REPRO });
+    const p = cours(3);
+    p[0]!.lignes[2] = 'Biostatistiques';
+    m.ajouter('y', 'Fichier inventé.pdf', p, { chemin: REPRO });
+    const q = cours(2); // couverture d'un QCM supplémentaire : elle porte aussi « Fiche de cours n° »
+    q[0]!.lignes.unshift('QCM d\'entraînement');
+    m.ajouter('q', 'Entraînement inventé.pdf', q, { chemin: REPRO });
+    await r.verifier();
+    expect(m.store.get('q')).toMatchObject({ statut: 'autre', raison: expect.stringMatching(/pas celle d'une fiche/) });
+    expect(m.store.get('x')).toMatchObject({ statut: 'autre', pages: null, raison: expect.stringMatching(/pas celle d'une fiche/) });
+    expect(m.store.get('y')).toMatchObject({ statut: 'autre', raison: expect.stringMatching(/autre matière/) });
+    expect(m.gemini).toEqual([]);
+    Object.assign(m, { ecritures: 0 });
+    m.telecharges.length = 0;
+    await r.verifier();
+    expect([m.telecharges, m.ecritures]).toEqual([[], 0]);
+    m.ajouter('x', 'Planning inventé.pdf', cours(9), { chemin: REPRO, md5: 'V2' });
+    await r.verifier();
+    expect(m.store.get('x')).toMatchObject({ statut: 'a-confirmer', identification: { numero: 9 } });
+  });
+  it('première page scannée : une seule question à Gemini ; pas de clé, l\'essai attend sans rien me demander', async () => {
+    const { m, r } = mondeDrive();
+    m.ajouter('s1', 'Scan inventé 1.pdf', cours(4), { chemin: REPRO, scan: true });
+    await r.verifier();
+    expect(m.store.get('s1')).toMatchObject({ statut: 'autre', raison: expect.stringMatching(/pas encore lue/) });
+    Object.assign(m, { ecritures: 0 });
+    await r.verifier();
+    expect(m.ecritures).toBe(0);
+    m.gemini.length = 0;
+    m.geminiRepond = () => ({ reconnue: true, matiere: null, numero: 4, titre: 'Lu par Gemini', edition: '2025-2026', partie: { n: null, total: null, fin: false }, plages: [], actualisation: false });
+    await r.verifier();
+    expect(m.store.get('s1')).toMatchObject({ statut: 'a-confirmer', identification: { titre: 'Lu par Gemini' } });
+    m.ajouter('s2', 'Scan inventé 2.pdf', autrePdf(), { chemin: REPRO, scan: true });
+    m.geminiRepond = () => ({ reconnue: false, matiere: null, numero: null, titre: null, edition: null, partie: { n: null, total: null, fin: false }, plages: [], actualisation: false });
+    await r.verifier();
+    await r.verifier();
+    expect(m.store.get('s2')).toMatchObject({ statut: 'autre' });
+    expect(m.gemini).toHaveLength(2);
+  });
+  it('jamais ouverts : CAPEC, sous-dossier, autre dossier, matière pas associée, anatomie de l\'année précédente, cours décochés', async () => {
+    const { m, r, d } = mondeDrive();
+    d.reglages = () => ({ ...reglagesMatieresParDefaut(), imports: { biostat: { cours: false, qcm: true, annales: true } } });
+    const chemins = ['PREPA AVANT 2026-2027 / PREPA 2025-2026 / Cappec 25-26 / S2 / Biologie de la reproduction / Cours', `${REPRO} / Anciennes`, `${SUP} / Biologie de la reproduction / ACC`,
+      `${SUP} / Dossier inconnu / Cours`, `${SUP} / Anatomie par module / Thorax / Cours`, `${SUP} / Biostatistiques / Cours`];
+    chemins.forEach((chemin, i) => m.ajouter(`n${i}`, `Sans nom clair ${i}.pdf`, cours(i + 1), { chemin }));
+    await r.verifier();
+    expect(m.telecharges).toEqual([]);
+    expect(new Set(Object.values(statuts(m)))).toEqual(new Set(['autre']));
   });
 });

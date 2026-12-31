@@ -502,3 +502,59 @@ test('première page illisible : deux modèles, proposition tirée du nom, « R�
   await expect(page.locator('[data-chapitre="biostat:202409"]')).toContainText('Autre titre fictif');
   expect(erreurs.filter((e) => !/favicon|status of 429/.test(e))).toEqual([]);
 });
+
+test('fiches par matière : « FC 4 actu » rangée, fiche mal nommée acceptée en un appui, raison de chaque PDF laissé dehors (31/12/2026)', async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const drive = new FauxDrive();
+  const erreurs: string[] = [];
+  const { bca, pdfDe } = coursFictifs(drive);
+  const piege = '<img src=x onerror="window.__xss=1">';
+  pdfDe('FC 4 actu - Chapitre fictif.pdf', bca, pdf(fichier(4, 4)));
+  pdfDe('Cours du mardi.pdf', bca, pdf(fichier(6, 4)));
+  pdfDe('Autre cours du mardi.pdf', bca, pdf(fichier(7, 4)));
+  pdfDe(`Planning ${piege}.pdf`, bca, pdf(fichier(8, 3).slice(1)));
+  await simuler(page, drive, erreurs);
+  await page.goto('/#/reglages/compte');
+  await mettreClient(page, CLIENT);
+  await page.getByRole('button', { name: 'Se connecter à Google' }).click();
+  await page.locator('[data-nuage]').click();
+  await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
+  await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
+  await page.goto('/#/reglages/cours');
+  await suivreDossier(page, `https://drive.google.com/drive/folders/${RACINE}`);
+  await expect(page.locator('.fichier')).toHaveCount(6);
+  await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
+  await expect(page.locator('[data-etat-verif]')).toContainText('Vérifié', { timeout: 30_000 });
+
+  await expect(page.locator('[data-ouvre="bilan-cours"]')).toContainText('3 PDF non rangés');
+  await ouvrirReglage(page, 'bilan-cours');
+  await expect(page.locator('[data-bilan]')).toHaveCount(8);
+  await expect(page.locator('[data-bilan="bca"]')).toContainText('2 fiches rangées, 3 PDF non rangés');
+  await expect(page.locator('[data-bilan="biostat"]')).toContainText('aucune fiche rangée, aucun PDF laissé dehors');
+  await page.screenshot({ path: info.outputPath('bilan.png') });
+  await page.locator('[data-bilan="bca"]').click();
+  await expect(page.locator('[data-dehors]')).toHaveCount(3);
+  await expect(page.locator('[data-dehors]').filter({ hasText: 'Planning' })).toContainText('sa première page n\'est pas celle d\'une fiche de cours');
+  await expect(page.locator('[data-dehors]').filter({ hasText: 'Planning' })).toContainText(piege); // du texte, jamais du HTML
+  expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
+  await page.screenshot({ path: info.outputPath('bilan-matiere.png') });
+
+  await ouvrirReglage(page, 'fichiers-a-confirmer');
+  await expect(page.locator('[data-attente]')).toHaveCount(2);
+  await page.locator('[data-attente]').first().click();
+  await expect(page.locator('.fen:visible .a-faire-texte')).toContainText('mais sa première page y ressemble');
+  await page.screenshot({ path: info.outputPath('a-confirmer.png') });
+  await page.locator('.fen:visible').getByRole('button', { name: 'Confirmer', exact: true }).click();
+  await expect(page.locator('[data-attente]')).toHaveCount(1);
+  await page.locator('[data-attente]').first().click();
+  await page.locator('.fen:visible').getByRole('button', { name: 'Ignorer ce fichier' }).click();
+  await expect(page.locator('[data-attente]')).toHaveCount(0);
+  await fermerReglage(page);
+  await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
+  await expect(page.locator('[data-etat-verif]')).toContainText('Vérifié', { timeout: 30_000 });
+  await ouvrirReglage(page, 'bilan-cours');
+  await expect(page.locator('[data-bilan="bca"]')).toContainText('3 fiches rangées, 2 PDF non rangés');
+  await page.locator('[data-bilan="bca"]').click();
+  await expect(page.locator('[data-dehors]').filter({ hasText: 'mardi' })).toContainText('Tu as choisi de l\'ignorer.');
+  expect(erreurs.filter((e) => !/favicon/.test(e))).toEqual([]);
+});
