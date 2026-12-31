@@ -6,19 +6,20 @@ import { idDe, texteFraicheur, type Fraicheur } from '../domain/faireJ';
 import { dernierFait, estRenfort, idJ, idRenfort, passes, RESSENTIS, type Case, type Difficulte, type Entree, type JourJ, type Ligne, type Longueur, type Rang, type Reponses, type Ressenti } from '../domain/methodeJ';
 import type { Place } from '../domain/placement';
 import { texteHeure } from '../domain/plages';
-import { borneMax, nbPages, pagesDe, textePages, type Etendue } from '../domain/pagesLigne';
+import { borneMax, morceauPropose, nbPages, pagesDe, textePages, type Etendue } from '../domain/pagesLigne';
 import { dateLisible, isoDe, jourDe, vacancesLe } from '../domain/revision';
 import { ANCRE_TUTORAT, ancreCours, type VuePlanning } from '../domain/routes';
 import { CIBLE_ANATOMIE } from '../domain/seance';
 import { datesDesJ, nomEntree, REPORTE, texteContenu, texteDuree, texteRetard } from '../domain/tableau';
 import { base } from '../services/donnees';
 import { chapitreMontre, chapitres, surChangementCours } from '../services/cours';
-import { generateur, agenda, cartesDe as cartesDuChapitre, emploi, etatFlashcards, generationDe, laJournee, modifierJournee, revision, surChangementFlashcards, tableau, tutorat } from '../services/flashcards';
+import { generateur, agenda, cartesDe as cartesDuChapitre, emploi, etatFlashcards, generationDe, laJournee, modifierJournee, revision, surChangementFlashcards, tableau, tutorat, validation } from '../services/flashcards';
 import type { EntreePlacee, JourAVenir, ListeJour } from '../services/tableau';
-import { longueurDe, PREFIXE_PREVU } from '../domain/prevus';
+import { longueurDe, PREFIXE_PREVU, vientDe } from '../domain/prevus';
 import { consigner } from '../services/journal';
-import { estAnnule, proposerChapitre, remplacement, vuDe, type Cours } from '../domain/emploi';
-import { fermerChange, vueAAjouter, vueChange, vueCours, type GestesCours } from './coursImportes';
+import { estAnnule, remplacement, vuDe, type Cours } from '../domain/emploi';
+import { chapitreVise } from '../domain/avance';
+import { fermerChange, ouvrirChange, vueAAjouter, vueChange, vueCours, type GestesCours } from './coursImportes';
 import { choisirPdf } from './importer';
 import { fenetreTutorat, fermerTutorat, vueCreneau, vueTutorat } from './tutorat';
 import { bouton } from './bouton';
@@ -127,7 +128,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
       const a = anatomieSeule();
       ecran.append(...(a.length && revision.enVacances() ? [h('div', { 'data-facultatif': '0' }, h('h3', { class: 'sous-groupe' }, 'Si tu veux avancer'), ...a)] : a));
     } else if (vuePlanning === 'cours') ecran.append(...present([google.semaine, google.etat]), ...vueAVerifier(), ...vueSansRessenti(), vueTableau());
-    else { const enHaut = agendaEnErreur(); ecran.append(...present([enHaut ? google.etat : null, google.semaine]), ...vueAVerifier(), ...vueSansRessenti(), vueJournee(enHaut ? null : google.etat)); }
+    else { const enHaut = agendaEnErreur(); ecran.append(...present([enHaut ? google.etat : null, google.semaine]), ...vueAConfirmer(), ...vueAVerifier(), ...vueSansRessenti(), vueJournee(enHaut ? null : google.etat)); }
     ecran.append(...present([ouverte !== null && vuePlanning === 'cours' && tableau.ligne(ouverte) ? fenetreEtat(titreDe(tableau.ligne(ouverte)!), 'detail-cours', [detail(tableau.ligne(ouverte)!)], fermer) : null, form ? fenetreEtat(form.file && emploi.aAjouter().length > 1 ? `Ajouter un cours · ${emploi.aAjouter().length} à ajouter` : 'Ajouter un cours', 'ajouter-cours', [vueFormulaire(form)], fermer) : null, ...[vueChange(gestes)].map((x) => x && fenetreEtat('Changer ce cours', 'changer-cours', [x], fermer)), ...[fenetreTutorat(gestes)].map((x) => x && fenetreEtat(x.titre, 'tutorat', [x.contenu], fermer)), ...(vue === 'tutorat' ? [] : fenetresDuJour())]).slice(0, 1));
     if (defilement !== undefined && ecran.parentElement) ecran.parentElement.scrollTop = defilement;
     const corpsFenetre = ecran.querySelector('.fenetre-corps');
@@ -165,16 +166,14 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
   const boutonImporter = (classe = 'petit'): HTMLElement => { const b = bouton('Importer', () => { toutFermer(); choisirPdf(); redessine(); }, classe, { 'data-importer-edt': '', disabled: base.lectureSeule !== null }); b.prepend(icone('CalendarPlus', 20)); return b; };
   // Le formulaire habituel, déjà rempli : matière, chapitre (celui que j'ai corrigé, sinon proposé d'après l'intitulé), partie, date, fin et durée.
   function depuis(c: Cours, file: boolean): Formulaire {
-    const v = vuDe(c), r = remplacement(c), f = neuf(isoDe(c.jour), v.m ?? ''), liste = chapitres().filter((x) => x.matiere === v.m);
-    const propose = r?.m && r.c !== null ? { chapitre: trouverChapitre(chapitres(), r.m, chapitreMontre(r.m, r.c)), partie: r.p } : v.aChoisir ? null : proposerChapitre(v.titre, liste);
+    const v = vuDe(c), r = remplacement(c), f = neuf(isoDe(c.jour), v.m ?? ''), propose = chapitreVise(c, chapitres(), (m, n) => trouverChapitre(chapitres(), m, chapitreMontre(m, n)));
     Object.assign(f, { id: emploi.nouvelleLigne(c.id, crypto.randomUUID()), edt: c.id, file, finCours: c.fin, long: longueurDe(c) });
-    if (propose?.chapitre) { f.cle = propose.chapitre.cle; if (propose.partie !== null) Object.assign(f, rangsDePartie(propose.chapitre, propose.partie)); } else if (r) Object.assign(f, { cle: 'autre', titre: r.titre });
+    if (propose) { f.cle = propose.chapitre.cle; if (propose.partie !== null) Object.assign(f, rangsDePartie(propose.chapitre, propose.partie)); } else if (r) Object.assign(f, { cle: 'autre', titre: r.titre });
     return f;
   }
-  // Les pages d'une partie, si elles n'ont pas déjà un cours ; sinon ce que le site propose d'habitude.
+  // Les pages d'une partie, comme quand le site ajoute un cours tout seul (`morceauPropose`).
   function rangsDePartie(c: Chapitre, n: number): { morceau: number; fin: number } | null {
-    const k = c.parties.findIndex((p) => p.n === n), { suite, situation: { libres } } = tableau.proposer(c);
-    const m = libres.find((x) => suite[x.de]!.morceau === k);
+    const { suite, situation } = tableau.proposer(c), m = morceauPropose(c, suite, situation, n);
     return m ? { morceau: m.de, fin: m.a } : null;
   }
   const ouvrirDepuisFile = (c: Cours): void => { toutFermer(); form = depuis(c, true); redessine(); };
@@ -184,7 +183,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
 
   // ---- pages : « − » et « + » sur la dernière page --------------------------------------------------------------------------------------------
   // `sauf` : la ligne corrigée. Renvoie aussi l'étendue choisie, bornée par les pages des autres cours.
-  function pages(c: Chapitre, x: { morceau: number | null; fin: number | null }, defaut: Etendue | null, poser: (v: { morceau: number; fin: number }) => void, sauf?: string): { element: HTMLElement; plage: Etendue | null; vues: ReturnType<typeof pagesDe> } {
+  function pages(c: Chapitre, x: { morceau: number | null; fin: number | null }, defaut: Etendue | null, poser: (v: { morceau: number; fin: number }) => void, sauf?: string | string[], derniere = false): { element: HTMLElement; plage: Etendue | null; vues: ReturnType<typeof pagesDe> } {
     const { suite, situation: { libres, pris: tous, vues } } = tableau.proposer(c, sauf);
     // Les pages proposées à une ligne « à vérifier » restent à elle ici ; pour cette ligne-ci, seules celles des autres comptent (`sauf`).
     const pris = tous;
@@ -202,8 +201,27 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
         morceaux.length > 1 ? choix('Où commence ce cours', String(m.de), morceaux.map((y) => [String(y.de), `Depuis : ${textePages(pagesDe(suite, y.de, y.de))}${new Set(suite.map((s) => s.fichier)).size > 1 ? ` (partie ${c.parties[suite[y.de]!.morceau]?.n ?? 1})` : ''}`] as const), (v) => { const y = morceaux.find((z) => String(z.de) === v)!; poser({ morceau: y.de, fin: y.a }); redessine(); }, { 'data-morceau': '' }) : null,
         h('span', { class: 'pages-cadre' }, bouton('−', () => pas(-1), 'petit pas', { 'aria-label': 'Une page de moins', disabled: fin <= m.de }),
           h('span', { class: 'pages-texte' }, h('strong', { 'data-pages': '' }, textePages(p)), h('span', { class: 'detail' }, pluriel(nbPages(p), 'page'))),
-          bouton('+', () => pas(1), 'petit pas', { 'aria-label': 'Une page de plus', disabled: fin >= max }))),
+          bouton('+', () => pas(1), 'petit pas', { 'aria-label': 'Une page de plus', disabled: fin >= max })),
+        derniere && max > m.de ? choix('Dernière page vue', String(fin), Array.from({ length: max - m.de + 1 }, (_, i) => m.de + i).map((k) => [String(k), `Jusqu'à la p. ${suite[k]!.page}${suite[k]!.fichier === suite[m.de]!.fichier ? '' : ` (partie ${c.parties[suite[k]!.morceau]?.n ?? 1})`}`] as const), (v) => { poser({ morceau: m.de, fin: Number(v) }); redessine(); }, { 'data-derniere-page': '' }) : null),
     };
+  }
+  // ---- cours ajoutés tout seuls à la fin du CM : une question à la fois, jamais bloquante ---------------------------------------------------------------
+  function vueAConfirmer(): HTMLElement[] {
+    const attendues = new Set(tableau.aVerifier().map((x) => x.ligne.id)), lecture = { disabled: base.lectureSeule !== null }; // « Pages à vérifier » pose déjà la question
+    const lignes = tableau.aConfirmer().filter((l) => !attendues.has(l.id)), inconnus = validation.sansMatiere(), n = lignes.length + inconnus.length;
+    if (!n) return [];
+    const reste = n > 1 ? h('p', { class: 'detail', 'data-reste-a-confirmer': String(n - 1) }, `Puis ${pluriel(n - 1, 'autre cours', 'autres cours')}.`) : null;
+    const cadre = (question: string, sous: string, attrs: Record<string, string>, ...x: (HTMLElement | null)[]): HTMLElement[] => [h('section', { class: 'encadre', 'data-a-confirmer': String(n), ...attrs }, h('h2', { class: 'groupe' }, question), h('p', { class: 'detail' }, sous), ...x, reste)];
+    const du = (jour: number): string => (jour === tableau.aujourdhui() ? 'aujourd\'hui' : dateLisible(jour)), l = lignes[0], inconnu = inconnus[0];
+    if (inconnu && (!l || inconnu.jour <= l.j0)) return cadre('Quelle matière ?', `${vuDe(inconnu).titre || 'Cours'}, ${du(inconnu.jour)}. Ses J seront calculés dès que tu l'as dite.`, { 'data-matiere-a-dire': inconnu.id }, h('div', { class: 'actions' }, bouton('Dire la matière', () => { toutFermer(); ouvrirChange(inconnu); redessine(); }, 'accent petit', { 'data-dire-matiere': '', ...lecture })));
+    if (!l) return [];
+    const cours = emploi.tous().find((x) => vientDe(l.id, x.id)), c = tableau.chapitreDe(l);
+    if (l.conf === 'chapitre' || !c) return cadre('Quel chapitre ?', `${titreDe(l)}, ${matiere(l.m)!.court}, ${du(l.j0)}. Ses J sont déjà là ; ses flashcards attendent ta réponse.`, { 'data-chapitre-a-dire': l.id },
+      h('div', { class: 'actions' }, bouton('Choisir le chapitre', () => { toutFermer(); if (cours) ouvrirChange(cours, 'chapitre'); else { vuePlanning = 'cours'; ouverte = l.id; } redessine(); }, 'accent petit', { 'data-dire-chapitre': '', ...lecture }),
+        bouton('La fiche n\'est pas encore là', () => agir(() => tableau.corriger(l.id, { conf: null })).then(() => undefined), 'petit', { 'data-fiche-pas-la': '', ...lecture })));
+    const p = pages(c, corrections.get(l.id) ?? { morceau: null, fin: null }, tableau.pages(l).plage, (v) => corrections.set(l.id, v), [l.id, ...tableau.suivants(l.id).map((x) => x.id)], true);
+    return cadre('Jusqu\'à quelle page ?', `${titreDe(l)}, ${du(l.j0)}.${l.conf === 'page' ? ' Ses flashcards se préparent dès que tu confirmes, sinon ce soir.' : ''}`, { 'data-jusqua-page': l.id },
+      h('div', { class: 'actions' }, p.element, p.plage ? bouton('Confirmer', async () => { if (await agir(() => tableau.confirmerPages(l.id, p.plage!, p.vues))) { corrections.delete(l.id); redessine(); messageDiscret('Pages enregistrées'); } }, 'accent petit', { 'data-confirmer-page': '', ...lecture }) : null));
   }
 
   // ---- ajouter un cours -------------------------------------------------------------------------------------------------------------------------

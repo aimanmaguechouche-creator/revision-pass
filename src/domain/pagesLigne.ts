@@ -127,6 +127,31 @@ function morceauxLibres(s: PageSuite[], pris: ReadonlySet<number>): Morceau[] {
   const vu = Math.max(-1, ...pris);
   return [...r.filter((m) => m.de > vu), ...r.filter((m) => m.de <= vu)];
 }
+// Ce que le site propose pour le CM suivant : la suite de la fiche, ou la partie écrite dans son intitulé. Une partie que j'ai coupée au milieu continue
+// d'abord : c'est mon découpage qui compte, pas celui du PDF.
+export function morceauPropose(c: Pick<Chapitre, 'parties'>, s: PageSuite[], { pris, libres }: Pick<Situation, 'pris' | 'libres'>, partie: number | null): Morceau | null {
+  const k = partie === null ? -1 : c.parties.findIndex((p) => p.n === partie), m = libres.find((x) => s[x.de]!.morceau === k);
+  if (!m) return libres[0] ?? null;
+  const reste = libres.find((x) => x.a === m.de - 1);
+  return reste && pris.has(reste.de - 1) && s[reste.de - 1]!.morceau === s[reste.de]!.morceau ? { de: reste.de, a: m.a } : m;
+}
+// La page exacte d'un CM vient d'être dite : les CM suivants pas encore confirmés repartent de la page d'après. `suivants` : dans l'ordre, leurs pages
+// proposées ; `autres` : les pages des autres cours. Rend les nouvelles, `null` : plus de page.
+export function recaler(s: PageSuite[], autres: ReadonlySet<number>, avant: Etendue | null, plage: Etendue, suivants: Etendue[]): (Etendue | null)[] {
+  const pris = new Set([...autres, ...rangs(plage)]);
+  let vieux = avant?.[1] ?? null, fin = plage[1];
+  return suivants.map((x) => {
+    const touche = rangs(x).some((k) => pris.has(k));
+    if (!touche && x[0] !== (vieux ?? NaN) + 1) { vieux = x[1]; fin = x[1]; rangs(x).forEach((k) => pris.add(k)); return x; } // une autre partie de la fiche : elle ne dépend pas de celle-ci
+    vieux = x[1];
+    const libres = morceauxLibres(s, pris), m = libres.find((y) => y.de === fin + 1) ?? libres[0];
+    if (!m) return null;
+    const r: Etendue = [m.de, m.de <= x[1] ? Math.min(x[1], borneMax(s, pris, m.de)) : m.a];
+    rangs(r).forEach((k) => pris.add(k));
+    fin = r[1];
+    return r;
+  });
+}
 // « + » : jusqu'où peut aller la dernière page sans toucher à un autre CM.
 export function borneMax(s: PageSuite[], pris: ReadonlySet<number>, de: number): number {
   let a = de;

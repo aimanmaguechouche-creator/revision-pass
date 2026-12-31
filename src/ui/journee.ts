@@ -199,7 +199,7 @@ export const dansLOrdre = (l: BlocJour[]): BlocJour[] => [...l].sort((a, b) => (
 // Un J d'un cours importé, pas encore ajouté : dit « prévu », jamais à commencer ni à noter.
 export const mentionPrevu = (): HTMLElement => h('span', { class: 'mention', 'data-prevu': '' }, 'prévu');
 export const CLASSE_PREVU = ' j-prevu';
-export const phrasePrevu = (j0: number): string => `Prévu d'après ton emploi du temps. ${j0 === tableau.aujourdhui() ? 'Après le CM, ajoute ce cours' : 'Le jour du CM, ajoute ce cours'} : le vrai J prendra sa place.`;
+export const phrasePrevu = (j0: number): string => `Prévu d'après ton emploi du temps. ${j0 === tableau.aujourdhui() ? 'À la fin du CM' : 'Le jour du CM, une fois fini'}, le site ajoute ce cours tout seul : le vrai J prend sa place.`;
 // ---- un J qui a changé de jour ------------------------------------------------------------------------------------------------------------------------------
 const jourCourt = (jour: number): string => dateLisible(jour, { weekday: 'long', day: 'numeric' });
 // À son nouveau jour : le jour où il était prévu, discrètement.

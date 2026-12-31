@@ -5,14 +5,14 @@ import type { Chapitre, FichierSuivi } from '../domain/chapitres';
 import type { Carte } from '../domain/flashcards';
 import { matiere, MATIERES, type IdMatiere } from '../domain/matieres';
 import {
-  annulerDernier, comparerEntrees, estRenfort, CARTES_MAX, dateJ, DERNIER_TOUR, dernierFait, etatLigne, finirJ, finirRenfort, jourSemaine, listeDuJour, minuteDuJour, reponsesPassees, SECONDES_PAR_CARTE,
+  annulerDernier, comparerEntrees, type Confirmation, estRenfort, CARTES_MAX, dateJ, DERNIER_TOUR, dernierFait, etatLigne, finirJ, finirRenfort, jourSemaine, listeDuJour, minuteDuJour, reponsesPassees, SECONDES_PAR_CARTE,
   contenuPour, CONTENU_RENFORT, dureeJ, idJ, idRenfort, type ReglesJ, type Mesure, type Contenu,
   scoreLigne, type Difficulte, type Entree, type EtatLigne, type Horaire, type JourJ, type Ligne, type Longueur, type Ouvert, type PagesLigne, type Photo, type Rang, type Reponses, type Ressenti,
 } from '../domain/methodeJ';
 import { equilibrer, SANS_CHOIX, type Choix, type Essai, type JourneePlacee } from '../domain/equilibre';
 import { avancerAvantRepos } from '../domain/repos';
 import { fraicheur, lireIdJ, prevision, relecturePrevue, scoreChapitre, TEMPS_MAX, type Fraicheur, type JourMesure } from '../domain/faireJ';
-import { cartesDesLignes, pagesDe, situerLignes, suitePages, type Etendue, type PageSuite, type Situation, type VuePages } from '../domain/pagesLigne';
+import { cartesDesLignes, pagesDe, recaler, situerLignes, suitePages, type Etendue, type PageSuite, type Situation, type VuePages } from '../domain/pagesLigne';
 import { attendusDe, choixDeCote, cleDuPlan, creneauDuSoir, enAttente, encoreJuste, entreePrevue, idPlan, joursAvecJ0Reporte, modeDuPlan, planDuJour, reserveJ0, resteDuPlan, retardDesDimanches, seancesApresRepos, seancesPrevues, suiteDuJ0, supposerFait, toutesPrevues, type Attente, type ModeChoix, type OptionsPlan, type Place, type Plan, type PlanGarde } from '../domain/placement';
 import { repartir, type Ailleurs, type JourSource, type Repartition } from '../domain/repartition';
 import { estFerie, jourPlagesLe, occupation, plagesDuJour, tempsUtile, type Bloc, type Journee, type ReglagesPlages } from '../domain/plages';
@@ -65,7 +65,7 @@ export interface DepsTableau {
   horloge: () => number;
   notifier: () => void;
 }
-export interface NouvelleLigne { id: string; m: IdMatiere; chapitre: Chapitre | null; titre: string; j0: number; plage: Etendue | null; pagesVues?: PagesLigne[]; dif: Difficulte; long: Longueur; fin?: number | null; reponses?: Reponses } // `fin` : heure de fin du CM ; `pagesVues` : celles que l'écran montrait
+export interface NouvelleLigne { id: string; m: IdMatiere; chapitre: Chapitre | null; titre: string; j0: number; plage: Etendue | null; pagesVues?: PagesLigne[]; dif: Difficulte; long: Longueur; fin?: number | null; reponses?: Reponses; conf?: Confirmation; cree?: number } // `fin` : heure de fin du CM ; `pagesVues` : celles que l'écran montrait
 export interface VueLigne { ligne: Ligne; chapitre: Chapitre | undefined; pages: VuePages; etat: EtatLigne; cartes: Photo | null; fraicheur: Fraicheur | null }
 export const CHANGE = 'Tes données ont changé entre-temps : rien n\'a été enregistré. Vérifie, puis recommence.';
 const SANS_PAGES: VuePages = { etat: 'sans', plage: null, pages: [], proposition: null, exacte: false };
@@ -583,9 +583,9 @@ export class Tableau {
   enAttente = (): Attente => enAttente(this.toutes(), this.joursDe, this.aujourdhui(), this.d.vacances(), this.d.regles?.());
   retard = (): ReturnType<typeof retardDesDimanches> => retardDesDimanches(this.toutes(), this.joursDe, this.aujourdhui(), this.d.vacances(), this.d.regles?.(), this.repos);
   // Ce que le formulaire propose pour un chapitre : le prochain morceau de la fiche, et les autres.
-  proposer(c: Chapitre, sauf?: string): { suite: PageSuite[]; situation: Situation } {
+  proposer(c: Chapitre, sauf?: string | readonly string[]): { suite: PageSuite[]; situation: Situation } {
     const suite = suitePages(c, this.d.fichiers());
-    return { suite, situation: situerLignes(this.lignesDuChapitre(c).filter((l) => l.id !== sauf), suite, this.d.fichiers()) };
+    return { suite, situation: situerLignes(this.lignesDuChapitre(c).filter((l) => (typeof sauf === 'string' ? l.id !== sauf : !sauf?.includes(l.id))), suite, this.d.fichiers()) };
   }
   // Ligne sans chapitre (sa fiche n'était pas là) : celui qui porte ce titre, s'il est arrivé et s'il n'y a pas de doute entre deux.
   chapitrePropose(l: Ligne): Chapitre | null {
@@ -662,10 +662,10 @@ export class Tableau {
       this.refuserPages(x.chapitre, x.plage, undefined, x.pagesVues);
       const titre = x.titre.trim() || x.chapitre?.titre;
       if (!titre) throw new Error('choisis un chapitre, ou écris son titre.');
-      const l: Ligne = { id: x.id, m: x.m, titre, j0: x.j0, ...this.placer(x.m, x.chapitre, x.plage), dif: x.dif, long: x.long, cree: this.d.horloge(), ...(typeof x.fin === 'number' ? { fin: x.fin } : {}) };
+      const l: Ligne = { id: x.id, m: x.m, titre, j0: x.j0, ...this.placer(x.m, x.chapitre, x.plage), dif: x.dif, long: x.long, cree: x.cree ?? this.d.horloge(), ...(x.conf ? { conf: x.conf } : {}), ...(typeof x.fin === 'number' ? { fin: x.fin } : {}) };
       const cartes = x.reponses && x.chapitre && x.plage ? this.cartesFutures(x.chapitre, x.plage) : [];
       const jours = x.reponses ? reponsesPassees(l, x.reponses, this.aujourdhui(), this.d.vacances(), (jour) => this.photo(cartes, jour), this.d.regles?.()) : [];
-      const demande = x.chapitre && l.pages.length && !this.d.aChoisir(x.chapitre) ? this.d.preparer(x.chapitre, l.id, l.pages) : null;
+      const demande = x.chapitre && l.pages.length && (!l.conf || l.conf === 'soir') && !this.d.aChoisir(x.chapitre) ? this.d.preparer(x.chapitre, l.id, l.pages) : null;
       await this.ecrire([{ store: 'lignes', id: l.id, attendu: null }, { store: 'lignes', put: enregistrement(l) }, ...jours.map((j): Op => ({ store: 'jours', put: enregistrement(j) })), ...(demande ? [demande] : [])], () => { this.lignes.set(l.id, l); this.poserJours(l.id, jours); });
       if (demande) this.d.lancer(x.chapitre!);
       return l;
@@ -679,7 +679,7 @@ export class Tableau {
     return this.cartesDuChapitre(c).filter((x) => de.has(x.id) && this.d.affichee(x));
   }
   // Corrige une ligne : les J faits restent, les dates suivent la date du CM. `chapitre` absent : inchangé.
-  corriger(id: string, x: { fin?: number | null; j0?: number; dif?: Difficulte; long?: Longueur; titre?: string; m?: IdMatiere; chapitre?: Chapitre | null; plage?: Etendue | null; pagesVues?: PagesLigne[] }): Promise<Ligne | null> {
+  corriger(id: string, x: { fin?: number | null; j0?: number; dif?: Difficulte; long?: Longueur; titre?: string; m?: IdMatiere; chapitre?: Chapitre | null; plage?: Etendue | null; pagesVues?: PagesLigne[]; conf?: Confirmation | null }): Promise<Ligne | null> {
     return this.seule(() => this.d.seulGeneration(async () => {
       const avant = this.exiger(id);
       if (x.j0 !== undefined && x.j0 !== avant.j0) this.verifierDate(x.j0);
@@ -689,17 +689,41 @@ export class Tableau {
       const m = x.m ?? avant.m;
       const l: Ligne = { ...avant, m, titre: x.titre?.trim() || (x.chapitre ? x.chapitre.titre : avant.titre), j0: x.j0 ?? avant.j0, dif: x.dif ?? avant.dif, long: x.long ?? avant.long, ...(deplace ? this.placer(m, c, x.plage ?? null) : {}) };
       if (x.fin === null) delete l.fin; else if (x.fin !== undefined) l.fin = x.fin;
+      // Je dis moi-même le chapitre ou les pages : la question est réglée.
+      if (x.conf) l.conf = x.conf; else if (deplace || x.conf === null) delete l.conf;
       if (JSON.stringify(l) === JSON.stringify(avant)) return avant;
       // Ses anciennes pages ne sont plus demandées ; dans le même chapitre, les deux changements ne font qu'une écriture.
       const ancien = this.chapitreDe(avant);
       const meme = !!c && ancien?.cle === c.cle;
       const arret = deplace && ancien ? this.d.oublier(ancien, id, this.pages(avant).pages, meme ? l.pages : []) : null;
-      const demande = deplace && c && l.pages.length && !this.d.aChoisir(c) ? this.d.preparer(c, l.id, l.pages, meme ? arret : null) : null;
+      const demande = deplace && c && l.pages.length && (!l.conf || l.conf === 'soir') && !this.d.aChoisir(c) ? this.d.preparer(c, l.id, l.pages, meme ? arret : null) : null;
       const suite = meme ? [demande ?? arret] : [arret, demande];
       await this.ecrire([...this.inchanges(avant).slice(0, 1), { store: 'lignes', put: enregistrement(l) }, ...suite.filter((o): o is Op => !!o)], () => void this.lignes.set(id, l));
       if (demande) this.d.lancer(c!);
       return l;
     }));
+  }
+  // Ajoutés tout seuls : ce que j'ai encore à dire, dans l'ordre des CM.
+  aConfirmer = (): Ligne[] => this.toutes().filter((l) => !!l.conf).sort((a, b) => a.j0 - b.j0 || a.cree - b.cree);
+  // Les CM suivants du même chapitre, pas confirmés et sans J fait : leurs pages dépendent de celles de ce cours.
+  suivants(id: string): Ligne[] {
+    const l = this.ligne(id), c = l && this.chapitreDe(l);
+    return !l || !c ? [] : this.aConfirmer().filter((x) => x.id !== id && x.conf !== 'chapitre' && (x.j0 - l.j0 || x.cree - l.cree) > 0 && this.chapitreDe(x)?.cle === c.cle && this.pages(x).plage !== null && !this.joursDe(x.id).some((j) => j.etat === 'fait'));
+  }
+  // « Jusqu'à quelle page ? » : ces pages sont les vraies, et les CM suivants repartent de la page d'après. Chaque écriture laisse un tableau juste : coupé au
+  // milieu, il ne manque que la suite du recalage.
+  async confirmerPages(id: string, plage: Etendue, pagesVues: PagesLigne[]): Promise<Ligne | null> {
+    const l = this.exiger(id), c = this.chapitreDe(l);
+    if (!c) throw new Error('choisis d\'abord le chapitre.');
+    const suivants = this.suivants(id), avant = this.pages(l).plage, { suite, situation } = this.proposer(c, [id, ...suivants.map((x) => x.id)]);
+    if (JSON.stringify(pagesVues) !== JSON.stringify(pagesDe(suite, ...plage))) throw new ErreurBase('modifie', 'La fiche vient de changer : vérifie les pages, puis recommence.');
+    const vieilles = suivants.map((x) => this.pages(x).plage!), neuves = recaler(suite, situation.pris, avant, plage, vieilles);
+    const bouger = suivants.flatMap((x, i) => (JSON.stringify(neuves[i]) === JSON.stringify(vieilles[i]) ? [] : [async () => (await this.corriger(x.id, neuves[i] ? { plage: neuves[i]!, conf: x.conf! } : { plage: null, conf: null })) !== null]));
+    let r: Ligne | null = null;
+    const lui = async (): Promise<boolean> => (r = await this.corriger(id, { plage, pagesVues })) !== null;
+    // Il s'agrandit : les suivants se poussent d'abord, le dernier en premier.
+    for (const f of !avant || plage[1] > avant[1] ? [...bouger.reverse(), lui] : [lui, ...bouger]) if (!(await f())) return null;
+    return r;
   }
   // La roue des heures de l'iPad envoie une valeur à chaque cran : elles attendent leur tour (au lieu d'être ignorées par `seule`), et la dernière gagne.
   private finVoulue = new Map<string, number | null>();
@@ -722,10 +746,10 @@ export class Tableau {
       const l = this.exiger(id);
       const c = this.chapitreDe(l);
       const demande = c && !this.d.aChoisir(c) && this.pages(l).etat !== 'a-verifier' ? this.d.preparer(c, l.id, this.pages(l).pages) : null;
-      if (!demande) return false;
-      await this.ecrire([demande], () => undefined);
-      this.d.lancer(c!);
-      return true;
+      const n: Ligne = l.conf === 'page' && c && !this.d.aChoisir(c) ? { ...l, conf: 'soir' } : l; // demandées : la question sur la page reste
+      if (demande || n !== l) await this.ecrire([...(n === l ? [] : [...this.inchanges(l).slice(0, 1), { store: 'lignes' as const, put: enregistrement(n) }]), ...(demande ? [demande] : [])], () => void this.lignes.set(id, n));
+      if (demande) this.d.lancer(c!);
+      return !!demande;
     }));
   }
   aGenerer = (l: Ligne): boolean => { const c = this.chapitreDe(l); const p = this.pages(l); return !!c && p.etat === 'ok' && p.pages.length > 0 && !this.d.aChoisir(c) && !!this.d.preparer(c, l.id, p.pages); };

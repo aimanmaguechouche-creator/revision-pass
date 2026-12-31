@@ -21,6 +21,7 @@ export interface Cours extends CoursLu {
   exclu?: true; // décoché dans l'aperçu
   ag?: true; // importé avant d'avoir lieu : il est dans mon agenda
   suivi?: true; // déjà passé à l'importation, coché : il attend d'être ajouté à Mes cours
+  valide?: true; // fini, et sa ligne a été faite (toute seule ou par moi) : jamais une deuxième fois, même si je la supprime
 }
 const annule = (c?: Correction): c is { annule: true } => !!c && 'annule' in c;
 export const estAnnule = (c: Pick<Cours, 'corr'>): boolean => annule(c.corr);
@@ -41,7 +42,7 @@ export function lireSemaine(brut: unknown): Cours[] {
   return !Array.isArray(l) ? [] : (l as Partial<Cours>[]).flatMap((x) => {
     if (!x || typeof x.id !== 'string' || !entier(x.jour) || !entier(x.debut) || !entier(x.fin) || x.debut >= x.fin || !GENRES.includes(x.genre ?? '')) return [];
     const corr = lireCorrection(x.corr);
-    return [{ id: x.id, jour: x.jour, debut: x.debut, fin: x.fin, genre: x.genre!, ue: texte(x.ue), sous: texte(x.sous), titre: texte(x.titre), prof: texte(x.prof), m: estMatiere(x.m) ? x.m : null, ...(corr ? { corr } : {}), ...(x.exclu === true ? { exclu: true as const } : {}), ...(x.ag === true ? { ag: true as const } : {}), ...(x.suivi === true ? { suivi: true as const } : {}) }];
+    return [{ id: x.id, jour: x.jour, debut: x.debut, fin: x.fin, genre: x.genre!, ue: texte(x.ue), sous: texte(x.sous), titre: texte(x.titre), prof: texte(x.prof), m: estMatiere(x.m) ? x.m : null, ...(corr ? { corr } : {}), ...(x.exclu === true ? { exclu: true as const } : {}), ...(x.ag === true ? { ag: true as const } : {}), ...(x.suivi === true ? { suivi: true as const } : {}), ...(x.valide === true ? { valide: true as const } : {}) }];
   });
 }
 export const ordre = (a: Pick<Cours, 'jour' | 'debut' | 'fin' | 'id'>, b: Pick<Cours, 'jour' | 'debut' | 'fin' | 'id'>): number => a.jour - b.jour || a.debut - b.debut || a.fin - b.fin || a.id.localeCompare(b.id);
@@ -87,7 +88,7 @@ export interface Fusion { cours: Cours[]; retires: Cours[]; neufs: string[]; pas
 // Même UE et intitulé proche, ou pas encore écrit : le même cours, renommé. Sinon un autre cours a pris le créneau : ma correction ne le concerne pas.
 const renomme = (a: CoursLu, b: CoursLu): boolean => cleTexte(a.ue) === cleTexte(b.ue) && (!a.titre || !b.titre || ressemblance(a.titre, b.titre) >= 0.5);
 // Une semaine déjà importée et ce que disent les nouveaux PDF. Un cours déplacé dans la semaine reste le même cours ; mes corrections et mes cases restent.
-// Ce que le nouveau PDF ne montre plus s'en va, sauf un cours passé que j'ai corrigé ou qui attend d'aller dans Mes cours : il a eu lieu.
+// Ce que le nouveau PDF ne montre plus s'en va, sauf un cours passé que j'ai corrigé, qui attend d'aller dans Mes cours ou qui y est déjà : il a eu lieu.
 export function fusionnerSemaine(anciens: Cours[], x: Plusieurs, lundi: number, auj: number, table: TableUE): Fusion {
   const decrit = (c: Pick<CoursLu, 'jour' | 'genre' | 'debut'>): boolean => (c.genre === 'mineure' ? x.mineure.has(c.jour) : x.fac.has(c.jour) && x.demis.has(demiDe(c.jour, c.debut))) || (c.genre === 'mineure' && entreVendredis(x.mineure, c.jour));
   const garde = anciens.filter((c) => !decrit(c)), pris = new Map<CoursLu, Cours>(), restants = new Set(anciens.filter(decrit));
@@ -97,11 +98,11 @@ export function fusionnerSemaine(anciens: Cours[], x: Plusieurs, lundi: number, 
   associer((a, b) => a.jour === b.jour && memeTexte(a, b));
   associer((a, b) => a.jour === b.jour && a.debut === b.debut && a.genre === b.genre && (a.jour < auj || a.genre !== 'cours' || renomme(a, b)));
   // Déplacé un autre jour : seulement un cours dont l'intitulé est écrit, et sans hésitation possible.
-  associer((a, b) => !!b.titre && b.genre === 'cours' && memeTexte(a, b) && lus.filter((y) => memeTexte(y, b)).length === 1 && anciens.filter((y) => memeTexte(y, b)).length === 1);
+  associer((a, b) => !a.valide && !!b.titre && b.genre === 'cours' && memeTexte(a, b) && lus.filter((y) => memeTexte(y, b)).length === 1 && anciens.filter((y) => memeTexte(y, b)).length === 1);
   const ids = new Set(anciens.map((c) => c.id)), neufs: string[] = [];
   const cours = lus.map((b): Cours => {
     const a = pris.get(b);
-    if (a) return { ...b, id: a.id, m: matiereDe(b, table), ...(a.corr ? { corr: a.corr } : {}), ...(a.exclu && memeTexte(a, b) ? { exclu: true as const } : {}), ...(a.ag ? { ag: true as const } : {}), ...(a.suivi ? { suivi: true as const } : {}) };
+    if (a) return { ...b, id: a.id, m: matiereDe(b, table), ...(a.corr ? { corr: a.corr } : {}), ...(a.exclu && memeTexte(a, b) ? { exclu: true as const } : {}), ...(a.ag ? { ag: true as const } : {}), ...(a.suivi ? { suivi: true as const } : {}), ...(a.valide ? { valide: true as const } : {}) };
     const base = `${isoDe(b.jour)}T${b.debut}`;
     let id = base;
     for (let n = 2; ids.has(id); n++) id = `${base}-${n}`;
@@ -110,7 +111,7 @@ export function fusionnerSemaine(anciens: Cours[], x: Plusieurs, lundi: number, 
     return { ...b, id, m: matiereDe(b, table) };
   });
   const pasRelus = garde.filter((c) => c.genre !== 'mineure' && x.fac.has(c.jour)).map((c) => c.id);
-  const eu = [...restants].filter((c) => c.jour < auj && (!!remplacement(c) || c.suivi));
+  const eu = [...restants].filter((c) => c.jour < auj && (!!remplacement(c) || c.suivi || c.valide));
   return { cours: [...garde, ...cours, ...eu].sort(ordre), retires: [...restants].filter((c) => !eu.includes(c)), neufs, ...(pasRelus.length ? { pasRelus } : {}) };
 }
 // La mineure est un seul PDF pour tout le semestre : un vendredi qui n'y est plus, entre le premier et le dernier, n'a plus cours.

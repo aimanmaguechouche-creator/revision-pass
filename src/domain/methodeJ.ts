@@ -10,6 +10,8 @@ export type Rang = (typeof RANGS)[number];
 export type Longueur = 'courte' | 'moyenne' | 'longue';
 export type Difficulte = 'facile' | 'moyen' | 'difficile';
 export interface PagesLigne { fichier: string; md5: string | null; ed: string; de: number; a: number } // positions dans le PDF, comme partout dans le site
+// page : ses pages sont proposées, ses cartes attendent ma réponse ou le soir ; soir : pareil, cartes demandées ; chapitre : je dois le choisir.
+export type Confirmation = 'page' | 'soir' | 'chapitre';
 export interface Ligne {
   id: string;
   m: IdMatiere;
@@ -23,6 +25,7 @@ export interface Ligne {
   attente: boolean; // pas encore de pages : proposées quand la fiche arrive
   cree: number;
   prevu?: true; // CM importé, pas encore ajouté (domain/prevus.ts) : calculé, jamais enregistré
+  conf?: Confirmation; // ajouté tout seul à la fin du CM : ce que je n'ai pas encore dit (facultatif)
   fin?: number; // heure de fin du CM, en minutes depuis minuit : son J0 n'est jamais placé avant (étape 13, facultatif)
 }
 export type Ressenti = 0 | 33 | 67 | 100;

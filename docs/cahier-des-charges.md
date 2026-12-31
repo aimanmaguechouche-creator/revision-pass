@@ -1564,8 +1564,16 @@ Corrigé le 24/12/2026 (préparation de l'étape 13). Livraison 1 : placement da
   - Son J0 est prévu le jour même, après la fin du CM, placé avec les règles d'un vrai J0 (section 10.5), et son temps est réservé. J1, J3, J7, J14 et J30 suivent, pour toutes les semaines importées. Un jour de repos : comme un vrai cours, le J0 attend le premier jour travaillé.
   - Durée du CM d'après ses horaires, difficulté « moyen ». Matière inconnue : rien de prévu tant que je ne l'ai pas dite.
   - Repérables (« prévu », bord en pointillés). Ils ne se commencent pas, ne se notent pas, ne sont jamais « en retard », ne vont pas dans Google Agenda et ne créent aucune carte. Rien n'est enregistré : ils sont recalculés à chaque lecture.
-  - Le cours vraiment ajouté remplace le prévu, sans doublon, même ajouté à la main (même jour et même matière). « Changer ce cours » est suivi ; « Pas de cours » retire ses J. CM passé et pas ajouté : ses J prévus s'en vont.
+  - Le cours vraiment ajouté remplace le prévu, sans doublon, même ajouté à la main (même jour et même matière). « Changer ce cours » est suivi ; « Pas de cours » retire ses J.
   - Un jour dont tous les CM importés ont une matière n'a plus de réserve pour des J0 inconnus : leur place est déjà prise par les J0 prévus ou ajoutés.
+- **CM ajouté tout seul** (31/12/2026) : à la fin d'un CM importé qui n'est marqué ni « Pas de cours » ni changé, le site l'ajoute lui-même à « Mes cours », à la date du CM. Mêmes J, mêmes cartes et même envoi à Google Agenda qu'un ajout à la main, sans doublon ; aucun J n'est marqué fait.
+  - Pages : la suite de la fiche, ou la partie écrite dans l'intitulé. Si j'ai coupé une partie au milieu, sa fin passe d'abord : c'est mon découpage qui compte, pas celui du PDF. Difficulté « moyen », durée d'après les horaires.
+  - « Ma journée » demande « Jusqu'à quelle page ? », sans rien bloquer, un cours à la fois. Je peux régler n'importe quelle page. Les J et les cartes suivent, et les CM suivants pas encore confirmés repartent de la page d'après.
+  - Cartes : préparées dès que je confirme la page, sinon le soir à partir de 18 h (au moins 30 min après l'ajout), l'une après l'autre.
+  - Chapitre inconnu, ou fiche principale pas choisie : les J sont créés sans cartes, et « Ma journée » demande le chapitre. Matière inconnue : elle est demandée d'abord, les J sont calculés ensuite (un J ne peut pas exister sans matière). Rien n'est supprimé en attendant.
+  - « Changer ce cours » avant la fin : c'est le nouveau chapitre qui est ajouté ; après : la ligne suit. « Pas de cours » après coup retire le cours et ses J, si aucun n'est fait.
+  - App fermée plusieurs jours : tous les CM passés sont ajoutés à la réouverture, une seule fois chacun. Un cours que je supprime de Mes cours ne revient pas.
+  - Un cours déjà fini au moment de l'importation garde le fonctionnement « fait / pas fait ».
 
 ### 10.6 bis-2 Emploi du temps de la mineure (vendredi)
 - J'ai cours le **vendredi** pour ma **mineure « Sciences du médicament »**, en général de 8 h à 12 h ou de 8 h à 14 h.

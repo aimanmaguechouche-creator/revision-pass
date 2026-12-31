@@ -7,7 +7,7 @@ import { texteHeure } from '../domain/plages';
 import { dateLisible } from '../domain/revision';
 import { base } from '../services/donnees';
 import { telechargerFiches } from '../services/fichesCorrigees';
-import { avance, emploi, etatFlashcards, tableau } from '../services/flashcards';
+import { avance, emploi, etatFlashcards, tableau, validation } from '../services/flashcards';
 import { bouton } from './bouton';
 import { choixChapitre, choixDe, choixMatiere, remplacementDe, type ChoixCours } from './choixChapitre';
 import { h } from './dom';
@@ -20,6 +20,7 @@ const pretes = (c: Cours): HTMLElement | null => { const n = avance.pretes(etatF
 type Quoi = 'chapitre' | 'matiere' | 'annule';
 let change: { id: string; quoi: Quoi | null; o: ChoixCours } | null = null; // « Changer ce cours », gardé tant que l'app est ouverte
 export const fermerChange = (): void => { change = null; };
+export const ouvrirChange = (c: Cours, quoi: Quoi = 'matiere'): void => { const r = remplacement(c); change = { id: c.id, quoi, o: choixDe(quoi === 'chapitre' ? vuDe(c).m : null, r) }; };
 const verrou = (): { disabled: boolean } => ({ disabled: base.lectureSeule !== null });
 const heures = (c: Cours): string => `${texteHeure(c.debut)} – ${texteHeure(c.fin)}`;
 const NOMS = { cours: 'Cours', stage: 'Stage', mineure: 'Mineure' } as const;
@@ -48,11 +49,11 @@ export function vueCours(c: Cours, jour: number, g: GestesCours): BlocJour {
   };
 }
 async function enregistrer(c: Cours, corr: Correction | null, g: GestesCours): Promise<void> {
-  let avant: Correction | null = null;
-  const ok = await g.agir(async () => { const r = await emploi.changer(c.id, corr); if (r) { avant = r.avant; change = null; } return r; });
+  let annuler: (() => Promise<unknown>) | null = null;
+  const ok = await g.agir(async () => { annuler = await validation.changer(c.id, corr); if (annuler) change = null; return annuler; });
   if (!ok) return;
   if (corr && 'titre' in corr) telechargerFiches(c.id);
-  messageAnnulable(corr === null ? 'Le cours prévu est revenu' : 'annule' in corr ? 'Cours retiré, créneau libre' : `Cours remplacé : ${corr.titre}`, () => g.agir(() => emploi.changer(c.id, avant)));
+  messageAnnulable(corr === null ? 'Le cours prévu est revenu' : 'annule' in corr ? 'Cours retiré, créneau libre' : `Cours remplacé : ${corr.titre}`, () => g.agir(async () => annuler!()));
 }
 
 // ---- « Changer ce cours » : prévu, à la place, et trois réponses ---------------------------------------------------------------------------------------------

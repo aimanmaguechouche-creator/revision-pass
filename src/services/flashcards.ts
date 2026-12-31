@@ -18,7 +18,7 @@ import { ErreurLecture } from './lecturePdf';
 import { lireElements, pageEnJpeg } from './pdf';
 import { ouvrirPdf } from './pdfjs';
 import { intervallesParDefaut, jourDe, lireIntervalles, lireVacances, plages, VACANCES_PAR_DEFAUT, type Intervalles, type Periode, type Plage, type Suivi } from '../domain/revision';
-import type { Contenu, Ouvert } from '../domain/methodeJ';
+import { minuteDuJour, type Contenu, type Ouvert } from '../domain/methodeJ';
 import { idJournee, journeeVide, lireJournee, lireReglagesPlages, plagesParDefaut, REGLAGE_JOURNEE, type Journee, type ReglagesPlages } from '../domain/plages';
 import { lignesPrevues } from '../domain/prevus';
 import { ouverture } from '../domain/seance';
@@ -31,6 +31,7 @@ import { Revision } from './revision';
 import { Tableau } from './tableau';
 import { Emploi } from './emploi';
 import { Avance } from './avance';
+import { Validation } from './validation';
 import { estLeSoir, lireReglagesAvance, REGLAGE_AVANCE, type ReglagesAvance } from '../domain/avance';
 import { prochaineRemiseAZero } from '../domain/gemini';
 import { Tutorat } from './tutorat';
@@ -177,6 +178,7 @@ export const emploi = new Emploi({
   ecrire: (ops) => enregistrer(ops),
   enFile: (f) => reglagesBase.enFile(f),
   aujourdhui: () => revision.aujourdhui(),
+  minute: () => minuteDuJour(Date.now()),
   vacances: () => sansJ,
   lignes: () => tableau.toutes().map((l) => l.id),
   peutEcrire: () => charge && !base.lectureSeule,
@@ -401,6 +403,14 @@ async function suivreAvance(): Promise<void> {
   if (avanceEncore) { avanceEncore = false; void suivreAvance(); }
 }
 
+// Les CM finis, ajoutés tout seuls à « Mes cours » (étape 13 bis). Pas encore connecté à Google : 20 secondes d'attente, le temps de relire la sauvegarde.
+const ATTENTE_GOOGLE_MS = 20_000;
+const pretAValider = (): boolean => charge && tableau.charge && etatCours().charge && !base.lectureSeule && !sauvegarde.occupee
+  && (sauvegarde.phase === 'pret' || (['attente-connexion', 'recherche-echec'].includes(sauvegarde.phase) && performance.now() > ATTENTE_GOOGLE_MS));
+export const validation = new Validation({
+  emploi, tableau, chapitres, trouver: (m, n) => trouverChapitre(chapitres(), m, chapitreMontre(m, n)), pret: pretAValider, minute: () => minuteDuJour(Date.now()), horloge: () => Date.now(), journal: consigner,
+});
+
 // « C'est le même cours » (`avec` : l'autre fiche) et son annulation (null). Pendant une génération, le site attend : ses pages en route appartiennent
 // encore à l'une des deux fiches.
 export const GENERATION_EN_COURS = 'des flashcards sont en cours de génération pour l\'une de ces deux fiches. Attends la fin, puis recommence.';
@@ -457,7 +467,9 @@ const reprendre = (): void => {
 export async function demarrerFlashcards(): Promise<void> {
   const lireAgenda = (): void => { if (charge) { void agenda.siBesoin(); prevoirEnvois(true); } };
   // Tout changement (J fait, cours ajouté, carte révisée, réglage, agenda relu, titre d'un chapitre) peut déplacer des J.
-  for (const surveiller of [surChangementFlashcards, surChangementCours, agenda.surChangement]) surveiller(() => { if (charge) { prevoirEnvois(); void suivreAvance(); } });
+  for (const surveiller of [surChangementFlashcards, surChangementCours, agenda.surChangement]) surveiller(() => { if (charge) { prevoirEnvois(); void suivreAvance(); void validation.suivre(); } });
+  setTimeout(() => void validation.suivre(), ATTENTE_GOOGLE_MS + 500);
+  setInterval(() => { if (document.visibilityState === 'visible') void validation.suivre(); }, 30_000); // la fin d'un CM, le soir
   const relire = (): Promise<void> => recharger().then(() => { suivreTravail(); reprendre(); lireAgenda(); }).catch((e) => { consigner('lecture des flashcards', e); relireBientot(e, () => { if (!charge) void relire(); }); });
   // Données remplacées (restauration, mise à jour depuis le Drive) : aucune génération ne repart avant de les avoir relues.
   surRestauration(() => { charge = false; remplacees = true; void relire(); });
@@ -468,7 +480,7 @@ export async function demarrerFlashcards(): Promise<void> {
     if (p === pret) return;
     pret = p;
     notifier(); // le bouton « Générer » dépend de cet état
-    if (p) { reprendre(); prevoirEnvois(true); }
+    if (p) { reprendre(); prevoirEnvois(true); void validation.suivre(); }
   });
   const gemini = (): string => `${JSON.stringify([etatCours().choixVersions, etatCours().mesLiens])} ${etatCours().charge} ${etatCours().aCle} ${modelesPourCartes(etatCours().reglagesGemini).length > 0} ${modelesPourCartes(etatCours().reglagesGemini, true).length > 0}`;
   let avant = gemini();

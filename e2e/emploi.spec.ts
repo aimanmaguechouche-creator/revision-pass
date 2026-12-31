@@ -147,7 +147,7 @@ test('J prévus : dès l\'importation, dans Ma journée et les jours suivants ; 
   const nombre = await prevus.count();
   expect(nombre).toBeGreaterThan(1);
   await lois.locator('[data-choisir]').click();
-  await expect(detail(page).locator('[data-detail-prevu]')).toContainText('ajoute ce cours');
+  await expect(detail(page).locator('[data-detail-prevu]')).toContainText('le site ajoute ce cours tout seul');
   await expect(detail(page).locator('[data-commencer-j], [data-fait]')).toHaveCount(0);
   await verifierZones(page, 'Ma journée, J prévus');
   await page.screenshot({ path: info.outputPath('jprevus.png') });
@@ -224,4 +224,67 @@ test('mauvais fichiers : un message clair, rien d\'écrit ; hors ligne ensuite, 
   await page.locator('[data-valider-change]').click();
   await expect(bloc(page, '2027-01-14T480')).toContainText('Rayons inventés');
   expect((await edt(page)).filter((x) => x.corr)).toHaveLength(1);
+});
+
+test('CM finis : ajoutés tout seuls, sans J fait ; « Jusqu\'à quelle page ? », la matière et le chapitre à dire ; « Pas de cours » après coup', async ({ page }, info) => {
+  test.slow();
+  await preparer(page, '2027-01-13T06:30:00Z', { 'fichiers-drive': FICHES }); // mercredi, 7 h 30
+  await importer(page, fichier('a.pdf', pdfEmploi([semaine('2027-01-11', '03')])));
+  await messageParti(page);
+  expect(await lireBase(page, 'lignes')).toEqual([]);
+  await page.clock.setFixedTime(new Date('2027-01-13T12:30:00Z'));
+  await page.reload();
+  await expect(page.locator('[data-jusqua-page]')).toBeVisible({ timeout: 40_000 }); // sans session Google, le site attend 20 s
+  const lignes = async () => (await lireBase(page, 'lignes')) as { id: string; conf?: string; pages: { de: number; a: number }[] }[];
+  await expect.poll(async () => (await lignes()).length).toBe(3); // les trois CM du mercredi matin
+  expect(await lireBase(page, 'jours')).toEqual([]);
+  await expect(page.locator('[data-jusqua-page]')).toContainText('Lois fictives');
+  await expect(page.locator('[data-jusqua-page] [data-pages]')).toHaveText('p. 2 à 7');
+  await verifierZones(page, 'jusqu\'à quelle page');
+  await page.screenshot({ path: info.outputPath('jusqua-page.png'), fullPage: true });
+  await page.locator('[data-derniere-page]').selectOption({ label: 'Jusqu\'à la p. 4' });
+  await expect(page.locator('[data-jusqua-page] [data-pages]')).toHaveText('p. 2 à 4');
+  await page.locator('[data-confirmer-page]').click();
+  await expect(page.locator('[data-jusqua-page]')).toContainText('Ondes inventées'); // le cours suivant, une question à la fois
+  await page.locator('[data-confirmer-page]').click();
+  await expect(page.locator('[data-jusqua-page]')).toHaveCount(0);
+  await expect.poll(async () => (await lignes()).find((l) => l.id.includes('T480'))).toMatchObject({ pages: [{ de: 2, a: 4 }] });
+  await expect(page.locator('[data-chapitre-a-dire]')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('quel-chapitre.png'), fullPage: true });
+  // Rouvert : rien en double. « Pas de cours » : le cours part, « Annuler » le remet.
+  await page.reload();
+  await expect(page.locator('[data-chapitre-a-dire]')).toBeVisible({ timeout: 40_000 });
+  expect(await lignes()).toHaveLength(3);
+  await bloc(page, '2027-01-13T480').locator('[data-choisir]').click();
+  await page.locator('[data-changer-cours]').click();
+  await page.locator('[data-quoi="annule"]').click();
+  await page.locator('[data-valider-change]').click();
+  await expect(bloc(page, '2027-01-13T480')).toContainText('Pas de cours');
+  expect(await lignes()).toHaveLength(2);
+  await page.locator('[data-message-annulable]').getByRole('button').click();
+  await expect.poll(async () => (await lignes()).length).toBe(3);
+  // La fiche n'est pas là : la question s'en va, les J restent.
+  await page.locator('[data-fiche-pas-la]').click();
+  await expect(page.locator('[data-a-confirmer]')).toHaveCount(0);
+  expect(await lignes()).toHaveLength(3);
+});
+test('CM fini dont la matière est inconnue : elle est demandée, puis le cours est ajouté', async ({ page }, info) => {
+  test.slow();
+  await preparer(page, '2027-01-11T06:30:00Z', { 'fichiers-drive': FICHES }); // lundi, 7 h 30
+  await importer(page, fichier('a.pdf', pdfEmploi([semaine('2027-01-11', '03')])));
+  await page.clock.setFixedTime(new Date('2027-01-11T12:30:00Z'));
+  await page.reload();
+  const cadre = page.locator('[data-matiere-a-dire]');
+  await expect(async () => { if (await page.locator('[data-fiche-pas-la]').count()) await page.locator('[data-fiche-pas-la]').first().click(); await expect(cadre).toBeVisible({ timeout: 500 }); }).toPass({ timeout: 40_000 });
+  await expect(cadre).toContainText('Sujet mystère');
+  await page.locator('[data-dire-matiere]').click();
+  await page.locator('[data-changer] [data-puce-matiere="bca"]').click();
+  await page.locator('.choix-chapitre', { hasText: 'Lois fictives' }).click();
+  await page.screenshot({ path: info.outputPath('quelle-matiere.png') });
+  await page.locator('[data-valider-change]').click();
+  // Ajouté tout de suite ; sa question vient après celle du premier cours du jour.
+  await expect.poll(async () => (await lireBase(page, 'lignes')).map((l) => l.titre), { timeout: 40_000 }).toContain('Lois fictives');
+  await page.locator('[data-confirmer-page]').click(); // le cours de 8 h
+  await page.locator('[data-fiche-pas-la]').click(); // l'anatomie de 9 h
+  expect(await lireBase(page, 'jours')).toEqual([]);
 });

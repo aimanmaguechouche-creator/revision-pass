@@ -13,6 +13,7 @@ export interface DepsEmploi {
   ecrire: (ops: Op[]) => Promise<void>;
   enFile: <T>(f: () => Promise<T>) => Promise<T>;
   aujourdhui: () => number;
+  minute?: () => number; // l'heure qu'il est
   vacances: () => Plage[];
   lignes: () => Iterable<string>; // identifiants des lignes de « Mes cours »
   peutEcrire: () => boolean;
@@ -79,7 +80,9 @@ export class Emploi {
         const x = choix.get(c.id);
         if (!x) return c;
         const { exclu: _, suivi: __, corr, ...reste } = c, nouvelle = x.corr === undefined ? corr : x.corr, commun = { ...reste, ...(nouvelle ? { corr: nouvelle } : {}) };
-        if (c.jour >= auj) return { ...commun, ag: true, ...(x.coche ? {} : { exclu: true as const }) };
+        // Importé après sa fin, le jour même : comme un cours passé, « fait / pas fait » (`suivi`). Il reste dans mon agenda.
+        const tard = c.jour === auj && c.fin <= (this.d.minute?.() ?? 0) && c.genre === 'cours' && !c.valide && !s.avant.some((y) => y.id === c.id && y.ag) && !this.ligneDe(c.id);
+        if (c.jour >= auj) return { ...commun, ag: true, ...(x.coche ? (tard || (c.suivi && c.jour === auj) ? { suivi: true as const } : {}) : { exclu: true as const }) };
         if (c.genre !== 'cours') return c; // mineure ou stage passés : rien à réviser
         if (c.exclu) { const { ag: ___, ...sans } = commun; return { ...sans, ...(x.coche ? { suivi: true as const } : { exclu: true as const }) }; } // décoché avant : jamais dans l'agenda, même maintenant
         return { ...commun, ...(x.coche ? { suivi: true as const } : c.ag ? {} : { exclu: true as const }) }; // déjà dans mon agenda : il y reste, décoché ou non
@@ -127,6 +130,10 @@ export class Emploi {
   // Ces cours passés n'attendent plus : laissés de côté. `attendre` : le contraire.
   oublier = (ids: string[]): Promise<Cours[] | null> => this.modifier(ids, ({ suivi: _, ...x }) => x);
   attendre = (ids: string[]): Promise<Cours[] | null> => this.modifier(ids, (x) => ({ ...x, suivi: true as const }));
+
+  // Leur ligne est dans Mes cours : plus jamais ajoutés tout seuls. `devalider` : de nouveau.
+  valider = (ids: string[]): Promise<Cours[] | null> => this.modifier(ids, (x) => ({ ...x, valide: true as const }));
+  devalider = (ids: string[]): Promise<Cours[] | null> => this.modifier(ids, ({ valide: _, ...x }) => x);
 
   // La matière d'une UE, pour tous ses cours, déjà importés ou à venir. `null` : comme au départ.
   regler(c: Pick<Cours, 'ue' | 'sous'>, m: IdMatiere | null): Promise<void> {
