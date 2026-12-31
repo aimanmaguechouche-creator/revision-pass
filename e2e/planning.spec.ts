@@ -1162,8 +1162,14 @@ test('bande des 7 jours : chaque jour à la place de la liste, sans aucune actio
   await expect(detail(page).locator('button, a')).toHaveCount(0);
   await page.getByLabel('Jour à regarder').fill('2027-02-10'); await page.getByLabel('Jour à regarder').blur();
   await expect(page.locator('[data-jours-suivants="2027-02-10"]')).toBeVisible();
-  await expect(page.locator('[data-bande] [aria-pressed="true"]')).toHaveCount(0);
+  // Au-delà de 7 jours, la bande montre la tranche qui contient le jour choisi ; les boutons disent qu'ils concernent aujourd'hui.
+  await expect(page.locator('[data-bande] [aria-pressed="true"]')).toHaveAttribute('data-jour', '2027-02-10');
+  await expect(page.locator('[data-bande] button').first()).toHaveAttribute('data-jour', '2027-02-09');
+  await expect(page.locator('[data-bande] button')).toHaveCount(7);
+  await expect(page.locator('[data-boutons-aujourdhui]')).toHaveText('Ces boutons concernent aujourd\'hui');
   await page.locator('[data-retour-aujourdhui]').click();
+  await expect(page.locator('[data-bande] button').first()).toHaveAttribute('data-jour', '2027-01-12');
+  await expect(page.locator('[data-boutons-aujourdhui]')).toHaveCount(0);
   await expect(page.locator('[data-aujourdhui]')).toBeVisible();
   await jourDeLaBande(page, '2027-01-14').click();
   await aller(page, '#/cours'); await aller(page, '#/planning');

@@ -397,7 +397,8 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
       if (jour <= auj + 1) { const x = jour === auj ? listeDuJour() : listeDemain(); return `${x.aujourdhui.length + x.prevus.length} J`; }
       return `${aVenir(jour).places.length} J`;
     };
-    return h('div', { class: 'bande', role: 'group', 'aria-label': 'Les 7 prochains jours', 'data-bande': '' }, ...Array.from({ length: 7 }, (_, k) => auj + k).map((jour) => {
+    const premier = auj + Math.floor((jourVu() - auj) / 7) * 7; // les 7 jours qui contiennent le jour choisi, par tranches depuis aujourd'hui
+    return h('div', { class: 'bande', role: 'group', 'aria-label': premier === auj ? 'Les 7 prochains jours' : `7 jours à partir du ${dateLisible(premier)}`, 'data-bande': '' }, ...Array.from({ length: 7 }, (_, k) => premier + k).map((jour) => {
       const b = h('button', { type: 'button', class: 'bande-jour', 'data-jour': isoDe(jour), 'aria-pressed': String(jour === jourVu()), 'aria-label': `${jour === auj ? 'Aujourd\'hui, ' : ''}${dateLisible(jour)} : ${contenu(jour)}${/^(mineure|colle)$/.test(contenu(jour)) ? `, ${nombreJ(jour)}` : ''}` }, h('strong', {}, dateLisible(jour, { weekday: 'short', day: 'numeric' })), h('span', {}, contenu(jour)));
       b.addEventListener('click', () => allerAu(jour));
       return b;
@@ -435,7 +436,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
           ...v.avant, v.blocs.length ? liste(v.blocs, v.attrs) : v.vide, ...v.apres,
           avancer.length ? h('div', { 'data-facultatif': String(x.facultatif.length) }, h('h3', { class: 'sous-groupe' }, 'Si tu veux avancer'), liste(avancer, {})) : null),
         autreJour()),
-      h('aside', { class: 'planning-droite', 'data-actions-jour': '' }, sous ? null : fiche, boutonsDuJour(),
+      h('aside', { class: 'planning-droite', 'data-actions-jour': '' }, sous ? null : fiche, jour === auj ? null : h('p', { class: 'detail', 'data-boutons-aujourdhui': '' }, 'Ces boutons concernent aujourd\'hui'), boutonsDuJour(),
         reprendre.length ? h('section', { 'data-a-reprendre-demain': String(reprendre.length) }, h('h2', { class: 'groupe' }, 'Passés à un autre jour'),
           ...(['data-j0-sans-place', 'data-sans-place', 'data-notables', 'data-repousses'] as const).map((type) => { const l = reprendre.filter((y) => y.type === type); return l.length ? h('ol', { class: 'reprendre', [type]: String(l.length) }, ...l.flatMap((y) => [ligneReprendre(y, y.bloc === montre, y.bloc.cle === choisi), ...(sous && y.bloc === montre ? [h('li', { class: 'detail-sous' }, fiche)] : [])])) : null; })) : null,
         google));
