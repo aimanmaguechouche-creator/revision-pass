@@ -70,6 +70,19 @@ describe('J prévus dès l\'importation', () => {
     await ajouter(s, `edt-${l[0]!.id}-xa`, l[0]!);
     expect([2, 3, 4, 7, 14, 30].map((n) => avenir(s, LUNDI + n))).toEqual(avant);
   });
+  it('deux CM au même titre : « · A » et « · B » dans l\'ordre des dates, prévus ou ajoutés, partout ; le titre enregistré ne change pas', async () => {
+    const T = 'Chapitre test 2', l = [cm(LUNDI + 2, 8, 10, 'bca', T), cm(LUNDI, 10, 12, 'bca', T), cm(LUNDI + 1, 10, 12, 'biophysique', T), cm(LUNDI + 1, 8, 10, 'bca', 'Titre unique'), cm(LUNDI + 2, 10, 12, 'biostat', matiere('biostat')!.court), cm(LUNDI + 3, 10, 12, 'biostat', matiere('biostat')!.court)];
+    const { s } = await ouvrir(l);
+    const noms = (n: number): string[] => { const x = n ? s.tableau.aVenir(LUNDI + n).places.map((p) => p.prevue) : [...s.tableau.liste().prevus, ...s.tableau.liste().aujourdhui]; return x.filter((e) => e.r === 0).map((e) => s.tableau.nomDe(e.ligne)).sort(); };
+    const attendu = [[`${T} · A`], [T, 'Titre unique'], [`${T} · B`, matiere('biostat')!.court].sort()]; // sans titre (le nom de la matière) : pas de lettre
+    expect([0, 1, 2].map(noms)).toEqual(attendu);
+    await ajouter(s, `edt-${l[1]!.id}-xa`, l[1]!); // le premier est ajouté, l'autre encore prévu : mêmes lettres
+    expect([0, 1, 2].map(noms)).toEqual(attendu);
+    expect(s.tableau.toutes().map((x) => [x.titre, s.tableau.nomDe(x)])).toEqual([[T, `${T} · A`]]);
+    const titres = evenementsVoulus({ tableau: s.tableau, heuresDuJ: () => null, eclairsFaits: () => [], eclair: () => null, nomMatiere: (m) => matiere(m)!.nom }).map((v) => v.titre);
+    expect(titres).toContain(`J1 · ${T} · A`);
+    expect(titres.every((t) => t.endsWith(' · A') && !t.includes('partie'))).toBe(true);
+  });
   it('cours ajouté : le vrai remplace le prévu, jamais de doublon, même ajouté à la main', async () => {
     const c = cm(LUNDI, 10, 12), autre = cm(LUNDI, 8, 10, 'bca', 'Tout autre chose');
     for (const id of [`edt-${c.id}-xa`, 'a-la-main']) {

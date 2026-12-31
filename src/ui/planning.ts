@@ -67,7 +67,7 @@ const court = (jour: number): string => dateLisible(jour, { weekday: 'short', da
 const pluriel = (n: number, un: string, plusieurs = `${un}s`): string => `${n} ${n > 1 ? plusieurs : un}`;
 const DIFFICULTES: [Difficulte, string][] = [['facile', 'Facile'], ['moyen', 'Moyen'], ['difficile', 'Difficile']];
 const LONGUEURS: [Longueur, string][] = [['courte', '1 h'], ['moyenne', '2 h'], ['longue', 'Plus de 2 h']]; // noms enregistrés gardés
-const titreDe = (l: Ligne): string => tableau.chapitreDe(l)?.titre ?? l.titre;
+const titreDe = (l: Ligne): string => tableau.nomDe(l); // affichage seulement : avec la lettre de deux CM au même titre
 const trouver = (cle: string): Chapitre | undefined => chapitres().find((c) => c.cle === cle);
 const lienCours = (l: Ligne): string | null => {
   const c = tableau.chapitreDe(l);

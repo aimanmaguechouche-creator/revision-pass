@@ -56,11 +56,11 @@ export const FAIT_GRIS = '8'; // Graphite : ce qui est fait, quelle que soit la 
 export const SANS_MATIERE = '8'; // Graphite : le J éclair de demain, quand sa matière dépend de celui d'aujourd'hui
 const FAIT = '✓ ';
 const TITRE_MAX = 200;
-// `partie` : le numéro de la ligne parmi celles de son chapitre (absent : une seule). Titre trop long : c'est le nom du chapitre qui est coupé, jamais
-// « partie N ». Les pages, elles, ne sont que dans le site (onglet Planning).
-export function titreEnvoi(x: { type: TypeEnvoi; r?: number; regroupes?: readonly number[]; nom: string | null; partie?: number | undefined; fait: boolean }): string {
+// `lettre` : « A », « B »… entre deux CM au même titre (absent : titre unique). Titre trop long : c'est le nom du chapitre qui est coupé, jamais la
+// lettre. Les pages, elles, ne sont que dans le site (onglet Planning).
+export function titreEnvoi(x: { type: TypeEnvoi; r?: number; regroupes?: readonly number[]; nom: string | null; lettre?: string | undefined; fait: boolean }): string {
   const quoi = x.type === 'eclair' ? 'J éclair' : `${x.type === 'renfort' ? 'Renfort ' : ''}J${x.r}${x.regroupes?.length ? ` (+ ${x.regroupes.map((r) => `J${r}`).join(', ')})` : ''}`;
-  const debut = `${x.fait ? FAIT : ''}${quoi}${x.nom ? ' · ' : ''}`, fin = x.partie ? `, partie ${x.partie}` : '';
+  const debut = `${x.fait ? FAIT : ''}${quoi}${x.nom ? ' · ' : ''}`, fin = x.lettre ? ` · ${x.lettre}` : '';
   return `${debut}${(x.nom ?? '').replace(/\s+/g, ' ').trim().slice(0, Math.max(0, TITRE_MAX - debut.length - fin.length)).trim()}${fin}`.trim();
 }
 

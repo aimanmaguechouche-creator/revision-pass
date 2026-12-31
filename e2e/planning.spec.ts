@@ -1308,6 +1308,16 @@ test('J éclair sans place aujourd\'hui : un bouton « facultatif » lance la m�
   await expect(page).toHaveURL(/#\/planning$/);
   await expect(b).toHaveCount(0); // fait : plus rien à proposer
 });
+test('deux cours au même titre : « · A » et « · B » dans Ma journée et Mes cours', async ({ page }, info) => {
+  await preparer(page, MARDI, { reglages: [PLAGES([[9, 21]])], lignes: [LIGNE('b', '2027-01-12', { titre: 'Chapitre test 2' }), LIGNE('a', '2027-01-11', { titre: 'Chapitre test 2' }), LIGNE('u', '2027-01-11', { titre: 'Titre unique' })], jours: [FAIT('a', 0, '2027-01-11'), FAIT('u', 0, '2027-01-11')] });
+  const journee = page.locator('[data-journee]');
+  for (const t of ['J1 · Chapitre test 2 · A', 'J0 · Chapitre test 2 · B', 'J1 · Titre unique']) await expect(journee.getByText(t, { exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('lettres.png'), fullPage: true });
+  await page.goto(page.url().replace(/#.*/, '#/planning'));
+  await page.getByRole('button', { name: 'Mes cours', exact: true }).click();
+  for (const t of ['Chapitre test 2 · A', 'Chapitre test 2 · B', 'Titre unique']) await expect(page.locator('.paquet-titre').getByText(t, { exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('lettres-cours.png'), fullPage: true });
+});
 test('J éclair et cartes à revoir : un jour à venir, un jour de repos, les vacances', async ({ page }, info) => {
   const vues = TROIS.map((c, i) => ({ id: c.id, h: [[J11 - 1, i ? 1 : 3, i ? 1 : 3]] })), cours = { lignes: [LIGNE('e', '2027-01-07', { titre: 'Neurones fictifs' })], jours: [FAIT('e', 0, '2027-01-07'), FAIT('e', 1, '2027-01-08')] };
   const avec = (x: Record<string, unknown>[]) => ({ 'fichiers-drive': FICHES as never, flashcards: TROIS as never, 'niveaux-cartes': vues as never, reglages: [PLAGES([[9, 21]]), ...x] as never, ...cours });

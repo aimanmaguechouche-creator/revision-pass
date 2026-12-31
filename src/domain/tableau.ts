@@ -3,7 +3,7 @@
 import type { Op } from '../services/base';
 import type { Chapitre, FichierSuivi } from './chapitres';
 import type { Carte } from './flashcards';
-import { estMatiere, type IdMatiere } from './matieres';
+import { estMatiere, matiere, type IdMatiere } from './matieres';
 import { DERNIER_TOUR, estRenfort, horairesParDefaut, lireHoraires, lireReglesJ, reglesJParDefaut, type Entree, type EtatLigne, type JourJ, type Ligne, type PagesLigne, type PeriodeHoraires, type ReglesJ } from './methodeJ';
 import { lireVacances, type Periode } from './revision';
 import { cartesDesLignes, suitePages, type VuePages } from './pagesLigne';
@@ -80,4 +80,18 @@ export function cartesEndormies(cartes: Carte[], endormies: PagesEndormies[], av
   const pseudo = endormies.map((x) => ({ id: x.ligne, pages: x.pages }) as Ligne);
   const vues = new Map(pseudo.map((l): [string, VuePages] => [l.id, { etat: 'a-verifier', plage: null, pages: l.pages, proposition: null, exacte: false }]));
   return new Set([...cartesDesLignes(cartes.filter((x) => !avecLigne.has(x.id)), pseudo, vues, c ? suitePages(c, fichiers) : [], fichiers).keys()]);
+}
+
+// ---- deux CM au même titre --------------------------------------------------------------------------------------------------------------------------------
+// « Titre · A », « Titre · B » : même matière et même titre à l'écran, dans l'ordre des CM (décision du 31/12/2026). Affichage seulement : jamais enregistré, jamais
+// utilisé pour choisir une fiche. Titre unique : absent. Sans titre (le nom de la matière) : absent aussi, il ne nomme aucun cours.
+export function lettresDesTitres(lignes: Ligne[], titre: (l: Ligne) => string): Map<string, string> {
+  const memes = new Map<string, Ligne[]>(), simple = (t: string): string => t.replace(/\s+/g, ' ').trim().toLowerCase();
+  for (const l of [...lignes].sort((a, b) => a.j0 - b.j0 || (a.fin ?? 0) - (b.fin ?? 0) || a.cree - b.cree || a.id.localeCompare(b.id))) {
+    const t = simple(titre(l)), m = matiere(l.m);
+    if (!t || (m && [m.court, m.nom].some((n) => simple(n) === t))) continue;
+    const cle = `${l.m} ${t}`;
+    memes.set(cle, [...(memes.get(cle) ?? []), l]);
+  }
+  return new Map([...memes.values()].filter((x) => x.length > 1).flatMap((x) => x.map((l, i): [string, string] => [l.id, i < 26 ? String.fromCharCode(65 + i) : String(i + 1)])));
 }

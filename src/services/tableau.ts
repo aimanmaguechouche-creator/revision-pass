@@ -17,7 +17,7 @@ import { attendusDe, choixDeCote, cleDuPlan, creneauDuSoir, enAttente, encoreJus
 import { repartir, type Ailleurs, type JourSource, type Repartition } from '../domain/repartition';
 import { estFerie, jourPlagesLe, occupation, plagesDuJour, tempsUtile, type Bloc, type Journee, type ReglagesPlages } from '../domain/plages';
 import { isoDe, jourRevision, vacancesLe, type Entree as Note, type Plage, type Suivi } from '../domain/revision';
-import { cartesEndormies, lireEndormies, opsRestaurerLigne, opsSupprimerLigne, REGLAGE_ENDORMIES, type LigneSupprimee, type PagesEndormies } from '../domain/tableau';
+import { cartesEndormies, lettresDesTitres, lireEndormies, opsRestaurerLigne, opsSupprimerLigne, REGLAGE_ENDORMIES, type LigneSupprimee, type PagesEndormies } from '../domain/tableau';
 import { ressemblance, titreIdentique } from '../domain/versions';
 import { tempsJ, nbTours, type Seance } from '../domain/seance';
 import { ErreurBase, type Op } from './base';
@@ -100,6 +100,7 @@ export interface JourAVenir { places: { prevue: Entree; debut: number; fin: numb
 interface Preparation { tous: Entree[]; attendent: Entree[]; o: OptionsPlan; repousses: Entree[]; notables: Entree[]; vacances: boolean; repos: boolean; facultatif: Entree[]; rattrape: number; limite: number | null; anatomie: Anatomie | null; revoir: (sansPlace: ReadonlySet<string>) => IdMatiere[] }
 interface VueChapitre { suite: PageSuite[]; situation: Situation; ligneDe: Map<string, string>; endormies: Set<string> }
 
+const AUCUNE: Ligne[] = [];
 export class Tableau {
   private lignes = new Map<string, Ligne>();
   private jours = new Map<string, JourJ[]>();
@@ -136,7 +137,7 @@ export class Tableau {
   private sansPrevus = false; // « Simuler une date » : seulement mes vrais cours
   private prevues: { cles: unknown[]; lignes: Ligne[] } | null = null;
   private lignesPrevues(): Ligne[] {
-    if (!this.d.prevus || this.sansPrevus) return [];
+    if (!this.d.prevus || this.sansPrevus) return AUCUNE;
     const cles = [this.version, this.aujourdhui(), this.d.prevus.version(), this.d.chapitres()];
     if (!this.prevues || cles.some((x, i) => x !== this.prevues!.cles[i])) this.prevues = { cles, lignes: this.d.prevus.lignes(this.toutes(), this.aujourdhui()) };
     return this.prevues.lignes;
@@ -145,6 +146,15 @@ export class Tableau {
   ligne = (id: string): Ligne | undefined => this.lignes.get(id);
   joursDe = (id: string): JourJ[] => this.jours.get(id) ?? [];
   chapitreDe = (l: Pick<Ligne, 'm' | 'c'>): Chapitre | undefined => (l.c === null ? undefined : this.d.trouver(l.m, l.c));
+  // Le titre à l'écran et dans Google Agenda ; deux CM au même titre, J prévus compris : leur lettre (domain/tableau.ts). Jamais pour comparer ni enregistrer.
+  private lettres: { cles: unknown[]; de: Map<string, string> } | null = null;
+  titreDe = (l: Ligne): string => this.chapitreDe(l)?.titre ?? l.titre;
+  lettreDe(l: Ligne): string | undefined {
+    const cles = [this.version, this.lignesPrevues(), this.d.chapitres()];
+    if (!this.lettres || cles.some((x, i) => x !== this.lettres!.cles[i])) this.lettres = { cles, de: lettresDesTitres(this.lignesDuPlan(), this.titreDe) };
+    return this.lettres.de.get(l.id);
+  }
+  nomDe = (l: Ligne): string => { const x = this.lettreDe(l); return `${this.titreDe(l)}${x ? ` · ${x}` : ''}`; };
   lignesDuChapitre = (c: Chapitre): Ligne[] => this.toutes().filter((l) => l.m === c.matiere && this.chapitreDe(l)?.cle === c.cle);
   // Tout ce qui dépend des fiches et des cartes, chapitre par chapitre, recalculé seulement quand quelque chose a changé.
   private memoire(): NonNullable<typeof this.cache> {
