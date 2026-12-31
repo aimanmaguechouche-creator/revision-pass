@@ -23,6 +23,7 @@ import { bouton } from './bouton';
 import { h } from './dom';
 import { editeurCarte } from './editeurCarte';
 import { icone } from './icones';
+import { cartesParMatiere } from './journee';
 import { ligneProgression, pleinEcran } from './pleinEcran';
 import { redessinPrudent } from './redessin';
 import { texteCarte } from './texteCarte';
@@ -303,6 +304,8 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     const nouvelle = cible() ? revision.contenu(cible()!).length : 0;
     const gardees = s.g === 'eclair' ? s.file.length : 0;
     const tours = nbTours(s);
+    // Lancée du Planning : la matière suivante qui a des cartes à revoir, sans repasser par lui.
+    const suivante = planning && s.g === 'matiere' ? cartesParMatiere(tableau.liste().aRevoir.filter((m) => m !== s.m))[0] : undefined;
     ecran.append(h('div', { class: 'seance-fin', 'data-fin-seance': String(s.faits) },
       h('h2', {}, 'Séance terminée'),
       h('p', { class: 'fin-resume' }, `${pluriel(s.faits, 'carte')} en ${dureeLisible(s.ms)}.`),
@@ -313,6 +316,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
       gardees ? h('p', { class: 'detail', 'data-gardees': String(gardees) }, `${pluriel(gardees, 'carte')} pas vue${gardees > 1 ? 's' : ''} : en tête du prochain J éclair de cette matière.`) : null,
       erreur ? h('p', { class: 'message alerte-texte', role: 'alert', 'data-erreur-seance': '' }, erreur) : null,
       h('div', { class: 'actions' }, lienFin('bouton principal'),
+        suivante ? bouton(`Ensuite : ${matiere(suivante.m)!.court}, ${suivante.compte}`, () => lancerSeance({ g: 'matiere', m: suivante.m, planning: true }), '', { 'data-matiere-suivante': suivante.m, ...verrou() }) : null,
         nouvelle && s.g !== 'eclair' && s.g !== 'anatomie' ? bouton(`Nouvelle séance (${pluriel(nouvelle, 'carte')})`, () => agir(() => { vue = null; return lancerSeance(route); }, () => { retournee = montree = null; message = null; }), '', { 'data-nouvelle-seance': '' }) : null)));
   }
   // ---- faire un J (étape 12) --------------------------------------------------------------------------------------------------------

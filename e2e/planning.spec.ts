@@ -1537,3 +1537,18 @@ test('journée à venir trop pleine : chaque J a ses heures, ce qui ne tient pas
   expect([...vus].sort()).toEqual(['a:7', 'b:7', 'c:7', 'd:7', 'e:7', 'f:7', 'g:14', 'h:7', 'i:7']);
   await expect(page.locator('[data-deplace="2027-01-13"], [data-avance]').first()).toBeVisible();
 });
+test('cartes à revoir lancées du Planning : à la fin, « Ensuite » mène à la matière suivante ; la dernière ramène seulement au Planning', async ({ page }) => {
+  const autre = carteDe('bp1', { matiere: 'biophysique', chapitre: 1 });
+  await preparer(page, MARDI, { 'fichiers-drive': FICHES, flashcards: [...TROIS, autre] as never, 'niveaux-cartes': [...TROIS.map((c) => c.id), 'bp1'].map((id) => ({ id, h: [[J11 - 10, 3, 3]] })), reglages: [PLAGES([[9, 21]])], lignes: [LIGNE('e', '2027-01-07', { titre: 'Neurones fictifs' })], jours: [FAIT('e', 0, '2027-01-07'), FAIT('e', 1, '2027-01-08')] });
+  await aller(page, '#/planning/cartes/bca');
+  await page.locator('[data-commencer]').click();
+  while (await page.locator('.carte-seance').count()) { await noterCarte(page, 4); await page.waitForTimeout(400); }
+  await expect(page.locator('[data-fini]')).toHaveText('Retour au Planning');
+  const suite = page.locator('[data-matiere-suivante="biophysique"]');
+  await expect(suite).toHaveText(/^Ensuite : .+, 1 carte$/);
+  await suite.click();
+  await expect(page).toHaveURL(/#\/planning\/cartes\/biophysique$/);
+  await noterCarte(page, 4);
+  await expect(page.locator('[data-fin-seance]')).toBeVisible();
+  await expect(page.locator('[data-matiere-suivante]')).toHaveCount(0);
+});
