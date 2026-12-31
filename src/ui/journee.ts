@@ -195,6 +195,13 @@ export function cartesCommencees(x: ListeJour): HTMLElement[] {
   return revision.aReprendre().filter(({ seance: s }) => s.g === 'matiere' && !montrees.includes(s.m)).map(({ seance: s }) => h('div', { class: 'message-court', 'data-cartes-commencees': s.m }, h('span', {}, `Cartes à revoir, ${matiere(s.m)!.court} : séance commencée`), bouton('Reprendre', () => lancerSeance({ g: 'matiere', m: s.m, planning: true }), 'accent petit', { 'aria-label': `Reprendre : cartes à revoir, ${matiere(s.m)!.court}`, ...verrou() })));
 }
 // Ce qui n'a pas de place dans mes plages : dit, jamais placé ailleurs.
+// Lance le J éclair d'aujourd'hui, ou le reprend ; `null` : rien à y réviser, ou déjà fait.
+function boutonEclair(commencer: string, reprendre: string, classe: string): HTMLElement | null {
+  const s = revision.eclair().etat, texte = s === 'encours' ? reprendre : commencer;
+  return s === 'pret' || s === 'encours' ? bouton(texte, () => lancerSeance({ g: 'eclair', planning: true }), classe, { [s === 'encours' ? 'data-reprendre-eclair' : 'data-commencer-eclair']: '', 'aria-label': texte.includes('J éclair') ? texte : `${texte} : J éclair`, disabled: base.lectureSeule !== null }) : null;
+}
+// Pas de place aujourd'hui pour le J éclair : il reste faisable, sans heure, jamais dans Google Agenda ni en retard (décision du 31/12/2026).
+export const eclairFacultatif = (m: Manque): HTMLElement[] => { const b = m.eclair ? boutonEclair('J éclair (facultatif)', 'Reprendre le J éclair (facultatif)', '') : null; return b ? [h('div', { class: 'actions', 'data-eclair-facultatif': '' }, b)] : []; };
 export const phraseManque = (m: Manque): HTMLElement[] => { const l = [m.cartes > 0 ? `${texteDuree(m.cartes)} de cartes à revoir` : '', m.eclair ? 'le J éclair (20 min)' : ''].filter(Boolean); return l.length ? [h('p', { class: 'detail', 'data-manque': `${m.cartes}${m.eclair ? '+eclair' : ''}` }, `Pas de place dans tes plages pour ${l.join(' ni pour ')}.`)] : []; };
 // L'heure où finit ma journée de travail : J, cartes, anatomie et J éclair compris.
 export const phraseFin = (places: { fin: number; genre?: Place['genre'] }[]): HTMLElement[] => { const fins = places.filter((p) => p.genre !== 'reserve').map((p) => p.fin); return fins.length ? [h('p', { class: 'detail', 'data-fin-journee': String(Math.max(...fins)) }, `Ta journée finit à ${texteHeure(Math.max(...fins))}.`)] : []; };
@@ -208,7 +215,7 @@ export function autresPlaces(places: Place[], jour: number, sauf: Place['genre']
     const e = jour === tableau.aujourdhui() || veille ? x : null; // demain : sa matière dépend de ce que je fais d'ici là, sauf la veille d'une colle
     // Aujourd'hui seulement : les mêmes séances que dans l'onglet Flashcards ; leur fin ramène ici.
     const action = jour !== tableau.aujourdhui() ? null : p.genre === 'cartes' ? () => boutonsCartes(aRevoir)
-      : p.genre === 'eclair' ? () => { const s = revision.eclair(jour).etat; return s === 'pret' || s === 'encours' ? actions(bouton(s === 'encours' ? 'Reprendre' : 'Commencer', () => lancerSeance({ g: 'eclair', planning: true }), 'principal grand', { [s === 'encours' ? 'data-reprendre-eclair' : 'data-commencer-eclair']: '', 'aria-label': `${s === 'encours' ? 'Reprendre' : 'Commencer'} : J éclair`, disabled: base.lectureSeule !== null })) : null; } : null;
+      : p.genre === 'eclair' ? () => { const b = boutonEclair('Commencer', 'Reprendre', 'principal grand'); return b && actions(b); } : null;
     return vueAutrePlace(p, n, e && 'm' in e ? e.m : p.genre === 'anatomie' ? CIBLE_ANATOMIE.m : null, action);
   });
 }

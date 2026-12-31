@@ -36,7 +36,7 @@ export interface Voulu {
   perso?: true; // dans mon agenda personnel : créneau occupé, rappel un jour avant
   rappel?: true; // colle ou séance dans l'agenda de la version de test : le rappel seulement
   fait?: true;
-  siDeja?: true; // plus de place aujourd'hui : gardé seulement s'il y avait déjà un créneau
+  siDeja?: true; // plus de place aujourd'hui : gardé seulement s'il y avait déjà un créneau ; pareil pour un J éclair fait
   commence?: true; // séance en cours : pendant qu'elle dure, le plan déplace ce qui reste à faire, l'événement garde son créneau
   sansHeure?: true; // fait, mais le site n'en connaît pas l'heure : celles d'un événement déjà « ✓ » ce jour-là restent
 }

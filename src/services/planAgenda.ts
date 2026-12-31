@@ -47,7 +47,8 @@ export function evenementsVoulus({ tableau, heuresDuJ, eclairsFaits, eclair, vei
       seance(l, j.r, estRenfort(j), estRenfort(j) ? [] : regroupesPar(jours, j.r), j.d, heures, { sansHeure: heures === null });
     }
   }
-  for (const { jour, m, heures } of eclairsFaits()) poser({ objet: idEclair(jour), type: 'eclair', jour, heures, couleur: FAIT_GRIS, titre: titreEnvoi({ type: 'eclair', nom: nomMatiere(m), fait: true }), fait: true, ...(heures ? {} : { sansHeure: true as const }) });
+  // Fait sans avoir eu de place (« facultatif ») : pas dans l'agenda (`siDeja`).
+  for (const { jour, m, heures } of eclairsFaits()) poser({ objet: idEclair(jour), type: 'eclair', jour, heures, couleur: FAIT_GRIS, titre: titreEnvoi({ type: 'eclair', nom: nomMatiere(m), fait: true }), fait: true, ...(heures ? { siDeja: true as const } : { sansHeure: true as const }) });
   // Aujourd'hui et demain : les heures du plan. Un jour de repos ou de vacances, il est vide.
   const { liste: x, demain: y, aVenir } = tableau.ensemble();
   for (const [k, plan] of [x, y].entries()) {

@@ -1293,6 +1293,21 @@ test('Ma journée : le J éclair se lance d\'ici, la même séance que dans l\'o
   await expect(page.locator('[data-commencer-eclair], [data-reprendre-eclair], [data-commencer-cartes]')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('demain-eclair.png'), fullPage: true });
 });
+test('J éclair sans place aujourd\'hui : un bouton « facultatif » lance la même séance, sans heure', async ({ page }, info) => {
+  await preparer(page, MARDI, { ...CHARGEE(), reglages: [PLAGES([[14, 15]]), { id: 'journee:2027-01-12', valeur: { occupes: [{ id: 'o1', debut: 840, fin: 900, type: 'cours' }], finis: {}, soir: [] } }], 'niveaux-cartes': TROIS.map((c, i) => ({ id: c.id, h: [[J11 - 10, i ? 1 : 3, i ? 1 : 3]] })), lignes: [LIGNE('e', '2027-01-07', { titre: 'Neurones fictifs' })], jours: [FAIT('e', 0, '2027-01-07'), FAIT('e', 1, '2027-01-08')] });
+  const b = page.locator('[data-eclair-facultatif] button');
+  await expect(b).toHaveText('J éclair (facultatif)');
+  await expect(page.locator('[data-journee] [data-place-eclair]')).toHaveCount(0);
+  await expect(page.locator('[data-manque*="eclair"]')).toHaveCount(0);
+  await verifierZones(page, 'Ma journée, J éclair facultatif');
+  await page.screenshot({ path: info.outputPath('eclair-facultatif.png'), fullPage: true });
+  await b.click();
+  await expect(page).toHaveURL(/#\/planning\/eclair/);
+  while (await page.locator('.carte-seance').count()) { await noterCarte(page, 4); await page.waitForTimeout(400); }
+  await page.locator('[data-fini]').click();
+  await expect(page).toHaveURL(/#\/planning$/);
+  await expect(b).toHaveCount(0); // fait : plus rien à proposer
+});
 test('J éclair et cartes à revoir : un jour à venir, un jour de repos, les vacances', async ({ page }, info) => {
   const vues = TROIS.map((c, i) => ({ id: c.id, h: [[J11 - 1, i ? 1 : 3, i ? 1 : 3]] })), cours = { lignes: [LIGNE('e', '2027-01-07', { titre: 'Neurones fictifs' })], jours: [FAIT('e', 0, '2027-01-07'), FAIT('e', 1, '2027-01-08')] };
   const avec = (x: Record<string, unknown>[]) => ({ 'fichiers-drive': FICHES as never, flashcards: TROIS as never, 'niveaux-cartes': vues as never, reglages: [PLAGES([[9, 21]]), ...x] as never, ...cours });
