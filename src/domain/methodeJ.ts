@@ -264,6 +264,7 @@ export interface Entree {
   ouvert: Ouvert | null;
   soir: boolean; // J0 d'anatomie du jour : le soir lui est réservé
   dispo: number; // jamais placé avant cette minute du jour : la fin de son CM
+  deplace?: true; // ce n'est pas un retard : c'est le site qui l'a mis à ce jour-là, faute de place à sa date (domain/repartition.ts)
   avance?: true; // J de demain, ou d'un jour de repos qui suit, avancé par le plan : `date` est dans 1 ou 2 jours
 }
 export interface Ouvert { debut: number | null; actif: number } // séance ouverte : la minute où elle a commencé aujourd'hui (null : un autre jour), et les minutes déjà faites
@@ -276,7 +277,7 @@ export interface OptionsListe {
   commence?: (id: string) => { ct: Contenu; prev: number; ouvert?: Ouvert } | null; // J ou renfort commencé, par son identifiant
   avance?: (l: Ligne) => number; // son J qui tombe dans ce nombre de jours est avancé à aujourd'hui ; 0 : non
 }
-// Qui passe avant qui. Ce qui rentre dans la journée, c'est le plan qui le dit (domain/placement.ts).
+// Qui passe avant qui ; un J1 qui n'a pas pu être fait hier passe juste après les J0. Ce qui rentre dans la journée, c'est le plan qui le dit (domain/placement.ts).
 export interface ListeDuJour {
   ordre: Entree[];
   vacances: boolean; // pendant les vacances : rien n'est obligatoire
@@ -317,11 +318,14 @@ function dejaRattrape(l: Ligne, jours: JourJ[], o: OptionsListe): number {
     return dateJ(l, x.r, o.vacances) < o.auj || joursSansVacances(premier, o.auj, o.vacances) > RETARD_LONG ? [{ duree: minutesDe(x) }] : [];
   }));
 }
+// L'ordre de la liste du jour, et celui d'un jour à venir.
+export function comparerEntrees(a: Entree, b: Entree): number {
+  const score = (x: Entree): number => (x.groupe === 1 || x.groupe === 3 ? 0 : x.score ?? 50);
+  return Number(!!a.avance) - Number(!!b.avance) || a.groupe - b.groupe || (a.groupe === 2 ? Number(!!b.retard) - Number(!!a.retard) : 0) || score(a) - score(b) || b.retard - a.retard || a.date - b.date || a.ligne.cree - b.ligne.cree || a.ligne.id.localeCompare(b.ligne.id) || a.r - b.r;
+}
 export function listeDuJour(lignes: Ligne[], jours: JourJ[], o: OptionsListe): ListeDuJour {
   const de = new Map<string, JourJ[]>();
   for (const j of jours) de.set(j.ligne, [...(de.get(j.ligne) ?? []), j]);
-  const score = (x: Entree): number => (x.groupe === 1 || x.groupe === 3 ? 0 : x.score ?? 50);
-  const toutes = lignes.flatMap((l) => entrees(l, de.get(l.id) ?? [], o))
-    .sort((a, b) => Number(!!a.avance) - Number(!!b.avance) || a.groupe - b.groupe || score(a) - score(b) || b.retard - a.retard || a.date - b.date || a.ligne.cree - b.ligne.cree || a.ligne.id.localeCompare(b.ligne.id) || a.r - b.r);
+  const toutes = lignes.flatMap((l) => entrees(l, de.get(l.id) ?? [], o)).sort(comparerEntrees);
   return { ordre: toutes, vacances: !!vacancesLe(o.auj, o.vacances), rattrape: lignes.reduce((s, l) => s + dejaRattrape(l, de.get(l.id) ?? [], o), 0) };
 }

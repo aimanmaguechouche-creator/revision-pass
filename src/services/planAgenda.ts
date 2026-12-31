@@ -1,13 +1,13 @@
 // Ce que l'agenda « Révisions » doit montrer (étape 13, livraison 3), lu dans le même plan que l'écran : ce qui est fait à son jour, le plan d'aujourd'hui et
-// de demain, puis les heures indicatives, sans les J prévus des cours importés (`ligne.prevu`). Rien n'est écrit ici. Un J n'y est jamais deux fois : fait, sinon aujourd'hui, sinon demain, sinon plus tard.
+// de demain, puis les jours suivants, sans les J prévus des cours importés (`ligne.prevu`). Rien n'est écrit ici. Un J n'y est jamais deux fois : fait, sinon aujourd'hui, sinon demain, sinon plus tard.
 import type { IdMatiere } from '../domain/matieres';
-import { DERNIER_TOUR, estRenfort, idJ, idRenfort, type Entree, type JourJ, type Ligne, type Rang } from '../domain/methodeJ';
+import { DERNIER_TOUR, estRenfort, idJ, idRenfort, type JourJ, type Ligne, type Rang } from '../domain/methodeJ';
 import { COULEURS, FAIT_GRIS, idEclair, SANS_MATIERE, titreEnvoi, type Voulu } from '../domain/envoiAgenda';
 import type { Heures } from '../domain/seance';
 import type { Tableau } from './tableau';
 
 export interface SourcesPlan {
-  tableau: Pick<Tableau, 'aujourdhui' | 'toutes' | 'joursDe' | 'chapitreDe' | 'pages' | 'liste' | 'demain' | 'aVenir'>;
+  tableau: Pick<Tableau, 'aujourdhui' | 'toutes' | 'joursDe' | 'chapitreDe' | 'pages' | 'ensemble'>;
   heuresDuJ: (id: string, jour: number) => Heures | null; // séance faite dans le site
   eclairsFaits: () => { jour: number; m: IdMatiere; heures: Heures | null }[];
   eclair: (jour: number) => IdMatiere | null; // la matière du J éclair de ce jour-là
@@ -49,22 +49,15 @@ export function evenementsVoulus({ tableau, heuresDuJ, eclairsFaits, eclair, vei
   }
   for (const { jour, m, heures } of eclairsFaits()) poser({ objet: idEclair(jour), type: 'eclair', jour, heures, couleur: FAIT_GRIS, titre: titreEnvoi({ type: 'eclair', nom: nomMatiere(m), fait: true }), fait: true, ...(heures ? {} : { sansHeure: true as const }) });
   // Aujourd'hui et demain : les heures du plan. Un jour de repos ou de vacances, il est vide.
-  const x = tableau.liste(), y = tableau.demain();
+  const { liste: x, demain: y, aVenir } = tableau.ensemble();
   for (const [k, plan] of [x, y].entries()) {
     for (const e of plan.aujourdhui) seance(e.ligne, e.r, e.renfort, e.regroupes, auj + k, { debut: e.place.debut, fin: e.place.fin }, null, encours(e.id));
     const p = plan.places.find((z) => z.genre === 'eclair'), ouvert = k ? {} : encours(idEclair(auj), !p);
     const m = (p || ouvert.commence) && (k && !veille?.(auj + 1) && x.places.some((z) => z.genre === 'eclair') ? null : eclair(auj + k)); // celui de demain passe à la matière suivante une fois celui d'aujourd'hui fait
     if (p || ouvert.commence) poser({ objet: idEclair(auj + k), type: 'eclair', jour: auj + k, heures: p ? { debut: p.debut, fin: p.fin } : null, ...ouvert, couleur: m ? COULEURS[m] : SANS_MATIERE, titre: titreEnvoi({ type: 'eclair', nom: m ? nomMatiere(m) : null, fait: false }) });
   }
-  // Sans place : « toute la journée » seulement à sa date. En retard et sans place : seulement dans le site, sauf pendant sa séance, s'il avait un créneau aujourd'hui.
-  const sansPlace = (l: Entree[], jour: number): void => { for (const e of l) { const c = jour === auj ? encours(e.id, e.date !== jour) : {}; if (e.date === jour || c.commence) seance(e.ligne, e.r, e.renfort, e.regroupes, jour, null, null, c); } };
-  sansPlace([...x.sansPlace, ...x.repousses], auj);
-  sansPlace([...y.sansPlace, ...y.repousses], auj + 1);
-  for (let jour = auj + 2; jour < DERNIER_TOUR; jour++) {
-    const { places, journee } = tableau.aVenir(jour);
-    for (const { prevue: p, debut } of places) if (!p.ligne.prevu) seance(p.ligne, p.r, p.renfort, [], jour, { debut, fin: debut + p.duree });
-    for (const p of journee) if (!p.ligne.prevu) seance(p.ligne, p.r, p.renfort, [], jour, null);
-  }
+  for (let jour = auj + 2; jour < DERNIER_TOUR; jour++) for (const { prevue: p, debut, fin } of aVenir(jour).places) if (!p.ligne.prevu) seance(p.ligne, p.r, p.renfort, p.regroupes, jour, { debut, fin }, null, encours(p.id));
+  // Sans place aujourd'hui : il est à son nouveau jour, avec son heure. Pendant sa séance, `garderHeures` lui laisse le créneau qu'il avait aujourd'hui.
   return [...r.values()];
 }
 const regroupesPar = (jours: JourJ[], r: Rang): Rang[] => jours.filter((j) => j.etat === 'regroupe' && j.avec === r).map((j) => j.r).sort((a, b) => a - b);

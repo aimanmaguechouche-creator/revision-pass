@@ -6,9 +6,15 @@
 export const HEURE_DEBUT_JOUR = 4; // le jour de révision change à 4 h du matin, heure de Paris
 const JOUR_MS = 86_400_000;
 const format = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', hourCycle: 'h23' });
+const heuresLues = new Map<number, number>(); // une même heure donne toujours le même jour : relu des centaines de fois par le plan, lent à écrire autrement
 export function jourRevision(ms: number): number {
+  const h = Math.floor(ms / 3_600_000), su = heuresLues.get(h);
+  if (su !== undefined) return su;
   const p = Object.fromEntries(format.formatToParts(ms).map((x) => [x.type, Number(x.value)]));
-  return Date.UTC(p.year!, p.month! - 1, p.day!) / JOUR_MS - (p.hour! < HEURE_DEBUT_JOUR ? 1 : 0);
+  const jour = Date.UTC(p.year!, p.month! - 1, p.day!) / JOUR_MS - (p.hour! < HEURE_DEBUT_JOUR ? 1 : 0);
+  if (heuresLues.size > 5000) heuresLues.clear();
+  heuresLues.set(h, jour);
+  return jour;
 }
 // « 2026-12-24 » ↔ numéro de jour ; null si la date n'existe pas.
 export function jourDe(iso: string): number | null {

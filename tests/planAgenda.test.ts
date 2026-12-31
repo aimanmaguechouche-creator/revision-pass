@@ -113,24 +113,25 @@ describe('du plan à l\'agenda', () => {
     a(s, LUNDI + 3, 13);
     expect((await envoyer()).filter((t) => t > '2027-01-14' && t < '2027-01-21')).toEqual([]);
   });
-  it('sans place : « toute la journée » à sa date, puis plus rien une fois en retard ; une place revient : la même ligne reprend une heure', async () => {
+  it('sans place : jamais « toute la journée », il change de jour avec une heure ; une place revient : la même ligne revient', async () => {
     const { s, envoyer } = await ouvrir();
     await ajouter(s, 'x', LUNDI);
     for (const k of [0, 1]) s.e.journees.set(LUNDI + k, { ...journeeVide(), occupes: [{ id: `o${k}`, debut: 14 * 60, fin: 20 * 60, type: 'cours' }] });
-    expect((await envoyer())[0]).toBe('2027-01-11 journée J0 · Sujet x');
+    expect((await envoyer())[0]).toBe('2027-01-13 14:00-14:54 J0 · Sujet x'); // lundi et mardi pleins
     s.e.journees.delete(LUNDI + 1);
     expect((await envoyer())[0]).toBe('2027-01-12 14:00-14:54 J0 · Sujet x'); // il a une place demain
     s.e.journees.delete(LUNDI);
     expect((await envoyer())[0]).toBe('2027-01-11 14:00-14:54 J0 · Sujet x');
     for (const k of [1, 2]) s.e.journees.set(LUNDI + k, { ...journeeVide(), occupes: [{ id: `o${k}`, debut: 14 * 60, fin: 20 * 60, type: 'cours' }] });
     a(s, LUNDI + 1, 13);
-    expect((await envoyer()).filter((t) => t.includes('J0 '))).toEqual([]); // il reste dans le site, avec ce qui attend
+    expect((await envoyer()).filter((t) => t.includes('J0 '))).toEqual(['2027-01-14 14:00-14:54 J0 · Sujet x']); // mardi et mercredi pleins
+    expect((await envoyer()).filter((t) => t.includes('journée'))).toEqual([]);
   });
   it('J éclair : fait à son heure, celui de demain sans matière tant que celui d\'aujourd\'hui n\'est pas fait', async () => {
     let fait = false;
     const { s } = await ouvrir();
     const p = { genre: 'eclair' as const, debut: 19 * 60, fin: 19 * 60 + 20 }, vide = { aujourdhui: [], sansPlace: [], repousses: [] };
-    const tableau = { aujourdhui: () => LUNDI, toutes: () => [], joursDe: () => [], chapitreDe: () => null, liste: () => ({ ...vide, places: fait ? [] : [p] }), demain: () => ({ ...vide, places: [p] }), aVenir: () => ({ places: [], journee: [] }) } as unknown as Tableau;
+    const tableau = { aujourdhui: () => LUNDI, toutes: () => [], joursDe: () => [], chapitreDe: () => null, ensemble: () => ({ liste: { ...vide, ailleurs: new Map(), places: fait ? [] : [p] }, demain: { ...vide, ailleurs: new Map(), places: [p] }, aVenir: () => ({ places: [], autres: [], partis: [], reste: [], ailleurs: new Map() }) }) } as unknown as Tableau;
     const l = (): string[] => evenementsVoulus(sources(tableau, { eclair: () => 'biostat', eclairsFaits: () => (fait ? [{ jour: LUNDI, m: 'biostat', heures: { debut: 1100, fin: 1120 } }] : []) })).map((v) => `${v.jour - LUNDI} ${v.heures!.debut} ${v.titre}`);
     expect(l()).toEqual(['0 1140 J éclair · Biostatistiques', '1 1140 J éclair']);
     fait = true;
@@ -165,8 +166,10 @@ it('un semestre entier : chaque J une seule fois, nombre d\'écritures raisonnab
   } });
   const l = [...parJour.values()], moyenne = l.reduce((x, y) => x + y, 0) / l.length;
   if (process.env.MESURE) process.stderr.write(`${JSON.stringify({ moyenne, pire: Math.max(...l), plusGros, futurs, msParCalcul: calcul / calculs, calculs })}\n`);
-  expect(moyenne).toBeLessThan(60);
-  expect(Math.max(...l)).toBeLessThan(150);
+  // 31/12/2026 : plus d'heures indicatives ni de « toute la journée » ; un J qui change de jour se réécrit (mesuré : 75 par jour, 250 le pire jour, 93 d'un coup ; Google en accepte 600 par minute).
+  expect(moyenne).toBeLessThan(90);
+  expect(Math.max(...l)).toBeLessThan(300);
+  expect(plusGros).toBeLessThan(120);
 }, 120_000);
 
 // Audit du 26/12/2026 : un J en cours qui déborde et n'a plus de place avant la fin de la plage partait à demain dans l'agenda, pendant la séance.
@@ -194,7 +197,7 @@ describe('séance en cours qui déborde : l\'événement garde son jour et ses h
     expect(prevu).toEqual([expect.stringMatching(new RegExp(`^2027-01-11 19:00-19:\\d\\d J${rang} `))]);
     await x.commencer(id);
     await x.repondre(id, MIN);
-    a(x.s, LUNDI, 19 + 55 / 60); // bien plus long que prévu : il ne reste que 5 min avant la fin de mes plages
+    a(x.s, LUNDI, 20 + 6 / 60); // bien plus long que prévu : mes plages sont finies, et la marge de 15 min ne suffit plus
     await x.repondre(id, 0);
     expect(x.s.tableau.liste().aujourdhui.map((e) => e.id)).not.toContain(id);
     expect(await x.envoyer(id)).toEqual(prevu);

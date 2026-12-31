@@ -7,7 +7,7 @@ import type { IdMatiere } from '../domain/matieres';
 import { jourRevision, noter, vacancesLe, type Entree, type Intervalles, type Maitrise, type Plage, type Regles, type Suivi } from '../domain/revision';
 import {
   apresReponse, aRefaire, clePartie, duChapitre, eclairDuJour, heuresDe, jourDeSeance, memeCible, moderne, paquetMatiere, partiesCommencees, place, restantes, terminee, tourSuivant, travailFini,
-  aRelire, cartesDues, duesAnatomie, duJ, entamee, PAUSE_MAX_MS, relectureCommencee, relectureFinie, toutVu, type DonneesJ, type Cible, type Colle, type Derniere, type Etat, type EtatEclair, type Heures, type PaquetMatiere, type Place, type Seance,
+  aRelire, cartesDues, duesAnatomie, duJ, entamee, PAUSE_MAX_MS, relectureCommencee, retours, relectureFinie, toutVu, type DonneesJ, type Cible, type Colle, type Derniere, type Etat, type EtatEclair, type Heures, type PaquetMatiere, type Place, type Seance,
 } from '../domain/seance';
 import { ErreurBase, type Op } from './base';
 
@@ -156,6 +156,11 @@ export class Revision {
     if (jour === this.aujourdhui()) for (const s of this.seances.values()) if (s.g === 'eclair' && s.fin === null) { const vue = this.voir(s.id)!; if (!this.perimee(vue)) return { etat: 'encours', m: s.m, vue }; }
     const e = eclairDuJour(this.etat(), jour);
     return e.etat === 'pret' && this.d.repos?.(jour) ? { etat: 'repos' } : e;
+  }
+  // Pour les jours à venir du Planning : un J éclair chaque soir travaillé si demain en a un, et le jour où chaque carte revient. Lecture seule.
+  suite(): { eclair: boolean; retours: { c: Carte; jour: number }[] } {
+    const e = this.etat();
+    return { eclair: this.d.eclair() && eclairDuJour({ ...e, vacances: [] }, this.aujourdhui() + 1).etat === 'pret', retours: retours(e) };
   }
   contenu(cible: Cible, jour = this.aujourdhui()): Carte[] {
     if (cible.g === 'chapitre') { const x = this.montree(cible); return this.chapitre(x.m, x.c!, x.p); }

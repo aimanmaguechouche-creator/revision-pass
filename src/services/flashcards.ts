@@ -232,6 +232,7 @@ export const tableau = new Tableau({
   dues: (m, jour) => revision.matiere(m, jour).dues,
   anatomie: { minutes: () => reglagesTableau.anatomie, dues: (jour) => revision.duesAnatomie(jour), seance: () => revision.seanceAnatomie() },
   eclair: (jour) => ['pret', 'encours'].includes(revision.eclair(jour).etat),
+  suite: () => revision.suite(),
   vacances: () => sansJ,
   pause: () => plages(reglagesTableau.pause),
   plages: () => reglagesPlages,

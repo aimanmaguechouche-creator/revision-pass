@@ -542,5 +542,4 @@ select.champ { min-height: 44px; }
 .jours-cours label { display: inline-flex; align-items: center; min-height: 40px; }
 .heures { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .entree-j.fixe { padding: 8px 6px; }
-.entree-j.indicative { color: var(--secondaire); opacity: .8; }
 .matin { align-items: center; }

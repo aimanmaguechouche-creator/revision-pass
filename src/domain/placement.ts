@@ -1,9 +1,10 @@
-// Placement des J (étape 13, cahier 10.5). Une seule fonction, `planDuJour`, donne la liste et les heures d'aujourd'hui et de demain ; les jours d'après
-// n'ont que des heures indicatives (`planIndicatif`). Calculs purs : rien n'est lu ni écrit ici, et rien ne change une date de J ni ce que j'ai fait.
+// Placement des J (étape 13, cahier 10.5). Une seule fonction, `ouvrirJournee`, remplit une journée, aujourd'hui comme un jour à venir ; ce qui n'y tient pas
+// change de jour (domain/repartition.ts). Calculs purs : rien n'est lu ni écrit ici, et rien ne change une date de J ni ce que j'ai fait.
 // L'ordre (domain/methodeJ.ts) décide QUI a une place, l'heure décide de l'affichage : un J n'est accepté que si tous ceux qui passent avant lui gardent
 // la leur. La place se vérifie toujours dans de vrais créneaux, jamais sur un total de minutes.
-import { DERNIER_TOUR, dureeJ, etatLigne, estRenfort, finirJ, finirRenfort, idJ, idRenfort, joursSansVacances, jourSemaine, type Entree, type Horaire, type JourJ, type Ligne, type Rang, type ReglesJ } from './methodeJ';
+import { CONTENU_RENFORT, dateJ, DERNIER_TOUR, dureeJ, etatLigne, estRenfort, finirJ, finirRenfort, idJ, idRenfort, joursSansVacances, jourSemaine, RETARD_LONG, type Contenu, type Entree, type Horaire, type JourJ, type Ligne, type Rang, type ReglesJ } from './methodeJ';
 import type { Choix } from './equilibre';
+import { matiere } from './matieres';
 import { MINUIT, PAUSE_MIN, retirer } from './plages';
 import { jourRevision, vacancesLe, type Plage } from './revision';
 
@@ -15,23 +16,29 @@ const CARTES_MORCEAU = 5;
 const RESTE_MIN = 10; // séance commencée qui a déjà pris son temps : ce qu'on lui garde encore
 const SOIR_MAX = MINUIT;
 const APRES_TOUS = 1e7;
+const EN_FIN_DE_JOURNEE = 5e6; // le J0 d'anatomie du jour, sans soir réservé : après les autres
+export const MARGE_FIN = 15; // le dernier J peut finir jusqu'à 15 min après mon heure de fin, si cela évite de le changer de jour
+const ESSAIS_MAX = 400; // arrangements essayés avant de dire qu'un J0 ou un J1 ne tient pas
 
 export type GenrePlace = 'j' | 'cartes' | 'anatomie' | 'eclair' | 'reserve';
 export interface Place { id: string; genre: GenrePlace; debut: number; fin: number; tard?: true } // tard : après ma dernière plage, avec mon accord
-interface Element { id: string; genre: GenrePlace; duree: number; dispo: number; rang: number; premier: boolean } // premier : J0 ou J1, qui peut raccourcir une pause
+interface Element { id: string; genre: GenrePlace; duree: number; dispo: number; rang: number; premier: boolean; dans?: number; marge?: true | undefined } // marge : à son jour, il peut dépasser un peu la fin de la journée ; premier : J0 ou J1, qui peut raccourcir une pause ; dans : le début du seul créneau où le mettre
 
 // ---- remplir de vrais créneaux ------------------------------------------------------------------------------------------------------------------------
 // À chaque instant, le premier élément de l'ordre qui tient avant la fin du créneau. Les cartes (qui se coupent) prennent les trous que rien d'autre ne
 // remplit. `null` si un seul élément, ou une seule minute de cartes, n'a pas trouvé de place.
 // `avant` : le travail qui touche le début d'un créneau (J commencé, qui ne bouge pas, ou ce que je viens de finir) ; il compte pour la pause de ce qui
 // le suit, moins le repos déjà pris.
+// `tard` : la fin de la journée et jusqu'où un J peut la dépasser ; il y commence toujours avant l'heure de fin.
 interface Avant { a: number; minutes: number; repos: number }
-function remplir(trous: Horaire[], elements: Element[], cartes: number, avant: Avant[] = []): Place[] | null {
+interface Tard { fin: number; marge: number }
+const limiteDe = (x: Element, fin: number, tard: Tard | null): number => (tard && x.marge && fin === tard.fin ? tard.marge : fin);
+function remplir(trous: Horaire[], elements: Element[], cartes: number, avant: Avant[] = [], tard: Tard | null = null): Place[] | null {
   const attente = [...elements].sort((a, b) => a.rang - b.rang);
   const places: Place[] = [];
   let reste = cartes;
   for (const { debut, fin } of trous) {
-    const tient = (t: number): Element | undefined => attente.find((x) => x.dispo <= t && t + x.duree <= fin);
+    const tient = (t: number): Element | undefined => attente.find((x) => (x.dans === undefined || x.dans === debut) && x.dispo <= t && t < fin && t + x.duree <= limiteDe(x, fin, tard));
     const morceau = (t: number, limite = fin): boolean => reste > 0 && limite - t >= Math.min(CARTES_MORCEAU, reste);
     const fait = avant.filter((x) => x.a === debut);
     let travail = fait.reduce((s, x) => s + x.minutes, 0), repos = Math.max(0, ...fait.map((x) => x.repos));
@@ -53,7 +60,7 @@ function remplir(trous: Horaire[], elements: Element[], cartes: number, avant: A
         travail += x.duree;
         continue;
       }
-      const suivant = Math.min(...attente.filter((y) => y.dispo > t && y.dispo + y.duree <= fin).map((y) => y.dispo)); // un J0 dont le CM n'est pas fini
+      const suivant = Math.min(...attente.filter((y) => (y.dans === undefined || y.dans === debut) && y.dispo > t && y.dispo < fin && y.dispo + y.duree <= limiteDe(y, fin, tard)).map((y) => y.dispo)); // un J0 dont le CM n'est pas fini
       const limite = Math.min(fin, suivant);
       if (morceau(t, limite)) {
         const n = Math.min(reste, limite - t);
@@ -69,6 +76,31 @@ function remplir(trous: Horaire[], elements: Element[], cartes: number, avant: A
 
 // Un élément de plus : à son rang dans la journée ; s'il y dérange quelqu'un, dans ce que les autres laissent libre, ou dans un créneau plus tardif.
 const essais = (x: Element, trous: Horaire[]): Element[] => [x, { ...x, rang: x.rang + APRES_TOUS }, ...trous.filter((h) => h.debut > x.dispo && h !== trous[0] && h.fin - h.debut >= x.duree).map((h) => ({ ...x, dispo: h.debut }))];
+// D'autres arrangements, avant de dire qu'un J0 ou un J1 ne tient pas : chacun dans un créneau précis, les plus longs d'abord. Le J0 d'anatomie du jour cherche
+// à partir du dernier créneau, les autres à partir du premier. `null` : aucun ne garde tout le monde.
+function chercher(trous: Horaire[], elements: Element[], cartes: number, avant: Avant[], tard: Tard | null): Element[] | null {
+  const ordre = [...elements].sort((a, b) => b.duree - a.duree || a.rang - b.rang), reste = trous.map((h) => (tard && h.fin === tard.fin ? tard.marge : h.fin) - h.debut);
+  let n = 0;
+  const poser = (i: number, l: Element[]): Element[] | null => {
+    if (i === ordre.length) {
+      n++;
+      if (remplir(trous, l, cartes, avant, tard)) return l;
+      const courts = l.map((x) => ({ ...x, rang: x.dispo * 1000 + x.duree }));
+      return remplir(trous, courts, cartes, avant, tard) ? courts : null;
+    }
+    const x = ordre[i]!, k = trous.map((_, j) => j);
+    for (const j of x.rang >= EN_FIN_DE_JOURNEE ? k.reverse() : k) {
+      const h = trous[j]!;
+      if (n >= ESSAIS_MAX || reste[j]! < x.duree || Math.max(h.debut, x.dispo) + x.duree > limiteDe(x, h.fin, tard)) continue;
+      reste[j]! -= x.duree;
+      const r = poser(i + 1, [...l, { ...x, dans: h.debut }]);
+      reste[j]! += x.duree;
+      if (r) return r;
+    }
+    return null;
+  };
+  return poser(0, []);
+}
 
 // ---- aujourd'hui et demain ------------------------------------------------------------------------------------------------------------------------------
 export interface OptionsPlan {
@@ -86,18 +118,25 @@ export interface OptionsPlan {
   ceSoir: string[]; // J0 que j'accepte de faire après ma dernière plage
 }
 export interface Plan { places: Place[]; sansPlace: string[]; cartesSansPlace: number; cartes: number }
-export function planDuJour(o: OptionsPlan): Plan {
-  const premiere = placer(o, o.cartes(new Set()));
-  const sans = new Set(o.ordre.filter((e) => premiere.sansPlace.includes(e.id)).map((e) => e.ligne.id));
-  const cartes = sans.size ? o.cartes(sans) : premiere.cartes;
-  return cartes === premiere.cartes ? premiere : placer(o, cartes); // replacé une seule fois
+// Une journée remplie, où l'on peut encore ajouter un J venu d'un autre jour. `essayer` : l'heure où elle finirait avec lui ; `null` : il n'y tient pas, ou
+// quelqu'un y perdrait sa place. `valider` : le dernier essai réussi est gardé.
+export interface Journee { plan: () => Plan; essayer: (e: Entree) => number | null; valider: () => void }
+export function ouvrirJournee(o: OptionsPlan): Journee {
+  const premiere = placer(o, o.cartes(new Set())), p = premiere.plan();
+  const sans = new Set(o.ordre.filter((e) => p.sansPlace.includes(e.id)).map((e) => e.ligne.id));
+  const cartes = sans.size ? o.cartes(sans) : p.cartes;
+  return cartes === p.cartes ? premiere : placer(o, cartes); // replacé une seule fois
 }
+export const planDuJour = (o: OptionsPlan): Plan => ouvrirJournee(o).plan();
 const parHeure = (a: Place, b: Place): number => a.debut - b.debut || a.fin - b.fin;
 const passe = (minute: number): Horaire => ({ debut: 0, fin: Math.max(0, minute) });
-function placer(o: OptionsPlan, cartesTotal: number): Plan {
+function placer(o: OptionsPlan, cartesTotal: number): Journee {
   const fixes: Place[] = [];
   const pris = [...o.pris, passe(o.minute)];
+  const finJour = Math.max(0, ...o.plages.map((h) => h.fin), o.soir?.fin ?? 0);
+  const tard: Tard = { fin: finJour, marge: Math.max(finJour, Math.min(finJour + MARGE_FIN, ...o.pris.filter((h) => h.fin > finJour).map((h) => h.debut))) };
   const elements = new Map<string, Element>();
+  const element = (e: Entree, rang: number): Element => ({ id: e.id, genre: 'j', duree: e.commence ? Math.max(RESTE_MIN, e.duree - (e.ouvert?.actif ?? 0)) : e.duree, dispo: e.dispo, rang: e.commence ? rang - o.ordre.length : e.soir ? EN_FIN_DE_JOURNEE + rang : rang, premier: e.groupe <= 2, ...(e.avance ? {} : { marge: true as const }) }); // la marge évite de changer de jour, elle n'accueille pas un J venu d'ailleurs (`essayer`)
   o.ordre.forEach((e, rang) => {
     const debut = e.ouvert?.debut ?? null;
     // Un J commencé ne bouge jamais, sauf si un événement est venu se poser sur ce qui lui reste : jamais deux choses en même temps.
@@ -105,7 +144,7 @@ function placer(o: OptionsPlan, cartesTotal: number): Plan {
       fixes.push({ id: e.id, genre: 'j', debut, fin: debut + e.duree });
       return;
     }
-    elements.set(e.id, { id: e.id, genre: 'j', duree: e.commence ? Math.max(RESTE_MIN, e.duree - (e.ouvert?.actif ?? 0)) : e.duree, dispo: e.dispo, rang: e.commence ? rang - o.ordre.length : rang, premier: e.groupe <= 2 });
+    elements.set(e.id, element(e, rang));
   });
   pris.push(...fixes);
   const commences = [...fixes];
@@ -115,7 +154,7 @@ function placer(o: OptionsPlan, cartesTotal: number): Plan {
   // Le soir d'anatomie, pour le premier J0 d'anatomie du jour. Déjà pris, ou trop court : l'après-midi, comme les autres.
   for (const e of o.soir ? o.ordre.filter((x) => x.soir && elements.has(x.id)) : []) {
     const x = elements.get(e.id)!;
-    const t = retirer([o.soir!], pris).map((h) => ({ ...h, debut: Math.max(h.debut, x.dispo) })).find((h) => h.fin - h.debut >= x.duree);
+    const t = [o.soir!.fin, tard.marge].flatMap((fin) => retirer([{ debut: o.soir!.debut, fin }], pris).map((h) => ({ ...h, debut: Math.max(h.debut, x.dispo) })).filter((h) => h.debut < o.soir!.fin && h.fin - h.debut >= x.duree))[0];
     if (!t) continue;
     fixes.push({ id: x.id, genre: 'j', debut: t.debut, fin: t.debut + x.duree });
     elements.delete(x.id);
@@ -126,13 +165,20 @@ function placer(o: OptionsPlan, cartesTotal: number): Plan {
   let acceptes: Element[] = [];
   let cartes = 0;
   let plan: Place[] = [];
-  const essayer = (l: Element[], c: number, dans = trous): boolean => {
-    const p = remplir(dans, l, c, avant);
+  let marge: Tard | null = null; // la marge de fin, seulement une fois qu'un J en a besoin
+  const essayer = (l: Element[], c: number, dans = trous, m = marge): boolean => {
+    const p = remplir(dans, l, c, avant, m);
     if (!p) return false;
-    [plan, acceptes, cartes, trous] = [p, l, c, dans];
+    [plan, acceptes, cartes, trous, marge] = [p, l, c, dans, m];
     return true;
   };
-  const prendre = (x: Element): boolean => essais(x, trous).some((y) => essayer([...acceptes, y], cartes));
+  // Un J0 ou un J1 qui ne tient pas : d'autres arrangements d'abord. Puis la marge de fin, pour ce J en dernier de préférence.
+  const arranger = (x: Element, m: Tard | null): boolean => { const l = x.premier && x.genre === 'j' ? chercher(trous, [...acceptes, x].map(({ dans: _, ...y }) => y), cartes, avant, m) : null; return !!l && essayer(l, cartes, trous, m); };
+  const prendre = (x: Element): boolean => {
+    const l = essais(x, trous);
+    if (l.some((y) => essayer([...acceptes, y], cartes)) || arranger(x, marge)) return true;
+    return !!x.marge && !marge && tard.marge > tard.fin && ([l[1]!, l[0]!, ...l.slice(2)].some((y) => essayer([...acceptes, y], cartes, trous, tard)) || arranger(x, tard));
+  };
   const cartesJusqua = (max: number): void => { for (let c = max; c > cartes && !essayer(acceptes, c);) c--; };
   const sans: Element[] = [];
   const groupe = (f: (e: Entree) => boolean): void => { for (const e of o.ordre) { const x = elements.get(e.id); if (x && f(e) && !prendre(x)) sans.push(x); } };
@@ -162,25 +208,41 @@ function placer(o: OptionsPlan, cartesTotal: number): Plan {
     if ((compte(e) && o.limite !== null && rattrapage + e.duree > o.limite) || !prendre(x)) sans.push(x);
     else if (compte(e)) rattrapage += e.duree;
   }
-  // La fin d'une plage est une limite, pas un objectif : une fois tout placé, le J éclair vient juste après la dernière activité, ou au créneau libre
-  // suivant s'il n'y reste pas 20 min ; sinon il reste où il est. Le J0 d'anatomie du soir ne compte pas : le J éclair reste avant.
-  const eclair = fixes.find((p) => p.genre === 'eclair');
-  if (eclair) {
+  const plus: Entree[] = []; // venus d'un autre jour
+  const finir = (): Plan => {
+    // La fin d'une plage est une limite, pas un objectif : une fois tout placé, le J éclair vient juste après la dernière activité, ou au créneau libre
+    // suivant s'il n'y reste pas 20 min ; sinon il reste où il est. Le J0 d'anatomie du soir ne compte pas : le J éclair reste avant.
     const derniere = Math.max(0, ...[...commences, ...plan].map((p) => p.fin));
     const h = libres.map((x) => ({ debut: Math.max(x.debut, derniere), fin: x.fin })).find((x) => x.fin - x.debut >= o.eclair);
-    if (h) Object.assign(eclair, { debut: h.debut, fin: h.debut + o.eclair });
-  }
-  let places = [...fixes, ...plan];
-  // « Placer ce soir » : après ma dernière plage, avant minuit.
-  for (const id of o.ceSoir) {
-    const x = sans.find((y) => y.id === id);
-    const debut = x && creneauDuSoir(x, o, places);
-    if (debut === undefined || debut === null) continue;
-    places = [...places, { id, genre: 'j', debut, fin: debut + x!.duree, tard: true }];
-    sans.splice(sans.indexOf(x!), 1);
-  }
-  const ids = new Set(sans.map((x) => x.id));
-  return { places: places.sort(parHeure), sansPlace: o.ordre.filter((e) => ids.has(e.id)).map((e) => e.id), cartes: cartesTotal, cartesSansPlace: cartesTotal - cartes };
+    let places = [...fixes.map((p) => (p.genre === 'eclair' && h ? { ...p, debut: h.debut, fin: h.debut + o.eclair } : p)), ...plan];
+    // « Placer ce soir » : après ma dernière plage, avant minuit.
+    const reste = [...sans];
+    for (const id of o.ceSoir) {
+      const x = reste.find((y) => y.id === id);
+      const debut = x && creneauDuSoir(x, o, places);
+      if (debut === undefined || debut === null) continue;
+      places = [...places, { id, genre: 'j', debut, fin: debut + x!.duree, tard: true }];
+      reste.splice(reste.indexOf(x!), 1);
+    }
+    const ids = new Set(reste.map((x) => x.id));
+    return { places: places.sort(parHeure), sansPlace: o.ordre.filter((e) => ids.has(e.id)).map((e) => e.id), cartes: cartesTotal, cartesSansPlace: cartesTotal - cartes };
+  };
+  let garde: (() => void) | null = null;
+  return {
+    plan: finir,
+    valider: () => { garde?.(); garde = null; },
+    essayer: (e) => {
+      garde = null;
+      if (compte(e) && o.limite !== null && rattrapage + e.duree > o.limite) return null;
+      if (trous.reduce((n, h) => n + h.fin - h.debut, 0) + tard.marge - tard.fin < e.duree + plan.reduce((n, p) => n + p.fin - p.debut, 0)) return null; // inutile de chercher
+      const avantLui = [plan, acceptes, cartes, trous, marge] as const;
+      const fin = prendre({ ...element(e, o.ordre.length + plus.length), marge: undefined }) ? Math.max(...finir().places.map((p) => p.fin)) : null;
+      const apresLui = [plan, acceptes, cartes, trous, marge] as const;
+      [plan, acceptes, cartes, trous, marge] = avantLui;
+      if (fin !== null) garde = () => { [plan, acceptes, cartes, trous, marge] = apresLui; plus.push(e); if (compte(e)) rattrapage += e.duree; };
+      return fin;
+    },
+  };
 }
 // Heure possible ce soir, après ma dernière plage et avant minuit ; null : plus assez de temps.
 export function creneauDuSoir(x: { duree: number; dispo: number }, o: Pick<OptionsPlan, 'minute' | 'plages' | 'soir' | 'pris'>, places: Place[]): number | null {
@@ -195,7 +257,11 @@ export interface Attendu { id: string; duree: number; dispo: number; commence: b
 // `autres` : ce que l'équilibrage (ou la veille d'un repos) avait choisi avant qu'un repos posé dans la journée ne prenne sa place : repos annulé, il revient.
 export type ModeChoix = 'equilibre' | 'approche' | 'veille' | 'repos';
 const NIVEAUX: Record<ModeChoix, number> = { equilibre: 0, approche: 1, veille: 1, repos: 2 };
-export interface PlanGarde extends Plan { id: string; jour: number; cle: string; attendus: Attendu[]; avances?: string[]; repousses?: string[]; montres?: string[]; autres?: Partial<Record<ModeChoix, Choix>> }
+export interface PlanGarde extends Plan { id: string; jour: number; cle: string; attendus: Attendu[]; avances?: string[]; repousses?: string[]; montres?: string[]; autres?: Partial<Record<ModeChoix, Choix>>;
+  venus?: string[]; // J d'un jour suivant trop plein, avancés aujourd'hui (domain/repartition.ts)
+  venusVus?: string[]; // tous ceux de la journée : l'un d'eux ne tient plus, il reste à noter jusqu'au soir
+  deplaces?: Record<string, number>; // le jour donné à chaque J qui a changé de jour
+}
 // Pourquoi ce plan a avancé ou repoussé des J : c'est écrit à la fin de sa clé, après les réglages du jour.
 export function modeDuPlan({ cle }: Pick<PlanGarde, 'cle'>): ModeChoix | null {
   const fin = cle.slice(cle.lastIndexOf(']') + 1);
@@ -267,28 +333,45 @@ export function reserveJ0(x: { minute: number; sansCours: boolean; ajoutes: numb
 }
 
 // ---- les heures indicatives : d'après-demain au 18 avril ---------------------------------------------------------------------------------------------------------
-export interface Prevue { id: string; ligne: Ligne; renfort: boolean; r: Rang; duree: number; dispo?: number } // dispo : la fin de son CM, pour le J0 d'un cours importé
-// Les J à venir et les renforts déjà prévus à cette date : ni retard, ni report. Ordre fixe, sans le score : J0 des cours importés, J1, autres J (cours le plus ancien d'abord), renforts.
-export function seancesPrevues(lignes: Ligne[], joursDe: (id: string) => JourJ[], auj: number, jour: number, v: Plage[], regles?: ReglesJ): Prevue[] {
-  if (jour >= DERNIER_TOUR || vacancesLe(jour, v)) return [];
-  const rang = (x: Prevue): number => (x.renfort ? 2 : x.r === 0 ? -1 : x.r === 1 ? 0 : 1);
-  return lignes.flatMap((l): Prevue[] => {
+export interface Prevue { id: string; ligne: Ligne; renfort: boolean; r: Rang; duree: number; dispo?: number; contenu?: Contenu } // dispo : la fin de son CM, pour le J0 d'un cours importé
+// Les J à venir et les renforts déjà prévus, jour par jour : ni retard, ni report. Ordre fixe, sans le score : J0 des cours importés, J1, autres J (cours le plus ancien d'abord), renforts.
+export function toutesPrevues(lignes: Ligne[], joursDe: (id: string) => JourJ[], auj: number, v: Plage[], regles?: ReglesJ): Map<number, Prevue[]> {
+  const r = new Map<number, Prevue[]>();
+  const poser = (jour: number, x: Prevue): void => { if (jour < DERNIER_TOUR && !vacancesLe(jour, v)) r.set(jour, [...(r.get(jour) ?? []), x]); };
+  for (const l of lignes) {
     const e = etatLigne(l, joursDe(l.id), auj, v, regles);
-    const j = e.cases.filter((c) => c.date === jour && (c.etat === 'a-venir' || c.etat === 'attend-j0')).map((c): Prevue => ({ id: idJ(l.id, c.r), ligne: l, renfort: false, r: c.r, duree: dureeJ(l, c.r, 'normal', 0, regles), ...(c.r === 0 && l.fin ? { dispo: l.fin } : {}) }));
-    return e.renfort?.date === jour ? [...j, { id: idRenfort(l.id, e.renfort.r), ligne: l, renfort: true, r: e.renfort.r, duree: e.renfort.duree }] : j;
-  }).sort((a, b) => rang(a) - rang(b) || a.ligne.j0 - b.ligne.j0 || a.ligne.cree - b.ligne.cree || a.ligne.id.localeCompare(b.ligne.id) || a.r - b.r);
+    for (const c of e.cases) if (c.etat === 'a-venir' || c.etat === 'attend-j0') poser(c.date, { id: idJ(l.id, c.r), ligne: l, renfort: false, r: c.r, duree: dureeJ(l, c.r, 'normal', 0, regles), ...(c.r === 0 && l.fin ? { dispo: l.fin } : {}) });
+    if (e.renfort) poser(e.renfort.date, { id: idRenfort(l.id, e.renfort.r), ligne: l, renfort: true, r: e.renfort.r, duree: e.renfort.duree, contenu: CONTENU_RENFORT[e.renfort.taille] });
+  }
+  const rang = (x: Prevue): number => (x.renfort ? 2 : x.r === 0 ? -1 : x.r === 1 ? 0 : 1);
+  for (const x of r.values()) x.sort((a, b) => rang(a) - rang(b) || a.ligne.j0 - b.ligne.j0 || a.ligne.cree - b.ligne.cree || a.ligne.id.localeCompare(b.ligne.id) || a.r - b.r);
+  return r;
+}
+export const seancesPrevues = (lignes: Ligne[], joursDe: (id: string) => JourJ[], auj: number, jour: number, v: Plage[], regles?: ReglesJ): Prevue[] => toutesPrevues(lignes, joursDe, auj, v, regles).get(jour) ?? [];
+// Les J qui suivent un J0 fait ce jour-là, en retard : au plus tôt le lendemain, en une seule séance s'ils tombent le même jour travaillé.
+// `ouvre` : ce jour-là s'il est travaillé, sinon le premier qui suit ; `null` : plus aucun avant le 19 avril.
+export function suiteDuJ0(l: Ligne, jours: JourJ[], jour: number, v: Plage[], regles: ReglesJ | undefined, ouvre: (jour: number) => number | null, score: number | null = null): { jour: number; entree: Entree }[] {
+  const e = etatLigne(l, [...jours.filter((j) => j.r !== 0), { id: idJ(l.id, 0), ligne: l.id, r: 0, etat: 'fait', d: jour }], jour, v, regles);
+  const r = new Map<number, { jour: number; entree: Entree }>();
+  for (const c of e.cases) {
+    const d = c.etat === 'a-venir' ? ouvre(c.date) : null;
+    if (d === null) continue;
+    const avant = r.get(d)?.entree;
+    r.set(d, { jour: d, entree: { ...entreePrevue({ id: idJ(l.id, c.r), ligne: l, renfort: false, r: c.r, duree: dureeJ(l, c.r, 'normal', 0, regles) }, d, dateJ(l, c.r, v), v, score), regroupes: avant ? [...avant.regroupes, avant.r] : [] } });
+  }
+  return [...r.values()];
 }
 // Un jour qui suit des jours de repos (`avant`, du plus ancien au plus récent) : ses J, puis ceux de ces jours-là, une seule séance par cours, la plus avancée.
 // Les J1 de ces jours-là passent avec ceux du jour, comme dans le vrai plan.
-export function seancesApresRepos(lignes: Ligne[], joursDe: (id: string) => JourJ[], auj: number, jour: number, avant: number[], v: Plage[], regles?: ReglesJ): Prevue[] {
-  const siennes = seancesPrevues(lignes, joursDe, auj, jour, v, regles);
+export function seancesApresRepos(lignes: Ligne[], joursDe: (id: string) => JourJ[], auj: number, jour: number, avant: number[], v: Plage[], regles?: ReglesJ, toutes = toutesPrevues(lignes, joursDe, auj, v, regles)): Prevue[] {
+  const siennes = toutes.get(jour) ?? [];
   if (!avant.length || jour >= DERNIER_TOUR) return siennes;
   const vus = new Set(siennes.map((x) => x.ligne.id));
   const reste = [...avant].reverse().map((d) => {
-    const l = d > auj ? seancesPrevues(lignes, joursDe, auj, d, v, regles) : lignes.flatMap((x): Prevue[] => { // aujourd'hui, ou hier : sa date est arrivée, il attend
+    const l = d > auj ? toutes.get(d) ?? [] : lignes.flatMap((x): Prevue[] => { // aujourd'hui, ou hier : sa date est arrivée, il attend
       const { seance: s, renfort: n } = etatLigne(x, joursDe(x.id), auj, v, regles);
       if (s) return s.date === d ? [{ id: idJ(x.id, s.r), ligne: x, renfort: false, r: s.r, duree: dureeJ(x, s.r, 'normal', 0, regles) }] : [];
-      return n?.date === d ? [{ id: idRenfort(x.id, n.r), ligne: x, renfort: true, r: n.r, duree: n.duree }] : [];
+      return n?.date === d ? [{ id: idRenfort(x.id, n.r), ligne: x, renfort: true, r: n.r, duree: n.duree, contenu: CONTENU_RENFORT[n.taille] }] : [];
     });
     const derniere = l.filter((x) => !vus.has(x.ligne.id) && !l.some((y) => y.ligne.id === x.ligne.id && Number(!y.renfort) * 100 + y.r > Number(!x.renfort) * 100 + x.r));
     for (const x of derniere) vus.add(x.ligne.id);
@@ -304,21 +387,19 @@ export function joursAvecJ0Reporte(lignes: Ligne[], joursDe: (id: string) => Jou
   const ids = new Set(j0.map((l) => l.id));
   return { j0, joursDe: (id) => (ids.has(id) ? [...joursDe(id), { id: idJ(id, 0), ligne: id, r: 0, etat: 'fait', d: premier }] : joursDe(id)) };
 }
-// `journee` : ce qui ne rentre pas, « toute la journée » à sa date.
-export function planIndicatif(plages: Horaire[], pris: Horaire[], l: Prevue[]): { places: Place[]; journee: string[] } {
-  const trous = retirer(plages, pris);
-  let acceptes: Element[] = [];
-  let places: Place[] = [];
-  const journee: string[] = [];
-  l.forEach((x, rang) => {
-    for (const y of essais({ id: x.id, genre: 'j', duree: x.duree, dispo: x.dispo ?? 0, rang, premier: x.r <= 1 && !x.renfort }, trous)) {
-      const essai = [...acceptes, y];
-      const p = remplir(trous, essai, 0);
-      if (p) { acceptes = essai; places = p; return; }
-    }
-    journee.push(x.id);
-  });
-  return { places: places.sort(parHeure), journee };
+// Un J à venir, comme une entrée de la liste du jour : mêmes groupes, même ordre (domain/methodeJ.ts).
+export function entreePrevue(x: Prevue, jour: number, date = jour, v: Plage[] = [], score: number | null = null): Entree {
+  const retard = joursSansVacances(date, jour, v), contenu = x.contenu ?? (x.renfort && x.duree >= 30 ? 'complet' : 'normal'), long = contenu === 'complet';
+  const groupe = x.renfort ? (!long ? 6 : retard ? 5 : 4) : x.r === 0 ? 1 : x.r === 1 ? 2 : retard > RETARD_LONG ? 3 : retard ? 5 : 4;
+  return {
+    id: x.id, ligne: x.ligne, renfort: x.renfort, r: x.r, regroupes: [], date, retard, groupe, score, contenu, duree: x.duree, depart: x.duree, reel: false, commence: false, ouvert: null,
+    soir: x.r === 0 && !x.renfort && x.ligne.j0 === jour && !!matiere(x.ligne.m)?.anatomie, dispo: x.dispo ?? 0,
+  };
+}
+// Une journée à venir toute seule, dans l'ordre donné. `reste` : ce qui n'y tient pas, et changera de jour.
+export function planIndicatif(plages: Horaire[], pris: Horaire[], l: Prevue[]): { places: Place[]; reste: string[] } {
+  const p = planDuJour({ minute: 0, plages, soir: null, pris, ordre: l.map((x) => entreePrevue(x, x.ligne.j0)), limite: null, eclair: 0, anatomie: 0, cartes: () => 0, reserve: 0, ceSoir: [] });
+  return { places: p.places, reste: p.sansPlace };
 }
 
 // ---- le retard de la semaine ----------------------------------------------------------------------------------------------------------------------------------------

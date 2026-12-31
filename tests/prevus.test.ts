@@ -35,7 +35,7 @@ async function ouvrir(cours: Cours[], reprise?: Site): Promise<{ s: Site; emploi
   return { s, emploi };
 }
 const heures = (l: ListeJour['aujourdhui']): string[] => l.map((e) => `J${e.r} ${e.ligne.titre} ${e.place.debut / 60}-${e.place.fin / 60}`);
-const avenir = (s: Site, jour: number): string[] => { const x = s.tableau.aVenir(jour); return [...x.places.map((p) => `J${p.prevue.r} ${p.prevue.ligne.titre} ${p.debut / 60}`), ...x.journee.map((p) => `J${p.r} ${p.ligne.titre} -`)]; };
+const avenir = (s: Site, jour: number): string[] => { const x = s.tableau.aVenir(jour); return [...x.places.map((p) => `J${p.prevue.r} ${p.prevue.ligne.titre} ${p.debut / 60}`), ...x.reste.map((p) => `J${p.r} ${p.ligne.titre} -`)]; };
 const ajouter = (s: Site, id: string, c: Cours, x: object = {}) => s.tableau.ajouter({ id, m: c.m!, chapitre: null, titre: c.titre, j0: c.jour, plage: null, dif: 'moyen', long: 'moyenne', fin: c.fin, ...x } as never);
 const objets = (s: Site): string[] => evenementsVoulus({ tableau: s.tableau, heuresDuJ: () => null, eclairsFaits: () => [], eclair: () => null, nomMatiere: (m) => matiere(m)!.nom }).map((v) => `${v.objet} ${v.jour} ${JSON.stringify(v.heures)}`);
 
@@ -147,7 +147,7 @@ describe('J prévus dès l\'importation', () => {
     const mesure = async (cours: Cours[]): Promise<number> => {
       const { s } = await ouvrir(cours);
       for (let k = 0; k < 60; k++) await ajouter(s, `v${k}`, cm(LUNDI - 1 - (k % 30), 8, 10, 'bca', `Vieux ${k}`), { fin: null });
-      const dessin = (): void => { s.tableau.liste(); s.tableau.demain(); for (let n = 2; n < 7; n++) s.tableau.aVenir(LUNDI + n); };
+      const dessin = (): void => { const { aVenir } = s.tableau.ensemble(); for (let n = 2; n < 7; n++) aVenir(LUNDI + n); }; // un seul calcul par dessin, comme l'écran
       dessin();
       const t: number[] = [];
       for (let i = 0; i < 9; i++) { const d = performance.now(); dessin(); t.push(performance.now() - d); }

@@ -14,7 +14,7 @@ import { datesDesJ, nomEntree, REPORTE, texteContenu, texteDuree, texteRetard } 
 import { base } from '../services/donnees';
 import { chapitreMontre, chapitres, surChangementCours } from '../services/cours';
 import { generateur, agenda, cartesDe as cartesDuChapitre, emploi, etatFlashcards, generationDe, laJournee, modifierJournee, revision, surChangementFlashcards, tableau, tutorat } from '../services/flashcards';
-import type { EntreePlacee, ListeJour } from '../services/tableau';
+import type { EntreePlacee, JourAVenir, ListeJour } from '../services/tableau';
 import { longueurDe, PREFIXE_PREVU } from '../domain/prevus';
 import { consigner } from '../services/journal';
 import { estAnnule, proposerChapitre, remplacement, vuDe, type Cours } from '../domain/emploi';
@@ -27,7 +27,7 @@ import { enregistrement, erreursDans, messageAnnulable, messageDiscret } from '.
 import { champHeure } from './heure';
 import { icone } from './icones';
 import { agendaEnErreur, suivreEnvoi, vueAgenda } from './agenda';
-import { CLASSE_PREVU, mentionPrevu, phrasePrevu, prevusSansPlace, autresPlaces, blocDuMoment, boutonFini, boutonOccupe, dansLOrdre, fermerOccupe, ligneBloc, lignePause, mentionFini, parPoints, pauseMidi, texteHeuresDetail, titreDetail, vueMatin, vueOccupe, vueRetard, vuesOccupees, vueSuite, type BlocJour, type VueAVenir, type VueSuite } from './journee';
+import { CLASSE_PREVU, mentionDeplace, mentionPrevu, phrasePartis, phrasePrevu, texteAilleurs, autresPlaces, blocDuMoment, boutonFini, boutonOccupe, dansLOrdre, fermerOccupe, ligneBloc, lignePause, mentionFini, parPoints, pauseMidi, texteHeuresDetail, titreDetail, vueMatin, vueOccupe, vueRetard, vuesOccupees, vueSuite, type BlocJour, type VueSuite } from './journee';
 import { nomChap } from './nomChapitre';
 import { redessinPrudent } from './redessin';
 import { boutonRepos, fermerChoixRepos, titreChoixRepos, vueChoixRepos, vueRepos } from './repos';
@@ -95,14 +95,14 @@ function toutFermer(): void { form = null; ouverte = aSupprimer = null; saisie =
 export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoyer: () => void } {
   const ecran = h('section', { class: 'ecran', 'data-ecran': 'planning' });
   jourChoisi = choisi = null;
-  // Chaque jour n'est calculé qu'une fois par dessin.
-  let calculs = new Map<number, ListeJour | VueAVenir>();
-  const calcul = <T extends ListeJour | VueAVenir>(jour: number, f: () => T): T => { if (!calculs.has(jour)) calculs.set(jour, f()); return calculs.get(jour) as T; };
-  const listeDuJour = (): ListeJour => calcul(tableau.aujourdhui(), () => tableau.liste());
-  const listeDemain = (): ListeJour => calcul(tableau.aujourdhui() + 1, () => tableau.demain());
-  const aVenir = (jour: number): VueAVenir => calcul(jour, () => tableau.aVenir(jour));
+  // Un même plan pour tous les jours, calculé une seule fois par dessin.
+  let calculs: ReturnType<typeof tableau.ensemble> | null = null;
+  const ensemble = (): ReturnType<typeof tableau.ensemble> => (calculs ??= tableau.ensemble());
+  const listeDuJour = (): ListeJour => ensemble().liste;
+  const listeDemain = (): ListeJour => ensemble().demain;
+  const aVenir = (jour: number): JourAVenir => ensemble().aVenir(jour);
   const dessiner = (): void => {
-    calculs = new Map();
+    calculs = null;
     const defilement = ecran.parentElement?.scrollTop;
     const defilementFenetre = ecran.querySelector('.fenetre-corps')?.scrollTop ?? 0;
     const pret = etatFlashcards().charge && tableau.charge;
@@ -367,8 +367,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     };
     const nombreJ = (jour: number): string => {
       if (jour <= auj + 1) { const x = jour === auj ? listeDuJour() : listeDemain(); return `${x.aujourdhui.length + x.prevus.length} J`; }
-      const x = aVenir(jour);
-      return `${x.places.length + x.journee.length} J`;
+      return `${aVenir(jour).places.length} J`;
     };
     return h('div', { class: 'bande', role: 'group', 'aria-label': 'Les 7 prochains jours', 'data-bande': '' }, ...Array.from({ length: 7 }, (_, k) => auj + k).map((jour) => {
       const b = h('button', { type: 'button', class: 'bande-jour', 'data-jour': isoDe(jour), 'aria-pressed': String(jour === jourVu()), 'aria-label': `${jour === auj ? 'Aujourd\'hui, ' : ''}${dateLisible(jour)} : ${contenu(jour)}${/^(mineure|colle)$/.test(contenu(jour)) ? `, ${nombreJ(jour)}` : ''}` }, h('strong', {}, dateLisible(jour, { weekday: 'short', day: 'numeric' })), h('span', {}, contenu(jour)));
@@ -388,7 +387,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     const auj = tableau.aujourdhui();
     if (jourChoisi !== null && jourChoisi <= auj) jourChoisi = null; // resté choisi jusqu'au lendemain
     const jour = jourVu(), x = listeDuJour();
-    const v: VueSuite = jour === auj ? vueJour(x) : vueSuite(jour, jour === auj + 1 ? { demain: listeDemain() } : { aVenir: tableau.repos(jour) ? { places: [], journee: [] } : aVenir(jour) }, { titre: titreDe, pages: pagesTexte, cours: coursDu(jour) }, redessine);
+    const v: VueSuite = jour === auj ? vueJour(x) : vueSuite(jour, jour === auj + 1 ? { demain: listeDemain() } : { aVenir: aVenir(jour) }, { titre: titreDe, pages: pagesTexte, cours: coursDu(jour) }, redessine);
     const reprendre = jour === auj ? aReprendre(x) : [], avancer = v.facultatif ?? [];
     const moment = jour === auj ? blocDuMoment(v.blocs) : null;
     // Le bloc que j'ai touché, tant qu'il existe ; sinon celui du moment. Un autre jour : son premier bloc.
@@ -409,7 +408,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
           avancer.length ? h('div', { 'data-facultatif': String(x.facultatif.length) }, h('h3', { class: 'sous-groupe' }, 'Si tu veux avancer'), liste(avancer, {})) : null),
         autreJour()),
       h('aside', { class: 'planning-droite', 'data-actions-jour': '' }, sous ? null : fiche, boutonsDuJour(),
-        reprendre.length ? h('section', { 'data-a-reprendre-demain': String(reprendre.length) }, h('h2', { class: 'groupe' }, 'À reprendre demain'),
+        reprendre.length ? h('section', { 'data-a-reprendre-demain': String(reprendre.length) }, h('h2', { class: 'groupe' }, 'Passés à un autre jour'),
           ...(['data-j0-sans-place', 'data-sans-place', 'data-notables', 'data-repousses'] as const).map((type) => { const l = reprendre.filter((y) => y.type === type); return l.length ? h('ol', { class: 'reprendre', [type]: String(l.length) }, ...l.flatMap((y) => [ligneReprendre(y, y.bloc === montre, y.bloc.cle === choisi), ...(sous && y.bloc === montre ? [h('li', { class: 'detail-sous' }, fiche)] : [])])) : null; })) : null,
         google));
   }
@@ -447,7 +446,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
       ...vueRepos(redessine, toutFermer),
       ...(x.repos ? [] : vueRetard(x.sansPlace.length)),
       !libre && (x.aujourdhui.length || x.sansPlace.length) ? h('p', { class: 'detail', 'data-resume-jour': '' }, `${texteDuree(total)} de J${x.aujourdhui.some((e) => e.reel) ? ' (ton temps réel quand il est connu)' : ' (durées de départ)'}${resume(x)}`) : null,
-      x.prevusSansPlace.length ? h('p', { class: 'detail', 'data-prevus-sans-place': String(x.prevusSansPlace.length) }, prevusSansPlace(x, 'aujourd\'hui', titreDe)) : null,
+      ...phrasePartis(x.prevusSansPlace, x.ailleurs, titreDe),
       x.aujourdhui.length || x.sansPlace.length || x.prevus.length || x.prevusSansPlace.length || libre ? null : h('p', { class: 'vide court', 'data-rien-aujourdhui': '' }, finie ? 'Tout est fait pour aujourd\'hui : ta journée est finie.' : faits.length ? 'Tous les J d\'aujourd\'hui sont faits.' : 'Aucun J aujourd\'hui.'),
     ].filter((y): y is HTMLElement => y !== null);
     const facultatif = [...x.facultatif.map((e) => vueEntree(e, x)), ...(x.anatomie && libre && !anatomie ? [vueAnatomie(x.anatomie)] : [])];
@@ -457,7 +456,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
   function vuePrevu(e: EntreePlacee): BlocJour {
     const l = e.ligne, titre = `J${e.r} · ${titreDe(l)}`, c = emploi.cours(l.id.slice(PREFIXE_PREVU.length));
     return {
-      cle: `j:${e.id}`, debut: e.place.debut, fin: e.place.fin, genre: 'travail', attrs: { 'data-j-prevu': e.id }, couleur: `${couleurDe(l.m)}${CLASSE_PREVU}`, icone: iconeDeMatiere(l.m), titre, sous: [mentionPrevu(), matiere(l.m)!.court, texteDuree(e.duree)], aFaire: true, actif: true,
+      cle: `j:${e.id}`, debut: e.place.debut, fin: e.place.fin, genre: 'travail', attrs: { 'data-j-prevu': e.id }, couleur: `${couleurDe(l.m)}${CLASSE_PREVU}`, icone: iconeDeMatiere(l.m), titre, sous: [mentionPrevu(), matiere(l.m)!.court, texteDuree(e.duree), mentionDeplace(e)], aFaire: true, actif: true,
       detail: () => [titreDetail(titre), h('p', {}, ...parPoints([matiere(l.m)!.court, texteDuree(e.duree)])), h('p', { class: 'detail', 'data-detail-prevu': '' }, phrasePrevu(l.j0)), h('div', { class: 'dj-actions' }, c ? bouton('Ajouter à mes cours', () => gestes.ajouter(c), 'principal grand', { 'data-ajouter-depuis': c.id, disabled: base.lectureSeule !== null }) : null)],
     };
   }
@@ -472,22 +471,14 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
         annulable ? bouton(`Annuler le ${renfort ? 'renfort du ' : ''}J${j.r}`, () => agir(() => tableau.annuler(l.id, j.id)).then(() => undefined), '', { 'data-annuler-fait': j.id, disabled: base.lectureSeule !== null }) : null)],
     };
   }
-  // ---- « À reprendre demain » : sans place aujourd'hui (un J0 d'abord), avancés sans heure, repoussés ------------------------------------------------------
-  interface AReprendre { bloc: BlocJour; type: 'data-j0-sans-place' | 'data-sans-place' | 'data-notables' | 'data-repousses'; j0: boolean; m: IdMatiere; duree: number; note: string | null }
+  // ---- « Passés à un autre jour » : sans place aujourd'hui (un J0 d'abord), avancés sans heure, repoussés ; chacun avec son nouveau jour et son heure --------
+  interface AReprendre { bloc: BlocJour; type: 'data-j0-sans-place' | 'data-sans-place' | 'data-notables' | 'data-repousses'; j0: boolean; m: IdMatiere; duree: number; note: string }
   function aReprendre(x: ListeJour): AReprendre[] {
-    const plusTard = quandRepris();
-    const de = (e: Entree, type: AReprendre['type']): AReprendre => ({ bloc: vueEntree(e, x), type, j0: type === 'data-j0-sans-place', m: e.ligne.m, duree: e.duree, note: [type === 'data-j0-sans-place' ? 'Pas de place aujourd\'hui' : '', plusTard?.ligne ?? ''].filter(Boolean).join(' · ') || null });
+    const de = (e: Entree, type: AReprendre['type']): AReprendre => ({ bloc: vueEntree(e, x), type, j0: type === 'data-j0-sans-place', m: e.ligne.m, duree: e.duree, note: texteAilleurs(x.ailleurs.get(e.id)).replace(/^./, (c) => c.toUpperCase()) });
     return [...x.sansPlace.map((e) => de(e, e.r === 0 && !e.renfort ? 'data-j0-sans-place' : 'data-sans-place')), ...x.notables.map((e) => de(e, 'data-notables')), ...x.repousses.map((e) => de(e, 'data-repousses'))];
   }
-  // Demain est un jour de repos ou de vacances : ce qui n'a pas de place passera après. Null : demain.
-  function quandRepris(): { ligne: string; phrase: string } | null {
-    const auj = tableau.aujourdhui(), repos = tableau.repos(auj + 1), vacances = !!vacancesLe(auj + 1, tableau.lesVacances());
-    if (!repos && !vacances) return null;
-    const d = tableau.apresRepos([auj + 1]), apres = repos ? 'après ton repos' : 'après tes vacances';
-    return d === null ? { ligne: 'plus proposé après le 18 avril', phrase: 'À partir du 19 avril, il n\'y a plus de J.' } : { ligne: `${apres}, ${dateLisible(d, { weekday: 'short', day: 'numeric' })}`, phrase: `Il passera ${apres}, le ${dateLisible(d)}.` };
-  }
   function ligneReprendre(y: AReprendre, montre: boolean, touche: boolean): HTMLElement {
-    const b = h('button', { type: 'button', class: `reprendre-ligne bloc-interieur ${couleurDe(y.m)}${y.j0 ? ' j0' : ''}${touche ? ' touche' : ''}`, 'data-choisir': y.bloc.cle, 'aria-pressed': String(montre) }, tuileMatiere(y.m, 42), h('span', { class: 'reprendre-textes' }, h('span', { class: 'reprendre-titre' }, y.bloc.titre), y.note ? h('span', { class: 'detail', 'data-reprise': '' }, y.note) : null), h('span', { class: 'reprendre-duree' }, texteDuree(y.duree)));
+    const b = h('button', { type: 'button', class: `reprendre-ligne bloc-interieur ${couleurDe(y.m)}${y.j0 ? ' j0' : ''}${touche ? ' touche' : ''}`, 'data-choisir': y.bloc.cle, 'aria-pressed': String(montre) }, tuileMatiere(y.m, 42), h('span', { class: 'reprendre-textes' }, h('span', { class: 'reprendre-titre' }, y.bloc.titre), h('span', { class: 'detail', 'data-reprise': '' }, y.note)), h('span', { class: 'reprendre-duree' }, texteDuree(y.duree)));
     b.addEventListener('click', () => choisir(y.bloc.cle));
     return h('li', { ...y.bloc.attrs }, b);
   }
@@ -514,8 +505,8 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
   function vueEntree(e: Entree, x: ListeJour, place?: Place): BlocJour {
     const l = e.ligne;
     const cle = `${l.id} ${e.renfort ? 'R' : ''}${e.r}`;
-    const reporte = tableau.reporte(e), avance = e.date - tableau.aujourdhui();
-    const retard = !reporte && (e.groupe === 3 || e.groupe === 5 || (e.retard > 0 && !e.renfort));
+    const reporte = tableau.reporte(e), avance = e.date - tableau.aujourdhui(), ailleurs = texteAilleurs(x.ailleurs.get(e.id));
+    const retard = !reporte && !e.deplace && (e.groupe === 3 || e.groupe === 5 || (e.retard > 0 && !e.renfort));
     const lien = lienCours(l);
     const id = idDe(l.id, e.r, e.renfort);
     const noter = (s: Ressenti | null): Promise<void> => finir(e, s);
@@ -526,11 +517,11 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     const mentions = (): HTMLElement[] => [
       groupe ? h('span', { class: 'mention' }, groupe) : null,
       retard ? h('span', { class: 'mention', 'data-retard': String(e.retard) }, e.groupe === 5 || e.groupe === 3 ? `à rattraper, ${texteRetard(e.retard)}` : texteRetard(e.retard)) : null,
-      reporte ? h('span', { class: 'mention', 'data-reporte': '' }, REPORTE) : null, e.avance ? h('span', { class: 'mention', 'data-avance': String(avance) }, avance > 1 ? `avancé de ${avance} jours` : 'avancé d\'un jour') : null, repousse ? h('span', { class: 'mention', 'data-repousse': '' }, 'repoussé à demain') : null,
+      reporte ? h('span', { class: 'mention', 'data-reporte': '' }, REPORTE) : null, mentionDeplace(e), e.avance && !e.deplace ? h('span', { class: 'mention', 'data-avance': String(avance) }, avance > 1 ? `avancé de ${avance} jours` : 'avancé d\'un jour') : null, repousse ? h('span', { class: 'mention', 'data-repousse': '' }, 'repoussé') : null,
       e.commence ? h('span', { class: 'mention', 'data-commence': '' }, 'commencé') : null, place?.tard ? h('span', { class: 'mention' }, 'ce soir, après tes plages') : null,
     ].filter((y): y is HTMLElement => y !== null);
-    const apres = quandRepris();
-    const pourquoi = place || facultatif ? null : notable ? `${apres ? apres.phrase : 'Il reste prévu demain.'} Si tu l'as déjà fait, note-le ici.` : repousse ? `Pour finir moins tard aujourd'hui.${apres ? ` ${apres.phrase}` : ''} Tu peux quand même le faire.` : `${apres ? apres.phrase : 'Le site le repropose demain, dans le même ordre.'} Tu peux quand même le faire.`;
+    const passe = /^(plus|regroupé)/.test(ailleurs) ? `${ailleurs.replace(/^./, (c) => c.toUpperCase())}.` : `Passé à ${ailleurs}.`;
+    const pourquoi = place || facultatif ? null : notable ? `${passe} Si tu l'as déjà fait, note-le ici.` : `${repousse ? 'Pour finir moins tard aujourd\'hui.' : 'Pas de place aujourd\'hui.'} ${passe} Tu peux quand même le faire maintenant.`;
     const actions = (): HTMLElement => (aNoter === cle
       ? h('div', { class: 'dj-actions', role: 'group', 'aria-label': 'Ressenti', 'data-ressenti': '' }, h('span', { class: 'dj-question' }, 'Comment tu maîtrises ce cours ?'), ...RESSENTIS.map((y, i) => bouton(y.nom, () => noter(y.valeur), `ressenti-bouton niveau-${i + 1}`, { 'data-ressenti-valeur': String(y.valeur) })), bouton('Annuler', () => { aNoter = null; redessine(); }, 'large', { 'data-ressenti-annuler': '' }))
       : h('div', { class: 'dj-actions' },
@@ -540,7 +531,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
         bouton('Déjà fait', async () => { if (e.renfort) await noter(null); else { choisi = `j:${id}`; aNoter = cle; redessine(); } }, '', { 'data-fait': '', 'aria-label': `${nomEntree(e)} fait, ${titreDe(l)}`, disabled: base.lectureSeule !== null })));
     return {
       cle: `j:${id}`, debut: place?.debut ?? null, fin: place?.fin ?? null, genre: 'travail', attrs: { 'data-entree': `${l.id}:${e.renfort ? 'R' : ''}${e.r}`, 'data-groupe': String(e.groupe) }, couleur: couleurDe(l.m), icone: iconeDeMatiere(l.m), titre,
-      sous: [matiere(l.m)!.court, texteDuree(e.duree), ...mentions()], aFaire: !!place, actif: true, ...(place ? {} : { sansHeures: facultatif ? 'Si tu veux avancer' : notable ? 'Avancé, plus d\'heure aujourd\'hui' : repousse ? 'Repoussé à demain' : 'Pas de place aujourd\'hui' }),
+      sous: [matiere(l.m)!.court, texteDuree(e.duree), ...mentions()], aFaire: !!place, actif: true, ...(place ? {} : { sansHeures: facultatif ? 'Si tu veux avancer' : ailleurs.replace(/^./, (c) => c.toUpperCase()) }),
       detail: () => [titreDetail(titre, e.score),
         h('p', {}, ...parPoints([h('span', { 'data-duree': String(e.duree) }, e.reel ? `environ ${texteDuree(e.duree)} (ton temps réel)` : `${texteDuree(e.duree)} (${e.renfort && e.contenu !== 'complet' ? 'au chronomètre' : 'durée de départ'})`), texteContenu(e)])),
         h('p', { class: 'detail' }, ...parPoints([matiere(l.m)!.court, `cours du ${court(l.j0)}`, pagesTexte(l)])),

@@ -161,9 +161,9 @@ test('J prévus : dès l\'importation, dans Ma journée et les jours suivants ; 
   await expect(page.locator('[data-demain^="prevu-2027-01-14"]').first()).toContainText('J0');
   await expect(page.locator('[data-demain^="prevu-2027-01-13T480:1"]')).toContainText('prévu');
   await page.locator('[data-bande] [data-jour="2027-01-19"]').click();
-  await expect(page.locator('[data-jours-suivants]')).toContainText('Tes J finissent vers');
+  await expect(page.locator('[data-jours-suivants]')).toContainText('Ta journée finit à');
   await expect(page.locator('[data-jours-suivants]')).toContainText('les J de tes cours importés y sont déjà');
-  await expect(page.locator('[data-indicative="prevu-2027-01-19T480:0"], [data-toute-la-journee="prevu-2027-01-19T480:0"]')).toHaveCount(1);
+  await expect(page.locator('[data-a-venir="prevu-2027-01-19T480:0"]')).toHaveCount(1);
   await verifierZones(page, 'un jour suivant, J prévus');
   await page.screenshot({ path: info.outputPath('jprevus-suivant.png') });
   // Réouverture : exactement les mêmes, et rien d'écrit dans mes cours.

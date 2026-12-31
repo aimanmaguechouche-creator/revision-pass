@@ -178,6 +178,8 @@ export function cartesDues(e: Etat, l: Carte[], jour: number): Carte[] {
   return l.filter((c) => { const j = quand.get(c.id); return j !== null && j! <= jour; })
     .sort((a, b) => quand.get(a.id)! - quand.get(b.id)! || b.etoiles - a.etoiles || ordre.get(a.id)! - ordre.get(b.id)!);
 }
+// Le jour où revient chaque carte déjà révisée.
+export const retours = (e: Etat): { c: Carte; jour: number }[] => e.cartes.flatMap((c) => { const jour = e.visible(c) ? retour(e.suivis.get(c.id), e.vacances) : null; return jour === null ? [] : [{ c, jour }]; });
 export const duesAnatomie = (e: Etat, jour: number): Carte[] => cartesDues(e, e.cartes.filter((c) => ANATOMIES.includes(c.matiere) && e.visible(c)), jour);
 export function paquetMatiere(e: Etat, m: IdMatiere, jour: number): PaquetMatiere {
   const l = e.cartes.filter((c) => c.matiere === m && e.visible(c));
