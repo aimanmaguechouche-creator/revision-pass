@@ -208,6 +208,9 @@ test('flashcards : générer un chapitre, toutes les étoiles couvertes sans dou
   await lien.click();
   await expect(page.locator('[data-numero-page]')).toHaveValue(String(n), { timeout: 20_000 });
   expect(g.appels).toHaveLength(3); // rien n'a été redemandé
+  await expect(page.locator('[data-retour]')).toHaveText('Flashcards');
+  await page.locator('[data-retour]').click();
+  await expect(page).toHaveURL(/#\/flashcards\/bca\/3$/);
   expect(erreurs).toEqual([]);
 });
 

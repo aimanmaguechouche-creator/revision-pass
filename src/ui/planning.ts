@@ -32,6 +32,7 @@ import { CLASSE_PREVU, mentionDeplace, mentionPrevu, cartesCommencees, eclairFac
 import { nomChap } from './nomChapitre';
 import { redessinPrudent } from './redessin';
 import { boutonRepos, fermerChoixRepos, titreChoixRepos, vueChoixRepos, vueRepos } from './repos';
+import { partirLire } from './retourLecture';
 import { lancerSeance } from './seance';
 import { cocherFiche } from './versionCours';
 import { fenetreEtat } from './fenetreEtat';
@@ -91,11 +92,20 @@ let jourChoisi: number | null = null;
 let choisi: string | null = null;
 const etroit = window.matchMedia('(max-width: 900px)'); // une seule colonne : le détail est juste sous la ligne touchée (même seuil dans src/ecrans.css)
 // Une seule petite fenêtre peut exister : en ouvrir une, ou en fermer une, remet toutes les autres à zéro. Aucune ne peut donc réapparaître derrière.
+// « Lire le cours » : au retour de la fiche, le même bloc est de nouveau ouvert. Dans « Mes cours », la ligne ouverte est déjà retenue.
+let aRetrouver: string | null = null;
+function lireCours(href: string, classe: string, bloc: string | null = null): HTMLElement {
+  const a = h('a', { class: classe, href, 'data-lire-cours': '' }, 'Lire le cours');
+  a.addEventListener('click', () => partirLire(href, { texte: 'Planning', ancre: location.hash || '#/planning', ...(bloc ? { revenir: () => { aRetrouver = bloc; } } : {}) }));
+  return a;
+}
 function toutFermer(): void { form = null; ouverte = aSupprimer = null; saisie = null; matinOuvert = false; fermerOccupe(); fermerChoixRepos(); fermerChange(); fermerTutorat(); }
 
 export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoyer: () => void } {
   const ecran = h('section', { class: 'ecran', 'data-ecran': 'planning' });
-  jourChoisi = choisi = null;
+  jourChoisi = null;
+  choisi = aRetrouver;
+  aRetrouver = null;
   // Un même plan pour tous les jours, calculé une seule fois par dessin.
   let calculs: ReturnType<typeof tableau.ensemble> | null = null;
   const ensemble = (): ReturnType<typeof tableau.ensemble> => (calculs ??= tableau.ensemble());
@@ -486,7 +496,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     return {
       cle: `fait:${j.id}`, debut: heures?.debut ?? null, fin: heures?.fin ?? null, genre: 'fait', attrs: { 'data-fait-jour': j.id }, couleur: 'couleur-fait', icone: 'Check', titre, sous: ['Fait', matiere(l.m)!.court], aFaire: false, actif: false,
       ...(heures ? {} : { sansHeures: 'Fait aujourd\'hui' }),
-      detail: () => [titreDetail(titre), h('p', {}, ...parPoints(['Fait', matiere(l.m)!.court, ressenti])), h('p', { class: 'detail' }, ...parPoints([`cours du ${court(l.j0)}`, pagesTexte(l)])), h('div', { class: 'dj-actions' }, lien ? h('a', { class: 'bouton', href: lien, 'data-lire-cours': '' }, 'Lire le cours') : null,
+      detail: () => [titreDetail(titre), h('p', {}, ...parPoints(['Fait', matiere(l.m)!.court, ressenti])), h('p', { class: 'detail' }, ...parPoints([`cours du ${court(l.j0)}`, pagesTexte(l)])), h('div', { class: 'dj-actions' }, lien ? lireCours(lien, 'bouton', `fait:${j.id}`) : null,
         annulable ? bouton(`Annuler le ${renfort ? 'renfort du ' : ''}J${j.r}`, () => agir(() => tableau.annuler(l.id, j.id)).then(() => undefined), '', { 'data-annuler-fait': j.id, disabled: base.lectureSeule !== null }) : null)],
     };
   }
@@ -546,7 +556,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
       : h('div', { class: 'dj-actions' },
         !place && ceSoir !== undefined ? bouton(`Placer ce soir, vers ${texteHeure(ceSoir)}`, () => soir(true), 'accent large', { 'data-placer-soir': id, 'aria-label': `Placer ce soir, vers ${texteHeure(ceSoir)} : ${titreDe(l)}`, disabled: base.lectureSeule !== null }) : null,
         place?.tard && !e.commence ? bouton('Pas ce soir', () => soir(false), 'large', { 'data-pas-ce-soir': id, disabled: base.lectureSeule !== null }) : null,
-        boutonJ(id, `${nomEntree(e)}, ${titreDe(l)}`, 'principal grand'), lien ? h('a', { class: 'bouton', href: lien, 'data-lire-cours': '' }, 'Lire le cours') : null,
+        boutonJ(id, `${nomEntree(e)}, ${titreDe(l)}`, 'principal grand'), lien ? lireCours(lien, 'bouton', `j:${id}`) : null,
         bouton('Déjà fait', async () => { if (e.renfort) await noter(null); else { choisi = `j:${id}`; aNoter = cle; redessine(); } }, '', { 'data-fait': '', 'aria-label': `${nomEntree(e)} fait, ${titreDe(l)}`, disabled: base.lectureSeule !== null })));
     return {
       cle: `j:${id}`, debut: place?.debut ?? null, fin: place?.fin ?? null, genre: 'travail', attrs: { 'data-entree': `${l.id}:${e.renfort ? 'R' : ''}${e.r}`, 'data-groupe': String(e.groupe) }, couleur: couleurDe(l.m), icone: iconeDeMatiere(l.m), titre,
@@ -642,7 +652,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
           }, 'effacer-danger', { 'data-supprimer-oui': '' }), bouton('Annuler', () => { aSupprimer = null; redessine(); })))
         : h('div', { class: 'actions' },
           jid ? boutonJ(jid, `${jid.includes(':R') ? 'renfort du ' : ''}J${jid.split(':').at(-1)!.replace('R', '')}, ${titreDe(l)}`) : null,
-          c ? h('a', { class: 'bouton petit', href: lienCours(l)! }, 'Lire le cours') : null,
+          c ? lireCours(lienCours(l)!, 'bouton petit') : null,
           !lecture && !g && tableau.aGenerer(l) ? bouton('Générer ses flashcards', () => agir(() => tableau.generer(l.id)).then(() => undefined), 'petit', { 'data-generer-ligne': '' }) : null,
           der ? bouton(`Annuler le ${estRenfort(der) ? 'renfort du ' : ''}J${der.r}`, () => agir(() => tableau.annuler(l.id, der.id)).then(() => undefined), 'petit', { 'data-annuler-dernier': '', disabled: lecture }) : null,
           bouton('Supprimer ce cours', () => { aSupprimer = l.id; redessine(); }, 'petit', { 'data-supprimer-ligne': '', disabled: lecture })));

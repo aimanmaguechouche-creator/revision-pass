@@ -26,6 +26,7 @@ import { icone } from './icones';
 import { cartesParMatiere } from './journee';
 import { ligneProgression, pleinEcran } from './pleinEcran';
 import { redessinPrudent } from './redessin';
+import { partirLire } from './retourLecture';
 import { texteCarte } from './texteCarte';
 import { tuileMatiere, tuileOutil } from './tuile';
 
@@ -57,10 +58,6 @@ export async function lancerSeance(r: RouteSeance): Promise<void> {
 }
 export const texteReprendre = (quoi: string, p: Place): string => `Reprendre${quoi ? ` ${quoi}` : ''} (${p.faits === p.total ? `${pluriel(p.aRevoir, 'carte')} à refaire` : `${p.tour > 1 ? `tour ${p.tour}, ` : ''}${p.numero} sur ${p.total}`})`;
 const reussies = (n: number): string => (n ? pluriel(n, 'réussie') : 'Aucune réussie');
-// « Voir dans le cours » pendant une séance : le lecteur propose d'y revenir.
-let venuDe: { fichier: string; ancre: string } | null = null;
-export const retourSeance = (fichier: string): string | null => (venuDe?.fichier === fichier ? venuDe.ancre : null);
-
 // Taille d'un texte de carte, par paliers : grand s'il est court, puis de plus en plus petit ; au dernier palier, la carte défile. Une ligne compte au
 // moins 40 signes (une liste de lignes courtes prend de la place). Une formule compte pour moins que son écriture LaTeX.
 function longueur(t: string): number {
@@ -93,7 +90,6 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   let fermee: string | null = null;
   let debloquer: (() => void) | null = null;
   const plein = pleinEcran();
-  venuDe = null;
 
   // Temps actif : en pause quand l'app est en arrière-plan. Écrit avec chaque réponse.
   let cumul = 0;
@@ -111,6 +107,8 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   document.addEventListener('visibilitychange', surVisibilite);
 
   const cible = (): Cible | null => cibleDe(route);
+  // Vers la fiche : la séance reste ouverte, et le retour de la fiche y ramène.
+  const partirVers = (href: string): void => { quitteVersCours = true; partirLire(href, { texte: 'Séance', ancre: ancreSeance(route) }); };
   let aConfirmer = false; // « Compter ce J comme fait ? »
   const trouver = (): Seance | null => {
     if (route.g === 'j') { const x = revision.seanceJ(route.j); return x?.j === 'a-faire' ? x.seance : null; } // finie : c'est le J fait qui est montré
@@ -205,8 +203,9 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     const partie = etatCours().fichiersSuivis.find((x) => x.id === c.source.fichier);
     const total = partie?.identification?.partie.total;
     const lieu = dos ? lieuDeLaSource(c.source, trouverChapitre(lesDeuxVersions(), c.matiere, c.chapitre), etatCours().fichiersSuivis, generationDe(c.matiere, c.chapitre) ?? undefined) : null;
-    const lien = lieu ? h('a', { class: 'bouton', href: ancreCours({ vue: 'lecteur', matiere: c.matiere, chapitre: c.chapitre, ...lieu }), 'data-voir-cours': '' }, icone('FileText', 18), `Voir dans le cours, p. ${lieu.page}`) : null;
-    lien?.addEventListener('click', () => { quitteVersCours = true; venuDe = { fichier: lieu!.fichier, ancre: ancreSeance(route) }; });
+    const href = lieu ? ancreCours({ vue: 'lecteur', matiere: c.matiere, chapitre: c.chapitre, ...lieu }) : '';
+    const lien = lieu ? h('a', { class: 'bouton', href, 'data-voir-cours': '' }, icone('FileText', 18), `Voir dans le cours, p. ${lieu.page}`) : null;
+    lien?.addEventListener('click', () => partirVers(href));
     const morceaux = morceauxLatex(c.verso.trim());
     const breve = longueur(c.verso) <= 42 || (morceaux.length === 1 && morceaux[0]!.formule);
     return h('div', { class: `face ${dos ? 'dos' : 'devant'}` },
@@ -344,8 +343,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     const pages = pagesARelire(l);
     const c = tableau.chapitreDe(l);
     const ancre = (x: typeof pages[number]): string => ancreCours({ vue: 'lecteur', matiere: l.m, chapitre: c?.numero ?? null, ...x.lieu });
-    const partir = (x: typeof pages[number]): void => { quitteVersCours = true; venuDe = { fichier: x.lieu.fichier, ancre: ancreSeance(route) }; };
-    const lien = (x: typeof pages[number], texte: string): HTMLElement => { const a = h('a', { class: 'bouton', href: ancre(x), 'data-ouvrir-fiche': '' }, texte); a.addEventListener('click', () => partir(x)); return a; };
+    const lien = (x: typeof pages[number], texte: string): HTMLElement => { const a = h('a', { class: 'bouton', href: ancre(x), 'data-ouvrir-fiche': '' }, texte); a.addEventListener('click', () => partirVers(ancre(x))); return a; };
     const depuisA = s.rl!.d;
     const cartes = s.tous?.length ?? 0;
     ecran.append(entete(s, h('a', { class: 'bouton', href: '#/planning', 'data-plus-tard-j': '' }, 'Continuer plus tard')));
@@ -354,7 +352,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
       h('p', { class: 'detail' }, `${cartes ? `Ensuite : ${pluriel(cartes, 'carte')}.` : 'Pas encore de flashcards pour ce cours : la relecture suffit pour faire ce J.'} ${depuisA === null ? 'Le temps compte de « Relire la fiche » à « Fait », même si tu quittes l\'app.' : `Commencée à ${new Date(depuisA).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.`}`),
       texteErreur(), texteLecture(),
       h('div', { class: 'actions' }, ...(depuisA === null
-        ? [bouton('Relire la fiche', () => { if (!trop()) void agir((ms) => revision.relire(s.id, ms), () => { const x = pages[0]; if (x) { partir(x); location.hash = ancre(x); } }); }, 'principal grand', { 'data-relire': '', ...verrou() }),
+        ? [bouton('Relire la fiche', () => { if (!trop()) void agir((ms) => revision.relire(s.id, ms), () => { const x = pages[0]; if (x) { partirVers(ancre(x)); location.hash = ancre(x); } }); }, 'principal grand', { 'data-relire': '', ...verrou() }),
           bouton('Déjà relu', () => { if (!trop()) void agir(() => revision.relu(s.id), () => undefined); }, '', { 'data-deja-relu': '', ...verrou() })]
         : [bouton('Fait', () => { if (!trop()) void agir(() => revision.relu(s.id), () => undefined); }, 'principal grand', { 'data-relu': '', ...verrou() }), ...(pages.length > 1 ? pages.map((x) => lien(x, x.texte)) : pages.map((x) => lien(x, 'Ouvrir la fiche')))]))));
   }

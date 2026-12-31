@@ -27,6 +27,7 @@ import { h, vider } from './dom';
 import { editeurCarte } from './editeurCarte';
 import { icone } from './icones';
 import { pagesPartie, sommairePages } from './parties';
+import { partirLire } from './retourLecture';
 import { redessinPrudent } from './redessin';
 import { bloc, remettreRevisionParDefaut } from './reglagesRevision';
 import { cibleDe, lancerSeance, texteReprendre } from './seance';
@@ -522,6 +523,12 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
     const lieu = lieuDeLaSource(c.source, chapitre, etatCours().fichiersSuivis, generationDe(c.matiere, c.chapitre) ?? undefined);
     const total = f?.identification?.partie.total;
     const source = `${chapitre?.titre ?? nomChapitre(c.chapitre)}, partie ${c.partie}${total ? `/${total}` : ''}, édition ${c.source.edition}`;
+    const href = lieu ? ancreCours({ vue: 'lecteur', matiere: c.matiere, chapitre: c.chapitre, ...lieu }) : '';
+    const voir = (): HTMLElement => {
+      const a = h('a', { class: 'lien', href, 'data-voir-cours': '' }, `page ${lieu!.page}, voir dans le cours`);
+      a.addEventListener('click', () => { if (!location.hash.startsWith('#/cours')) partirLire(href, { texte: 'Flashcards', ancre: location.hash }); });
+      return a;
+    };
     const lire = (): void => {
       li.replaceChildren(...[
         h('div', { class: 'flashcard-marques' },
@@ -530,9 +537,7 @@ export function ecranFlashcards(filtre: FiltreChapitre | undefined, gerer = fals
           h('span', { class: 'mention' }, NOMS_DETAILS[c.detail]), maitrise(c.id)),
         texteCarte(c.recto, 'flashcard-recto'), texteCarte(c.verso, 'flashcard-verso'),
         h('div', { class: 'flashcard-pied' },
-          h('span', { class: 'detail', 'data-source': '' }, `${source} · `, lieu
-            ? h('a', { class: 'lien', href: ancreCours({ vue: 'lecteur', matiere: c.matiere, chapitre: c.chapitre, ...lieu }), 'data-voir-cours': '' }, `page ${lieu.page}, voir dans le cours`)
-            : 'page à vérifier', c.modele ? h('span', { 'data-modele-carte': c.modele }, ` · écrite par ${nomDuModele(c.modele)}`) : null),
+          h('span', { class: 'detail', 'data-source': '' }, `${source} · `, lieu ? voir() : 'page à vérifier', c.modele ? h('span', { 'data-modele-carte': c.modele }, ` · écrite par ${nomDuModele(c.modele)}`) : null),
           h('span', { class: 'actions' }, bouton('Modifier', modifier, 'petit', { 'data-modifier': '' }),
             bouton('Supprimer', async () => { message = 'Carte supprimée. Elle reste récupérable 30 jours dans Réglages > Sauvegardes et données.'; await supprimerCarte(c.id); maj(); }, 'petit', { 'data-supprimer': '' }))),
       ]);

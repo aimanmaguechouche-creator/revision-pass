@@ -771,7 +771,8 @@ test('« Voir dans le cours » pendant la séance, puis retour à la même carte
   await expect(page.locator('[data-voir-cours]')).toHaveText('Voir dans le cours, p. 3');
   await calme(page);
   await page.locator('[data-voir-cours]').click();
-  await page.locator('[data-retour-seance]').first().click();
+  await expect(page.locator('[data-retour]')).toHaveText('Séance');
+  await page.locator('[data-retour-seance]').click();
   await expect(page.locator('[data-carte-seance="c1"]')).toBeVisible();
   await expect(place(page)).toHaveText('Tour 1 · 1 sur 3');
 });

@@ -342,7 +342,7 @@ test('J complet : relecture chronométrée même app quittée, retour depuis la 
   await page.waitForTimeout(400);
   await page.locator('[data-relire]').click();
   await expect(page).toHaveURL(/#\/cours\/bca\/3\/lire\/p1\/2$/);
-  await expect(page.locator('[data-retour-seance]')).toBeVisible();
+  await expect(page.locator('[data-retour-seance]')).toHaveText('Séance');
   await expect(page.locator('.nav')).toBeVisible(); // « Voir la fiche » la remet
   await page.clock.setFixedTime(new Date(Date.parse(LUNDI) + 25 * 60_000));
   await page.reload(); // app fermée pendant la lecture
@@ -1072,7 +1072,20 @@ test('Ma journée, Lire le cours : la fiche s\'ouvre à la première page du cou
   await preparer(page, MARDI, ACTIONS());
   await detail(page).getByRole('link', { name: 'Lire le cours' }).click();
   await expect(page).toHaveURL(/#\/cours\/bca\/3\/lire\/p1\/2$/);
+  // Le retour dit d'où je viens et rouvre le même bloc ; depuis Cours, la même fiche garde son retour habituel.
+  await expect(page.locator('[data-retour]')).toHaveText('Planning');
+  await page.locator('[data-retour]').click();
+  await expect(detail(page)).toHaveAttribute('data-detail-jour', 'j:b:0');
+  await aller(page, '#/cours/bca/3/lire/p1/2');
+  await expect(page.locator('[data-retour]')).toHaveText('Chapitre');
   await aller(page, '#/planning');
+  await page.locator('[data-vue-planning="cours"]').click();
+  await page.locator('[data-ligne="b"]').click();
+  await page.locator('[data-detail="b"]').getByRole('link', { name: 'Lire le cours' }).click();
+  await page.locator('[data-retour]', { hasText: 'Planning' }).click();
+  await expect(page.locator('[data-detail="b"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-vue-planning="journee"]').click();
   await choisir(page, 'a:1'); // pas encore de fiche : pas de bouton
   await expect(detail(page).locator('[data-commencer-j]')).toBeVisible();
   await expect(detail(page).locator('[data-lire-cours]')).toHaveCount(0);
