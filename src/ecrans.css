@@ -119,10 +119,10 @@ button.chap-bloc:disabled { opacity: .6; cursor: default; }
 .fc-haut { display: grid; grid-template-columns: 350px minmax(0, 1fr); gap: 18px; align-items: start; margin: 20px 0 18px; }
 .fc-gauche { display: grid; gap: 18px; min-width: 0; align-content: start; }
 .fc-droite { min-width: 0; }
-.fc-droite > h2, .fc-bas > h2 { font-size: 18px; margin: 0 0 12px; }
+.fc-droite > h2, .fc-bas > h2, .fc-eclair > h2 { font-size: 18px; margin: 0 0 12px; }
 .grille-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; list-style: none; margin: 0; padding: 0; }
 .grille-3 > li { display: flex; min-width: 0; }
-.grille-3 .bloc-matiere { flex: 1; min-height: 120px; border-radius: 16px; padding: 16px; width: 100%; }
+.grille-3 .bloc-matiere { flex: 1; min-height: 132px; border-radius: 16px; padding: 16px; width: 100%; }
 .bloc-matiere .bm-ligne { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .bloc-matiere .bm-gros { font-size: 32px; font-weight: 700; line-height: 1.1; color: var(--titre); }
 .bloc-matiere .bm-gros small { font-size: 16px; font-weight: 500; color: var(--c-texte); margin-left: 6px; }
@@ -133,7 +133,7 @@ button.chap-bloc:disabled { opacity: .6; cursor: default; }
 .barre-avance .piste span { display: block; height: 100%; background: #8fdcff; border-radius: 5px; }
 .autres-seances { display: grid; gap: 8px; }
 .autres-seances .bouton { justify-content: space-between; text-align: left; }
-.eclair-bloc { display: grid; gap: 12px; }
+.eclair-bloc { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; min-height: 132px; padding: 14px 16px; border-radius: 16px; }
 .eclair-bloc .bm-ligne { display: flex; align-items: center; gap: 12px; }
 .fc-bas { margin-top: 6px; }
 .liste-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; list-style: none; margin: 0; padding: 0; }
