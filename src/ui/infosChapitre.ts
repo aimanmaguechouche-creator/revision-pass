@@ -20,9 +20,9 @@ export function infosChapitre(c: Chapitre): InfosChapitre {
 }
 export const texteVu = (f: Fraicheur | null): string => (!f ? 'Jamais vu' : f.n === 0 ? 'Vu aujourd\'hui' : `Vu il y a ${f.n} jour${f.n > 1 ? 's' : ''}`);
 const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`;
-// « J3, 9 cartes » : seulement ce qui existe.
+// « J3 à faire, 9 cartes à revoir » : seulement ce qui existe.
 export function texteAFaire(i: InfosChapitre): string {
-  return [i.aFaire ? `J${i.aFaire.r}` : null, i.dues ? pluriel(i.dues, 'carte') : null].filter(Boolean).join(', ');
+  return [i.aFaire ? `J${i.aFaire.r} à faire` : null, i.dues ? `${pluriel(i.dues, 'carte')} à revoir` : null].filter(Boolean).join(', ');
 }
 export const dateCourteJ = (jour: number): string => dateLisible(jour, { day: '2-digit', month: '2-digit' });
 // Étiquette de la page d'un chapitre : « J3 aujourd'hui puis J7 le 20/03 », « J7 le 20/03 puis J14 le 27/03 », « J3 à faire ». Mêmes dates que le tableau de suivi.
