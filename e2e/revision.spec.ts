@@ -775,6 +775,8 @@ test('« Voir dans le cours » pendant la séance, puis retour à la même carte
   await page.locator('[data-retour-seance]').click();
   await expect(page.locator('[data-carte-seance="c1"]')).toBeVisible();
   await expect(place(page)).toHaveText('Tour 1 · 1 sur 3');
+  await expect(page.locator('[data-carte-seance="c1"]')).toHaveAttribute('data-cote', 'verso'); // comme je l'ai quittée
+  await expect(page.locator('[data-niveau="4"]')).toBeVisible();
 });
 
 test('carte très longue : la page ne bouge pas, la carte défile, les niveaux restent à l\'écran', async ({ page }, info) => {

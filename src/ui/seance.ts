@@ -71,13 +71,16 @@ const cache = (t: string): HTMLElement => h('span', { class: 'cache' }, t); // l
 const boutonIcone = (nom: string, i: string, f: () => void, attrs: Record<string, string | boolean | undefined>): HTMLButtonElement => { const b = bouton('', f, 'icone', { title: nom, ...attrs }); b.append(icone(i, 20), cache(nom)); return b; };
 const dureeLisible = (ms: number): string => (ms < 60_000 ? 'moins d\'une minute' : `${Math.round(ms / 60_000)} min`);
 
+// La carte retournée quand je suis parti « Voir dans le cours » : « ‹ Séance » la rend côté réponse.
+let dosARetrouver: string | null = null;
 export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoyer: () => void } {
   const ecran = h('section', { class: 'ecran ecran-seance', 'data-ecran': 'seance' });
   let vue: string | null = null; // la séance montrée ici : une fois terminée, son bilan reste à l'écran
   // Liés à une carte précise : si elle s'en va d'elle-même (« Refaire » terminé, sauvegarde reçue), la suivante se montre côté question.
-  let retournee: string | null = null;
+  let retournee: string | null = dosARetrouver;
   let enEdition: string | null = null;
-  let montree: string | null = null;
+  let montree: string | null = dosARetrouver;
+  dosARetrouver = null;
   let changeeA = 0;
   let gele = false; // une action est en cours : l'écran attend sa fin, pour ne jamais montrer la réponse de la carte suivante
   let message: { texte: string; restaurer: string | null } | null = null;
@@ -108,7 +111,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
 
   const cible = (): Cible | null => cibleDe(route);
   // Vers la fiche : la séance reste ouverte, et le retour de la fiche y ramène.
-  const partirVers = (href: string): void => { quitteVersCours = true; partirLire(href, { texte: 'Séance', ancre: ancreSeance(route) }); };
+  const partirVers = (href: string): void => { quitteVersCours = true; const dos = retournee; partirLire(href, { texte: 'Séance', ancre: ancreSeance(route), revenir: () => { dosARetrouver = dos; } }); };
   let aConfirmer = false; // « Compter ce J comme fait ? »
   const trouver = (): Seance | null => {
     if (route.g === 'j') { const x = revision.seanceJ(route.j); return x?.j === 'a-faire' ? x.seance : null; } // finie : c'est le J fait qui est montré
