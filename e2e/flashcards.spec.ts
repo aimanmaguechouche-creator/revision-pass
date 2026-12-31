@@ -888,7 +888,7 @@ test('cartes préparées d\'avance : rien tout seul en version de test, cachées
   const { g, erreurs } = await preparer(page);
   const jour = (n: number): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(Date.now() + (n * 24 - 4) * 3_600_000);
   const lundi = (iso: string): string => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
-  const cours = (iso: string) => ({ id: `edt:${lundi(iso)}`, valeur: { cours: [{ id: `${iso}T480`, jour: Math.round(Date.parse(`${iso}T00:00:00Z`) / 86_400_000), debut: 480, fin: 600, genre: 'cours', ue: 'UE inventée', sous: 'Cours', titre: 'Chapitre fictif', prof: '', m: 'bca', ag: true }] } });
+  const cours = (iso: string) => ({ id: `edt:${lundi(iso)}`, valeur: { cours: [{ id: `${iso}T480`, jour: Math.round(Date.parse(`${iso}T00:00:00Z`) / 86_400_000), debut: 480, fin: 28 * 60, genre: 'cours', ue: 'UE inventée', sous: 'Cours', titre: 'Chapitre fictif', prof: '', m: 'bca', ag: true }] } }); // jamais fini, quelle que soit l'heure du test : un CM fini est ajouté tout seul (31/12/2026)
   await ecrireBase(page, { reglages: [cours(jour(1))] });
   await calme(page);
   await page.reload();

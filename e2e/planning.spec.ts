@@ -1259,13 +1259,16 @@ test('Ma journée : le J éclair se lance d\'ici, la même séance que dans l\'o
   await page.locator('[data-detail-jour] [data-commencer-cartes]').click();
   await expect(page).toHaveURL(/#\/planning\/cartes\/bca/);
   await noterCarte(page, 4);
+  await expect(page.locator('[data-ligne-progression]')).toHaveText('2 / 3'); // réponse écrite, avant de rouvrir
   await page.reload();
   await expect(page.locator('.carte-seance')).toBeVisible();
   await page.keyboard.press('Escape'); // hors du plein écran
   await page.locator('[data-quitter]').click();
   await expect(page.locator('[data-ecran="planning"]')).toBeVisible();
-  await page.locator('[data-journee] [data-place-cartes] [data-choisir], [data-cartes-commencees] button').first().click();
-  if (await page.locator('[data-commencer-cartes]').count()) { await expect(page.locator('[data-commencer-cartes]')).toContainText('Reprendre'); await page.locator('[data-commencer-cartes]').click(); }
+  const reprendre = page.locator('[data-cartes-commencees] button');
+  await expect(reprendre).toContainText('Reprendre');
+  await reprendre.click();
+  await expect(page.locator('[data-ligne-progression]')).toHaveText('2 / 3');
   while (await page.locator('.carte-seance').count()) { await noterCarte(page, 4); await page.waitForTimeout(400); }
   await page.locator('[data-fini]').click();
   await expect(page).toHaveURL(/#\/planning$/);
