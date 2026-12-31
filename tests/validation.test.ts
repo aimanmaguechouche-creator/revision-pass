@@ -87,6 +87,38 @@ describe('à la fin du CM', () => {
     await m.suivre(LUNDI + 1, 9);
     expect([m.vue(), m.tableau.liste().prevus]).toEqual([[], []]);
   });
+  // Un CM n'est jamais perdu à cause d'une autre ligne ajoutée à la main (défaut du 31/12/2026). Le 1er CM (10 h) a sa ligne, le 2e finit à 16 h.
+  const deuxCm = async (titre2: string, main: string, titre1 = 'Lois fictives', ligne1 = true) => {
+    const c = [cm(LUNDI, 10, titre1), cm(LUNDI, 14, titre2)], m = await ouvrir(c, { fichiers: [] });
+    const ajouter = (id: string, titre: string) => m.tableau.ajouter({ id, m: 'bca', chapitre: null, titre, j0: LUNDI, plage: null, dif: 'moyen', long: 'moyenne' });
+    m.aller(LUNDI, 13);
+    if (ligne1) await ajouter(`edt-${c[0]!.id}-xabc`, titre1);
+    await ajouter('main', main);
+    const prevus = m.tableau.liste().prevus.filter((e) => e.r === 0).map((e) => e.ligne.titre);
+    await m.suivre();
+    const valides = m.emploi.tous().filter((x) => x.valide).map((x) => x.debut / 60);
+    await m.suivre(LUNDI, 16);
+    await m.suivre(LUNDI + 1, 9);
+    return { prevus, valides, lignes: m.tableau.toutes().filter((l) => l.id !== 'main').map((l) => l.id.slice(15, 18)).sort() };
+  };
+  const SANS_DOUBLON = { prevus: [], valides: [10, 14], lignes: ['600'] };
+  it.each([
+    ['un tout autre chapitre', 'Autre sujet', 'Zzz inventé'],
+    ['un seul mot en commun', 'Lois discrètes', 'Lois continues'],
+    ['le 2ᵉ chapitre du 1er CM, alors que le 2e CM a un autre titre', 'Autre sujet', 'Lois fictives'],
+    ['la suite du 1er CM, alors que le 2e CM a le même titre', 'Lois fictives', 'Lois fictives'],
+    ['la suite du 1er CM, alors que le 2e CM est « partie 2 »', 'Lois fictives partie 2', 'Lois fictives', 'Lois fictives partie 1'],
+  ])('ligne ajoutée à la main, %s : le 2e CM reste prévu, puis il est ajouté', async (_nom, titre2, main, titre1?: string) => {
+    expect(await deuxCm(titre2, main, titre1)).toEqual({ prevus: [titre2], valides: [10], lignes: ['600', '840'] });
+  });
+  it('ligne ajoutée à la main, clairement le 2e CM (même titre, ou sans sa partie) : aucun doublon', async () => {
+    expect(await deuxCm('Autre sujet', 'Autres sujets')).toEqual(SANS_DOUBLON);
+    expect(await deuxCm('Autre sujet partie 2', 'Autre sujet')).toEqual(SANS_DOUBLON);
+  });
+  it('ligne ajoutée à la main sans autre ligne : elle ne vaut que pour un seul des deux CM de même titre, et pour aucun si leurs titres diffèrent', async () => {
+    expect(await deuxCm('Lois fictives', 'Lois fictives', 'Lois fictives', false)).toEqual({ prevus: ['Lois fictives'], valides: [10], lignes: ['840'] });
+    expect(await deuxCm('Lois fictives discrètes', 'Lois fictives', 'Lois fictives continues', false)).toMatchObject({ lignes: ['600', '840'] });
+  });
   it('ajouté tout seul puis supprimé par moi : il ne revient pas', async () => {
     const m = await ouvrir([cm(LUNDI, 10)]);
     await m.suivre(LUNDI, 12);

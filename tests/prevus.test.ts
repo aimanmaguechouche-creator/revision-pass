@@ -95,10 +95,10 @@ describe('J prévus dès l\'importation', () => {
       expect(avenir(s, LUNDI + 3).filter((t) => t.includes('Sujet du 0'))).toHaveLength(1);
       expect(s.tableau.demain().aujourdhui.concat(s.tableau.demain().prevus).filter((e) => e.ligne.titre === 'Sujet du 0')).toHaveLength(1);
     }
-    // Ajouté à la main sous un autre titre : même jour, même matière, un seul CM.
+    // Ajouté à la main sous un autre titre : le CM reste prévu (demande du 31/12/2026 : un doublon visible plutôt qu'un CM perdu).
     const { s } = await ouvrir([c]);
     await ajouter(s, 'main', { ...c, titre: 'Zzz' });
-    expect(s.tableau.liste().prevus).toEqual([]);
+    expect(s.tableau.liste().prevus.map((e) => e.ligne.titre)).toEqual(['Sujet du 0']);
   });
   it('réouverture de l\'app : mêmes heures, plan gardé tel quel, aucune ligne écrite', async () => {
     const l = [cm(LUNDI, 10, 12), cm(LUNDI + 1, 10, 12)];
