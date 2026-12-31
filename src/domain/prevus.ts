@@ -34,14 +34,14 @@ function sansLigne(cours: Cours[], lignes: Ligne[], titre: (l: Ligne) => string)
   }
   return libres;
 }
-// À la fin d'un CM que je n'ai pas touché, le site l'ajoute lui-même (demande du 31/12/2026). `aCreer` : finis, sans ligne, dans l'ordre ; `faits` : finis, leur
+// À la fin d'un CM que je n'ai pas touché, le site l'ajoute lui-même (demande du 31/12/2026). `aCreer` : finis, sans ligne, dans l'ordre ; `faits` : leur
 // ligne existe déjà, à noter pour ne jamais les refaire ; `aDire` : matière inconnue, rien n'est inventé. Déjà passé à l'importation (`suivi`) : jamais ici.
 export const fini = (c: Pick<Cours, 'jour' | 'fin'>, auj: number, minute: number): boolean => c.jour < auj || (c.jour === auj && c.fin <= minute);
 export function coursAValider(cours: Cours[], lignes: Ligne[], auj: number, minute: number, titre: (l: Ligne) => string = (l) => l.titre): { aCreer: Cours[]; faits: Cours[]; aDire: Cours[] } {
-  const attendus = cours.filter((c) => compte(c) && !c.valide && !c.suivi && fini(c, auj, minute));
+  const attendus = cours.filter((c) => compte(c) && !c.valide && !c.suivi && c.jour <= auj); // pas encore fini mais déjà ajouté par moi : noté tout de suite, sinon il reviendrait si je le supprime
   if (!attendus.length) return { aCreer: [], faits: [], aDire: [] };
   const jours = new Set(attendus.map((c) => c.jour)), libres = new Set(sansLigne(cours.filter((c) => jours.has(c.jour)), lignes.filter((l) => jours.has(l.j0) || l.id.startsWith(PREFIXE_LIGNE)), titre));
-  const l = attendus.filter((c) => libres.has(c)).sort((a, b) => a.jour - b.jour || a.debut - b.debut);
+  const l = attendus.filter((c) => libres.has(c) && fini(c, auj, minute)).sort((a, b) => a.jour - b.jour || a.debut - b.debut);
   return { aCreer: l.filter((c) => vuDe(c).m !== null), aDire: l.filter((c) => vuDe(c).m === null), faits: attendus.filter((c) => !libres.has(c)) };
 }
 // Tous les CM de ce jour-là sont connus par l'import : plus besoin de garder du temps pour des J0 encore inconnus.

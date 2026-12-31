@@ -94,6 +94,20 @@ describe('à la fin du CM', () => {
     await m.suivre(LUNDI, 13);
     expect([m.vue(), m.tableau.liste().prevus]).toEqual([[], []]);
   });
+  it('ajouté par moi avant la fin du CM : supprimé avant midi, il ne revient pas ; nouvelle importation avec un autre titre, aucun doublon (relecture du 31/12/2026)', async () => {
+    const m = await ouvrir([cm(LUNDI, 10)]), c = cm(LUNDI, 10);
+    const ajouter = () => m.tableau.ajouter({ id: `edt-${c.id}-xabc`, m: 'bca', chapitre: m.chapitre('bca', 3)!, titre: '', j0: LUNDI, plage: [0, 1], dif: 'moyen', long: 'moyenne' });
+    m.aller(LUNDI, 11);
+    await ajouter();
+    await m.suivre();
+    for (const l of [[cm(LUNDI, 10, 'Tout autre intitulé')], []]) {
+      expect(fusionnerSemaine(m.emploi.tous(), reunir([lu(l)]), LUNDI, LUNDI, {}).cours).toMatchObject([{ id: c.id, valide: true }]);
+    }
+    expect(m.vue()).toHaveLength(1);
+    await m.tableau.supprimer(ligne(m).id);
+    await m.suivre(LUNDI, 12.5);
+    expect([m.vue(), m.tableau.liste().prevus]).toEqual([[], []]);
+  });
   it('mineure, stage, décoché, déjà passé à l\'importation : jamais', async () => {
     const m = await ouvrir([cm(LUNDI, 8, 'A', { genre: 'mineure', m: null }), cm(LUNDI, 10, 'B', { genre: 'stage' }), cm(LUNDI, 14, 'C', { exclu: true }), cm(LUNDI - 3, 8, 'D', { ag: undefined, suivi: true }), cm(LUNDI - 4, 8, 'E', { ag: undefined })]);
     await m.suivre(LUNDI + 1, 9);
@@ -151,6 +165,14 @@ describe('« Pas de cours » et « Changer ce cours »', () => {
     await m.validation.changer(id, null);
     await m.suivre();
     expect(m.tableau.toutes()).toEqual([avant]);
+  });
+  it('« Pas de cours » dit deux fois : le cours ne revient pas (relecture du 31/12/2026)', async () => {
+    const m = await ouvrir([cm(LUNDI, 10)]), { id } = cm(LUNDI, 10);
+    await m.suivre(LUNDI, 12);
+    await m.validation.changer(id, { annule: true });
+    await m.validation.changer(id, { annule: true });
+    await m.suivre(LUNDI, 13);
+    expect(m.vue()).toEqual([]);
   });
   it('« Pas de cours » alors qu\'un J est fait : refusé, rien ne change', async () => {
     const m = await ouvrir([cm(LUNDI, 10)]), { id } = cm(LUNDI, 10);

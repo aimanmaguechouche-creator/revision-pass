@@ -96,7 +96,7 @@ export function fusionnerSemaine(anciens: Cours[], x: Plusieurs, lundi: number, 
   const associer = (pareil: (a: Cours, b: CoursLu) => boolean): void => { for (const b of lus) if (!pris.has(b)) { const l = [...restants].filter((y) => pareil(y, b)); const a = l[0]; if (a) { pris.set(b, a); restants.delete(a); } } };
   associer((a, b) => a.jour === b.jour && a.debut === b.debut && memeTexte(a, b));
   associer((a, b) => a.jour === b.jour && memeTexte(a, b));
-  associer((a, b) => a.jour === b.jour && a.debut === b.debut && a.genre === b.genre && (a.jour < auj || a.genre !== 'cours' || renomme(a, b)));
+  associer((a, b) => a.jour === b.jour && a.debut === b.debut && a.genre === b.genre && (a.jour < auj || a.valide || a.genre !== 'cours' || renomme(a, b)));
   // Déplacé un autre jour : seulement un cours dont l'intitulé est écrit, et sans hésitation possible.
   associer((a, b) => !a.valide && !!b.titre && b.genre === 'cours' && memeTexte(a, b) && lus.filter((y) => memeTexte(y, b)).length === 1 && anciens.filter((y) => memeTexte(y, b)).length === 1);
   const ids = new Set(anciens.map((c) => c.id)), neufs: string[] = [];
@@ -111,7 +111,7 @@ export function fusionnerSemaine(anciens: Cours[], x: Plusieurs, lundi: number, 
     return { ...b, id, m: matiereDe(b, table) };
   });
   const pasRelus = garde.filter((c) => c.genre !== 'mineure' && x.fac.has(c.jour)).map((c) => c.id);
-  const eu = [...restants].filter((c) => c.jour < auj && (!!remplacement(c) || c.suivi || c.valide));
+  const eu = [...restants].filter((c) => (c.jour < auj && (!!remplacement(c) || c.suivi)) || c.valide);
   return { cours: [...garde, ...cours, ...eu].sort(ordre), retires: [...restants].filter((c) => !eu.includes(c)), neufs, ...(pasRelus.length ? { pasRelus } : {}) };
 }
 // La mineure est un seul PDF pour tout le semestre : un vendredi qui n'y est plus, entre le premier et le dernier, n'a plus cours.

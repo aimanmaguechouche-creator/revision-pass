@@ -90,7 +90,7 @@ export class Validation {
     const r = await emploi.changer(id, corr);
     if (!r) return null;
     if (avant && !retirer) await this.accorder(avant, emploi.cours(id)!);
-    else if (!avant && estAnnule(c)) await this.remettre(id);
+    else if (!avant && !retirer && estAnnule(c)) await this.remettre(id);
     return async () => {
       if (!(await emploi.changer(id, r.avant))) return false;
       if (avant && retirer) return (await tableau.restaurer(`lignes:${avant.id}`)) !== null;
