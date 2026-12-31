@@ -1153,6 +1153,7 @@ test('Ma journée, Placer ce soir puis Pas ce soir : depuis la page de demain, p
 test('Ma journée : un J sans place la veille d\'un repos dit quand il passera vraiment', async ({ page }) => {
   await preparer(page, '2027-01-15T19:30:00Z', { ...SEMAINE_REPOS(17), reglages: [...SEMAINE_REPOS(17).reglages, ...['16', '17'].map((d) => ({ id: `journee:2027-01-${d}`, valeur: { occupes: [], finis: {}, soir: [], repos: true } }))] }); // vendredi, 20 h 30
   await expect(page.locator('[data-journee] [data-entree="v:7"], [data-sans-jour]')).toHaveCount(0);
+  await expect(page.locator('[data-tous-partis]')).toHaveText('1 J passé à mardi 19.');
   await jourDeLaBande(page, '2027-01-19').click(); // le lundi est déjà plein : ses 3 h de J
   await expect(page.locator('[data-a-venir="v:7"]')).toContainText('14 h – 15 h');
   await choisirSur(page, 'data-a-venir', 'v:7');
@@ -1616,4 +1617,9 @@ test('un J sans place aucun jour reste en « Sans place », et s\'y note', async
   await detail(page).locator('[data-fait]').click();
   await detail(page).locator('[data-ressenti-valeur="67"]').click();
   await expect(page.locator('[data-sans-jour]')).toHaveCount(0);
+});
+test('aujourd\'hui sans aucun J parce qu\'ils sont passés à demain : une ligne le dit', async ({ page }) => {
+  await preparer(page, '2027-01-12T18:30:00Z', { reglages: [PLAGES([[14, 19]]), { id: 'vacances', valeur: [] }], lignes: [LIGNE('a', '2027-01-12'), LIGNE('b', '2027-01-12')] }); // 19 h 30 : mes plages sont finies
+  await expect(page.locator('[data-tous-partis]')).toHaveText('2 J passés à demain.');
+  await expect(page.locator('[data-journee] [data-entree], [data-rien-aujourdhui]')).toHaveCount(0);
 });

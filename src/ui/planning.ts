@@ -28,7 +28,7 @@ import { enregistrement, erreursDans, messageAnnulable, messageDiscret } from '.
 import { champDate, champHeure } from './heure';
 import { icone } from './icones';
 import { agendaEnErreur, suivreEnvoi, vueAgenda } from './agenda';
-import { CLASSE_PREVU, mentionDeplace, mentionPrevu, cartesCommencees, eclairFacultatif, phraseFin, phraseManque, phrasePartis, phrasePrevu, texteAilleurs, autresPlaces, blocDuMoment, boutonFini, boutonOccupe, dansLOrdre, fermerOccupe, ligneBloc, lignePause, mentionFini, parPoints, pauseMidi, texteHeuresDetail, titreDetail, vueMatin, vueOccupe, vueRetard, vuesOccupees, vueSuite, type BlocJour, type VueSuite } from './journee';
+import { CLASSE_PREVU, mentionDeplace, mentionPrevu, cartesCommencees, eclairFacultatif, phraseFin, phraseManque, phrasePartis, phraseTousPartis, phrasePrevu, texteAilleurs, autresPlaces, blocDuMoment, boutonFini, boutonOccupe, dansLOrdre, fermerOccupe, ligneBloc, lignePause, mentionFini, parPoints, pauseMidi, texteHeuresDetail, titreDetail, vueMatin, vueOccupe, vueRetard, vuesOccupees, vueSuite, type BlocJour, type VueSuite } from './journee';
 import { nomChap } from './nomChapitre';
 import { redessinPrudent } from './redessin';
 import { boutonRepos, fermerChoixRepos, titreChoixRepos, vueChoixRepos, vueRepos } from './repos';
@@ -478,6 +478,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
       ...(x.repos ? [] : vueRetard(x.sansPlace.length)),
       !libre && (x.aujourdhui.length || x.sansPlace.length) ? h('p', { class: 'detail', 'data-resume-jour': '' }, `${texteDuree(total)} de J${x.aujourdhui.some((e) => e.reel) ? ' (ton temps réel quand il est connu)' : ' (durées de départ)'}${resume(x)}`) : null,
       ...phrasePartis(x.prevusSansPlace, x.ailleurs, titreDe),
+      libre || x.aujourdhui.length || x.prevus.length ? null : phraseTousPartis([...x.sansPlace, ...x.repousses], x.ailleurs),
       x.aujourdhui.length || x.sansPlace.length || x.prevus.length || x.prevusSansPlace.length || libre ? null : h('p', { class: 'vide court', 'data-rien-aujourdhui': '' }, finie ? 'Tout est fait pour aujourd\'hui : ta journée est finie.' : faits.length ? 'Tous les J d\'aujourd\'hui sont faits.' : 'Aucun J aujourd\'hui.'),
     ].filter((y): y is HTMLElement => y !== null);
     const facultatif = [...x.facultatif.map((e) => vueEntree(e, x)), ...(x.anatomie && libre && !anatomie ? [vueAnatomie(x.anatomie)] : [])];

@@ -240,6 +240,15 @@ export function texteAilleurs(a: Ailleurs | undefined): string {
   if ('avec' in a) return `regroupé avec le J${a.avec.split(':').at(-1)!.replace('R', '')}`;
   return `${a.jour === tableau.aujourdhui() + 1 ? 'demain' : jourCourt(a.jour)}, ${heures(a)}`;
 }
+// Aujourd'hui sans aucun J parce qu'ils sont à d'autres jours : où ils sont, en une ligne (« 3 J passés à demain, 1 à jeudi 14 »).
+export function phraseTousPartis(l: Entree[], ailleurs: ReadonlyMap<string, Ailleurs>): HTMLElement | null {
+  const jours = new Map<number, number>();
+  let regroupes = 0;
+  for (const e of l) { const a = ailleurs.get(e.id); if (!a) continue; if ('avec' in a) regroupes++; else jours.set(a.jour, (jours.get(a.jour) ?? 0) + 1); }
+  const ou = [...jours].sort(([a], [b]) => a - b).map(([jour, n], i) => `${n} J ${i ? '' : n > 1 ? 'passés ' : 'passé '}à ${jour === tableau.aujourdhui() + 1 ? 'demain' : jourCourt(jour)}`);
+  if (regroupes) ou.push(`${regroupes} J regroupé${regroupes > 1 ? 's' : ''} avec un autre`);
+  return ou.length ? h('p', { class: 'vide court', 'data-tous-partis': '' }, `${ou.join(', ')}.`) : null;
+}
 export const phrasePartis = (l: Entree[], ailleurs: ReadonlyMap<string, Ailleurs>, titre: (l: Ligne) => string): HTMLElement[] => (l.length ? [h('p', { class: 'detail', 'data-partis': String(l.length) }, `${l.length > 1 ? 'Passés à un autre jour' : 'Passé à un autre jour'}, faute de place : ${l.map((e) => `${nomEntree(e)} de « ${titre(e.ligne)} » (${texteAilleurs(ailleurs.get(e.id))})`).join(' ; ')}.`)] : []);
 
 export interface VueSuite { avant: HTMLElement[]; blocs: BlocJour[]; attrs: Record<string, string>; vide: HTMLElement | null; apres: HTMLElement[]; facultatif?: BlocJour[] } // facultatif : « Si tu veux avancer »
