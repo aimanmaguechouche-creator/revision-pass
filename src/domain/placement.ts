@@ -195,12 +195,6 @@ function placer(o: OptionsPlan, cartesTotal: number): Journee {
   groupe((e) => !e.commence && e.groupe === 2);
   cartesJusqua(cartesTotal);
   if (o.anatomie) prendre({ id: 'anatomie', genre: 'anatomie', duree: o.anatomie, dispo: 0, rang: 1e6, premier: false });
-  // Le J éclair a une place si la fin du dernier créneau libre peut lui être laissée sans que personne n'y perde la sienne. Son heure vient plus bas.
-  const dernier = o.eclair ? trous.filter((h) => h.fin - h.debut >= o.eclair).at(-1) : undefined;
-  if (dernier) {
-    const p: Place = { id: 'eclair', genre: 'eclair', debut: dernier.fin - o.eclair, fin: dernier.fin };
-    if (essayer(acceptes, cartes, retirer(trous, [p]))) fixes.push(p);
-  }
   let rattrapage = o.ordre.filter((e) => e.commence && compte(e)).reduce((s, e) => s + e.duree, 0);
   for (const e of o.ordre) {
     const x = elements.get(e.id);
@@ -210,11 +204,13 @@ function placer(o: OptionsPlan, cartesTotal: number): Journee {
   }
   const plus: Entree[] = []; // venus d'un autre jour
   const finir = (): Plan => {
-    // La fin d'une plage est une limite, pas un objectif : une fois tout placé, le J éclair vient juste après la dernière activité, ou au créneau libre
-    // suivant s'il n'y reste pas 20 min ; sinon il reste où il est. Le J0 d'anatomie du soir ne compte pas : le J éclair reste avant.
+    // Le J éclair ne prend que la place qui reste une fois tous les J placés, ceux venus d'un autre jour compris : il n'en déplace aucun. Juste après la dernière
+    // activité, ou au créneau libre suivant s'il n'y reste pas 20 min ; sinon dans le dernier trou assez long ; sinon aucune place. Le J0 d'anatomie du soir ne
+    // compte pas : le J éclair reste avant.
     const derniere = Math.max(0, ...[...commences, ...plan].map((p) => p.fin));
-    const h = libres.map((x) => ({ debut: Math.max(x.debut, derniere), fin: x.fin })).find((x) => x.fin - x.debut >= o.eclair);
-    let places = [...fixes.map((p) => (p.genre === 'eclair' && h ? { ...p, debut: h.debut, fin: h.debut + o.eclair } : p)), ...plan];
+    const reste20 = o.eclair ? retirer(o.plages, [...pris, ...fixes, ...plan]).filter((x) => x.fin - x.debut >= o.eclair) : [];
+    const h = reste20.find((x) => x.debut >= derniere) ?? reste20.at(-1);
+    let places: Place[] = [...fixes, ...(h ? [{ id: 'eclair', genre: 'eclair' as const, debut: h.debut, fin: h.debut + o.eclair }] : []), ...plan];
     // « Placer ce soir » : après ma dernière plage, avant minuit.
     const reste = [...sans];
     for (const id of o.ceSoir) {
@@ -236,7 +232,7 @@ function placer(o: OptionsPlan, cartesTotal: number): Journee {
       if (compte(e) && o.limite !== null && rattrapage + e.duree > o.limite) return null;
       if (trous.reduce((n, h) => n + h.fin - h.debut, 0) + tard.marge - tard.fin < e.duree + plan.reduce((n, p) => n + p.fin - p.debut, 0)) return null; // inutile de chercher
       const avantLui = [plan, acceptes, cartes, trous, marge] as const;
-      const fin = prendre({ ...element(e, o.ordre.length + plus.length), marge: undefined }) ? Math.max(...finir().places.map((p) => p.fin)) : null;
+      const fin = prendre({ ...element(e, o.ordre.length + plus.length), marge: undefined }) ? Math.max(...finir().places.filter((p) => p.genre !== 'eclair').map((p) => p.fin)) : null;
       const apresLui = [plan, acceptes, cartes, trous, marge] as const;
       [plan, acceptes, cartes, trous, marge] = avantLui;
       if (fin !== null) garde = () => { [plan, acceptes, cartes, trous, marge] = apresLui; plus.push(e); if (compte(e)) rattrapage += e.duree; };

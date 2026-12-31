@@ -61,11 +61,11 @@ describe('pauses', () => {
 
 describe('ce qui cède, du premier au dernier', () => {
   const cartes = (n: number) => () => n;
-  it('le J éclair prend les 20 dernières minutes de la dernière plage ; il cède pour un J0 ou un J1, pas pour un J7', () => {
+  it('le J éclair ne prend que la place qui reste : il cède pour un J0, un J1, et tout autre J (règle du 31/12/2026)', () => {
     const plages = [h(14, 15), h(16, 17)];
     const id = (l: Entree[]): string[] => texte(planDuJour(options(l, { plages, eclair: 20 })));
     expect(id([entree('a', 4, 50)])).toEqual(['a 14 h-14 h 50', 'eclair 16 h-16 h 20']);
-    expect(id([entree('a', 4, 60), entree('b', 4, 60)])).toEqual(['a 14 h-15 h', 'eclair 16 h-16 h 20']);
+    expect(id([entree('a', 4, 60), entree('b', 4, 60)])).toEqual(['a 14 h-15 h', 'b 16 h-17 h']);
     expect(id([entree('a', 1, 60), entree('b', 1, 60)])).toEqual(['a 14 h-15 h', 'b 16 h-17 h']);
     expect(id([entree('a', 1, 60), entree('b', 2, 45)])).toEqual(['a 14 h-15 h', 'b 16 h-16 h 45']);
   });
@@ -111,10 +111,10 @@ describe('la fin d\'une plage est une limite, pas un objectif', () => {
     expect(heures([], { plages: [h(14, 18), h(19, 21)] })).toEqual(['eclair 14 h-14 h 20']);
     expect(heures([], { plages: [h(14, 18)], minute: 15 * 60 + 7 })).toEqual(['eclair 15 h 07-15 h 27']);
   });
-  it('journée pleine : les mêmes J placés qu\'avant ; plus de créneau après la dernière activité, il reste où il est', () => {
-    expect(heures([entree('a', 4, 90), entree('b', 4, 60)], { plages: [h(14, 17)] })).toEqual(['a 14 h-15 h 30', 'b 15 h 35-16 h 35', 'eclair 16 h 35-16 h 55']);
-    expect(planDuJour(options([entree('a', 4, 90), entree('b', 4, 70)], { plages: [h(14, 17)], eclair: 20 })).sansPlace).toEqual(['b']); // il garde sa place, comme avant
-    expect(heures([entree('a', 4, 40), entree('petit', 4, 15)], { plages: [h(14, 15), h(16, 16.25)] })).toEqual(['a 14 h-14 h 40', 'eclair 14 h 40-15 h', 'petit 16 h-16 h 15']);
+  it('journée pleine : les J gardent leur place, leur heure et leur pause ; plus de créneau après la dernière activité : le dernier trou, sinon rien', () => {
+    expect(heures([entree('a', 4, 90), entree('b', 4, 60)], { plages: [h(14, 17)] })).toEqual(['a 14 h-15 h 30', 'b 15 h 45-16 h 45']);
+    expect(planDuJour(options([entree('a', 4, 90), entree('b', 4, 70)], { plages: [h(14, 17)], eclair: 20 })).sansPlace).toEqual([]);
+    expect(heures([entree('a', 4, 40), entree('petit', 4, 15)], { plages: [h(14, 15), h(16, 16.25)] })).toEqual(['a 14 h-14 h 40', 'petit 14 h 40-14 h 55']);
   });
   it('après la réserve pour les J0, et après un J commencé', () => {
     expect(heures([], { reserve: 60 })).toEqual(['reserve:1 14 h-15 h', 'eclair 15 h-15 h 20']);

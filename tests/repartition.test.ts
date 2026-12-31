@@ -1,7 +1,7 @@
 // Jamais de J « toute la journée » (décision du 31/12/2026) : ce qui ne tient pas change de jour, avec une heure. Horaires et cours inventés.
 import { describe, expect, it } from 'vitest';
-import { RANGS, type Ligne, type Rang } from '../src/domain/methodeJ';
-import { planIndicatif, type Prevue } from '../src/domain/placement';
+import { RANGS, type Entree, type Ligne, type Rang } from '../src/domain/methodeJ';
+import { entreePrevue, ouvrirJournee, planIndicatif, type Prevue } from '../src/domain/placement';
 import type { IdMatiere } from '../src/domain/matieres';
 import { h, texte } from './aides/plan';
 import { plagesDuSite, verifierEnsemble } from './aides/ensemble';
@@ -23,6 +23,21 @@ describe('une journée trop pleine', () => {
     const p = planIndicatif(CAS_B.plages, CAS_B.pris, CAS_B.l);
     expect(texte(p).slice(-2)).toEqual(['j0-4 19 h 27-20 h 21', 'j7-36 20 h 36-21 h 12']);
     expect(p.reste).toEqual(['j7-60', 'j7-36b']);
+  });
+  it('cas B avec un J éclair : les J passent avant lui, il ne prend que la place qui reste', () => {
+    const ordre = CAS_B.l.map((x) => entreePrevue(x, 0));
+    const jour = (l: Entree[], eclair: number, pris = CAS_B.pris) => ouvrirJournee({ minute: 0, plages: CAS_B.plages, soir: null, pris, ordre: l, limite: null, eclair, anatomie: 0, cartes: () => 0, reserve: 0, ceSoir: [] });
+    const avec = jour(ordre, 20).plan(), sansLui = jour(ordre, 0).plan();
+    expect(texte(avec).slice(-1)).toEqual(['j7-36 20 h 36-21 h 12']);
+    expect([avec.places.filter((p) => p.genre === 'j'), avec.sansPlace]).toEqual([sansLui.places, sansLui.sansPlace]); // mêmes J, mêmes heures
+    expect(texte(avec).filter((x) => x.startsWith('eclair'))).toEqual(['eclair 15 h-15 h 20']); // un trou où aucun J n'entrait
+    // Un J venu d'un autre jour passe aussi avant le J éclair.
+    const occupe = [...CAS_B.pris, h(13, 13.5), h(15, 15.5)], j = jour(ordre.slice(0, 4), 20, occupe), venu = entreePrevue(prevue('venu', 7, 36), 0);
+    expect(texte(j.plan()).slice(-1)).toEqual(['eclair 20 h 21-20 h 41']);
+    expect(j.essayer({ ...venu, duree: 30 })).not.toBeNull();
+    j.valider();
+    expect(texte(j.plan()).some((x) => x.startsWith('venu'))).toBe(true);
+    expect(texte(j.plan()).some((x) => x.startsWith('eclair'))).toBe(false);
   });
 });
 
