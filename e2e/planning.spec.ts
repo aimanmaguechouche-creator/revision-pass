@@ -1245,12 +1245,33 @@ test('zones de toucher 2 B : journée chargée, chaque détail, ressenti, autre 
   await jourDeLaBande(page, '2027-01-14').click();
   await verifierZones(page, 'Ma journée, dans deux jours');
 });
-test('Ma journée : le J éclair se lance d\'ici, la même séance que dans l\'onglet Flashcards ; « Cartes à revoir » y mène', async ({ page }) => {
+test('Ma journée : le J éclair se lance d\'ici, la même séance que dans l\'onglet Flashcards ; « Cartes à revoir » aussi ; leur fin ramène ici', async ({ page }, info) => {
+  test.slow();
   await preparer(page, MARDI, { ...CHARGEE(), reglages: [PLAGES([[9, 21]])], 'niveaux-cartes': TROIS.map((c, i) => ({ id: c.id, h: [[J11 - 10, i ? 1 : 3, i ? 1 : 3]] })), lignes: [LIGNE('e', '2027-01-07', { titre: 'Neurones fictifs' })], jours: [FAIT('e', 0, '2027-01-07'), FAIT('e', 1, '2027-01-08')] });
   await page.locator('[data-journee] [data-place-cartes] [data-choisir]').first().click();
-  await page.locator('[data-detail-jour] [data-ouvrir-flashcards]').click();
-  await expect(page.locator('[data-eclair]')).toBeVisible();
-  await page.goBack();
+  const fin = page.locator('[data-fin-journee]');
+  await expect(fin).toHaveText(/^Ta journée finit à \d+ h( \d\d)?\.$/);
+  const [derniere] = (await page.locator('[data-journee] [data-heures]').evaluateAll((l) => l.map((x) => Number(x.getAttribute('data-heures')!.split('-')[1])))).sort((a, b) => b - a);
+  await expect(fin).toHaveAttribute('data-fin-journee', String(derniere)); // cartes et J éclair compris
+  await verifierZones(page, 'Ma journée, cartes à revoir choisies');
+  await page.screenshot({ path: info.outputPath('cartes-du-soir.png'), fullPage: true });
+  // Les cartes : d'ici, reprises après une réouverture, et la fin ramène au Planning.
+  await page.locator('[data-detail-jour] [data-commencer-cartes]').click();
+  await expect(page).toHaveURL(/#\/planning\/cartes\/bca/);
+  await noterCarte(page, 4);
+  await page.reload();
+  await expect(page.locator('.carte-seance')).toBeVisible();
+  await page.keyboard.press('Escape'); // hors du plein écran
+  await page.locator('[data-quitter]').click();
+  await expect(page.locator('[data-ecran="planning"]')).toBeVisible();
+  await page.locator('[data-journee] [data-place-cartes] [data-choisir], [data-cartes-commencees] button').first().click();
+  if (await page.locator('[data-commencer-cartes]').count()) { await expect(page.locator('[data-commencer-cartes]')).toContainText('Reprendre'); await page.locator('[data-commencer-cartes]').click(); }
+  while (await page.locator('.carte-seance').count()) { await noterCarte(page, 4); await page.waitForTimeout(400); }
+  await page.locator('[data-fini]').click();
+  await expect(page).toHaveURL(/#\/planning$/);
+  await expect(page.locator('[data-journee] [data-place-cartes]')).toHaveCount(0);
+  await ecrireBase(page, { 'niveaux-cartes': TROIS.map((c, i) => ({ id: c.id, h: [[J11 - 10, i ? 1 : 3, i ? 1 : 3]] })) as never });
+  await page.reload();
   await page.locator('[data-journee] [data-place-eclair] [data-choisir]').click();
   await verifierZones(page, 'Ma journée, J éclair choisi');
   // Un style des Réglages s'appliquait aussi ici (27/12/2026) : heures l'une sur l'autre et hors de l'écran.
@@ -1258,14 +1279,33 @@ test('Ma journée : le J éclair se lance d\'ici, la même séance que dans l\'o
   expect(heures.length).toBeGreaterThan(2);
   expect(heures.filter((x) => x.gauche < 0 || !x.dessus)).toEqual([]);
   await page.locator('[data-commencer-eclair]').click();
-  await expect(page).toHaveURL(/#\/flashcards\/eclair/);
+  await expect(page).toHaveURL(/#\/planning\/eclair/);
   await expect(page.locator('.carte-seance')).toBeVisible();
   await noterCarte(page, 3); // sans réponse, une séance quittée n'est pas commencée
-  await aller(page, '#/planning');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-quitter]').click();
   await page.locator('[data-journee] [data-place-eclair] [data-choisir]').click();
   await expect(page.locator('[data-reprendre-eclair]')).toHaveText('Reprendre');
   await jourDeLaBande(page, '2027-01-13').click(); // demain : rien à lancer
-  await expect(page.locator('[data-commencer-eclair], [data-reprendre-eclair], [data-ouvrir-flashcards]')).toHaveCount(0);
+  await expect(page.locator('[data-commencer-eclair], [data-reprendre-eclair], [data-commencer-cartes]')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('demain-eclair.png'), fullPage: true });
+});
+test('J éclair et cartes à revoir : un jour à venir, un jour de repos, les vacances', async ({ page }, info) => {
+  const vues = TROIS.map((c, i) => ({ id: c.id, h: [[J11 - 1, i ? 1 : 3, i ? 1 : 3]] })), cours = { lignes: [LIGNE('e', '2027-01-07', { titre: 'Neurones fictifs' })], jours: [FAIT('e', 0, '2027-01-07'), FAIT('e', 1, '2027-01-08')] };
+  const avec = (x: Record<string, unknown>[]) => ({ 'fichiers-drive': FICHES as never, flashcards: TROIS as never, 'niveaux-cartes': vues as never, reglages: [PLAGES([[9, 21]]), ...x] as never, ...cours });
+  await preparer(page, MARDI, avec([{ id: 'journee:2027-01-15', valeur: { occupes: [], finis: {}, soir: [], repos: true } }]));
+  await jourDeLaBande(page, '2027-01-14').click();
+  await expect(page.locator('[data-jours-suivants] [data-place-eclair]')).toContainText('20 min');
+  await expect(page.locator('[data-fin-journee]')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('soir-a-venir.png'), fullPage: true });
+  await jourDeLaBande(page, '2027-01-15').click();
+  await expect(page.locator('[data-place-eclair], [data-place-cartes], [data-manque], [data-fin-journee]')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('soir-repos.png'), fullPage: true });
+  await ecrireBase(page, { reglages: [{ id: 'vacances', valeur: [{ debut: '2027-01-10', fin: '2027-01-20' }] }] });
+  await page.reload();
+  await expect(page.locator('[data-vacances]')).toBeVisible();
+  await expect(page.locator('[data-place-eclair]')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('soir-vacances.png'), fullPage: true });
 });
 test('zones de toucher 2 B : journée vide, finie, repos, vacances, J sans place le soir, fin des CM', async ({ page }) => {
   test.setTimeout(240_000);

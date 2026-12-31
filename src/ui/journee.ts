@@ -11,7 +11,7 @@ import { CIBLE_ANATOMIE } from '../domain/seance';
 import { nomEntree, texteDuree } from '../domain/tableau';
 import { base } from '../services/donnees';
 import { agenda, compterEvenements, laJournee, modifierJournee, revision, tableau } from '../services/flashcards';
-import type { JourAVenir, ListeJour } from '../services/tableau';
+import type { JourAVenir, ListeJour, Manque } from '../services/tableau';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement, messageAnnulable } from './enregistre';
@@ -169,7 +169,7 @@ export function texteHeuresDetail(b: BlocJour, jour: number): string {
 // Ce qui n'est ni un J ni la séance d'anatomie. `rang` : plusieurs blocs de cartes le même jour.
 export function vueAutrePlace(p: Place, rang = 0, m: IdMatiere | null = null, action: (() => HTMLElement | null) | null = null): BlocJour {
   const texte = { cartes: 'Cartes à revoir', eclair: 'J éclair', reserve: 'Gardé pour les J0 de tes cours du jour', anatomie: 'Anatomie, au chronomètre', j: '' }[p.genre], duree = texteDuree(p.fin - p.debut);
-  const ou = { cartes: 'Elles se révisent dans l\'onglet Flashcards, « À réviser aujourd\'hui ».', eclair: 'Il se lance d\'ici ou dans l\'onglet Flashcards, « J éclair ».', reserve: 'Aucun autre J n\'est placé à ces heures-là.', anatomie: '', j: '' }[p.genre];
+  const ou = { cartes: 'Durée estimée, à 10 s par carte. Elles sont aussi dans l\'onglet Flashcards.', eclair: 'Il est aussi dans l\'onglet Flashcards.', reserve: 'Aucun autre J n\'est placé à ces heures-là.', anatomie: '', j: '' }[p.genre];
   const nom = m ? matiere(m)!.court : null;
   return {
     cle: `${p.genre}:${rang}`, debut: p.debut, fin: p.fin, genre: p.genre === 'reserve' ? 'libre' : 'travail', attrs: { [`data-place-${p.genre}`]: `${p.debut}` },
@@ -177,18 +177,38 @@ export function vueAutrePlace(p: Place, rang = 0, m: IdMatiere | null = null, ac
     titre: texte, sous: [nom, duree], aFaire: p.genre !== 'reserve', actif: true, detail: () => [titreDetail(texte), h('p', {}, ...parPoints([nom, duree])), ou ? h('p', { class: 'detail' }, ou) : null, action?.() ?? null],
   };
 }
-const actions = (x: HTMLElement): HTMLElement => h('div', { class: 'dj-actions' }, x);
+const actions = (...x: HTMLElement[]): HTMLElement => h('div', { class: 'dj-actions' }, ...x);
+// Une séance par matière, comme dans l'onglet Flashcards : la première en grand, les autres dessous.
+function boutonsCartes(matieres: IdMatiere[]): HTMLElement | null {
+  const l = matieres.map((m) => ({ m, vue: revision.enCours({ g: 'matiere', m, c: null, p: null }), n: revision.contenu({ g: 'matiere', m, c: null, p: null }).length })).filter((x) => x.vue || x.n).sort((a, b) => Number(!!b.vue) - Number(!!a.vue));
+  if (!l.length) return null;
+  const compte = ({ vue, n }: (typeof l)[number]): string => pluriel(vue ? vue.reste.length + vue.revoir.length : n, 'carte');
+  return h('div', {}, h('p', {}, `${l.length > 1 ? 'D\'abord ' : ''}${matiere(l[0]!.m)!.court}, ${compte(l[0]!)}`), actions(...l.map((x, i) => {
+    const { m, vue } = x;
+    const nom = matiere(m)!.court, geste = vue ? 'Reprendre' : 'Commencer';
+    return bouton(i ? `${nom}, ${compte(x)}` : geste, () => lancerSeance({ g: 'matiere', m, planning: true }), i ? '' : 'principal grand', { 'data-commencer-cartes': m, 'aria-label': `${geste} : cartes à revoir, ${nom}, ${compte(x)}`, ...verrou() });
+  })));
+}
+// Aujourd'hui : une séance de cartes commencée d'ici ou de l'onglet Flashcards, alors que plus aucun bloc de cartes ne la montre.
+export function cartesCommencees(x: ListeJour): HTMLElement[] {
+  const montrees = x.places.some((p) => p.genre === 'cartes') ? x.aRevoir : [];
+  return revision.aReprendre().filter(({ seance: s }) => s.g === 'matiere' && !montrees.includes(s.m)).map(({ seance: s }) => h('div', { class: 'message-court', 'data-cartes-commencees': s.m }, h('span', {}, `Cartes à revoir, ${matiere(s.m)!.court} : séance commencée`), bouton('Reprendre', () => lancerSeance({ g: 'matiere', m: s.m, planning: true }), 'accent petit', { 'aria-label': `Reprendre : cartes à revoir, ${matiere(s.m)!.court}`, ...verrou() })));
+}
+// Ce qui n'a pas de place dans mes plages : dit, jamais placé ailleurs.
+export const phraseManque = (m: Manque): HTMLElement[] => { const l = [m.cartes > 0 ? `${texteDuree(m.cartes)} de cartes à revoir` : '', m.eclair ? 'le J éclair (20 min)' : ''].filter(Boolean); return l.length ? [h('p', { class: 'detail', 'data-manque': `${m.cartes}${m.eclair ? '+eclair' : ''}` }, `Pas de place dans tes plages pour ${l.join(' ni pour ')}.`)] : []; };
+// L'heure où finit ma journée de travail : J, cartes, anatomie et J éclair compris.
+export const phraseFin = (places: { fin: number; genre?: Place['genre'] }[]): HTMLElement[] => { const fins = places.filter((p) => p.genre !== 'reserve').map((p) => p.fin); return fins.length ? [h('p', { class: 'detail', 'data-fin-journee': String(Math.max(...fins)) }, `Ta journée finit à ${texteHeure(Math.max(...fins))}.`)] : []; };
 // Les places du plan qui ne sont pas des J, avec leur rang.
-export function autresPlaces(places: Place[], jour: number, sauf: Place['genre'][] = []): BlocJour[] {
+export function autresPlaces(places: Place[], jour: number, sauf: Place['genre'][] = [], aRevoir: IdMatiere[] = []): BlocJour[] {
   const rangs = new Map<string, number>();
   return places.filter((p) => p.genre !== 'j' && !sauf.includes(p.genre)).map((p) => {
     const n = rangs.get(p.genre) ?? 0;
     rangs.set(p.genre, n + 1);
     const x = p.genre === 'eclair' && jour <= tableau.aujourdhui() + 1 ? revision.eclair(jour) : null, veille = x?.etat === 'pret' && !!x.veille;
     const e = jour === tableau.aujourdhui() || veille ? x : null; // demain : sa matière dépend de ce que je fais d'ici là, sauf la veille d'une colle
-    // Aujourd'hui seulement : la même séance que « Lancer » dans l'onglet Flashcards, et le chemin vers les cartes à revoir.
-    const action = jour !== tableau.aujourdhui() ? null : p.genre === 'cartes' ? () => actions(h('a', { class: 'bouton principal grand', href: '#/flashcards', 'data-ouvrir-flashcards': '' }, 'Ouvrir Flashcards'))
-      : p.genre === 'eclair' ? () => { const s = revision.eclair(jour).etat; return s === 'pret' || s === 'encours' ? actions(bouton(s === 'encours' ? 'Reprendre' : 'Commencer', () => lancerSeance({ g: 'eclair' }), 'principal grand', { [s === 'encours' ? 'data-reprendre-eclair' : 'data-commencer-eclair']: '', 'aria-label': `${s === 'encours' ? 'Reprendre' : 'Commencer'} : J éclair`, disabled: base.lectureSeule !== null })) : null; } : null;
+    // Aujourd'hui seulement : les mêmes séances que dans l'onglet Flashcards ; leur fin ramène ici.
+    const action = jour !== tableau.aujourdhui() ? null : p.genre === 'cartes' ? () => boutonsCartes(aRevoir)
+      : p.genre === 'eclair' ? () => { const s = revision.eclair(jour).etat; return s === 'pret' || s === 'encours' ? actions(bouton(s === 'encours' ? 'Reprendre' : 'Commencer', () => lancerSeance({ g: 'eclair', planning: true }), 'principal grand', { [s === 'encours' ? 'data-reprendre-eclair' : 'data-commencer-eclair']: '', 'aria-label': `${s === 'encours' ? 'Reprendre' : 'Commencer'} : J éclair`, disabled: base.lectureSeule !== null })) : null; } : null;
     return vueAutrePlace(p, n, e && 'm' in e ? e.m : p.genre === 'anatomie' ? CIBLE_ANATOMIE.m : null, action);
   });
 }
@@ -229,7 +249,7 @@ export function vueSuite(jour: number, vue: { demain: ListeJour } | { aVenir: Jo
     return {
       avant: [x.vacances ? h('p', { class: 'detail' }, 'C\'est les vacances : rien n\'est obligatoire.') : x.repos ? grandRepos({ 'data-demain-repos': '' }, null, null) : vueMatin(jour, redessine)],
       blocs, attrs: { 'data-plan-demain': String(x.aujourdhui.length + x.prevus.length) }, vide: x.repos ? null : h('p', { class: 'vide', 'data-plan-demain': '0' }, 'Rien de prévu.'),
-      apres: [...phrasePartis([...x.sansPlace, ...x.prevusSansPlace], x.ailleurs, dire.titre), ...(x.repos ? [] : [h('p', { class: 'detail' }, 'En supposant que tu fais tout ce qui a une place aujourd\'hui.')])],
+      apres: [...phraseFin(x.places), ...phraseManque(x.manque), ...phrasePartis([...x.sansPlace, ...x.prevusSansPlace], x.ailleurs, dire.titre), ...(x.repos ? [] : [h('p', { class: 'detail' }, 'En supposant que tu fais tout ce qui a une place aujourd\'hui.')])],
     };
   }
   if (tableau.repos(jour)) return { avant: [grandRepos({ 'data-indicatif-repos': '' }, null, null)], blocs: dansLOrdre(occupes), attrs: {}, vide: null, apres: [] };
@@ -237,11 +257,9 @@ export function vueSuite(jour: number, vue: { demain: ListeJour } | { aVenir: Jo
   return {
     avant: [], blocs: dansLOrdre([...occupes, ...x.places.map(({ prevue: e, debut, fin }) => prevu(e, { debut, fin }, { 'data-a-venir': e.id })), ...autresPlaces(x.autres, jour)]), attrs: { 'data-plan-a-venir': String(x.places.length) },
     vide: h('p', { class: 'vide', 'data-plan-a-venir': '0' }, jour >= DERNIER_TOUR ? 'Depuis le 19 avril, plus aucun J.' : 'Rien de prévu pour l\'instant.'),
-    apres: [...phrasePartis(x.partis, x.ailleurs, dire.titre), h('p', { class: 'detail' }, `${finA(x)}Si tu fais tout ce qui est prévu d'ici là : les J de tes cours importés y sont déjà (« prévu »), pas ceux des cours pas encore importés.`)],
+    apres: [...phraseFin([...x.places, ...x.autres]), ...phraseManque(x.manque), ...phrasePartis(x.partis, x.ailleurs, dire.titre), h('p', { class: 'detail' }, `Si tu fais tout ce qui est prévu d'ici là : les J de tes cours importés y sont déjà (« prévu »), pas ceux des cours pas encore importés.`)],
   };
 }
-// L'heure où finit ma journée de travail ce jour-là.
-const finA = (x: JourAVenir): string => { const fins = [...x.places, ...x.autres.filter((p) => p.genre !== 'reserve')].map((p) => p.fin); return fins.length ? `Ta journée finit à ${texteHeure(Math.max(...fins))}. ` : ''; };
 // Le total qui attend, et l'alerte seulement s'il monte deux dimanches de suite.
 export function vueRetard(sansPlace: number): HTMLElement[] {
   const { attentes, monte } = tableau.retard();

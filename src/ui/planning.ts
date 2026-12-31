@@ -28,7 +28,7 @@ import { enregistrement, erreursDans, messageAnnulable, messageDiscret } from '.
 import { champHeure } from './heure';
 import { icone } from './icones';
 import { agendaEnErreur, suivreEnvoi, vueAgenda } from './agenda';
-import { CLASSE_PREVU, mentionDeplace, mentionPrevu, phrasePartis, phrasePrevu, texteAilleurs, autresPlaces, blocDuMoment, boutonFini, boutonOccupe, dansLOrdre, fermerOccupe, ligneBloc, lignePause, mentionFini, parPoints, pauseMidi, texteHeuresDetail, titreDetail, vueMatin, vueOccupe, vueRetard, vuesOccupees, vueSuite, type BlocJour, type VueSuite } from './journee';
+import { CLASSE_PREVU, mentionDeplace, mentionPrevu, cartesCommencees, phraseFin, phraseManque, phrasePartis, phrasePrevu, texteAilleurs, autresPlaces, blocDuMoment, boutonFini, boutonOccupe, dansLOrdre, fermerOccupe, ligneBloc, lignePause, mentionFini, parPoints, pauseMidi, texteHeuresDetail, titreDetail, vueMatin, vueOccupe, vueRetard, vuesOccupees, vueSuite, type BlocJour, type VueSuite } from './journee';
 import { nomChap } from './nomChapitre';
 import { redessinPrudent } from './redessin';
 import { boutonRepos, fermerChoixRepos, titreChoixRepos, vueChoixRepos, vueRepos } from './repos';
@@ -216,7 +216,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     if (inconnu && (!l || inconnu.jour <= l.j0)) return cadre('Quelle matière ?', `${vuDe(inconnu).titre || 'Cours'}, ${du(inconnu.jour)}. Ses J seront calculés dès que tu l'as dite.`, { 'data-matiere-a-dire': inconnu.id }, h('div', { class: 'actions' }, bouton('Dire la matière', () => { toutFermer(); ouvrirChange(inconnu); redessine(); }, 'accent petit', { 'data-dire-matiere': '', ...lecture })));
     if (!l) return [];
     const cours = emploi.tous().find((x) => vientDe(l.id, x.id)), c = tableau.chapitreDe(l);
-    if (l.conf === 'chapitre' || !c) return cadre('Quel chapitre ?', `${titreDe(l)}, ${matiere(l.m)!.court}, ${du(l.j0)}. Ses J sont déjà là ; ses flashcards attendent ta réponse.`, { 'data-chapitre-a-dire': l.id },
+    if (l.conf === 'chapitre' || !c) return cadre('Quel chapitre ?', `${titreDe(l) === matiere(l.m)!.court ? '' : `${titreDe(l)}, `}${matiere(l.m)!.court}, ${du(l.j0)}. Ses J sont déjà là ; ses flashcards attendent ta réponse.`, { 'data-chapitre-a-dire': l.id },
       h('div', { class: 'actions' }, bouton('Choisir le chapitre', () => { toutFermer(); if (cours) ouvrirChange(cours, 'chapitre'); else { vuePlanning = 'cours'; ouverte = l.id; } redessine(); }, 'accent petit', { 'data-dire-chapitre': '', ...lecture }),
         bouton('La fiche n\'est pas encore là', () => agir(() => tableau.corriger(l.id, { conf: null })).then(() => undefined), 'petit', { 'data-fiche-pas-la': '', ...lecture })));
     const p = pages(c, corrections.get(l.id) ?? { morceau: null, fin: null }, tableau.pages(l).plage, (v) => corrections.set(l.id, v), [l.id, ...tableau.suivants(l.id).map((x) => x.id)], true);
@@ -450,7 +450,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     // Toute la journée dans l'ordre des heures : J, cartes, anatomie, J éclair, place gardée, mes blocs « Occupé », mes événements Google, et ce qui est fait.
     const anatomie = x.places.find((p) => p.genre === 'anatomie');
     const blocs = dansLOrdre([
-      ...x.aujourdhui.map((e) => vueEntree(e, x, e.place)), ...x.prevus.map(vuePrevu), ...autresPlaces(x.places, auj, x.anatomie ? ['anatomie'] : []), ...(x.anatomie && (anatomie || !libre) ? [vueAnatomie(x.anatomie, anatomie)] : []),
+      ...x.aujourdhui.map((e) => vueEntree(e, x, e.place)), ...x.prevus.map(vuePrevu), ...autresPlaces(x.places, auj, x.anatomie ? ['anatomie'] : [], x.aRevoir), ...(x.anatomie && (anatomie || !libre) ? [vueAnatomie(x.anatomie, anatomie)] : []),
       ...vuesOccupees(auj, redessine), ...coursDu(auj), ...faits.map(({ l, j }) => vueFait(l, j)),
     ]);
     // Plus rien dans le plan, ni rien qui attende une place : le site le dit, il n'ajoute rien pour remplir mes plages.
@@ -459,6 +459,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     const autres = revision.seancesJ().filter(({ seance: s }) => !listes.has(s.j!) && tableau.ligne(s.l!)); // commencé avant 4 h, le J suivant vient d'arriver
     const avant = [
       ...autres.map(({ seance: s }) => { const nom = `${estRenfort({ id: s.j!, ligne: s.l!, r: 0 }) ? 'Renfort du ' : ''}J${s.j!.split(':').at(-1)!.replace('R', '')}`; return h('div', { class: 'message-court', 'data-j-de-la-veille': s.j! }, h('span', {}, `${nom} de « ${titreDe(tableau.ligne(s.l!)!)} », commencé hier soir`), boutonJ(s.j!, nom)); }),
+      ...cartesCommencees(x),
       tableau.dernierTourLe(auj) ? h('p', { class: 'detail', 'data-dernier-tour': '' }, 'Dernier tour : plus aucun J depuis le 19 avril. Seul le J0 d\'un cours d\'avant cette date reste à faire.') : null,
       x.vacances ? h('p', { class: 'detail', 'data-vacances': '' }, 'C\'est les vacances : rien n\'est obligatoire. Ce que tu fais quand même compte.') : null,
       ...vueRepos(redessine, toutFermer),
@@ -468,7 +469,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
       x.aujourdhui.length || x.sansPlace.length || x.prevus.length || x.prevusSansPlace.length || libre ? null : h('p', { class: 'vide court', 'data-rien-aujourdhui': '' }, finie ? 'Tout est fait pour aujourd\'hui : ta journée est finie.' : faits.length ? 'Tous les J d\'aujourd\'hui sont faits.' : 'Aucun J aujourd\'hui.'),
     ].filter((y): y is HTMLElement => y !== null);
     const facultatif = [...x.facultatif.map((e) => vueEntree(e, x)), ...(x.anatomie && libre && !anatomie ? [vueAnatomie(x.anatomie)] : [])];
-    return { avant, blocs, attrs: { 'data-journee': '', 'data-faits-aujourdhui': String(faits.length) }, vide: null, apres: [], facultatif };
+    return { avant, blocs, attrs: { 'data-journee': '', 'data-faits-aujourdhui': String(faits.length) }, vide: null, apres: [...phraseFin(x.places), ...phraseManque(x.manque)], facultatif };
   }
   // Le J0 d'un cours importé d'aujourd'hui, pas encore ajouté : son heure est réservée, il ne se commence pas. Le geste est d'ajouter le cours.
   function vuePrevu(e: EntreePlacee): BlocJour {

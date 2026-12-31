@@ -157,9 +157,9 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   const numeroFiche = (m: IdMatiere, n: number): number => ficheDe(trouverChapitre(lesDeuxVersions(), m, n) ?? { numero: n });
   // La version de ce cours que je n'ai pas choisie : ni carte ni bilan ici, et sa séance reste ouverte pour plus tard.
   const dormante = (): boolean => route.g === 'chapitre' && dort(route.m, route.c);
-  // Quitter ou terminer ramène là d'où la séance a été lancée : la page du chapitre ou l'onglet Flashcards.
+  // Quitter ou terminer ramène là d'où la séance a été lancée : la page du chapitre, l'onglet Flashcards ou le Planning.
   const versChapitre = route.g === 'chapitre' && !route.onglet ? `#/cours/${route.m}/${route.c}` : null;
-  const planning = route.g === 'j' || route.g === 'anatomie';
+  const planning = route.g === 'j' || route.g === 'anatomie' || ('planning' in route && route.planning === true);
   const quitter = planning ? '#/planning' : versChapitre ?? '#/flashcards';
   const lienRetour = (): HTMLElement => h('a', { class: 'bouton icone', href: quitter, 'data-quitter': '', title: 'Quitter la séance' }, icone('ChevronLeft', 24), cache(planning ? 'Planning' : versChapitre ? 'Page du chapitre' : 'Flashcards'));
   const lienFin = (classe: string): HTMLElement => h('a', { class: classe, href: quitter, 'data-fini': '' }, planning ? 'Retour au Planning' : versChapitre ? 'Page du chapitre' : 'Retour aux flashcards');
