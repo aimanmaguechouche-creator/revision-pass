@@ -64,14 +64,21 @@ async function preparer(page: Page): Promise<{ erreurs: string[]; lus: string[];
   return { erreurs, lus, drive };
 }
 const aller = (page: Page, ancre: string): Promise<void> => page.evaluate((a) => { location.hash = a; }, ancre);
-// Part des pixels presque blancs d'une image affichée : le filigrane gris en laisserait très peu.
-const blancs = (page: Page, sel: string) => page.locator(sel).first().evaluate((x) => {
-  const i = x as HTMLImageElement, c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight;
+// L'image affichée : taille, et part des pixels presque blancs (le filigrane gris en laisserait très peu), sombres (le texte) et vides (rien de dessiné).
+const mesurer = (page: Page, sel: string) => page.locator(sel).first().evaluate(async (x) => {
+  const i = x as HTMLImageElement, c = document.createElement('canvas');
+  await i.decode(); // « visible » veut dire chargée, pas encore décodée
+  c.width = i.naturalWidth; c.height = i.naturalHeight;
   const ctx = c.getContext('2d')!; ctx.drawImage(i, 0, 0);
-  const d = ctx.getImageData(0, 0, c.width, c.height).data; let n = 0;
-  for (let k = 0; k < d.length; k += 4) if (d[k]! > 245) n++;
-  return n / (d.length / 4);
+  const d = ctx.getImageData(0, 0, c.width, c.height).data, n = d.length / 4; let blancs = 0, sombres = 0, vides = 0;
+  for (let k = 0; k < d.length; k += 4) { if (d[k + 3]! < 10) vides++; else if (d[k]! > 245) blancs++; else if (d[k]! < 90) sombres++; }
+  return { large: c.width, blancs: blancs / n, sombres: sombres / n, vides: vides / n };
 });
+const verifierImage = async (page: Page, sel: string): Promise<void> => {
+  const m = await mesurer(page, sel);
+  expect(m.blancs, JSON.stringify(m)).toBeGreaterThan(0.6);
+  expect(m.sombres, JSON.stringify(m)).toBeGreaterThan(0.002); // le texte est bien là
+};
 
 test('annales : rien n’est lu avant que j’ouvre, puis questions, réponses, figure, signalement, et rien n’est relu après', async ({ page }) => {
   const { erreurs, lus } = await preparer(page);
@@ -101,7 +108,7 @@ test('annales : rien n’est lu avant que j’ouvre, puis questions, réponses, 
   await page.locator('[data-voir-sujet] summary').click();
   await expect(page.locator('[data-voir-sujet] img')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('[data-voir-sujet] summary')).toContainText('page 2');
-  expect(await blancs(page, '[data-voir-sujet] img')).toBeGreaterThan(0.6);
+  await verifierImage(page, '[data-voir-sujet] img');
   await verifierZones(page, 'QCM question');
 
   // Grille et détail se contredisent : dit. Un texte du PDF n'est jamais du HTML.
@@ -134,7 +141,7 @@ test('biostatistique : depuis 2011, question en image ; chapitre sans fiche : je
   await expect(page.locator('[data-images="Question"] img')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('[data-enonce]')).toHaveCount(0);
   await expect(page.locator('[data-reponses]')).toHaveText('Réponse : E');
-  expect(await blancs(page, '[data-images="Question"] img')).toBeGreaterThan(0.6);
+  await verifierImage(page, '[data-images="Question"] img');
   await page.reload();
   await page.locator('[data-puce-matiere="biostat"]').click();
   await page.locator('[data-annales]').click();
