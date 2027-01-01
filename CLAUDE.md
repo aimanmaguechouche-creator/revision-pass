@@ -42,12 +42,14 @@ Historique des étapes terminées (tests iPad, défauts corrigés et leur cause,
 Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; commandes de vérification lancées et leur résultat (une ligne chacune) ; vérifications à faire sur l'iPad (seulement ce que les tests n'ont pas pu prouver) ; questions ; ce que je dois faire.
 
 ## État d'avancement
-- **Étape 6, livraison 1 (annales SupMédical, onglet QCM provisoire) : testée sur l'iPad, quatre corrections à revoir** (01/01/2027, `claude/clever-rubin-c9ain8`). Avant d'y toucher : `docs/notice/etape-6-annales.md`. Règles :
-  - CAPEC n'est pas lu (étape 8) ; restent aussi QCM sup, Séances et EBC. Rien avant 2021, sauf biostatistique et biophysique (2011).
-  - Identifiant d'une question : matière, année (et variante), numéro ; jamais changé, jamais supprimée : l'étape 7 y accrochera mes réponses. Un seul fichier écrit le magasin « questions » : `src/services/annales.ts`.
-  - Page tapée : jamais envoyée à Gemini. Version de test : seulement les chapitres que j'ouvre.
+- **Étape 6, livraison 2 (QE, Séances, colles, EBC) : codée, à tester sur l'iPad** (01/01/2027, `claude/clever-rubin-c9ain8`). Livraison 1 (annales) fusionnée. Avant d'y toucher : `docs/notice/etape-6-annales.md`. Règles :
+  - CAPEC n'est pas lu (étape 8). Annales : rien avant 2021, sauf biostatistique et biophysique (2011).
+  - Séries (`s` : `qe`, `seance`, `colle`, `ebc` ; `src/domain/series.ts`) : sujet et corrigé de la même série, sinon rien n'est lu ; « Qsupp » est un autre document. Leur `a` n'est pas une année de concours.
+  - Chapitre d'une question de Séance, colle ou EBC (`chap`, `src/domain/chapitreQuestion.ts`) : mon choix (`par: 'moi'`) jamais changé, une question rangée jamais redemandée à Gemini.
+  - Identifiant d'une question : matière, année (et variante), numéro ; série : sorte, édition, nom, numéro ; jamais changé, jamais supprimée : l'étape 7 y accrochera mes réponses. Un seul fichier écrit le magasin « questions » : `src/services/annales.ts`.
+  - Page tapée : jamais envoyée à Gemini. Version de test : seulement ce que j'ouvre.
   - Relire tous les chapitres : `REGLES_ANNALES`, jamais `REGLES`.
-  - Réponse : le détail VRAI/FAUX s'il est complet, sinon la grille ; contradiction toujours signalée. Propositions à l'écran : `itemsMontres` (`src/domain/questions.ts`).
+  - Réponse : le détail VRAI/FAUX s'il est complet, sinon la grille ; contradiction : rien à l'écran, les deux valeurs gardées. Propositions à l'écran : `itemsMontres` (`src/domain/questions.ts`).
 - **Étape 14 (onglet Agenda) : testée sur l'iPad et validée** (01/01/2027, `claude/practical-planck-fdkz7x`, retouche « [Mineure] » comprise). Avant d'y toucher : `docs/notice/etape-14-agenda.md`. Règles :
   - La semaine ne recalcule rien et n'écrit rien : `src/domain/semaine.ts` assemble ce que rendent les services (calculs purs), `src/ui/agendaSemaine.ts` dessine. Seule nouvelle donnée : la vue choisie (`pass.agenda.vue`, jamais sauvegardée).
   - La fiche d'un J est partagée avec « Ma journée » (`src/ui/ficheJ.ts`) : la changer change les deux écrans.
