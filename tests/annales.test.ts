@@ -1,6 +1,6 @@
 // Étape 6 : lecture d'un sujet et d'un corrigé d'annales, sur des pages inventées (les vraies : tests-prives/annales.test.ts).
 import { describe, expect, it } from 'vitest';
-import { anneeMin, assembler, lettreDuPatron, lireBandeau, lireCorrige, lireCouvertureAnnale, lireSujet, lireVraiFaux, lignesDe, preparer, type PageAnnale, type QuestionLue } from '../src/domain/annales';
+import { anneeMin, assembler, lettreDuPatron, lireBandeau, lireCorrige, lireGrille, lireCouvertureAnnale, lireSujet, lireVraiFaux, lignesDe, preparer, type PageAnnale, type QuestionLue } from '../src/domain/annales';
 import { sansImages, type CodesAnnales } from '../src/services/pdf';
 import { cinq, couverture, ENONCE, FILIGRANE, page, vraiFaux, yDeLigne } from './aides/pagesAnnales';
 
@@ -85,6 +85,11 @@ describe('sujet et corrigé', () => {
     const r = lire([page(['Juin 2024', `5. ${ENONCE}`, ...cinq('a')]), page(['Mai 2024 (annulée)', `5. ${ENONCE}`, ...cinq('b')])], [page([['TABLEAU DE REPONSES', 220], [['Juin', 205], ['Mai', 305]], [['2024', 200], ['2024', 300]], [['Q5 : A', 198], ['Q5 : CD', 298]]])]);
     expect(resume(r)).toEqual(['2024-juin Q5 A', '2024-mai Q5 CD']);
     expect(r.questions.map((q) => q.annulee)).toEqual([false, true]);
+  });
+  it('grille aux colonnes serrées (deux années et deux réponses collées) : chacune à sa vraie place', () => {
+    const feuilleGrille = page([['TABLEAU DE REPONSES', 220], [['2023', 130], ['2018', 200], ['2017', 224]], [['Q5 : A', 125], ['Q9 : E', 222]], [['Q6 : B', 125], ['Q3 : C', 192], ['Q8 : D', 224]]]);
+    const r = lireGrille(preparer([couverture('FC : Titre inventé', 'CORRIGE'), feuilleGrille]));
+    expect(r.grille.map((x) => `${x.b.annee} Q${x.n} ${x.rep}`).sort()).toEqual(['2017 Q8 D', '2017 Q9 E', '2018 Q3 C', '2023 Q5 A', '2023 Q6 B']);
   });
   it('même numéro écrit deux fois pour la même année : signalé, rien n’est choisi au hasard', () => {
     const r = lire([page(['2025', `5. ${ENONCE}`, ...cinq('a')]), page(['2025', `5. ${ENONCE}`, ...cinq('b')])], null);

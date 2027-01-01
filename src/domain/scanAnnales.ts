@@ -4,7 +4,7 @@ import { lireBandeau, type PageCorrigeScannee, type PageLue, type QuestionScanne
 export const CONSIGNE_ANNALES = [
   'Tu recopies une page d\'annales de PASS, donnée en image : un sujet, un corrigé, ou un tableau de réponses. Recopie seulement ce qui est écrit, sans corriger, deviner, résumer ni répondre aux questions.',
   '- couverture : rempli seulement pour une première page (« Annales classées ») : titre du chapitre sans « FC : », partie (« 1/2 ») ou null, role (« sujet » ou « corrige »), edition (« 2025-2026 ») ou null. Sinon null.',
-  '- grille : seulement pour un tableau de réponses, une entrée par case : annee (telle qu\'écrite au-dessus de la case, avec « PASS », « PACES », « Juin », « annulée »… s\'ils y sont), numero, reponses (les lettres). Sinon liste vide.',
+  '- grille : seulement pour un tableau de réponses, une entrée par case : annee (telle qu\'écrite au-dessus de la case, avec « PASS », « PACES », « Juin », « annulée »… s\'ils y sont), numero, reponses (les lettres, ou « annulée » si c\'est écrit). Sinon liste vide.',
   '- questions : chaque question de la page, de haut en bas.',
   '  - annee : le bandeau d\'année écrit au-dessus d\'elle SUR CETTE PAGE, tel quel ; null s\'il n\'est pas sur la page.',
   '  - numero : son numéro d\'examen, tel quel. Si la page commence par la fin d\'une question de la page d\'avant, numero est null pour ce morceau.',
@@ -31,7 +31,8 @@ export const SCHEMA_ANNALES = {
 
 export interface PageGemini {
   couverture: { titre: string; partie: string | null; role: 'sujet' | 'corrige' | null; edition: string | null } | null;
-  grille: { annee: string; numero: number; reponses: string }[];
+  illisible?: true; // Gemini a répondu deux fois de travers : page laissée, dite à l'écran, renvoyée seulement si je le demande
+  grille: { annee: string; numero: number; reponses: string; annulee?: true }[];
   questions: { annee: string | null; numero: number | null; commun: string | null; enonce: string; items: { l: string; t: string; v: boolean | null; j: string | null }[]; figure: boolean; haut: number; bas: number }[];
 }
 const o = (x: unknown): Record<string, unknown> => (x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : {});
@@ -44,9 +45,11 @@ export function pageDepuisGemini(json: unknown): PageGemini | null {
   const c = j.couverture ? o(j.couverture) : null;
   const r: PageGemini = { couverture: c && t(c.titre) ? { titre: t(c.titre)!.replace(/^(?:fc|chapitre)\s*:\s*/i, ''), partie: t(c.partie), role: c.role === 'sujet' || c.role === 'corrige' ? c.role : null, edition: /^20\d\d-20\d\d$/.test(String(c.edition)) ? String(c.edition) : null } : null, grille: [], questions: [] };
   for (const x of j.grille.map(o)) {
-    const rep = (t(x.reponses) ?? '').toUpperCase().replace(/[\s,;.]/g, '');
-    if (!t(x.annee) || !lireBandeau(t(x.annee)!) || !numero(x.numero) || !/^[A-E]{1,5}$/.test(rep)) return null;
-    r.grille.push({ annee: t(x.annee)!, numero: x.numero, reponses: rep });
+    // Une question annulée n'a parfois aucune lettre : « annulée » est retiré avant de lire les lettres (il contient un A et un E).
+    const ecrit = t(x.reponses) ?? '', annulee = /annul/i.test(ecrit);
+    const rep = ecrit.replace(/annul\p{L}*/giu, '').toUpperCase().replace(/[\s,;.()\-–—/?]/g, '');
+    if (!t(x.annee) || !lireBandeau(t(x.annee)!) || !numero(x.numero) || !/^[A-E]{0,5}$/.test(rep)) return null;
+    if (rep || annulee) r.grille.push({ annee: t(x.annee)!, numero: x.numero, reponses: rep, ...(annulee ? { annulee } : {}) });
   }
   for (const x of j.questions.map(o)) {
     const annee = t(x.annee);

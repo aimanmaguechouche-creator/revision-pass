@@ -38,7 +38,8 @@ function etat(e: Entree): { texte: string; alerte?: boolean } | null {
   const erreur = e.g.map((g) => annales.erreurs.get(g.cle)).find(Boolean);
   if (erreur) return { texte: erreur.message, alerte: true };
   if (!e.c) return e.g.every((g) => !g.sujet) ? { texte: 'Corrigé sans son sujet : rien à lire.', alerte: true } : { texte: EDITION === 'stable' ? 'Pas encore lu' : 'Pas encore lu : touche pour le lire' };
-  if (e.c.attente) return { texte: `${pluriel(e.c.attente, 'page')} scannée${e.c.attente > 1 ? 's' : ''} à lire avec Gemini`, alerte: true };
+  const attente = e.c.attente + (e.c.avant ?? []).reduce((n, x) => n + (x.attente ?? 0), 0);
+  if (attente) return { texte: `${pluriel(attente, 'page')} scannée${attente > 1 ? 's' : ''} à lire avec Gemini`, alerte: true };
   return e.g.some((g) => !annales.aJour(g)) ? { texte: 'Nouvelle version à lire' } : null;
 }
 
@@ -136,6 +137,7 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
     if (!e.c) return;
     ecran.append(blocLien(e, e.c));
     for (const t of e.c.avis) ecran.append(h('p', { class: 'message alerte-texte', 'data-avis-chapitre': '' }, `À vérifier\u00a0: ${t}`));
+    if (annales.illisibles(e.c) && !s) ecran.append(h('div', { class: 'actions' }, bouton('Renvoyer ces pages à Gemini', () => annales.reessayerPages(e.c!.id), '', { 'data-renvoyer-pages': '' })));
     const annees = new Map<string, Question[]>();
     for (const q of l) annees.set(nomAnnee(q), [...(annees.get(nomAnnee(q)) ?? []), q]);
     for (const [nom, qs] of annees) ecran.append(h('section', { class: 'grand-bloc qcm-annee', 'data-annee': nom }, h('h2', {}, nom, h('small', {}, pluriel(qs.length, 'question'))),

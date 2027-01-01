@@ -17,10 +17,10 @@ export interface Question {
   aussi?: { ch: string; rep: string | null }[]; // la même question, classée aussi dans un autre chapitre
 }
 export interface FichierLu { f: string; v: string; sans: Boite[] } // v : version du fichier lue ; sans : filigrane et logo, à ne pas dessiner
-export interface PaireLue { sujet: FichierLu; corrige: FichierLu | null; refuse?: FichierLu } // refuse : le corrigé trouvé portait un autre titre
+export interface PaireLue { sujet: FichierLu; corrige: FichierLu | null; refuse?: FichierLu; attente?: number } // refuse : le corrigé trouvé portait un autre titre ; attente : pages scannées pas encore lues
 export interface ChapitreAnnales extends PaireLue {
   id: string; k: 'c'; m: IdMatiere; titre: string; partie: string | null; ed: string | null; regles: number;
-  avis: string[]; attente: number; // attente : pages scannées pas encore lues
+  avis: string[]; attente: number;
   consignes: number | null; formulaire: number | null;
   lien?: number | null; // mon choix : numéro du chapitre de mes fiches, null : aucun. Absent : calculé d'après le titre
   avant?: PaireLue[]; // éditions d'avant : certaines de leurs questions n'ont pas été reprises
@@ -36,6 +36,7 @@ export const estPages = (x: unknown): x is PagesScannees => objet(x) && x.k === 
 
 // ---- signalements d'une question, à l'écran --------------------------------------------------------------------------------------------------
 export const SCAN = 'lue par Gemini sur une page scannée : à vérifier';
+export const DISPARUE = 'pas retrouvée dans la dernière version du PDF : son texte et ses réponses sont gardés, pas ses images';
 export function signalements(q: Question): string[] {
   return [...(q.par === 'gemini' ? [SCAN] : []), ...q.avis, ...(q.aussi ?? []).filter((x) => x.rep && q.rep && x.rep !== q.rep).map((x) => `le même numéro est classé dans un autre chapitre, avec une autre réponse : ${x.rep}`)];
 }
@@ -52,7 +53,8 @@ export function proches(a: Pick<Question, 'enonce' | 'items'>, b: Pick<Question,
 // « 2025-2026 » < « 2026-2027 » ; une édition inconnue ne passe jamais avant une édition connue.
 const plusAncienne = (a: string | null, b: string | null): boolean => (a ?? '') < (b ?? '');
 
-export interface Lecture { chapitre: ChapitreAnnales; questions: QuestionLue[]; fichiers: { sujet: string; corrige: string | null } }
+// `remplaces` : ceux de ces deux fichiers dont une autre version avait été lue.
+export interface Lecture { chapitre: ChapitreAnnales; questions: QuestionLue[]; fichiers: { sujet: string; corrige: string | null }; remplaces?: readonly string[] }
 export function enQuestion(m: IdMatiere, q: QuestionLue, l: Pick<Lecture, 'chapitre' | 'fichiers'>): Question {
   return {
     id: idQuestion(m, q.b, q.n), k: 'q', m, a: q.b.annee, v: q.b.variante, n: q.n, bandeau: q.b.libelle, annulee: q.annulee, type: q.type, enonce: q.enonce, commun: q.commun,
@@ -62,27 +64,42 @@ export function enQuestion(m: IdMatiere, q: QuestionLue, l: Pick<Lecture, 'chapi
   };
 }
 const identique = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-// Une question déjà là, relue dans le même chapitre. L'identifiant ne change jamais ; `null` : rien à écrire.
-function relue(a: Question, n: Question): Question | null {
-  if (plusAncienne(n.ed, a.ed) || (a.par === 'texte' && n.par === 'gemini')) return null; // une édition d'avant ou un scan n'écrase jamais mieux qu'eux
-  const q: Question = { ...n, ...(a.aussi ? { aussi: a.aussi } : {}) };
-  // Une lecture plus pauvre (item mal lu, corrigé absent) n'efface pas ce que le site savait.
-  if (!n.items.length && a.items.length) return null;
-  const memes = lettres(a.enonce) === lettres(n.enonce) && a.items.length === n.items.length && a.items.every((i, k) => i.l === n.items[k]!.l && lettres(i.t) === lettres(n.items[k]!.t));
-  if (!n.rep && a.rep && memes) Object.assign(q, { rep: a.rep, grille: a.grille, detail: a.detail, items: a.items, corrige: a.corrige, zonesCorrige: a.zonesCorrige, avis: a.avis });
-  const change = [
-    ...(lettres(a.enonce) !== lettres(q.enonce) || lettres(a.commun ?? '') !== lettres(q.commun ?? '') ? ['énoncé'] : []),
-    ...q.items.filter((i) => { const x = a.items.find((y) => y.l === i.l); return !x || lettres(x.t) !== lettres(i.t) || x.v !== i.v; }).map((i) => i.l),
-    ...(a.rep !== q.rep ? ['réponses'] : []),
+// Les places viennent toujours de la dernière lecture du fichier : gardées d'une version d'avant, elles montreraient un autre morceau du PDF.
+function placesDe(a: Question, n: Question): Question {
+  const sujet = a.sujet === n.sujet && n.zones.length, corrige = !!a.corrige && a.corrige === n.corrige;
+  return { ...a, ...(sujet ? { zones: n.zones, zonesCommun: n.zonesCommun, figures: n.figures, image: a.image || n.image } : {}), ...(corrige ? { zonesCorrige: n.zonesCorrige } : {}), avis: a.avis.filter((x) => x !== DISPARUE || !sujet) };
+}
+// Ce qu'une lecture dit d'autre qu'avant. Un blanc (réponse pas encore lue, item sans VRAI ni FAUX) n'est jamais un changement.
+function changements(a: Question, n: Question): string[] {
+  return [
+    ...(lettres(a.enonce) !== lettres(n.enonce) || lettres(a.commun ?? '') !== lettres(n.commun ?? '') ? ['énoncé'] : []),
+    ...n.items.filter((i) => { const x = a.items.find((y) => y.l === i.l); return !x || lettres(x.t) !== lettres(i.t) || (x.v !== undefined && i.v !== undefined && x.v !== i.v); }).map((i) => i.l),
+    ...(a.rep && a.rep !== n.rep ? ['réponses'] : []),
   ];
-  if (change.length) q.mod = change; else if (a.mod) q.mod = a.mod;
+}
+// Une question déjà là, relue dans le même chapitre. L'identifiant ne change jamais ; `null` : rien à écrire. `remplace` : un de ses deux PDF a changé.
+function relue(a: Question, n: Question, remplace: boolean): Question | null {
+  if (plusAncienne(n.ed, a.ed)) return null;
+  const nouvelle = plusAncienne(a.ed, n.ed), change = changements(a, n);
+  // Un scan ne remplace une lecture du texte que s'il apporte du nouveau : des réponses qui manquaient, ou une édition plus récente qui dit autre chose (« à vérifier »).
+  const garder = (!n.items.length && a.items.length > 0) || (a.par === 'texte' && n.par === 'gemini' && !(!a.rep && n.rep) && !(nouvelle && change.length && n.rep));
+  const q: Question = garder ? placesDe(a, n) : { ...n, ...(a.aussi ? { aussi: a.aussi } : {}) };
+  if (!garder) {
+    // Une lecture plus pauvre (corrigé absent) n'efface pas ce que le site savait.
+    const memes = lettres(a.enonce) === lettres(n.enonce) && a.items.length === n.items.length && a.items.every((i, k) => i.l === n.items[k]!.l && lettres(i.t) === lettres(n.items[k]!.t));
+    if (!n.rep && a.rep && memes) Object.assign(q, { rep: a.rep, grille: a.grille, detail: a.detail, items: a.items, corrige: a.corrige, zonesCorrige: a.corrige === n.corrige ? n.zonesCorrige : a.zonesCorrige, avis: a.avis.filter((x) => x !== DISPARUE) });
+    const mod = nouvelle || remplace || a.sujet !== n.sujet ? changements(a, q) : [];
+    if (mod.length) q.mod = mod; else if (a.mod) q.mod = a.mod;
+  }
   return identique({ ...a, aussi: null }, { ...q, aussi: null }) ? null : q;
 }
 export interface Fusion { ecrire: Question[]; nouvelles: number; modifiees: number; avis: string[] }
 export function fusionner(anciennes: ReadonlyMap<string, Question>, l: Lecture): Fusion {
   const r: Fusion = { ecrire: [], nouvelles: 0, modifiees: 0, avis: [] };
+  const remplaces = l.remplaces ?? [], lues = new Set<string>();
   for (const lue of l.questions) {
     const n = enQuestion(l.chapitre.m, lue, l);
+    lues.add(n.id);
     const a = anciennes.get(n.id);
     if (!a) { r.ecrire.push(n); r.nouvelles++; continue; }
     if (a.ch !== n.ch) {
@@ -92,8 +109,14 @@ export function fusionner(anciennes: ReadonlyMap<string, Question>, l: Lecture):
       continue;
     }
     if (!proches(a, n) && !plusAncienne(n.ed, a.ed)) r.avis.push(`${n.bandeau}, question ${n.n} : son énoncé a beaucoup changé depuis la lecture d'avant`);
-    const q = relue(a, n);
+    const q = relue(a, n, remplaces.length > 0);
     if (q) { r.ecrire.push(q); r.modifiees++; }
+  }
+  // Une question qui n'est plus dans un PDF remplacé garde son texte et ses réponses, mais plus ses images : leurs places ne valent que pour l'ancien.
+  for (const a of anciennes.values()) {
+    if (a.ch !== l.chapitre.id || lues.has(a.id)) continue;
+    const sujet = remplaces.includes(a.sujet) && !a.avis.includes(DISPARUE), corrige = !!a.corrige && remplaces.includes(a.corrige) && a.zonesCorrige.length > 0;
+    if (sujet || corrige) r.ecrire.push({ ...a, ...(sujet ? { zones: [], zonesCommun: [], figures: [], image: false, avis: [...a.avis, DISPARUE] } : {}), ...(corrige ? { zonesCorrige: [] } : {}) });
   }
   return r;
 }
@@ -155,7 +178,7 @@ export function aJour(g: Groupe, l: readonly ChapitreAnnales[], regles: number):
   const c = chapitreDuGroupe(g, l);
   if (!c || c.regles !== regles) return false;
   const e = c.sujet.f === g.sujet.id ? c : c.avant!.find((x) => x.sujet.f === g.sujet!.id)!;
-  return e.sujet.v === g.sujet.version && (e !== c || !c.attente) && (!g.corrige || [e.corrige, e.refuse].some((x) => x?.f === g.corrige!.id && x.v === g.corrige!.version));
+  return e.sujet.v === g.sujet.version && !e.attente && (!g.corrige || [e.corrige, e.refuse].some((x) => x?.f === g.corrige!.id && x.v === g.corrige!.version));
 }
 
 // ---- dans quel ordre lire ---------------------------------------------------------------------------------------------------------------------------------

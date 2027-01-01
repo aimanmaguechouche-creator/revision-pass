@@ -386,7 +386,7 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
 }
 
 // ---- corrigé --------------------------------------------------------------------------------------------------------------------------------------
-export interface ReponseGrille { b: Bandeau; n: number; rep: string; annulee: boolean }
+export interface ReponseGrille { b: Bandeau; n: number; rep: string; annulee: boolean; gemini?: true }
 export interface DetailCorrige { b: Bandeau; n: number; vf: Record<string, boolean>; just: Record<string, string>; zones: Zone[]; gemini: boolean }
 export interface CorrigeLu { grille: ReponseGrille[]; details: DetailCorrige[]; avis: string[] }
 const CASE = /^(?:Q(?:uestion)?\s*(?:n\s*[°º]\s*)?)?(\d{1,2})\s*[:.]?\s*((?:[A-E][\s,]*){1,5}|annul[ée]e)?\s*(?:\((.*)\))?$/i;
@@ -453,7 +453,7 @@ export function lireVraiFaux(t: string): { l: string; v: boolean }[] & { reste?:
   r.reste = s;
   return r;
 }
-export interface PageCorrigeScannee { grille: { annee: string; numero: number; reponses: string }[]; questions: { annee: string | null; numero: number | null; vf: Record<string, boolean>; just: Record<string, string>; zone: Boite | null }[] }
+export interface PageCorrigeScannee { grille: { annee: string; numero: number; reponses: string; annulee?: true }[]; questions: { annee: string | null; numero: number | null; vf: Record<string, boolean>; just: Record<string, string>; zone: Boite | null }[] }
 
 // `connues` : les questions du sujet. Un nombre seul sur sa ligne n'est un titre que si le sujet a cette question cette année-là.
 export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }[] | null, scans: Map<number, PageCorrigeScannee> = new Map(), min = 0): CorrigeLu {
@@ -472,7 +472,7 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }
     const scan = scans.get(g.p);
     if (scan) {
       fermer({ p: g.p, haut: g.hauteur });
-      for (const x of scan.grille) { const y = lireBandeau(x.annee); const l = [...new Set(x.reponses.toUpperCase().replace(/[^A-E]/g, ''))].sort().join(''); if (y && l) grille.push({ b: y, n: x.numero, rep: l, annulee: y.annulee }); }
+      for (const x of scan.grille) { const y = lireBandeau(x.annee); const l = [...new Set(x.reponses.toUpperCase().replace(/[^A-E]/g, ''))].sort().join(''); if (y && (l || x.annulee)) grille.push({ b: y, n: x.numero, rep: l, annulee: y.annulee || !!x.annulee, gemini: true }); }
       for (const x of scan.questions) {
         b = (x.annee ? lireBandeau(x.annee, filiere) : null) ?? b;
         const zone: Zone = { p: g.p, ...(x.zone ?? { x0: 0, y0: 0, x1: g.largeur, y1: g.hauteur }) }, avant = scannes.at(-1);
@@ -567,7 +567,7 @@ export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { 
     if (c && !rep) signaux.push('pas de réponse trouvée dans le corrigé');
     const type = q.type === 'unique' && rep && rep.length > 1 ? 'multiple' : q.type;
     if (q.type !== 'multiple' && type === 'multiple') signaux.push('annoncée à réponse unique, mais plusieurs bonnes réponses');
-    return { ...q, type, rep, grille, detail, vf, just: d?.just ?? {}, zonesCorrige: d?.zones ?? [], annulee: q.b.annulee || !!g?.annulee || !!g?.b.annulee, gemini: q.gemini || !!d?.gemini, avis: signaux };
+    return { ...q, type, rep, grille, detail, vf, just: d?.just ?? {}, zonesCorrige: d?.zones ?? [], annulee: q.b.annulee || !!g?.annulee || !!g?.b.annulee, gemini: q.gemini || !!d?.gemini || !!g?.gemini, avis: signaux };
   });
   if (c) {
     const sansSujet = new Map<string, string>();

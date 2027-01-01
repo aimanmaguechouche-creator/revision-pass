@@ -99,6 +99,19 @@ export class Annales {
     const c = this.lesChapitres.find((x) => x.id === id);
     if (c) await this.enregistrer([{ ...c, lien: numero }], [], this.tour);
   }
+  // Pages scannées que Gemini n'a pas réussi à lire : combien, et un nouvel essai, seulement quand je le demande.
+  private pagesDe = (c: ChapitreAnnales): PagesScannees[] => [c.sujet, c.corrige].flatMap((f) => { const x = f && this.scans.get(idPages(f.f)); return x && x.v === f.v ? [x] : []; });
+  illisibles = (c: ChapitreAnnales): number => this.pagesDe(c).reduce((n, x) => n + Object.values(x.pages as Record<number, PageGemini>).filter((p) => p.illisible).length, 0);
+  async reessayerPages(id: string): Promise<void> {
+    await this.boucleCourante();
+    const c = this.lesChapitres.find((x) => x.id === id), n = c ? this.illisibles(c) : 0;
+    if (!c || !n) return;
+    const lignes = this.pagesDe(c).map((x): PagesScannees => ({ ...x, pages: Object.fromEntries(Object.entries(x.pages as Record<number, PageGemini>).filter(([, p]) => !p.illisible)) }));
+    await this.d.ecrire(lignes.map((x): Op => ({ store: 'questions', put: brut(x) })));
+    for (const x of lignes) this.scans.set(x.id, x);
+    await this.enregistrer([{ ...c, attente: n }], [], this.tour);
+    for (const g of this.groupes()) if (g.sujet?.id === c.sujet.f) this.ouvrir(g);
+  }
   private ecriture: Promise<unknown> = Promise.resolve();
   private boucleCourante = (): Promise<unknown> => this.ecriture.catch(() => undefined); // l'écriture en cours, jamais toute la lecture
 
@@ -147,7 +160,11 @@ export class Annales {
         this.d.notifier();
         try {
           lues[n] = await this.d.gemini(await pdf.jpeg(n), `annales, page ${n}`, demande);
-        } catch (e) { erreur = e; break; }
+        } catch (e) {
+          // Deux réponses inutilisables : la renvoyer chaque heure userait le quota pour rien. Elle est laissée, dite à l'écran, et la suite est lue.
+          if (!['invalide', 'tronquee'].includes((e as { code?: string }).code ?? '')) { erreur = e; break; }
+          lues[n] = { couverture: null, grille: [], questions: [], illisible: true };
+        }
         if (tour !== this.tour) throw new Cede();
         const ligne: PagesScannees = { id: idPages(f.id), k: 'f', v: version(f), pages: brut(lues) };
         await this.d.ecrire([{ store: 'questions', put: brut(ligne) }]);
@@ -200,6 +217,7 @@ export class Annales {
     const sujet = lireSujet(s.pages, { calcul, min, scans: scans(s, pourSujet) });
     const lu = assembler(sujet, c && lireCorrige(c.pages, sujet.questions, scans(c, pourCorrige), min), min);
     avis.push(...lu.avis);
+    for (const [x, nom] of [[s, 'sujet'], [c, 'corrigé']] as const) for (const [n, p] of Object.entries(x?.lues ?? {})) if (p.illisible) avis.push(`${nom}, page ${n} : Gemini n'a pas réussi à la lire`);
     if (!lu.questions.length) avis.push(sujet.questions.length ? `aucune question à partir de ${min} dans ce sujet` : 'aucune question trouvée dans ce fichier');
     const titre = s.couverture.titre ?? titreDuNom(s.f.nom), ed = s.couverture.edition ?? (g.annee ? EDITIONS[g.annee] : null);
     const entete = { m: g.m as IdMatiere, titre, partie: s.couverture.partie, ed };
@@ -207,17 +225,21 @@ export class Annales {
     if (tour !== this.tour) throw new Cede(); // les données ont été remplacées pendant la lecture
     const deja = this.chapitreDe(g) ?? memeChapitre(this.lesChapitres, this.questions, entete, lu.questions, (f) => present.has(f));
     const paire: PaireLue = { sujet: fl(s), corrige: c && fl(c), ...(refuse ? { refuse } : {}) };
-    const autres = deja ? [{ sujet: deja.sujet, corrige: deja.corrige, ...(deja.refuse ? { refuse: deja.refuse } : {}) }, ...(deja.avant ?? [])].filter((x) => x.sujet.f !== paire.sujet.f) : [];
+    const autres = deja ? [{ sujet: deja.sujet, corrige: deja.corrige, ...(deja.refuse ? { refuse: deja.refuse } : {}), ...(deja.attente ? { attente: deja.attente } : {}) }, ...(deja.avant ?? [])].filter((x) => x.sujet.f !== paire.sujet.f) : [];
+    // Ceux de ces fichiers dont une autre version avait été lue : les places relevées dedans ne valent plus.
+    const lusAvant = deja ? [deja, ...(deja.avant ?? [])].flatMap((x) => [x.sujet, ...(x.corrige ? [x.corrige] : [])]) : [];
+    const remplaces = [paire.sujet, ...(paire.corrige ? [paire.corrige] : [])].filter((f) => lusAvant.some((x) => x.f === f.f && x.v !== f.v)).map((f) => f.f);
+    const enAttente = s.attente + (c?.attente ?? 0);
     const recente = !deja || deja.sujet.f === paire.sujet.f || (ed ?? '') >= (deja.ed ?? '');
     const chapitre: ChapitreAnnales = recente
-      ? { id: deja?.id ?? idChapitreAnnales(g.m, titre, s.couverture.partie), k: 'c', ...entete, regles: REGLES_ANNALES, ...paire, avis, attente: s.attente + (c?.attente ?? 0), consignes: sujet.consignes, formulaire: sujet.formulaire,
+      ? { id: deja?.id ?? idChapitreAnnales(g.m, titre, s.couverture.partie), k: 'c', ...entete, regles: REGLES_ANNALES, ...paire, avis, attente: enAttente, consignes: sujet.consignes, formulaire: sujet.formulaire,
         ...(deja && deja.lien !== undefined ? { lien: deja.lien } : {}), ...(autres.length ? { avant: autres } : {}) }
-      : { ...deja, avant: [{ ...paire }, ...(deja.avant ?? []).filter((x) => x.sujet.f !== paire.sujet.f)] };
-    const f = fusionner(this.questions, { chapitre: { ...chapitre, ed }, questions: lu.questions, fichiers: { sujet: paire.sujet.f, corrige: paire.corrige?.f ?? null } });
+      : { ...deja, avant: [{ ...paire, ...(enAttente ? { attente: enAttente } : {}) }, ...(deja.avant ?? []).filter((x) => x.sujet.f !== paire.sujet.f)] };
+    const f = fusionner(this.questions, { chapitre: { ...chapitre, ed }, questions: lu.questions, fichiers: { sujet: paire.sujet.f, corrige: paire.corrige?.f ?? null }, remplaces });
     if (recente) chapitre.avis.push(...f.avis);
     await this.enregistrer([chapitre], f.ecrire, tour);
     this.erreurs.delete(g.cle);
-    if (!this.aJour(g) && !chapitre.attente) this.erreurs.set(g.cle, { message: 'Ce chapitre sera relu plus tard.', quand: this.d.horloge() + ESSAI_MS }); // jamais relu en boucle
+    if (!this.aJour(g) && !enAttente) this.erreurs.set(g.cle, { message: 'Ce chapitre sera relu plus tard.', quand: this.d.horloge() + ESSAI_MS }); // jamais relu en boucle
     const e = s.erreur ?? c?.erreur;
     if (e) throw e; // des pages scannées attendent Gemini : ce qui est lu est gardé, le reste est repris plus tard
   }

@@ -143,6 +143,85 @@ describe('lecture interrompue', () => {
     await m.annales.travailler();
     expect(m.annales.question('bca:2025:5')).toMatchObject({ par: 'texte', rep: 'AC' });
   });
+  const edite = (p: PageAnnale[], ed: string): PageAnnale[] => p.map((x) => ({ ...x, textes: x.textes.map((t) => (t.t === '2025-2026' ? { ...t, t: ed } : t)) }));
+  const couv = (role: 'sujet' | 'corrige', edition = '2025-2026'): PageGemini => g({ couverture: { titre: 'Animaux', partie: null, role, edition } });
+  it('édition plus récente avec un corrigé scanné : la réponse changée est prise, et marquée à vérifier', async () => {
+    const m = await monde({ fichiers: deux(), pdf: paire(v1) });
+    await m.annales.travailler();
+    m.e.fichiers = [...m.e.fichiers, ...deux({ annee: 'courante', racine: 'r2' }, 's2', 'c2')];
+    Object.assign(m.e.pdf, { s2: edite(suj('Animaux', v1), '2026-2027'), c2: [scan(), scan()] });
+    m.e.gemini = (id) => (id === 'c2:1' ? couv('corrige', '2026-2027') : g({ questions: [qg('2025', 5, 'ABCDE', 'CD'), qg('2024', 8, 'ABCDE', 'B')] }));
+    await m.annales.travailler();
+    const q = m.annales.question('bca:2025:5')!;
+    expect(q).toMatchObject({ rep: 'CD', par: 'gemini', mod: expect.arrayContaining(['réponses']) });
+    expect(signalements(q)).toEqual(expect.arrayContaining([expect.stringMatching(/à vérifier/)]));
+    expect(m.annales.question('bca:2024:8')).toMatchObject({ rep: 'B', par: 'texte' }); // rien de changé : la lecture du texte reste
+  });
+  it('corrigé scanné lu après le sujet tapé : les réponses arrivent, sans « changé dans la dernière édition »', async () => {
+    const m = await monde({ fichiers: deux(), pdf: { s1: suj('Animaux', v1), c1: [scan(), scan()] } });
+    await m.annales.travailler();
+    expect(m.annales.question('bca:2025:5')!.rep).toBeNull();
+    m.e.t += 2 * 3_600_000;
+    m.e.gemini = (id) => (id === 'c1:1' ? couv('corrige') : g({ questions: [qg('2025', 5, 'ABCDE', 'AC'), qg('2024', 8, 'ABCDE', 'B')] }));
+    await m.annales.travailler();
+    expect(m.annales.toutes().map((q) => [q.id, q.rep, q.mod]).sort()).toEqual([['bca:2024:8', 'B', undefined], ['bca:2025:5', 'AC', undefined]]);
+  });
+  it('même PDF remplacé : chaque image vient de la bonne place, ou n’est plus montrée', async () => {
+    const m = await monde({ fichiers: deux(), pdf: paire(v1) });
+    await m.annales.travailler();
+    const neuve: Q = { a: '2026', n: 1, mot: 'loutre', rep: 'E' };
+    m.e.fichiers = m.e.fichiers.map((f) => ({ ...f, md5: 'v2' }));
+    Object.assign(m.e.pdf, paire([neuve, v1[0]!])); // une page de plus avant, et la question de 2024 n'y est plus
+    await m.annales.travailler();
+    expect(m.annales.question('bca:2025:5')!.zones.map((z) => z.p)).toEqual([3]);
+    const partie = m.annales.question('bca:2024:8')!;
+    expect(partie).toMatchObject({ rep: 'B', zones: [], figures: [], zonesCorrige: [], image: false });
+    expect(signalements(partie)).toEqual([expect.stringMatching(/pas retrouvée dans la dernière version du PDF/)]);
+    // Puis la même chose en scan : le texte déjà lu reste, la place est la nouvelle.
+    m.e.fichiers = m.e.fichiers.map((f) => (f.id === 's1' ? { ...f, md5: 'v3' } : f));
+    m.e.pdf.s1 = [scan(), scan()];
+    m.e.gemini = (id) => (id === 's1:1' ? couv('sujet') : g({ questions: [qg('2025', 5, 'ABCDE')] }));
+    await m.annales.travailler();
+    expect(m.annales.question('bca:2025:5')).toMatchObject({ par: 'texte', rep: 'AC', zones: [expect.objectContaining({ p: 2 })] });
+  });
+  it('page que Gemini n’arrive pas à lire : dite, plus jamais renvoyée toute seule, les suivantes sont lues ; je peux réessayer', async () => {
+    const m = await monde({ fichiers: deux(), pdf: { s1: [scan(), scan(), scan()], c1: cor('Animaux', v1) } });
+    let casse = true;
+    m.e.gemini = (id) => { if (id === 's1:2' && casse) throw new ErreurGemini('invalide', 'Réponse inutilisable'); return id === 's1:1' ? couv('sujet') : id === 's1:2' ? g({ questions: [qg('2025', 5, 'ABCDE')] }) : g({ questions: [qg('2024', 8, 'ABCDE')] }); };
+    await m.annales.travailler();
+    expect(m.annales.toutes().map((q) => q.id)).toEqual(['bca:2024:8']);
+    expect(m.annales.chapitres()[0]!.avis).toEqual(expect.arrayContaining([expect.stringMatching(/sujet, page 2 : Gemini n'a pas réussi à la lire/)]));
+    m.e.t += 5 * 3_600_000;
+    await (await m.rouvrir()).travailler();
+    m.annales.ouvrir(m.annales.groupes()[0]!);
+    await m.annales.travailler();
+    expect(m.e.jpeg).toEqual(['s1:1', 's1:2', 's1:3']);
+    casse = false;
+    expect(m.annales.illisibles(m.annales.chapitres()[0]!)).toBe(1);
+    await m.annales.reessayerPages(m.annales.chapitres()[0]!.id);
+    await m.annales.travailler();
+    expect(m.e.jpeg).toEqual(['s1:1', 's1:2', 's1:3', 's1:2']);
+    expect(m.annales.toutes()).toHaveLength(2);
+    expect(m.annales.illisibles(m.annales.chapitres()[0]!)).toBe(0);
+  });
+  it('édition d’avant avec des pages scannées en attente : reprise plus tard, même après une réouverture', async () => {
+    const m = await monde({ fichiers: deux({ annee: 'courante' }), pdf: paire(v1) });
+    await m.annales.travailler();
+    m.e.fichiers = [...m.e.fichiers, ...deux({ racine: 'r0' }, 's0', 'c0')];
+    Object.assign(m.e.pdf, { s0: edite([...suj('Animaux', [v1[0]!]), scan()], '2024-2025'), c0: edite(cor('Animaux', [v1[0]!]), '2024-2025') });
+    await m.annales.travailler();
+    m.e.t += 2 * 3_600_000;
+    m.e.gemini = () => g({ questions: [qg('2023', 2, 'ABCDE')] });
+    await (await m.rouvrir()).travailler();
+    expect(m.annales.question('bca:2023:2')).toBeDefined();
+    expect(m.annales.aLire()).toEqual([]);
+  });
+  it('case « annulée » ou vide dans une grille scannée : la page est gardée', () => {
+    const grille = (reponses: string) => pageDepuisGemini({ couverture: null, questions: [], grille: [{ annee: '2025', numero: 3, reponses }, { annee: '2025', numero: 4, reponses: 'B' }] })?.grille;
+    expect(grille('Annulée')).toEqual([{ annee: '2025', numero: 3, reponses: '', annulee: true }, { annee: '2025', numero: 4, reponses: 'B' }]);
+    expect(grille('-')).toEqual([{ annee: '2025', numero: 4, reponses: 'B' }]);
+    expect(grille('AC (annulée)')![0]).toEqual({ annee: '2025', numero: 3, reponses: 'AC', annulee: true });
+  });
   it('réponse de Gemini impossible : refusée en entier', () => {
     const bonne = { couverture: null, grille: [{ annee: '2025', numero: 3, reponses: 'A, C' }], questions: [{ annee: '2025', numero: 3, commun: null, enonce: 'x', items: [{ lettre: 'A.', texte: 't', vrai: true, justification: null }], figure: false, haut: 0, bas: 400 }] };
     expect(pageDepuisGemini(bonne)).toMatchObject({ grille: [{ reponses: 'AC' }], questions: [{ items: [{ l: 'A', v: true }] }] });
