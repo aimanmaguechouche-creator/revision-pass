@@ -929,7 +929,7 @@ Une annotation simple, pour remplacer Notes Plus en cours. Rien de plus poussé.
 - **Décision du 01/01/2027, qui l'emporte sur toute cette section et sur la 6.1 bis** : à l'étape 6, CAPEC n'est pas lu (repoussé à l'étape 8). Le contenu, le chapitre et les réponses viennent tous de SupMédical (dossiers `ACC`), dont presque tous les PDF sont tapés.
   - Page tapée : lue par position du texte, jamais envoyée à Gemini. Page scannée : modèles rapides, question « à vérifier ».
   - Une question = matière + année (et variante) + numéro. Une réédition ajoute le nouveau et met à jour les items modifiés, sans doublon ni perte.
-  - Grille et VRAI / FAUX détaillé contradictoires : le **détail** fait foi quand il est complet (chaque item a son VRAI ou son FAUX), sinon la grille ; la question reste signalée dans les deux cas. Un détail où tout est FAUX ne donne aucune réponse : la grille est gardée.
+  - Grille et VRAI / FAUX détaillé contradictoires : le **détail** fait foi quand il est complet (chaque item a son VRAI ou son FAUX), sinon la grille. Détail complet contre grille : rien n'est signalé à l'écran, les deux valeurs restent enregistrées (01/01/2027). Un détail où tout est FAUX ne donne aucune réponse : la grille est gardée, et c'est signalé.
   - Question montrée en image : ses 5 propositions sont toujours listées dessous, même sans explication. Propositions 1 à 5 : fond vert sur les items VRAI, comme pour A à E ; jamais de rouge.
   - Chapitre relié à celui de mes fiches par le titre ; doute : le site me demande.
   - La suite de cette section ne vaut que pour le jour où CAPEC sera lu.

@@ -37,10 +37,10 @@ describe('sujet et corrigé', () => {
     const entiere = 'début inventé suite inventée fin inventée', autre = 'autre raison et sa suite';
     expect(r.questions[0]).toMatchObject({ rep: 'B', just: { A: entiere, B: entiere, E: entiere, C: autre, D: autre } });
   });
-  it('grille et corrigé détaillé se contredisent : le détail complet fait foi, signalé, les deux gardés', () => {
+  it('grille et corrigé détaillé se contredisent : le détail complet fait foi, sans signalement, les deux gardés', () => {
     const r = lire([page(['2025', `1. ${ENONCE}`, ...cinq('a')])], [page([['TABLEAU DE REPONSES', 220], ['2025', 200], ['Q1 : AB', 200]]), page(['2025', 'Question 1', ...vraiFaux('AC')])]);
     expect(r.questions[0]).toMatchObject({ rep: 'AC', grille: 'AB', detail: 'AC' });
-    expect(r.questions[0]!.avis).toEqual(['La grille et le corrigé détaillé ne disent pas la même chose : AB dans la grille, AC dans le détail (le détail est gardé)']);
+    expect(r.questions[0]!.avis).toEqual([]);
   });
   it('détail incomplet, ou sans aucune bonne réponse : la grille, et c’est signalé', () => {
     const avec = (...detail: string[]) => lire([page(['2025', `1. ${ENONCE}`, ...cinq('a')])], [page([['TABLEAU DE REPONSES', 220], ['2025', 200], ['Q1 : AB', 200]]), page(['2025', 'Question 1', ...detail])]).questions[0]!;
@@ -85,7 +85,7 @@ describe('sujet et corrigé', () => {
     expect([{ 1: true, 2: true, 3: true, 4: false }, { 1: true, 2: false, 3: true, 4: false }, { 1: false, 2: true, 3: false, 4: true }, { 1: false, 2: false, 3: false, 4: true }, { 1: true, 2: true, 3: true, 4: true }].map(lettreDuPatron)).toEqual(['A', 'B', 'C', 'D', 'E']);
     const items = [1, 2, 3, 4, 5].map((n) => `${n}. Complément inventé ${n}`);
     const r = lire([page(['2025', `7. ${ENONCE}`, ...items, `8. ${ENONCE}`, ...items])], [page([['TABLEAU DE REPONSES', 220], ['2025', 200], ['Q7 : B', 200], ['Q8 : A', 200]]), page(['2025', 'Question 7', ...vraiFaux('13', '12345'), 'Question 8', ...vraiFaux('13', '12345')])], { calcul: true });
-    expect(r.questions.map((q) => [q.type, q.rep, q.detail, q.avis.length])).toEqual([['patron', 'B', 'B', 0], ['patron', 'B', 'B', 1]]);
+    expect(r.questions.map((q) => [q.type, q.rep, q.detail, q.avis.length])).toEqual([['patron', 'B', 'B', 0], ['patron', 'B', 'B', 0]]);
   });
   it('« laquelle est inexacte » : la réponse est l’item FAUX', () => {
     const r = lire([page(['2025', '1. Parmi les propositions suivantes, laquelle est inexacte ?', ...cinq('a')])], [page([['TABLEAU DE REPONSES', 220], ['2025', 200], ['Q1 : B', 200]]), page(['2025', 'Question 1', ...vraiFaux('ACDE')])]);

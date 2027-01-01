@@ -566,8 +566,9 @@ export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { 
     // Question « inexacte » dont le corrigé écrit VRAI devant la réponse à cocher : les deux lectures existent, la grille tranche.
     if (detail && grille && detail !== grille && chercheLeFaux(q.enonce) && reponsesDuDetail(q.type, q.items, '', vf) === grille) detail = grille;
     if (c && juges.length && detail === null) signaux.push(`corrigé détaillé incomplet : ${q.items.map((i) => i.l).filter((l) => vf[l] === undefined).join(', ')} sans VRAI ni FAUX`);
-    if (grille && detail !== null && grille !== detail) signaux.push(`${TRES_DIFFERENT} : ${grille} dans la grille, ${detail || 'aucune bonne réponse'} dans le détail (${detail ? 'le détail est gardé' : 'la grille est gardée'})`);
-    // Le détail fait foi quand il est complet (décision du 01/01/2027) ; tout FAUX, il ne donne aucune réponse : la grille.
+    // Le détail fait foi quand il est complet, et rien n'est signalé (décision du 01/01/2027) : les deux valeurs restent enregistrées. Tout FAUX, il ne
+    // donne aucune réponse : la grille, et c'est dit.
+    if (grille && detail === '') signaux.push(`${TRES_DIFFERENT} : ${grille} dans la grille, aucune bonne réponse dans le détail (la grille est gardée)`);
     const rep = detail || grille;
     if (c && !rep) signaux.push('pas de réponse trouvée dans le corrigé');
     const type = q.type === 'unique' && rep && rep.length > 1 ? 'multiple' : q.type;

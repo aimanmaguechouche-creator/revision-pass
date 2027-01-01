@@ -1,7 +1,7 @@
 // Les questions d'annales gardées dans le site (étape 6) : une ligne par question, une par chapitre d'annales, une par fichier scanné, toutes dans le magasin
 // « questions » (sauvegardé). Calculs purs : quoi écrire quand un fichier est lu ou relu, à quel chapitre de mes fiches il correspond, quoi lire d'abord.
 // Une question n'est JAMAIS supprimée : mes réponses (étape 7) la désignent par son identifiant.
-import { chercheLeFaux, idQuestion, patronDeLaLettre, type Boite, type QuestionLue, type TypeQuestion, type Zone } from './annales';
+import { chercheLeFaux, idQuestion, patronDeLaLettre, TRES_DIFFERENT, type Boite, type QuestionLue, type TypeQuestion, type Zone } from './annales';
 import type { Chapitre } from './chapitres';
 import { estMatiere, type Annee, type IdMatiere } from './matieres';
 import { sansAccents } from './reglages';
@@ -38,7 +38,8 @@ export const estPages = (x: unknown): x is PagesScannees => objet(x) && x.k === 
 export const SCAN = 'lue par Gemini sur une page scannée : à vérifier';
 export const DISPARUE = 'pas retrouvée dans la dernière version du PDF : son texte et ses réponses sont gardés, pas ses images';
 export function signalements(q: Question): string[] {
-  return [...(q.par === 'gemini' ? [SCAN] : []), ...q.avis, ...(q.aussi ?? []).filter((x) => x.rep && q.rep && x.rep !== q.rep).map((x) => `le même numéro est classé dans un autre chapitre, avec une autre réponse : ${x.rep}`)];
+  const avis = q.detail ? q.avis.filter((x) => !x.startsWith(TRES_DIFFERENT)) : q.avis; // enregistré avant le 01/01/2027 : le détail l'emporte, plus rien à signaler
+  return [...(q.par === 'gemini' ? [SCAN] : []), ...avis, ...(q.aussi ?? []).filter((x) => x.rep && q.rep && x.rep !== q.rep).map((x) => `le même numéro est classé dans un autre chapitre, avec une autre réponse : ${x.rep}`)];
 }
 
 // ---- les propositions d'une question, à l'écran ------------------------------------------------------------------------------------------------------

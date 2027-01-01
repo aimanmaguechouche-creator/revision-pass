@@ -111,11 +111,11 @@ test('annales : rien n’est lu avant que j’ouvre, puis questions, réponses, 
   await verifierImage(page, '[data-voir-sujet] img');
   await verifierZones(page, 'QCM question');
 
-  // Grille et détail se contredisent : dit. Un texte du PDF n'est jamais du HTML.
+  // Grille et détail se contredisent : le détail, sans signalement. Un texte du PDF n'est jamais du HTML.
   await page.locator('[data-question-suivante]').click();
   await expect(page.locator('h1')).toHaveText('2024, question 7');
   await expect(page.locator('[data-enonce]')).toContainText(PIEGE);
-  await expect(page.locator('[data-signalement]')).toHaveCount(1);
+  await expect(page.locator('[data-signalement]')).toHaveCount(0);
   await expect(page.locator('[data-reponses]')).toHaveText('Réponses : B, D'); // le détail, complet, fait foi
   await expect(page.locator('[data-question-suivante]')).toBeDisabled();
   expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();

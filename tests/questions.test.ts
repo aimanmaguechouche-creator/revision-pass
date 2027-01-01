@@ -96,6 +96,13 @@ describe('nouvelle édition (mêmes chapitres, questions 2026 en plus)', () => {
   });
 });
 
+describe('signalements à l’écran', () => {
+  it('grille contredite par le détail, enregistrée avant le 01/01/2027 : plus rien à l’écran ; les autres « À vérifier » restent', () => {
+    const q = { par: 'texte', rep: 'AC', grille: 'AB', detail: 'AC', avis: ['La grille et le corrigé détaillé ne disent pas la même chose : AB dans la grille, AC dans le détail (le détail est gardé)', '4 items lus au lieu de 5'] } as unknown as Question;
+    expect(signalements(q)).toEqual(['4 items lus au lieu de 5']);
+    expect(signalements({ ...q, detail: '', rep: 'AB' })).toHaveLength(2);
+  });
+});
 describe('propositions à l’écran', () => {
   const q = (x: Partial<Question>): Question => ({ image: true, type: 'unique', enonce: 'Quelle est la valeur ?', rep: 'C', items: [...'ABCDE'].map((l) => ({ l, t: l })), ...x }) as Question;
   const vu = (x: Partial<Question>): string => itemsMontres(q(x)).map((i) => `${i.l}${i.vrai === undefined ? '?' : i.vrai ? 'V' : 'F'}${i.juste ? '*' : ''}`).join(' ');
@@ -187,7 +194,7 @@ describe('lecture interrompue', () => {
     await (await m.rouvrir()).travailler();
     expect(m.e.jpeg).toEqual(['s1:1', 's1:2', 's1:3', 's1:4', 'c1:1', 'c1:2', 's1:4']); // seule la page 4, qui avait échoué, est refaite ; la page 5 (après 2020) n'est jamais envoyée
     expect(m.annales.toutes().map((q) => [q.id, q.rep, q.par, q.items.length]).sort()).toEqual([['bca:2021:6', 'AB', 'gemini', 5], ['bca:2022:4', 'BD', 'gemini', 5]]);
-    expect(signalements(m.annales.question('bca:2021:6')!)).toEqual([expect.stringMatching(/à vérifier/), expect.stringMatching(/A dans la grille, AB dans le détail/)]);
+    expect(signalements(m.annales.question('bca:2021:6')!)).toEqual([expect.stringMatching(/à vérifier/)]);
     expect(m.annales.chapitres()[0]!.attente).toBe(0);
   });
   it('page tapée : jamais envoyée à Gemini ; une lecture par Gemini n’écrase pas une lecture du texte', async () => {
