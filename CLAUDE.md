@@ -42,7 +42,7 @@ Historique des étapes terminées (tests iPad, défauts corrigés et leur cause,
 Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; commandes de vérification lancées et leur résultat (une ligne chacune) ; vérifications à faire sur l'iPad (seulement ce que les tests n'ont pas pu prouver) ; questions ; ce que je dois faire.
 
 ## État d'avancement
-- **Étape 14 (onglet Agenda) : codée** (01/01/2027, `claude/practical-planck-fdkz7x`), en attente des tests iPad. Avant d'y toucher : `docs/notice/etape-14-agenda.md`. Règles :
+- **Étape 14 (onglet Agenda) : testée sur l'iPad et validée** (01/01/2027, `claude/practical-planck-fdkz7x`, retouche « [Mineure] » comprise). Avant d'y toucher : `docs/notice/etape-14-agenda.md`. Règles :
   - La semaine ne recalcule rien et n'écrit rien : `src/domain/semaine.ts` assemble ce que rendent les services (calculs purs), `src/ui/agendaSemaine.ts` dessine. Seule nouvelle donnée : la vue choisie (`pass.agenda.vue`, jamais sauvegardée).
   - La fiche d'un J est partagée avec « Ma journée » (`src/ui/ficheJ.ts`) : la changer change les deux écrans.
   - Google Agenda est lu depuis le lundi de la semaine ; le plan des J ne lit toujours que d'aujourd'hui (`agenda.bloque`).
