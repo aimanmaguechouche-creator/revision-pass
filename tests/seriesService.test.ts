@@ -254,6 +254,15 @@ describe('« Tout lire maintenant »', () => {
     m.annales.toutLire(); await m.annales.travailler();
     expect([lus(m.e.ouverts), m.annales.etatTout()!.etat]).toEqual([4, 'fini']);
   });
+  it('version de test, les deux premières en échec : les suivantes passent devant au toucher d’après', async () => {
+    const m = await quatre({ limite: 2 });
+    m.e.auto = true; // l'ordre de lecture, sans rien lancer
+    const [a, b] = m.annales.aLire().map((g) => g.cle); m.e.auto = false; delete m.e.pdf[a!]; delete m.e.pdf[b!];
+    m.annales.toutLire(); await m.annales.travailler();
+    expect(m.annales.ratees()).toBe(2);
+    m.annales.toutLire(); await m.annales.travailler();
+    expect(m.annales.restantes().map((g) => g.cle).sort()).toEqual([a, b].sort());
+  });
   it('« Arrêter » : tout de suite, même en version stable ; ce que j’ouvre est encore lu, et le bouton reprend', async () => {
     const m = await quatre({ auto: true });
     m.e.avantPage = (id, n) => { if (lus(m.e.ouverts) === 2 && id.startsWith('s') && n === 2) m.annales.arreterTout(); };
@@ -272,7 +281,7 @@ describe('« Tout lire maintenant »', () => {
     expect([m.annales.restantes().length, m.annales.etatTout()]).toEqual([2, expect.objectContaining({ etat: 'pause', obstacle: 'session' })]);
     m.e.ouverts.length = 0; m.e.avantPage = null; m.e.obstacle = null; m.e.coupe = false;
     await m.annales.travailler();
-    expect([lus(m.e.ouverts), m.annales.restantes().length, m.annales.etatTout()!.etat]).toEqual([2, 0, 'fini']);
+    expect([lus(m.e.ouverts), m.annales.restantes().length, m.annales.etatTout()]).toEqual([2, 0, expect.objectContaining({ etat: 'fini', coupure: false })]);
   });
   it('quota épuisé : les séries tapées sont lues, celle en images attend et c’est dit ; reprise une heure après', async () => {
     const m = await quatre();

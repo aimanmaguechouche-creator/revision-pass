@@ -16,7 +16,7 @@ import { memeTitre, ressemblance } from '../domain/versions';
 import type { Op } from './base';
 
 // À augmenter quand la lecture s'améliore : chaque chapitre est alors relu une fois (sans nouvel appel à Gemini).
-export const REGLES_ANNALES = 4; // 2 : explication partagée par les items groupés, détail complet avant la grille ; 3 : titres en haut de page du corrigé, items groupés « A, C. Faux » ; 4 : questions « inexactes », pages de consignes, en-têtes
+export const REGLES_ANNALES = 5; // 2 : explication partagée par les items groupés, détail complet avant la grille ; 3 : titres en haut de page du corrigé, items groupés « A, C. Faux » ; 4 : questions « inexactes », pages de consignes, en-têtes ; 5 : page scannée au milieu d'un sujet, pied de la première page
 const ESSAI_MS = 60 * 60_000; // chapitre en échec, ou pages scannées en attente : réessayé au bout d'une heure, ou dès que je l'ouvre
 
 export interface PdfAnnales { nb: number; page: (n: number) => Promise<PageAnnale>; jpeg: (n: number) => Promise<Uint8Array>; fermer: () => Promise<void> }
@@ -101,8 +101,10 @@ export class Annales {
   // ---- « Tout lire maintenant » : la même lecture, pour toutes les matières, sans ouvrir chaque série
   private tout: { faits: Set<string>; lues: number; fini: boolean; coupure: boolean } | null = null;
   private arrete = false; // arrêté par moi : plus rien ne se lit tout seul, sauf ce que j'ouvre, jusqu'à ce bouton ou à la prochaine ouverture de l'app
+  private rates = new Set<string>(); // déjà essayées sans succès : après les autres, sinon les deux mêmes reviendraient à chaque toucher en version de test
   toutLire(): void {
-    if (!this.tout || this.tout.fini) this.tout = { faits: new Set(), lues: 0, fini: false, coupure: false };
+    this.rates = new Set(this.restantes().filter((g) => this.erreurs.has(g.cle)).map((g) => g.cle));
+    if (!this.tout || this.tout.fini || this.plein(this.tout)) this.tout = { faits: new Set(), lues: 0, fini: false, coupure: false };
     this.tout.coupure = this.arrete = false;
     for (const g of this.groupes()) if (!this.aJour(g)) this.erreurs.delete(g.cle); // je le demande : un échec d'avant est retenté
     this.d.notifier();
@@ -126,7 +128,8 @@ export class Annales {
     const t = this.d.horloge(), auto = this.auto(), relire = auto || (!this.arrete && this.d.relire());
     if (!relire && !this.ouverts.length && !this.tout) return [];
     const l = this.groupes().filter((g) => !this.aJour(g) && !((this.erreurs.get(g.cle)?.quand ?? 0) > t) && (auto || this.ouverts.includes(g.cle) || this.parTout(g) || (relire && this.ancienneLecture(g))));
-    return l.length ? ordonner(l, { ...this.d.voulus(), ouverts: this.ouverts }, (g) => this.chapitreDe(g)?.titre) : [];
+    const apres = (g: Groupe): number => Number(this.rates.has(g.cle) && !this.ouverts.includes(g.cle));
+    return l.length ? ordonner(l, { ...this.d.voulus(), ouverts: this.ouverts }, (g) => this.chapitreDe(g)?.titre).sort((a, b) => apres(a) - apres(b)) : [];
   }
   // ---- le chapitre de chaque question d'une Séance, d'une colle ou d'un EBC (domain/chapitreQuestion.ts)
   private aRangerDe = (c: ChapitreAnnales | undefined): Question[] => { if (!c?.s) return []; const connus = this.d.chapitres(c.m); return [...this.questions.values()].filter((q) => q.ch === c.id && aRanger(q, connus)).sort((a, b) => a.n - b.n); };
@@ -212,6 +215,7 @@ export class Annales {
     return this.boucle;
   }
   private async tourner(): Promise<void> {
+    if (this.tout && this.d.peutLire()) this.tout.coupure = false; // un nouvel essai commence
     for (;;) {
       if (!this.charge || !this.d.peutLire()) return;
       const g = this.aLire()[0], lot = this.lotARanger();

@@ -93,9 +93,10 @@ describe('sujet et corrigé', () => {
   });
   it('tournures « inexacte » : l’énoncé seul décide, et l’adjectif doit parler des propositions', () => {
     for (const t of ['Parmi les propositions suivantes, laquelle (lesquelles) est (sont) inexacte(s) ?', 'Quelle(s) est (sont) la (les) proposition(s) INEXACTE(S) ?', 'Indiquez la ou les propositions fausses :', 'Cochez la (les) réponse(s) fausse(s).', 'Concernant les marmottes, quelles sont les inexactes ?',
-      'Laquelle des propositions suivantes concernant la marmotte est fausse ?', 'Lesquelles ne sont pas exactes ?', 'Quelle est l’affirmation incorrecte ?', 'Parmi les propositions suivantes sur un tirage exact, indiquez celle qui est erronée', 'Toutes les propositions suivantes sont exactes, sauf une. Laquelle ?'.replace('. Laquelle ?', ' :')]) expect(chercheLeFaux(t), t).toBe(true);
+      'Laquelle des propositions suivantes concernant la marmotte est fausse ?', 'Lesquelles ne sont pas exactes ?', 'Quelle est l’affirmation incorrecte ?', 'Concernant la probabilité de tirer une marmotte laquelle est fausse ?', 'L’une des propositions suivantes est fausse. Laquelle ?', 'Parmi les propositions suivantes sur un tirage exact, indiquez celle qui est erronée', 'Toutes les propositions suivantes sont exactes, sauf une. Laquelle ?'.replace('. Laquelle ?', ' :')]) expect(chercheLeFaux(t), t).toBe(true);
     for (const t of [ENONCE, 'Quelle est la probabilité de rejeter H0 alors qu’elle est fausse ?', 'Quels sont les faux positifs de ce test ? Sélectionnez la réponse exacte.', 'Parmi les propositions suivantes sur une hypothèse fausse, laquelle est exacte ?', 'Un appareil donne une mesure inexacte. Quelle est la valeur de l’erreur ?',
-      'Quelle est la probabilité que le diagnostic soit erroné ?', 'Quelle est la réponse juste ?']) expect(chercheLeFaux(t), t).toBe(false);
+      'Quelle est la probabilité que le diagnostic soit erroné ?', 'Quelle est la réponse juste ?',
+      'Quelle est la probabilité de cocher une réponse fausse ?', 'Un étudiant répond au hasard. La probabilité que toutes ses réponses soient fausses est :', 'Indiquez les propositions vraies. Une proposition non démontrée est fausse.']) expect(chercheLeFaux(t), t).toBe(false);
   });
   it('« inexactes » avec le détail seul : les FAUX sont à cocher, les libellés restent ; un item qui parle de « fausse » ne change rien ; la grille n’est jamais inversée', () => {
     const items = [...cinq('a').slice(0, 4), 'E. L’une des propositions A, B, C ou D est fausse'];

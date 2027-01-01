@@ -104,6 +104,21 @@ describe('lire une série', () => {
     expect(pourSujet(lue, g)[0]).toMatchObject({ commun: null, enonce: 'Laquelle est exacte ?', items: [{ l: 'A', t: 'Un item' }] });
     expect(pourCorrige(lue, g).questions[0]!.just).toEqual({ A: 'Une raison' });
   });
+  it('page scannée au milieu de pages tapées : ses questions gardent leur place et leur corrigé', () => {
+    const lue = { couverture: null, grille: [], questions: [{ annee: null, numero: 3, commun: null, enonce: ENONCE, items: 'ABCDE'.split('').map((l) => ({ l, t: `image ${l}`, v: null, j: null })), figure: false, haut: 0, bas: 900 }] };
+    const pages = preparer([SUJET, page([...q(1), ...q(2)]), scan(), page([...q(4), ...q(5)])]);
+    const r = assembler(lireSujet(pages, { calcul: false, fixe: bandeauSerie(serieDuNom('Colle 55')!, '2025-2026'), scans: new Map([[3, pourSujet(lue, pages[2]!)]]) }), lireCorrige(preparer([CORRIGE, corrigeDe(1, 2, 3, 4, 5)]), null, new Map(), 0, bandeauSerie(serieDuNom('Colle 55')!, '2025-2026')), 0);
+    expect(r.questions.map((x) => [x.n, x.rep, x.avis])).toEqual([1, 2, 3, 4, 5].map((n) => [n, 'ABCDE'[n % 5], []]));
+  });
+  it('pied de la première page : jamais dans l’item au-dessus', () => {
+    const pied = (n: number): LignePage[] => [['Nom : ……… Prénom : ………', 120], `Page ${n}/3`];
+    const r = lire([page([...q(1), ...pied(1)]), page([...q(2), ...pied(2)]), page([...q(3), ...pied(3)])], [CORRIGE, corrigeDe(1, 2, 3)]);
+    expect(r.questions.map((x) => [x.n, x.rep, x.items.at(-1)!.t])).toEqual([1, 2, 3].map((n) => [n, 'ABCDE'[n % 5], `Proposition E inventée sur q${n}`]));
+  });
+  it('deux réponses différentes sous le même numéro du corrigé : aucune n’est prise, et c’est dit', () => {
+    const r = lire([SUJET, page(q(1))], [CORRIGE, page(['Question 1', 'Réponse : B', 'Question 1', 'Réponse : D'])]);
+    expect(r.questions.map((x) => [x.rep, x.avis])).toEqual([[null, [expect.stringMatching(/deux réponses différentes.*aucun corrigé rattaché/)]]]);
+  });
   it('numéro en double ou pas à sa place : jamais un corrigé au hasard ; recopiée à l’identique : une seule, sans message', () => {
     const fait = (s: LignePage[], ...c: number[]) => { const r = lire([SUJET, page(s)], [CORRIGE, corrigeDe(...c)]); return [r.questions.map((x) => `${x.n} ${x.items[0]!.t.split(' ').at(-1)} ${x.rep} ${x.avis.length}`), r.avis]; };
     expect(fait([...q(1), ...q(2), ...q(2), ...q(3)], 1, 2, 3)).toEqual([['1 q1 B 0', '2 q2 C 0', '3 q3 D 0'], []]);

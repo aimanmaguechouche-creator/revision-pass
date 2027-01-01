@@ -106,6 +106,12 @@ describe('examen lu par Gemini', () => {
     expect(mentionGemini([...l, q({ par: 'texte' })])).toMatch(/^4 questions sur 5 ont été lues par Gemini/);
     expect(mentionGemini([q({ par: 'texte' })])).toBeNull();
   });
+  it('pareil pour les annales, les QCM sup, les colles et les EBC', () => {
+    for (const s of [undefined, 'qe', 'seance', 'colle', 'ebc'] as const) {
+      const q = { par: 'gemini', rep: 'A', detail: 'A', grille: null, avis: [], enonce: 'Un cas inventé', commun: null, items: [{ l: 'A', t: 'a' }], ...(s ? { s } : {}) } as unknown as Question;
+      expect([signalements(q), mentionGemini([q, q]), signalements({ ...q, avis: ['4 items lus au lieu de 5'] })], String(s)).toEqual([[], expect.stringMatching(/^Ce document a été lu par Gemini/), ['4 items lus au lieu de 5']]);
+    }
+  });
 });
 describe('propositions à l’écran', () => {
   const q = (x: Partial<Question>): Question => ({ image: true, type: 'unique', enonce: 'Quelle est la valeur ?', rep: 'C', items: [...'ABCDE'].map((l) => ({ l, t: l })), ...x }) as Question;

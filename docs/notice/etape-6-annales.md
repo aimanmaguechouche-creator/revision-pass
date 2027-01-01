@@ -9,7 +9,7 @@ Le site lit quatre sortes de documents, montrés dans quatre listes : **Annales*
 Le site lit les annales classées du dossier « ACC » de chaque matière (un sujet et un corrigé par chapitre) et en tire les questions : année, numéro, énoncé, cinq propositions, réponses, justifications, figures. L'onglet QCM les montre, sans permettre d'y répondre : c'est un écran de contrôle, que l'étape 7 remplacera.
 
 - Rien avant 2021, sauf biostatistique et biophysique (jusqu'à 2011).
-- Une page tapée n'est jamais envoyée à Gemini. Une page scannée est lue par un modèle rapide, et le document le dit une seule fois, en haut (`mentionGemini`).
+- Une page tapée n'est jamais envoyée à Gemini. Une page scannée est lue par un modèle rapide, et le document le dit une seule fois, en haut (`mentionGemini`), pareil dans les quatre listes.
 - Biostatistique et biophysique : la question est montrée en image, découpée dans le PDF. Ailleurs : du texte, avec la figure en image ; en cas de doute, toute la question en image.
 - Version de test : seulement les chapitres que l'on ouvre. Version stable : tout, peu à peu, dans l'ordre chapitre ouvert, tableau de suivi, deux semaines à venir, le reste.
 - Pas lu ici : CAPEC (étape 8).
@@ -52,7 +52,7 @@ Une version d'avant l'étape 6 les garde et les sauvegarde sans les lire. La liv
 - Le détail (VRAI/FAUX) l'emporte sur la grille quand il est complet, sinon la grille ; s'ils se contredisent, rien n'est montré à l'écran, mais les deux valeurs restent enregistrées (`rep` et `grille`) (`assembler`, `signalements`, dernière décision du 01/01/2027). Seule exception, encore signalée : détail complet où tout est FAUX, aucune réponse à en tirer, la grille est gardée.
 - Les propositions à l'écran viennent de `itemsMontres` (`questions.ts`), calcul pur : question en image, toujours cinq ; fond vert sur les bonnes, jamais de rouge. Sans corrigé détaillé, VRAI et FAUX sont déduits de la réponse ; pour un patron (propositions 1 à 5), la lettre A à D dit lesquelles sont justes, « E » (autre combinaison) ne le dit pas : rien n'est alors affirmé.
 - Le lien avec une fiche est calculé (un seul titre identique), jamais écrit ; seul mon choix l'est.
-- Pour relire tous les chapitres après une amélioration : augmenter `REGLES_ANNALES` (4 depuis les corrections de la livraison 2). Les chapitres déjà lus sont alors relus tout seuls, une fois, même en version de test (`relire`, avec une session Google), éditions d'avant comprises : chacune garde son propre numéro de règles (`PaireLue.regles`). `REGLES` (`src/services/rangement.ts`) ne sert qu'au classement des fichiers.
+- Pour relire tous les chapitres après une amélioration : augmenter `REGLES_ANNALES` (5 depuis les corrections de la livraison 2). Les chapitres déjà lus sont alors relus tout seuls, une fois, même en version de test (`relire`, avec une session Google), éditions d'avant comprises : chacune garde son propre numéro de règles (`PaireLue.regles`). `REGLES` (`src/services/rangement.ts`) ne sert qu'au classement des fichiers.
 - Tout texte passe par `h()`, jamais en HTML.
 - Énoncé qui demande l'inexacte ou la fausse (`chercheLeFaux`) : le vert montre les items à cocher, donc les FAUX du détail ; les mots VRAI et FAUX ne changent jamais. Une grille ou « Réponse : X » donne déjà la lettre à cocher : ne jamais l'inverser. Seul l'énoncé compte, jamais un item.
 - Un numéro en double ou manquant ne fait jamais deviner un corrigé : deux réponses différentes sous le même numéro, aucune n'est prise. Question répétée à l'identique : gardée une fois, sans message.
@@ -161,6 +161,10 @@ Le format des données n'a pas changé : on peut revenir à la version d'avant. 
 | Page mal lue, renvoyée au même modèle rapide | le bouton ne demandait pas un meilleur modèle | « page que Gemini n’arrive pas à lire » (`tests/questions.test.ts`) |
 | Explication illisible avec une fraction | un PDF range une fraction en morceaux, sans dire qu'ils vont ensemble | « corrigé avec des formules » (`tests/questions.test.ts`), `e2e/qcm.spec.ts` |
 | Un « ! » sur chaque question d'un examen scanné | « lue par Gemini » comptait comme une anomalie | « examen lu par Gemini » (`tests/questions.test.ts`) |
+| Questions d'une page scannée au milieu d'un sujet tapé : plus de réponse | placées après toutes les autres, elles passaient pour mal numérotées | « page scannée au milieu de pages tapées » (`tests/series.test.ts`) |
+| « Nom, Prénom » collé au dernier item de la première page | la première page était laissée telle quelle, à cause de la couverture | « pied de la première page » |
+| Deux réponses différentes au même numéro du corrigé : l'ancienne restait, sans message | l'absence de réponse était prise pour une lecture ratée | « deux réponses différentes sous le même numéro » |
+| « Probabilité de cocher une réponse fausse » prise pour une question « inexacte » | le mot « fausse » suffisait après « réponse » | « tournures « inexacte » » |
 
 « Tout lire maintenant » : fin de `tests/seriesService.test.ts` et de `e2e/qcm.spec.ts`.
 
