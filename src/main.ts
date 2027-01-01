@@ -20,6 +20,7 @@ import { creerCoque } from './ui/coque';
 import { vider } from './ui/dom';
 import { ecranAgenda } from './ui/agendaSemaine';
 import { ecranOnglet } from './ui/ecrans';
+import { ecranQcm } from './ui/qcm';
 import { ecranFlashcards } from './ui/flashcards';
 import { ecranCours } from './ui/ongletCours';
 import { ecranImporter } from './ui/importer';
@@ -69,6 +70,10 @@ function afficher(): void {
     coque.centre.append(element);
   } else if (route.page === 'planning') {
     const { element, nettoyer: arret } = route.seance ? ecranSeance(route.seance) : route.vue === 'importer' ? ecranImporter() : ecranPlanning(route.vue);
+    nettoyer = arret;
+    coque.centre.append(element);
+  } else if (route.page === 'qcm') {
+    const { element, nettoyer: arret } = ecranQcm(route.filtre);
     nettoyer = arret;
     coque.centre.append(element);
   } else {

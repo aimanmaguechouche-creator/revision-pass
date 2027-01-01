@@ -486,3 +486,19 @@ input[type='checkbox'].interrupteur { -webkit-appearance: none; appearance: none
 .ag-taches { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; } .ag-tache { flex: 1 1 150px; display: grid; gap: 2px; padding: 10px 12px; }
 .ag-lancer { display: flex; gap: 10px; align-items: flex-start; } .ag-lancer > span { display: grid; gap: 2px; }
 .ag-choix { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; } .ag-choix button { display: grid; gap: 2px; width: 100%; min-height: 48px; padding: 8px 12px; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+
+/* Onglet QCM, écran provisoire de l'étape 6 */
+.qcm-chapitres { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; list-style: none; margin: 14px 0 0; padding: 0; }
+.qcm-chapitres > li { display: flex; min-width: 0; }
+.qcm-chapitres .chap-bloc { background: var(--bloc); border: 1px solid var(--bordure); border-radius: 14px; flex: 1; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; min-height: 66px; text-align: left; }
+.retour-qcm { margin-bottom: 8px; }
+[data-ecran="qcm"] > .grand-bloc, .qcm-question > * { margin-top: 14px; }
+.qcm-annee h2 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 12px; } .qcm-annee h2 small { font-size: 14px; font-weight: 500; color: #a9b3cc; }
+.qcm-numeros { display: flex; flex-wrap: wrap; gap: 10px; } .qcm-numeros .bouton { min-width: 64px; }
+.qcm-lien, .qcm-enonce, .qcm-commun, .qcm-reponse { margin: 0; overflow-wrap: anywhere; } .qcm-enonce, .qcm-reponse { font-weight: 600; color: var(--titre); } .qcm-commun { margin-bottom: 12px; white-space: pre-line; }
+.qcm-items { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+.qcm-items li { display: flex; gap: 12px; padding: 10px 12px; border: 1px solid var(--bordure); border-radius: 12px; min-width: 0; } .qcm-items li > div { min-width: 0; overflow-wrap: anywhere; } .qcm-items p { margin: 0; } .qcm-items p + p { margin-top: 4px; }
+.qcm-items li.juste { background: #12372a; border-color: #3ddc84; } .qcm-items li.juste .qcm-lettre { color: #a5f3c6; } .qcm-lettre { font-weight: 700; }
+/* Une image découpée dans le PDF : toujours sur fond blanc, comme le papier. */
+.qcm-images { margin: 12px 0; } .qcm-images img { display: block; width: 100%; height: auto; max-width: 900px; margin: 0 auto 8px; background: #fff; border-radius: 10px; }
+.qcm-volet > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--accent-texte); font-weight: 600; }
