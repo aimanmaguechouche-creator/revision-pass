@@ -42,7 +42,11 @@ Historique des étapes terminées (tests iPad, défauts corrigés et leur cause,
 Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; commandes de vérification lancées et leur résultat (une ligne chacune) ; vérifications à faire sur l'iPad (seulement ce que les tests n'ont pas pu prouver) ; questions ; ce que je dois faire.
 
 ## État d'avancement
-- **Étape 13 bis (emploi du temps, tutorat, cartes d'avance) : codée** (27/12/2026, `claude/elegant-goldberg-p131ol`), en attente des tests iPad. Règles :
+- **Étape 14 (onglet Agenda) : codée** (01/01/2027, `claude/practical-planck-fdkz7x`), en attente des tests iPad. Avant d'y toucher : `docs/notice/etape-14-agenda.md`. Règles :
+  - La semaine ne recalcule rien et n'écrit rien : `src/domain/semaine.ts` assemble ce que rendent les services (calculs purs), `src/ui/agendaSemaine.ts` dessine. Seule nouvelle donnée : la vue choisie (`pass.agenda.vue`, jamais sauvegardée).
+  - La fiche d'un J est partagée avec « Ma journée » (`src/ui/ficheJ.ts`) : la changer change les deux écrans.
+  - Google Agenda est lu depuis le lundi de la semaine ; le plan des J ne lit toujours que d'aujourd'hui (`agenda.bloque`).
+- **Étape 13 bis (emploi du temps, tutorat, cartes d'avance) : testée sur l'iPad et fusionnée** (`claude/elegant-goldberg-p131ol`, puis sa correction). Règles :
   - Emploi du temps : `src/domain/emploiDuTemps.ts` (lecture du PDF par position), `src/domain/emploi.ts` (semaines, fusion, corrections, chapitre proposé), `src/services/emploi.ts` (le seul qui écrit les lignes `edt:<lundi>` du magasin `reglages`), `src/services/lireEmploi.ts`, `src/ui/{importer,coursImportes,choixChapitre}.ts`. Le dépôt est public : jamais un titre, un enseignant ou un horaire des vrais PDF ; ils sont dans `test:prives`.
   - L'identifiant d'un cours est son jour et son heure : une réimportation retrouve le même cours et garde `corr` (« Changer ce cours ») et `exclu`. Un cours passé ne va jamais dans Google Agenda (`ag` absent) ; `suivi` : il attend « Ajouter à mes cours ». Une ligne ajoutée depuis un cours s'appelle `edt-<id>-x…` : c'est leur seul lien.
   - Relecture du 27/12 : un autre cours qui prend un créneau à venir n'hérite pas de `corr` ni de l'identifiant (`renomme` : même UE, intitulé proche ou pas encore écrit). Une demi-journée que le PDF ne montre pas (`demis`) garde ses cours, et l'aperçu le dit (`pasRelus`). Cours ajouté pendant une préparation d'avance inachevée : elle devient tout de suite ma demande, et ses pages hors du cours restent cachées (`resteCachee`).

@@ -21,3 +21,12 @@ Il faut au moins un J aujourd'hui (hors vacances) : sinon « Ajouter un cours »
 14. Cours > une matière : le grand bloc dit « J… à faire » et « … cartes à revoir ».
 
 Remettre ensuite en état : supprimer le cours ajouté pour l'essai.
+
+## Onglet Agenda ([détail](etape-14-agenda.md))
+
+1. Toucher « Agenda » : la semaine d'aujourd'hui, avec tes cours, tes J et tes rendez-vous.
+2. Toucher « Grille », fermer l'app, la rouvrir : la Grille est toujours là. Toucher « Liste ».
+3. Toucher un J d'aujourd'hui, puis « Commencer », puis « ‹ Agenda » : tu reviens à la semaine.
+4. Toucher le même J, « Lire le cours », puis « ‹ Agenda » : la fiche du J est encore ouverte. Fermer avec la croix.
+5. Toucher « Afficher les J » : les J disparaissent, les cours restent. Toucher de nouveau.
+6. Comparer trois rendez-vous avec l'app Google Agenda : mêmes heures.
