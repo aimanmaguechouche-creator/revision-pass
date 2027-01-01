@@ -80,7 +80,7 @@ export const heuresPassage = (p: Passage): string => (p.evenement.jours || (p.de
 export function neplusCompter(ids: string[], texte: string, redessine: () => void): Promise<void> {
   return enregistrement(compterEvenements(ids, false), 'agenda').then((ok) => { redessine(); if (ok) messageAnnulable(texte, () => compterEvenements(ids, true).then(redessine)); });
 }
-function vueEvenement(jour: number, p: Passage, redessine: () => void): BlocJour {
+export function vueEvenement(jour: number, p: Passage, redessine: () => void): BlocJour {
   const nom = nomEvenement(p.evenement), entier = heuresPassage(p) === 'toute la journée';
   return {
     cle: `evt:${p.id}`, debut: p.debut, fin: p.fin, genre: 'libre', attrs: { 'data-evenement': p.id }, couleur: 'couleur-libre', icone: 'Calendar', titre: nom, sous: ['Google Agenda', entier ? 'toute la journée' : null, mentionFini(jour, p)],

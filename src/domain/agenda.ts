@@ -83,13 +83,13 @@ function morceaux(e: Evenement): { jour: number; debut: number; fin: number }[] 
 }
 const suite = (a: number, b: number): number[] => Array.from({ length: Math.max(0, Math.min(b, DERNIER_TOUR) - a + 1) }, (_, i) => a + i);
 export const estIgnore = (e: Evenement, ignores: ReadonlySet<string>): boolean => ignores.has(e.id) || (e.serie !== undefined && ignores.has(e.serie));
-// D'aujourd'hui au 18 avril. Le même événement dans deux agendas cochés n'est montré qu'une fois ; il bloque si l'un des deux bloque.
-export function parJour(l: Evenement[], ignores: ReadonlySet<string>, auj: number): Map<number, Passage[]> {
+// Du jour `des` (le lundi de la semaine en cours : l'onglet Agenda montre aussi les jours passés) au 18 avril. Le même événement dans deux agendas cochés n'est montré qu'une fois ; il bloque si l'un des deux bloque.
+export function parJour(l: Evenement[], ignores: ReadonlySet<string>, des: number): Map<number, Passage[]> {
   const r = new Map<number, Map<string, Passage>>();
   for (const e of l) {
     const etat = e.raison ?? (estIgnore(e, ignores) ? 'ignore' : 'bloque');
     for (const { jour, debut, fin } of morceaux(e)) {
-      if (jour < auj || jour >= DERNIER_TOUR) continue;
+      if (jour < des || jour >= DERNIER_TOUR) continue;
       const id = `g:${e.id}@${e.jours ? 'jour' : debut}`, duJour = r.get(jour) ?? new Map<string, Passage>();
       if (!duJour.has(id) || etat === 'bloque') duJour.set(id, { id, debut, fin, type: typeDe(e), evenement: e, jour, etat });
       r.set(jour, duJour);

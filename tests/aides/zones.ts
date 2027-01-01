@@ -46,15 +46,18 @@ export function defautsDeZones(o: { barreSeule: boolean; margeHaut: number; marg
       if (!touche(e, x, y)) defauts.push(`${quand} : ${nom(e)}, ${ou} : l'appui va à ${quiEst(x, y)}`);
     }
   };
-  // Une liste qui défile dans l'écran (aperçu d'un import, tous les chapitres d'une matière) : seul ce qui en dépasse est caché.
-  const listeDe = (e: Element): Element | null => { for (let p = e.parentElement; p && p !== cadre && cadre.contains(p); p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight + 1) return p; return null; };
-  const visibleDe = (e: Element): DOMRect => {
-    const r = e.getBoundingClientRect(), l = listeDe(e)?.getBoundingClientRect();
-    if (!l) return r;
-    const haut = Math.max(r.top, l.top), bas = Math.max(haut, Math.min(r.bottom, l.bottom));
-    return new DOMRect(r.left, haut, r.width, bas - haut);
-  };
+  // Une liste qui défile dans l'écran (aperçu d'un import, tous les chapitres d'une matière, la semaine de l'Agenda) : seul ce qui en dépasse est caché.
+  // Plusieurs peuvent s'emboîter (la semaine défile de haut en bas, et de côté sur un écran étroit) : la coupe est leur partie commune.
   const commun = (a: DOMRect, b: DOMRect): DOMRect => { const x = Math.max(a.left, b.left), y = Math.max(a.top, b.top); return new DOMRect(x, y, Math.max(0, Math.min(a.right, b.right) - x), Math.max(0, Math.min(a.bottom, b.bottom) - y)); };
+  const listeDe = (e: Element): DOMRect | null => {
+    let r: DOMRect | null = null;
+    for (let p = e.parentElement; p && p !== cadre && cadre.contains(p); p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if ((/auto|scroll/.test(s.overflowY) && p.scrollHeight > p.clientHeight + 1) || (p.matches('.ag-table') && p.scrollWidth > p.clientWidth + 1)) r = r ? commun(r, p.getBoundingClientRect()) : p.getBoundingClientRect();
+    }
+    return r;
+  };
+  const visibleDe = (e: Element): DOMRect => { const r = e.getBoundingClientRect(), l = listeDe(e); return l ? commun(r, l) : r; };
   const chevauchements = (l: Element[]): void => {
     const rs = l.map(visibleDe);
     l.forEach((a, i) => l.slice(i + 1).forEach((b, j) => {
@@ -82,7 +85,7 @@ export function defautsDeZones(o: { barreSeule: boolean; margeHaut: number; marg
   // Sans défilement, puis tout en bas : ce qui est visible répond sous le doigt.
   const depart = cadre.scrollTop;
   const fixes = contenu.filter((e) => !cadre.contains(e)); // bandeaux du haut, croix d'une petite fenêtre : toujours entiers
-  const cadreDe = (e: Element): DOMRect | null => { if (fixes.includes(e)) return null; const c = cadre.getBoundingClientRect(), l = listeDe(e)?.getBoundingClientRect(); return l ? commun(c, l) : c; };
+  const cadreDe = (e: Element): DOMRect | null => { if (fixes.includes(e)) return null; const c = cadre.getBoundingClientRect(), l = listeDe(e); return l ? commun(c, l) : c; };
   for (const [quand, y] of [['sans défilement', 0], ['défilé en bas', cadre.scrollHeight]] as const) { cadre.scrollTop = y; for (const e of contenu) examiner(e, quand, cadreDe(e)); }
   // Chacun, amené à l'écran : il doit pouvoir y être entier, au-dessus de la barre du bas.
   for (const e of contenu) {

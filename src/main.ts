@@ -17,6 +17,7 @@ import { demarrerMiseAJour } from './services/miseAJour';
 import { cleLocale } from './services/espace';
 import { creerCoque } from './ui/coque';
 import { vider } from './ui/dom';
+import { ecranAgenda } from './ui/agendaSemaine';
 import { ecranOnglet } from './ui/ecrans';
 import { ecranFlashcards } from './ui/flashcards';
 import { ecranCours } from './ui/ongletCours';
@@ -59,6 +60,10 @@ function afficher(): void {
     coque.centre.append(element);
   } else if (route.page === 'flashcards') {
     const { element, nettoyer: arret } = route.seance ? ecranSeance(route.seance) : ecranFlashcards(route.filtre, route.gerer);
+    nettoyer = arret;
+    coque.centre.append(element);
+  } else if (route.page === 'agenda') {
+    const { element, nettoyer: arret } = ecranAgenda();
     nettoyer = arret;
     coque.centre.append(element);
   } else if (route.page === 'planning') {

@@ -1331,6 +1331,7 @@ test('J éclair sans place aujourd\'hui : un bouton « facultatif » lance la m�
   await page.screenshot({ path: info.outputPath('eclair-facultatif.png'), fullPage: true });
   await b.click();
   await expect(page).toHaveURL(/#\/planning\/eclair/);
+  await expect(page.locator('.carte-seance')).toBeVisible(); // l'écran de la séance peut arriver après l'adresse
   while (await page.locator('.carte-seance').count()) { await noterCarte(page, 4); await page.waitForTimeout(400); }
   await page.locator('[data-fini]').click();
   await expect(page).toHaveURL(/#\/planning$/);

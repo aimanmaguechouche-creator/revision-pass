@@ -26,7 +26,7 @@ const majuscule = (t: string): string => t.replace(/^./, (c) => c.toUpperCase())
 const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`;
 
 // ---- état de la lecture ------------------------------------------------------------------------------------------------------------------------------
-function quandLu(ms: number): string {
+export function quandLu(ms: number): string {
   const jour = jourRevision(ms), heure = texteHeure(minuteDuJour(ms));
   return jour === jourRevision(Date.now()) ? `à ${heure}` : `le ${dateLisible(jour)} à ${heure}`;
 }
@@ -36,7 +36,7 @@ function cause(e: ErreurGoogle | null, droit = 'lire ton agenda', toucher = 'Act
   return e?.message ?? 'La lecture a échoué.';
 }
 // Ce que je dois savoir, sans jamais laisser croire que l'agenda est vide quand il n'a pas été lu.
-function etatLecture(): { texte: string; alerte: string[]; activer: boolean } {
+export function etatLecture(): { texte: string; alerte: string[]; activer: boolean } {
   const { etat, erreur, lu, manquants } = agenda, google = lireEtatGoogle();
   const coches = lesReglagesAgenda().coches;
   if (!coches.length) return { texte: 'Google Agenda : aucun agenda coché, tes événements ne sont pas pris en compte.', alerte: [], activer: false };

@@ -51,6 +51,15 @@ describe('lecture', () => {
     expect([p.get('singleEvents'), p.get('timeMin'), p.get('timeMax'), p.has('syncToken')]).toEqual(['true', '2027-01-11T00:00:00Z', '2027-04-19T04:00:00Z', false]);
     expect(a.agendas.map((x) => x.id)).toEqual([PRINCIPAL, 'sport@g']); // jamais celui du site
   });
+  it('étape 14 : lu depuis le lundi de la semaine en cours, pour montrer lundi et mardi ; ce qui bloque le plan reste à partir d\'aujourd\'hui', async () => {
+    const m = monde();
+    m.t = Date.parse('2027-01-13T12:00:00Z'); // mercredi
+    const a = await m.neuf();
+    await a.actualiser();
+    expect(m.appels.at(-1)!.u.searchParams.get('timeMin')).toBe('2027-01-11T00:00:00Z');
+    expect([a.jour(MARDI).map((p) => p.evenement.id), a.bloque(MARDI)]).toEqual([['a', 'b', 'c'], []]);
+    expect([a.jour(MARDI - 2), a.bloque(MARDI + 1)]).toEqual([[], []]); // dimanche d'avant : jamais
+  });
   it('relue à l\'identique : rien n\'est à refaire', async () => {
     const m = monde(), a = await m.neuf();
     await a.actualiser(); await a.actualiser();

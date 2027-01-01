@@ -10,4 +10,5 @@ Les règles générales sont dans `CLAUDE.md` (à la racine), le style dans `../
 | La bande des jours, « Ces boutons concernent aujourd'hui » | [planning-et-retours.md](planning-et-retours.md) |
 | Un champ date ou heure déborde, ou une date vide n'affiche rien | [planning-et-retours.md](planning-et-retours.md) |
 | « Ensuite : <matière> » après des cartes, le bloc « J éclair » de Flashcards, « J0 à faire » dans Cours | [planning-et-retours.md](planning-et-retours.md) |
+| Onglet Agenda : un bloc manque, en double ou à la mauvaise heure ; Liste ou Grille ; une fiche ouverte depuis la semaine ; le retour à l'Agenda | [etape-14-agenda.md](etape-14-agenda.md) |
 | Revérifier sur l'iPad après une grosse refonte | [verifier.md](verifier.md) |
