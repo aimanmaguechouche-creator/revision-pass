@@ -11,7 +11,7 @@ import type { IdMatiere } from '../src/domain/matieres';
 import { RAISON_ANNALES } from '../src/domain/rangement';
 import { Annales } from '../src/services/annales';
 import { BaseLocale } from '../src/services/base';
-import { lirePageAnnale } from '../src/services/pdf';
+import { dessinerZone, lirePageAnnale } from '../src/services/pdf';
 
 const ICI = resolve(import.meta.dirname, '../../revision-pass-tests');
 interface Attendu { m: IdMatiere; sujet: string; corrige: string; titre: string; partie: string | null; grille: boolean; consignes?: number; formulaire?: number; questions: Record<string, string>; figures?: Record<string, number[]> }
@@ -58,6 +58,13 @@ describe.each(attendus.map((a, i) => ({ nom: `chapitre ${i + 1} (${a.m})`, a }))
       expect(q.image, cle(q)).toBe(estCalcul(a.m));
     }
   });
+  it('chaque corrigé détaillé commence par le titre de sa question, et ne contient aucun autre titre', () => {
+    for (const q of lu.questions) for (const [i, z] of q.zonesCorrige.entries()) {
+      const l = c[z.p - 1]!.lignes.filter((x) => x.y > z.y0 && x.y < z.y1).map((x) => x.t);
+      if (!i) expect(l[0], cle(q)).toMatch(new RegExp(`^(?:Question )?${q.n}\\b\\s*\\.?$`));
+      expect(l.slice(i ? 0 : 1).filter((t) => /^Question \d+\.?$|^\d+\.$/.test(t)), cle(q)).toEqual([]);
+    }
+  });
   it('consignes et formulaire repérés', () => { expect([sujet.consignes, sujet.formulaire]).toEqual([a.consignes ?? null, a.formulaire ?? null]); });
   it('figures découpées autour de l’image, sans rien autour', () => {
     expect(lu.questions.filter((q) => q.figures.length).map(cle).sort()).toEqual(Object.keys(a.figures ?? {}).sort());
@@ -98,4 +105,24 @@ it('lecture complète, coupée puis reprise : rien n’est refait, tout est là,
   expect(annales.toutes().filter((q) => q.a < (q.m === 'biostat' || q.m === 'biophysique' ? 2011 : 2021))).toEqual([]);
   expect(annales.chapitres().flatMap((c) => c.avis)).toEqual([]);
   console.log(`${annales.toutes().length} questions, ${Math.round(JSON.stringify(await base.lireTout('questions')).length / 1024)} Ko`);
+}, 60_000);
+
+// Images montrées à l'écran : fond blanc, ni filigrane ni voile gris (B et C).
+it('découpes dessinées sans filigrane ni voile', async () => {
+  const { createCanvas } = await import('@napi-rs/canvas');
+  for (const a of attendus) {
+    const doc = await getDocument({ data: new Uint8Array(readFileSync(resolve(ICI, 'Annales', a.sujet))), isEvalSupported: false, verbosity: 0 } as never).promise;
+    const brutes: PageAnnale[] = [];
+    for (let n = 1; n <= doc.numPages; n++) brutes.push(await lirePageAnnale(doc, n, OPS as never));
+    const pages = preparer(brutes);
+    const choisies = lireSujet(pages, { calcul: estCalcul(a.m) }).questions.filter((q) => q.b.annee >= anneeMin(a.m)).flatMap((q) => (q.image ? q.zones : q.figures)).slice(0, 6);
+    for (const z of choisies) {
+      const canvas = await dessinerZone(doc, z, pages[0]!.cadre.recurrentes, OPS as never, 500, () => createCanvas(1, 1) as never) as unknown as ReturnType<typeof createCanvas>;
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let blancs = 0, gris = 0;
+      for (let i = 0; i < data.length; i += 4) { if (data[i]! > 245) blancs++; else if (data[i]! > 110 && data[i]! < 225) gris++; }
+      expect(blancs / (data.length / 4), `${a.m}, page ${z.p}`).toBeGreaterThan(0.65);
+      expect(gris / (data.length / 4), `${a.m}, page ${z.p}`).toBeLessThan(0.12);
+    }
+  }
 }, 60_000);

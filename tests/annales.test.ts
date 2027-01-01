@@ -1,7 +1,8 @@
 // Étape 6 : lecture d'un sujet et d'un corrigé d'annales, sur des pages inventées (les vraies : tests-prives/annales.test.ts).
 import { describe, expect, it } from 'vitest';
 import { anneeMin, assembler, lettreDuPatron, lireBandeau, lireCorrige, lireCouvertureAnnale, lireSujet, lireVraiFaux, lignesDe, preparer, type PageAnnale, type QuestionLue } from '../src/domain/annales';
-import { cinq, couverture, ENONCE, page, vraiFaux, yDeLigne } from './aides/pagesAnnales';
+import { sansImages, type CodesAnnales } from '../src/services/pdf';
+import { cinq, couverture, ENONCE, FILIGRANE, page, vraiFaux, yDeLigne } from './aides/pagesAnnales';
 
 const lire = (sujet: PageAnnale[], corrige: PageAnnale[] | null, o: { calcul?: boolean; min?: number } = {}): { questions: QuestionLue[]; avis: string[] } => {
   const s = lireSujet(preparer([couverture('FC : Titre inventé', 'SUJET'), ...sujet]), { calcul: !!o.calcul });
@@ -45,6 +46,10 @@ describe('sujet et corrigé', () => {
     const r = lire([page(['2025', `1. ${ENONCE}`, ...cinq('a')])], [page(['2025', 'Question 1', ...vraiFaux('AC'), 'Exercice deux', ...vraiFaux('BDE')])]);
     expect(r.questions[0]!.rep).toBe('AC');
     expect(r.avis).toEqual(['2025, question 1 : une réponse écrite deux fois dans le corrigé détaillé']);
+  });
+  it('nombre seul dans une formule du corrigé (bas d’une fraction) : ce n’est pas le titre d’une question', () => {
+    const r = lire([page(['2025', `4. ${ENONCE}`, ...cinq('a'), `5. ${ENONCE}`, ...cinq('b')])], [page([['TABLEAU DE REPONSES', 220], ['2025', 200], ['Q4 : A', 200], ['Q5 : B', 200]]), page([['2025', 280], '4.', 'On calcule la valeur inventée :', ['61 − 50', 300], ['5', 320], 'puis on lit la table inventée.', '5', 'Autre calcul inventé.'])], { calcul: true });
+    expect(r.questions.map((q) => q.zonesCorrige.map((z) => Math.round((z.y1 - z.y0) / 16)))).toEqual([[5], [2]]);
   });
   it('question du corrigé absente du sujet', () => {
     const r = lire([page(['2025', `1. ${ENONCE}`, ...cinq('a')])], [page([['TABLEAU DE REPONSES', 220], ['2025', 200], ['Q1 : AB', 200], ['Q9 : C', 200]])]);
@@ -103,6 +108,14 @@ describe('pages', () => {
   it('filigrane, logo, en-tête et pied de page : jamais dans une question', () => {
     const r = lire([page(['2025', `1. ${ENONCE}`, ...cinq('a')], { numero: 2 }), page(['2024', `1. ${ENONCE}`, ...cinq('b')], { numero: 3 })], null);
     for (const q of r.questions) { expect(q.figures).toEqual([]); expect(q.enonce + q.items.map((i) => i.t).join()).not.toMatch(/Prépa|2025-2026/); expect(q.zones[0]!.y0).toBeGreaterThan(50); }
+  });
+  it('voile gris posé sous le filigrane : ni une figure, ni dessiné sans lui', () => {
+    const r = lire([page(['2025', `1. ${ENONCE}`, ...cinq('a')], { traits: [FILIGRANE] }), page(['2024', `1. ${ENONCE}`, ...cinq('b')])], null);
+    expect(r.questions.map((q) => [q.image, q.figures.length])).toEqual([[false, 0], [false, 0]]);
+    const ops = { save: 1, restore: 2, transform: 3, constructPath: 4, paintImageXObject: 5, endPath: 6, fill: 7 } as unknown as CodesAnnales;
+    const liste = { fnArray: [1, 3, 5, 2, 4, 4, 4, 1, 3, 5], argsArray: [null, [454, 0, 0, 702, 70, 58], ['f', 600, 930], null, [7, [], [70, 58, 524, 760]], [6, [], [70, 58, 524, 760]], [7, [], [90, 300, 200, 400]], null, [100, 0, 0, 50, 90, 300], ['arbre', 100, 50]] };
+    const filtre = sansImages([FILIGRANE], ops);
+    expect(liste.fnArray.map((_, i) => filtre(i, liste))).toEqual([true, true, false, true, false, true, true, true, true, true]); // l'image et son voile seulement
   });
   it('page scannée : reconnue, même si son image est à la place du filigrane', () => {
     const scan = page([], { nue: true, images: [{ px: '1600x2300', x0: 0, y0: 0, x1: 595, y1: 842 }] });

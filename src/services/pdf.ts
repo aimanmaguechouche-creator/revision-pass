@@ -176,14 +176,17 @@ export async function lirePageAnnale(doc: PDFDocumentProxy, n: number, ops: Code
   }
 }
 type FiltreDessin = (index: number, liste: { fnArray: number[]; argsArray: unknown[] }) => boolean;
-// Ne dessine pas les images qui sont au même endroit que `sans` : le filigrane et le logo, repérés par domain/annales.ts.
+// Ne dessine pas ce qui est exactement au même endroit que `sans` : l'image du filigrane ou du logo, repérée par domain/annales.ts, et le voile gris à
+// moitié transparent que certains PDF posent sous elle (sans l'image, il assombrirait toute la page).
 export function sansImages(sans: readonly Boite[], ops: CodesAnnales): FiltreDessin {
   const suivi = new Suivi(ops);
   let fait = -1;
   return (index, liste) => {
     while (fait < index) { fait++; suivi.avancer(liste.fnArray[fait]!, liste.argsArray[fait]); }
-    if (!estImage(liste.fnArray[index]!, ops)) return true;
-    const b = boiteDe(suivi.m, 0, 0, 1, 1);
+    const f = liste.fnArray[index]!, a = liste.argsArray[index] as unknown[] | null;
+    const trace = f === ops.constructPath && a?.[0] !== ops.endPath ? (a?.[2] as ArrayLike<number> | null | undefined) : null;
+    if (!estImage(f, ops) && !trace) return true;
+    const b = trace ? boiteDe(suivi.m, trace[0]!, trace[1]!, trace[2]!, trace[3]!) : boiteDe(suivi.m, 0, 0, 1, 1);
     return !sans.some((s) => Math.abs(s.x0 - b.x0) < 3 && Math.abs(s.y0 - b.y0) < 3 && Math.abs(s.x1 - b.x1) < 3 && Math.abs(s.y1 - b.y1) < 3);
   };
 }

@@ -60,7 +60,8 @@ export function lignesDe(page: PageAnnale, p: number): Ligne[] {
 // ---- en-tête, pied de page, filigrane ------------------------------------------------------------------------------------------------
 const mots = (t: string): number => (t.match(/\p{L}{2,}/gu) ?? []).length;
 const MOTS_TAPEE = 25;
-const memeBoite = (a: ImageAnnale, b: ImageAnnale): boolean => a.px === b.px && Math.abs(a.x0 - b.x0) < 3 && Math.abs(a.y0 - b.y0) < 3 && Math.abs(a.x1 - b.x1) < 3 && Math.abs(a.y1 - b.y1) < 3;
+const memePlace = (a: Boite, b: Boite): boolean => Math.abs(a.x0 - b.x0) < 3 && Math.abs(a.y0 - b.y0) < 3 && Math.abs(a.x1 - b.x1) < 3 && Math.abs(a.y1 - b.y1) < 3;
+const memeBoite = (a: ImageAnnale, b: ImageAnnale): boolean => a.px === b.px && memePlace(a, b);
 export interface Cadre { haut: number; bas: number; recurrentes: ImageAnnale[] } // haut et bas : entre l'en-tête et le pied de page
 export type TypePageAnnale = 'texte' | 'scan' | 'vide';
 export interface PageLue { p: number; type: TypePageAnnale; lignes: Ligne[]; images: ImageAnnale[]; traits: Boite[]; cadre: Cadre; largeur: number; hauteur: number }
@@ -93,7 +94,7 @@ export function preparer(pages: PageAnnale[]): PageLue[] {
     const images = x.images.filter((im) => !recurrentes.some((r) => memeBoite(r, im)) && im.x1 - im.x0 > 6 && im.y1 - im.y0 > 6);
     // Une image grande comme une page, et trop peu de texte pour une question : page scannée (ou formulaire en image).
     const grande = images.some((im) => (im.x1 - im.x0) * (im.y1 - im.y0) > 0.25 * x.largeur * h);
-    return { p: i + 1, type: tapee[i] ? 'texte' as const : grande ? 'scan' as const : utiles[i]!.length ? 'texte' as const : 'vide' as const, lignes: utiles[i]!, images, traits: x.traits, cadre, largeur: x.largeur, hauteur: h };
+    return { p: i + 1, type: tapee[i] ? 'texte' as const : grande ? 'scan' as const : utiles[i]!.length ? 'texte' as const : 'vide' as const, lignes: utiles[i]!, images, traits: x.traits.filter((t) => !recurrentes.some((r) => memePlace(r, t))), cadre, largeur: x.largeur, hauteur: h };
   });
 }
 
@@ -481,6 +482,7 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }
       continue;
     }
     if (g.type === 'scan') { if (!b || b.annee >= min) avis.push(`corrigé, page ${g.p} : image pas encore lue`); continue; }
+    const marge = Math.min(...g.lignes.map((l) => l.x));
     for (const l of g.lignes) {
       const f = lireFiliere(l.t);
       if (f) { fermer({ p: l.p, haut: haut(g, l) }); filiere = f; b = null; continue; }
@@ -495,7 +497,8 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }
         d.dernier = vf.at(-1)!.l;
         continue;
       }
-      const titre = QUESTION.exec(l.t), mq = titre ?? /^(\d{1,2})\s*[.):]?$/.exec(l.t);
+      // Un nombre seul sans point n'est un titre qu'à gauche de la page : au milieu, c'est un morceau de formule (le bas d'une fraction).
+      const titre = QUESTION.exec(l.t), mq = titre ?? /^(\d{1,2})\s*[.):]$/.exec(l.t) ?? (l.x < marge + 40 ? /^(\d{1,2})$/.exec(l.t) : null);
       if (mq && !COMMUNES.test(sansAccents(l.t)) && ((titre && mots(titre[2]!) < 3) || ici(Number(mq[1])))) {
         fermer({ p: l.p, haut: haut(g, l) });
         d = { b, n: Number(mq[1]), debut: { p: l.p, haut: haut(g, l) }, vf: {}, just: {}, dernier: null };
