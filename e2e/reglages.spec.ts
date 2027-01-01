@@ -247,6 +247,9 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await changer(() => page.locator('[data-relecture]').click());
   await changer(() => page.locator('[data-j-eclair]').click());
   await changer(() => page.locator('[data-cartes-avance]').click());
+  await aller(page, '#/reglages/fonctions/qcm');
+  await expect(page.locator('[data-placer-questions]')).toBeChecked(); // allumé au départ
+  await changer(() => page.locator('[data-placer-questions]').click());
   await aller(page, '#/reglages/flashcards');
   await ouvrirReglage(page, 'matieres-stables');
   await expect(page.locator('[data-stable]:checked')).toHaveCount(0); // aucune au départ
@@ -281,6 +284,8 @@ test('toutes les rubriques : chaque réglage modifié dit « Enregistré » et r
   await expect(p.locator('[data-relecture]')).not.toBeChecked();
   await expect(p.locator('[data-j-eclair]')).not.toBeChecked();
   await expect(p.locator('[data-cartes-avance]')).not.toBeChecked();
+  await aller(p, '#/reglages/fonctions/qcm');
+  await expect(p.locator('[data-placer-questions]')).not.toBeChecked();
   await aller(p, '#/reglages/flashcards');
   await ouvrirReglage(p, 'matieres-stables');
   await expect(p.locator('[data-stable="bca"]')).toBeChecked();
