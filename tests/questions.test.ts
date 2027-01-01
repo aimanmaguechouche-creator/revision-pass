@@ -1,39 +1,21 @@
 // Étape 6 : ce qui est écrit quand des annales arrivent ou sont rééditées, l'ordre de lecture, le lien avec mes fiches. Tout est inventé.
-import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
 import type { PageAnnale } from '../src/domain/annales';
 import type { Chapitre, FichierSuivi } from '../src/domain/chapitres';
 import { grouper, itemsMontres, lienFiche, ordonner, signalements, titreDuNom, type FichierAnnales, type Question, type Voulus } from '../src/domain/questions';
-import { classer, RAISON_ANNALES, reglagesMatieresParDefaut } from '../src/domain/rangement';
+import { classer, RAISON_ANNALES, RAISON_SERIES, reglagesMatieresParDefaut } from '../src/domain/rangement';
 import { pageDepuisGemini, type PageGemini } from '../src/domain/scanAnnales';
 import { controleIntegrite, texteComptes, compterParMagasin } from '../src/domain/sauvegarde';
 import { Annales, REGLES_ANNALES } from '../src/services/annales';
-import { BaseLocale } from '../src/services/base';
 import { ErreurGemini } from '../src/services/gemini';
+import { fichier, monde } from './aides/mondeAnnales';
 import { cinq, couverture, ENONCE, page, vraiFaux } from './aides/pagesAnnales';
 
-const fichier = (id: string, nom: string, x: Partial<FichierSuivi> = {}): FichierSuivi => ({
-  id, drive: id, canCopy: true, nom, chemin: 'ACC', racine: 'r', md5: 'v1', modifie: '2027-01-01', taille: 1, genre: 'annale', matiere: 'bca', annee: 'precedente', statut: 'autre', raison: RAISON_ANNALES,
-  identification: null, confirme: false, lecture: null, modele: null, pages: null, couverture: false, disparu: null, archive: null, anciennes: [], ajoute: 0, ...x });
 type Q = { a: string; n: number; mot: string; rep: string; change?: string };
 const suj = (titre: string, l: Q[]): PageAnnale[] => [couverture(`FC : ${titre}`, 'SUJET'), ...l.map((q) => page([q.a, `${q.n}. ${q.mot} inventé. ${ENONCE}`, ...cinq(q.mot).map((t, i) => (q.change && i === 1 ? `B. ${q.change}` : t))]))];
 const cor = (titre: string, l: Q[]): PageAnnale[] => [couverture(`FC : ${titre}`, 'CORRIGE'), ...l.map((q) => page([q.a, `Question ${q.n}`, ...vraiFaux(q.rep)]))];
 const scan = (): PageAnnale => page([], { nue: true, images: [{ px: '1700x2400', x0: 0, y0: 0, x1: 595, y1: 842 }] });
 
-async function monde(o: { fichiers: FichierSuivi[]; pdf: Record<string, PageAnnale[]>; auto?: boolean; idb?: IDBFactory; voulus?: Omit<Voulus, 'ouverts'> }) {
-  const idb = o.idb ?? new IDBFactory();
-  const base = new BaseLocale('b', idb);
-  const e = { fichiers: o.fichiers, pdf: o.pdf, ouverts: [] as string[], jpeg: [] as string[], t: 1_000_000, auto: o.auto ?? true, relire: true, ecritures: 0, voulus: o.voulus ?? { suivi: [], aVenir: [] }, peut: true, gemini: null as null | ((id: string) => PageGemini), avantPage: null as null | ((id: string, n: number) => void) };
-  let courant = '';
-  const neuf = (): Annales => new Annales({
-    lire: () => base.lireTout('questions'), ecrire: async (ops) => { await base.ecrire(ops); e.ecritures++; }, fichiers: () => e.fichiers,
-    ouvrir: async (f) => { e.ouverts.push(f.id); const p = e.pdf[f.id]; if (!p) throw new Error('PDF illisible'); return { nb: p.length, page: async (n) => { e.avantPage?.(f.id, n); return p[n - 1]!; }, jpeg: async (n) => { courant = `${f.id}:${n}`; return new Uint8Array(1); }, fermer: async () => undefined }; },
-    gemini: async () => { const id = courant; e.jpeg.push(id); if (!e.gemini) throw new ErreurGemini('attente', 'Quota épuisé'); return e.gemini(id); },
-    voulus: () => e.voulus, auto: () => e.auto, relire: () => e.relire, peutLire: () => e.peut, arret: () => false, pause: async () => undefined, horloge: () => e.t, journal: () => undefined, notifier: () => undefined });
-  let annales = neuf();
-  await annales.recharger();
-  return { base, e, idb, get annales() { return annales; }, rouvrir: async () => { annales = neuf(); await annales.recharger(); return annales; } };
-}
 const v1: Q[] = [{ a: '2025', n: 5, mot: 'girafe', rep: 'AC' }, { a: '2024', n: 8, mot: 'tortue', rep: 'B' }];
 const paire = (l: Q[], x: { s?: string; c?: string; titre?: string } = {}): Record<string, PageAnnale[]> => ({ [x.s ?? 's1']: suj(x.titre ?? 'Animaux', l), [x.c ?? 'c1']: cor(x.titre ?? 'Animaux', l) });
 const deux = (x: Partial<FichierSuivi> = {}, s = 's1', c = 'c1', nom = 'Animaux'): FichierSuivi[] => [fichier(s, `ACC sujet ${nom}.pdf`, x), fichier(c, `ACC correc ${nom}.pdf`, x)];
@@ -382,7 +364,16 @@ describe('quels fichiers', () => {
     expect(cls('ACC sujet X.pdf', `${SUP} / ACC`)).toMatchObject({ annale: true, aLire: false, genre: 'annale', raison: RAISON_ANNALES });
     expect(cls('Corrigé X.pdf', `${SUP} / ACC`).annale).toBe(true);
     expect(cls('ACC sujet X.pdf', `${SUP.replace('Supmed', 'Cappec 25-26')} / ACC`)).toMatchObject({ raison: expect.stringMatching(/CAPEC.*étape 8/) });
-    for (const [n, d] of [['ACC sujet X.pdf', 'QE'], ['EBC 1.pdf', 'EBC']] as const) expect(cls(n, `${SUP} / ${d}`).annale, n).toBeUndefined();
+    expect(cls('ACC sujet X.pdf', `${SUP} / QE`).annale).toBeUndefined();
     expect(cls('ACC sujet X.pdf', `${SUP} / ACC`, { ...r, imports: { biostat: { cours: true, qcm: true, annales: false } } }).annale).toBeUndefined();
+  });
+  it('QE, Séances et colles du dossier « QE », EBC à la racine ; les deux années, sauf les QE décochés', () => {
+    const ANAT = SUP.replace('Biostatistiques', 'Anatomie par module / Anatomie du thorax'), AN = SUP.replace('PREPA AVANT 2026-2027 / PREPA 2025-2026', 'PREPA 2026-2027');
+    for (const [n, d] of [['QE FC3 sujet X.pdf', ' / QE'], ['FC3 QE correc X.pdf', ' / QE'], ['Seance 5 Qsupp correc (F).pdf', ' / QE'], ['Colle 4 sujet.pdf', ' / QE / Colles'], ['Seance 2 Video sujet.pdf', ' / Séances'], ['EBC1 sujet en ligne.pdf', '']] as const)
+      expect(cls(n, `${SUP}${d}`), n).toMatchObject({ annale: true, aLire: false, raison: RAISON_SERIES, matiere: 'biostat' });
+    for (const [n, d] of [['Colle 4 Classement.pdf', ' / QE'], ['Consignes.pdf', ' / QE'], ['Seance 5 sujet.pdf', ''], ['QE 3 sujet X.pdf', ' / Cours']] as const) expect(cls(n, `${SUP}${d}`).annale, n).toBeUndefined();
+    expect(cls('FC actu 3 X.pdf', `${SUP} / Cours`)).toMatchObject({ aLire: true });
+    expect([cls('QE 3 sujet X.pdf', `${ANAT} / QE`), cls('Seance 3 sujet.pdf', `${ANAT} / QE`), cls('EBC 1 sujet.pdf', ANAT), cls('QE 3 sujet X.pdf', `${ANAT.replace('PREPA AVANT 2026-2027 / PREPA 2025-2026', 'PREPA 2026-2027')} / QE`), cls('QE 3 sujet X.pdf', `${AN} / QE`)].map((x) => !!x.annale)).toEqual([false, true, true, true, true]);
+    expect(cls('EBC 1 sujet.pdf', SUP.replace('Supmed', 'Cappec 25-26'))).toMatchObject({ raison: expect.stringMatching(/CAPEC.*étape 8/) });
   });
 });

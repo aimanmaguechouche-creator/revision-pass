@@ -1,10 +1,12 @@
 // Branchement de la lecture des annales (services/annales.ts) sur le reste du site, et images des questions pour l'onglet QCM.
 import type { Zone } from '../domain/annales';
+import { chapitresDepuisGemini, CONSIGNE_CHAPITRES, demandeChapitres, SCHEMA_CHAPITRES, type ChapitreConnu } from '../domain/chapitreQuestion';
 import { aLieu, vuDe } from '../domain/emploi';
-import { CONSIGNE_ANNALES, pageDepuisGemini, SCHEMA_ANNALES } from '../domain/scanAnnales';
+import { matiere, type IdMatiere } from '../domain/matieres';
+import { CONSIGNE_ANNALES, CONSIGNE_SERIES, pageDepuisGemini, pageSerieDepuisGemini, SCHEMA_ANNALES, SCHEMA_SERIES } from '../domain/scanAnnales';
 import { JOURS_A_VENIR, type FichierLu } from '../domain/questions';
 import { Annales } from './annales';
-import { etatCours, gemini, surChangementCours } from './cours';
+import { chapitres, etatCours, gemini, surChangementCours } from './cours';
 import { base, enregistrer, relireBientot, sauvegarde, surRestauration } from './donnees';
 import { EDITION } from './espace';
 import { emploi, generateur, pretAGenerer, surChangementFlashcards, tableau } from './flashcards';
@@ -20,6 +22,12 @@ const ecouteurs = new Set<() => void>();
 export const surChangementQcm = (f: () => void): (() => void) => { ecouteurs.add(f); return () => ecouteurs.delete(f); };
 const attendre = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms));
 
+// Les chapitres de mes fiches d'une matière ; en biostatistique, les versions d'un même cours ne comptent qu'une fois.
+export function chapitresConnus(m: IdMatiere): ChapitreConnu[] {
+  const r = new Map<number, ChapitreConnu>();
+  for (const c of chapitres()) if (c.matiere === m && c.titre) { const n = c.commun ?? c.numero; if (!r.has(n)) r.set(n, { n, titre: c.titre }); }
+  return [...r.values()];
+}
 export const annales = new Annales({
   lire: () => base.lireTout('questions'),
   ecrire: enregistrer,
@@ -28,9 +36,14 @@ export const annales = new Annales({
     const { doc, ops, fermer } = await ouvrirPdf((await lecture.obtenir(f)).octets.slice());
     return { nb: doc.numPages, page: (n) => lirePageAnnale(doc, n, ops as CodesAnnales), jpeg: async (n) => new Uint8Array(await (await pageEnJpeg(doc, n)).arrayBuffer()), fermer };
   },
-  gemini: async (jpeg, contexte, demande) => (await gemini.generer({
-    tache: 'lecture-page', priorite: demande ? 1 : 4, consigne: CONSIGNE_ANNALES, schema: SCHEMA_ANNALES, extraction: true, contexte,
-    parties: [{ inlineData: { mimeType: 'image/jpeg', data: enBase64(jpeg) } }], verifier: pageDepuisGemini,
+  gemini: async (jpeg, contexte, demande, serie) => (await gemini.generer({
+    tache: 'lecture-page', priorite: demande ? 1 : 4, consigne: serie ? CONSIGNE_SERIES : CONSIGNE_ANNALES, schema: serie ? SCHEMA_SERIES : SCHEMA_ANNALES, extraction: true, contexte,
+    parties: [{ inlineData: { mimeType: 'image/jpeg', data: enBase64(jpeg) } }], verifier: serie ? pageSerieDepuisGemini : pageDepuisGemini,
+  })).resultat,
+  chapitres: chapitresConnus,
+  ranger: async (m, connus, questions, demande) => (await gemini.generer({
+    tache: 'rattachement', priorite: demande ? 1 : 4, consigne: CONSIGNE_CHAPITRES, schema: SCHEMA_CHAPITRES, extraction: true, contexte: `chapitre de ${questions.length} questions`,
+    parties: [{ text: demandeChapitres(matiere(m)!.nom, connus, questions) }], verifier: (j) => chapitresDepuisGemini(j, connus, questions.length),
   })).resultat,
   voulus: () => {
     const auj = tableau.aujourdhui();
