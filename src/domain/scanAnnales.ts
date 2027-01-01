@@ -123,5 +123,5 @@ export function prochaineAEnvoyer(pages: readonly PageLue[], lues: Readonly<Reco
   return null;
 }
 // Série : les pages en image qui peuvent porter des questions (domain/annales.ts, `scansUtiles`) ; `tapees` : les questions déjà lues dans le texte.
-export const prochaineDeSerie = (pages: readonly PageLue[], lues: Readonly<Record<number, PageGemini>>, tapees: readonly { p: number; n: number }[], ratees: ReadonlySet<number> = new Set()): number | null =>
-  scansUtiles(pages, tapees).find((p) => !lues[p] && !ratees.has(p)) ?? null;
+export const prochaineDeSerie = (pages: readonly PageLue[], lues: Readonly<Record<number, PageGemini>>, tapees: readonly { p: number; n: number }[], ratees: ReadonlySet<number> = new Set(), max = 0): number | null =>
+  scansUtiles(pages, tapees, max).find((p) => !lues[p] && !ratees.has(p)) ?? null;

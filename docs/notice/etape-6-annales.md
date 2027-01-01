@@ -127,10 +127,17 @@ Règles à ne pas casser :
 | Question perdue quand « Q5 » ou « 7. » est tout en haut d'une page du corrigé | pris pour un en-tête répété et retiré | « titres en haut de chaque page du corrigé » (`tests/series.test.ts`) |
 | « D. VRAI » seul, ou « A, C. Faux » : réponse pas trouvée | seul « une ligne par proposition » était lu | « corrigé qui ne donne que la bonne réponse », « corrigé groupé » (`tests/series.test.ts`) |
 | La même Séance de deux années mélangée | l'édition était prise sur la première page, qui peut être restée à l'année d'avant ; c'est le dossier qui compte | « Séance et Qsupp : deux documents » (`tests/seriesService.test.ts`) |
+| QE qui prend le corrigé du chapitre voisin | la moitié du titre en commun suffisait, même avec un autre numéro | « deux chapitres voisins » |
+| QE relié par sa première page jamais relu, corrigé montré comme seul | le lien déjà trouvé était écarté à cause des noms | « QE reconnus par leur première page » |
+| Dernières questions d'un sujet, en images, perdues sans rien dire | une image n'était lue que si une question tapée la suivait ; maintenant aussi si le corrigé va plus loin (`max`) | « dernières questions du sujet en images » |
+| Quota épuisé pendant la recherche du corrigé d'un QE : plus d'essai | l'échec de la première page n'était pas regardé | « QE scanné, quota épuisé » |
+| Une demande de chapitres refusée repartait toutes les heures sans fin | attente fixe ; maintenant doublée à chaque échec, 32 h au plus | « essais de plus en plus espacés » |
+| Chapitre choisi à la main effacé, s'il était choisi à l'instant où une relecture s'enregistre | question calculée juste avant mon choix | « mon choix fait juste avant » |
 
 ## Laissé exprès
 
 - **Pages en images et choix du chapitre jamais essayés avec le vrai Gemini** ici (pas de clé) : prouvés seulement avec des réponses simulées. À voir sur l'iPad.
+- **« Video » dans le nom d'un seul des deux fichiers** : lus ensemble, avec un avis « À vérifier » (le corrigé peut être celui de l'autre Séance du même numéro).
 - **Schéma des EBC d'anatomie** : ignoré (étape 10 ter).
 - **Sujet sans corrigé** : pas lu (demande de l'utilisateur), même si ses questions seraient lisibles.
 - **QE sans corrigé, corrigés seuls à côté** : la comparaison des premières pages est refaite à chaque ouverture de l'app, sans appel à Gemini si les pages sont tapées.

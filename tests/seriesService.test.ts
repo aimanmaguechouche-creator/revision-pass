@@ -68,6 +68,47 @@ describe('A : lecture', () => {
     await m.annales.travailler();
     expect(m.annales.question('bca:colle:2025-2026:2:2')).toMatchObject({ rep: 'DE', chap: { n: 4, par: 'moi' } });
   });
+  // Défauts trouvés à la relecture du 01/01/2027.
+  const QE = (n: number, t: string): LignePage[] => [['QCM d’entraînement', 200], [`Fiche de cours n°${n}`, 200], [t, 220]];
+  it('deux chapitres voisins (la moitié du titre en commun, numéros différents) : jamais le corrigé de l’autre', async () => {
+    const m = await monde({ fichiers: [f('s', 'QE 3 Animaux des forêts sujet'), f('c', 'QE 4 Animaux des rivières correc')], pdf: { s: suj(QE(3, 'Animaux des forêts'), MOTS), c: cor(QE(4, 'Animaux des rivières'), ['A', 'B', 'C']) } });
+    await m.annales.travailler();
+    expect(m.annales.toutes()).toEqual([]);
+    expect(m.annales.groupes().map((g) => [!!g.sujet, !!g.corrige])).toEqual([[true, false], [false, true]]);
+  });
+  it('QE reconnus par leur première page : un corrigé remplacé est relu, et n’est plus montré comme seul', async () => {
+    const m = await monde({ fichiers: [f('s', 'QE 7 sujet Animaux'), f('c', 'QE 9 correc Zoo')], pdf: { s: suj(QE(7, 'Animaux'), ['girafe']), c: cor(QE(7, 'Animaux'), ['A']) } });
+    await m.annales.travailler();
+    expect(m.annales.groupes()).toHaveLength(1);
+    m.e.fichiers = [f('s', 'QE 7 sujet Animaux'), f('c', 'QE 9 correc Zoo', { md5: 'v2' })]; m.e.pdf.c = cor(QE(7, 'Animaux'), ['E']);
+    await m.annales.travailler();
+    expect(reponses(m.annales.toutes())).toEqual({ 'bca:qe:2025-2026:7-animaux:1': 'E' });
+  });
+  it('dernières questions du sujet en images : lues si le corrigé va plus loin ; sinon dites manquantes', async () => {
+    const T: LignePage[] = [['Épreuve blanche n°1', 240]];
+    const o = (fin: PageAnnale[]) => monde({ fichiers: [f('s', 'EBC 1 sujet'), f('c', 'EBC 1 correc')], pdf: { s: [...suj(T, ['girafe', 'tortue']), ...fin], c: cor(T, ['A', 'B', 'C']) } });
+    const m = await o([scan()]);
+    m.e.gemini = () => ({ couverture: null, grille: [], questions: [{ annee: null, numero: 3, commun: null, enonce: `zèbre ${ENONCE}`, items: [...'ABCDE'].map((l) => ({ l, t: `item ${l}`, v: null, j: null })), figure: false, haut: 100, bas: 300 }] });
+    await m.annales.travailler();
+    expect([m.e.jpeg, m.annales.toutes().map((q) => q.rep), m.annales.chapitres()[0]!.avis]).toEqual([['s:4'], ['A', 'B', 'C'], []]);
+    const sans = await o([]);
+    await sans.annales.travailler();
+    expect(sans.annales.chapitres()[0]!.avis).toContain('questions du corrigé pas trouvées dans le sujet : 3');
+    expect(sans.annales.toutes().map((q) => q.rep)).toEqual(['A', 'B']);
+  });
+  it('QE scanné, quota épuisé pendant la recherche de son corrigé : dit, puis cherché de nouveau', async () => {
+    const m = await monde({ fichiers: [f('s', 'QE 7 sujet Animaux'), f('c', 'QE 9 correc Zoo')], pdf: { s: suj(QE(7, 'Animaux'), ['girafe', 'tortue']), c: [scan(), ...cor(QE(7, 'Animaux'), ['A', 'B']).slice(1)] } });
+    await m.annales.travailler();
+    expect(m.annales.erreurs.get('s')?.message).toBe('Quota épuisé');
+    m.e.gemini = () => ({ couverture: { titre: 'QE 7 Animaux', partie: null, role: 'corrige', edition: null }, grille: [], questions: [] }); m.e.t += 2 * 3_600_000;
+    await m.annales.travailler();
+    expect(m.annales.toutes().map((q) => q.rep)).toEqual(['A', 'B']);
+  });
+  it('« Video » dans le nom d’un seul des deux fichiers : lus ensemble, mais dit', async () => {
+    const m = await monde({ fichiers: [f('s', 'Seance 5 Video sujet'), f('c', 'Seance 5 correc')], pdf: { s: suj(SEANCE, MOTS), c: cor(SEANCE, ['A', 'B', 'C']) } });
+    await m.annales.travailler();
+    expect(m.annales.chapitres()[0]!.avis).toEqual([expect.stringMatching(/Video/)]);
+  });
   it('QE de l’an dernier remplacés par ceux de l’année ; deux l’an dernier et un cette année : rien n’est caché', () => {
     const x = (nom: string, ed: string, lu = true) => ({ s: serieDuNom(nom) ?? undefined, ed, lu });
     const [a, b, c] = [x('QE 3 Animaux', '2025-2026'), x('QE 4 Animaux', '2026-2027'), x('QE 5 Plantes', '2025-2026')];
@@ -124,6 +165,20 @@ describe('B : le chapitre de chaque question', () => {
     m.e.t += 2 * 3_600_000; m.e.ranger = choisir;
     await m.annales.travailler();
     expect(chaps(m)).toEqual([1, 2, null]);
+  });
+  it('Gemini toujours inutilisable : essais de plus en plus espacés', async () => {
+    const m = await monde({ fichiers: FICHIERS, pdf: colle(), connus: CONNUS });
+    for (let h = 0; h < 24; h++) { await m.annales.travailler(); m.e.t += 3_600_001; }
+    expect(m.e.lots.length).toBe(5); // 0, 1, 3, 7 et 15 h
+  });
+  it('mon choix fait juste avant l’enregistrement d’une relecture : gardé', async () => {
+    const m = await monde({ fichiers: FICHIERS, pdf: colle() });
+    await m.annales.travailler();
+    m.e.fichiers = [FICHIERS[0]!, f('c', 'Colle 2 correc', { md5: 'v2' })]; m.e.pdf.c = cor([['Colle n°2', 240]], ['E', 'E', 'E']);
+    const a = m.annales as unknown as { enregistrer: (...x: unknown[]) => Promise<void> }, vrai = a.enregistrer.bind(m.annales);
+    a.enregistrer = (...x) => { void m.annales.rangerMoi('bca:colle:2025-2026:2:1', 2); return vrai(...x); }; // déjà calculé, pas encore écrit
+    await m.annales.travailler();
+    expect(m.annales.question('bca:colle:2025-2026:2:1')).toMatchObject({ rep: 'E', chap: { n: 2, par: 'moi' } });
   });
   it('version de test : seulement la série que j’ouvre', async () => {
     const m = await monde({ auto: false, fichiers: [...FICHIERS, f('s9', 'Seance 9 sujet'), f('c9', 'Seance 9 correc')], pdf: { ...colle(), s9: suj([['Séance n°9', 240]], ['girafe']), c9: cor([['Séance n°9', 240]], ['A']) }, connus: CONNUS });

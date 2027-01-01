@@ -39,7 +39,7 @@ export interface DepsAnnales {
   notifier: () => void;
 }
 interface FichierOuvert { f: FichierSuivi; pages: PageLue[]; brutes: PageAnnale[]; couverture: CouvertureAnnale; lues: Record<number, PageGemini>; attente: number; erreur: unknown }
-interface ModeSerie { s: Serie; ed: string | null; role: 'sujet' | 'corrige' }
+interface ModeSerie { s: Serie; ed: string | null; role: 'sujet' | 'corrige'; max: number } // max : dernier numéro de l'autre document
 class Cede extends Error {} // un chapitre que je viens d'ouvrir passe devant
 const version = (f: FichierSuivi): string => f.md5 ?? f.modifie;
 const brut = (x: unknown): Record<string, unknown> => JSON.parse(JSON.stringify(x)) as Record<string, unknown>;
@@ -100,6 +100,7 @@ export class Annales {
   }
   // ---- le chapitre de chaque question d'une Séance, d'une colle ou d'un EBC (domain/chapitreQuestion.ts)
   private aRangerDe = (c: ChapitreAnnales | undefined): Question[] => { if (!c?.s) return []; const connus = this.d.chapitres(c.m); return [...this.questions.values()].filter((q) => q.ch === c.id && aRanger(q, connus)).sort((a, b) => a.n - b.n); };
+  private ratesRanger = new Map<string, number>(); // échecs de suite : attente doublée à chaque fois (1 h, 2 h… 32 h), jamais un appel par heure sans fin
   enRangement: string | null = null; // la série dont des questions sont en train d'être rangées
   // Le prochain envoi : les séries que j'ai ouvertes, puis, en version stable, toutes les autres ; plusieurs séries d'une matière dans le même appel.
   private lotARanger(): { m: IdMatiere; questions: Question[]; demande: boolean } | null {
@@ -117,9 +118,9 @@ export class Annales {
     try {
       const r = await this.d.ranger(lot.m, connus, lot.questions, lot.demande);
       await this.changerQuestions(lot.questions.map((q) => q.id), tour, (q) => (aRanger(q, connus) ? { ...q, chap: choixGemini(r[lot.questions.findIndex((x) => x.id === q.id)] ?? null, connus) } : q)); // mon choix, fait entre-temps, l'emporte
-      for (const q of lot.questions) this.erreurs.delete(`ranger:${q.ch}`);
+      for (const q of lot.questions) { this.erreurs.delete(`ranger:${q.ch}`); this.ratesRanger.delete(q.ch); }
     } catch (e) {
-      if (!(e instanceof Cede)) for (const ch of new Set(lot.questions.map((q) => q.ch))) this.erreurs.set(`ranger:${ch}`, { message: e instanceof Error && e.message ? e.message : 'Gemini n\'a pas répondu.', quand: this.d.horloge() + ESSAI_MS });
+      if (!(e instanceof Cede)) for (const ch of new Set(lot.questions.map((q) => q.ch))) { const n = this.ratesRanger.get(ch) ?? 0; this.ratesRanger.set(ch, n + 1); this.erreurs.set(`ranger:${ch}`, { message: e instanceof Error && e.message ? e.message : 'Gemini n\'a pas répondu.', quand: this.d.horloge() + ESSAI_MS * 2 ** Math.min(n, 5) }); }
       throw e;
     } finally {
       this.enRangement = null;
@@ -214,7 +215,7 @@ export class Annales {
       const tour = this.tour;
       const fixe = serie && bandeauSerie(serie.s, serie.ed);
       const tapees = !fixe || !pages.some((x) => x.type === 'scan') ? [] : (serie!.role === 'sujet' ? lireSujet(pages, { calcul: false, fixe }).questions : lireCorrige(pages, null, new Map(), 0, fixe).details).map((q) => ({ p: q.zones[0]?.p ?? 1, n: q.n }));
-      const prochaine = (ratees?: ReadonlySet<number>): number | null => (serie ? prochaineDeSerie(pages, lues, tapees, ratees) : prochaineAEnvoyer(pages, lues, min, ratees));
+      const prochaine = (ratees?: ReadonlySet<number>): number | null => (serie ? prochaineDeSerie(pages, lues, tapees, ratees, serie.max) : prochaineAEnvoyer(pages, lues, min, ratees));
       for (;;) {
         const n = prochaine();
         if (n === null) break;
@@ -311,29 +312,39 @@ export class Annales {
     const tour = this.tour, calcul = estCalcul(g.m), dossier = g.annee ? EDITIONS[g.annee] : null;
     this.enCours = { cle: g.cle, nom: g.nom, page: 0, total: 0 };
     this.d.notifier();
-    const ouvrir = (id: string, role: ModeSerie['role']): Promise<FichierOuvert> => this.ouvrirFichier(id, g, demande, 0, { s: gs, ed: dossier, role });
+    const ouvrir = (id: string, role: ModeSerie['role'], max = 0): Promise<FichierOuvert> => this.ouvrirFichier(id, g, demande, 0, { s: gs, ed: dossier, role, max });
     const couv = (x: FichierOuvert): CouvertureSerie => { const c = x.lues[1]?.couverture; return c ? { serie: serieDuNom(c.titre), role: c.role, edition: c.edition } : lireCouvertureSerie(x.pages[0]!, x.brutes[0]!); };
-    const s = await ouvrir(g.sujet!.id, 'sujet'), cs = couv(s);
+    const scans = <T>(x: FichierOuvert, conv: (p: PageGemini, g: PageLue) => T): Map<number, T> => new Map(Object.entries(x.lues).map(([n, p]) => [Number(n), conv(p, x.pages[Number(n) - 1]!)]));
+    const brouillon = bandeauSerie(gs, dossier), dernier = (l: readonly { n: number }[]): number => Math.max(0, ...l.map((x) => x.n));
+    let s = await ouvrir(g.sujet!.id, 'sujet');
+    const cs = couv(s), maxSujet = dernier(lireSujet(s.pages, { calcul, fixe: brouillon, scans: scans(s, pourSujet) }).questions);
     if (cs.role === 'corrige') throw new Error('La première page de ce fichier dit « corrigé » : il n\'est pas lu comme un sujet.');
     const sien = cs.serie ?? gs;
     const nonPour = (x: FichierOuvert): string | null => { const c = couv(x); return c.role === 'sujet' ? 'sa première page dit « sujet »' : desaccord(sien, c.serie ?? serieDuNom(x.f.nom) ?? gs); };
     let c: FichierOuvert | null = null;
     if (g.corrige) {
-      c = await ouvrir(g.corrige.id, 'corrige');
+      c = await ouvrir(g.corrige.id, 'corrige', maxSujet);
       const non = nonPour(c);
       if (non) throw new Error(`« ${c.f.nom} » n'est pas le corrigé de ce sujet (${non}) : rien n'est lu.`);
     } else {
       const l = this.orphelins(g);
-      for (const o of l) { const x = await ouvrir(o.corrige!.id, 'corrige'), t = couv(x).serie; if (!c && t && sien.titre && t.titre && !nonPour(x)) c = x; }
+      let panne: unknown = null;
+      for (const o of l) { const x = await ouvrir(o.corrige!.id, 'corrige', maxSujet), t = couv(x).serie; if (!t) panne ??= x.erreur; if (!c && t && sien.titre && t.titre && !nonPour(x)) c = x; }
+      if (!c && (panne ?? s.erreur)) throw panne ?? s.erreur; // une première page attend Gemini : cherché de nouveau plus tard
       if (!c) { this.cherches.add(this.cleCherche(g, l)); return; }
     }
-    const scans = <T>(x: FichierOuvert, conv: (p: PageGemini, g: PageLue) => T): Map<number, T> => new Map(Object.entries(x.lues).map(([n, p]) => [Number(n), conv(p, x.pages[Number(n) - 1]!)]));
+    // Le corrigé va plus loin que le sujet : ses dernières pages, en image, sont lues à leur tour.
+    const duCorrige = ((k) => [...k.details, ...k.grille.filter((x) => x.rep)])(lireCorrige(c.pages, null, scans(c, pourCorrige), 0, brouillon)), max = dernier(duCorrige);
+    if (max > maxSujet && s.pages.some((p) => p.type === 'scan' && !s.lues[p.p])) s = await ouvrir(g.sujet!.id, 'sujet', max);
     const serie: Serie = { ...gs, n: gs.n ?? sien.n, titre: sien.titre ?? gs.titre, partie: gs.partie ?? sien.partie }, ed = dossier ?? cs.edition, fixe = bandeauSerie(serie, ed);
-    const sujet = lireSujet(s.pages, { calcul, fixe, scans: scans(s, pourSujet) });
+    const sujet = lireSujet(s.pages, { calcul, fixe, max, scans: scans(s, pourSujet) });
     const lu = assembler(sujet, lireCorrige(c.pages, sujet.questions, scans(c, pourCorrige), 0, fixe), 0);
     const avis = [...lu.avis];
     for (const [x, nom] of [[s, 'sujet'], [c, 'corrigé']] as const) for (const [n, p] of Object.entries(x.lues)) if (p.illisible) avis.push(`${nom}, page ${n} : Gemini n'a pas réussi à la lire`);
     if (!lu.questions.length && !s.attente) avis.push('aucune question trouvée dans ce fichier');
+    const enTrop = [...new Set(duCorrige.map((x) => x.n))].filter((n) => !lu.questions.some((q) => q.n === n)).sort((a, b) => a - b);
+    if (lu.questions.length && enTrop.length && !s.attente) avis.push(`questions du corrigé pas trouvées dans le sujet : ${enTrop.join(', ')}`);
+    if (!!gs.video !== !!serieDuNom(c.f.nom)?.video) avis.push('« Video » est dans le nom d\'un seul des deux fichiers : compare une réponse au corrigé');
     if (tour !== this.tour) throw new Cede();
     const fl = (x: FichierOuvert): FichierLu => ({ f: x.f.id, v: version(x.f), sans: x.pages[0]!.cadre.recurrentes.map(({ x0, y0, x1, y1 }) => ({ x0, y0, x1, y1 })) });
     const present = new Set(this.fichiers().map((f) => f.id)), base = idSerie(g.m, gs, dossier);
@@ -358,9 +369,11 @@ export class Annales {
       // Mon choix de chapitre, fait pendant la lecture, n'est jamais perdu.
       const l = chapitres.map((c) => { const a = this.lesChapitres.find((x) => x.id === c.id); return a && c.lien === undefined && a.lien !== undefined ? { ...c, lien: a.lien } : c; })
         .filter((c) => JSON.stringify(this.lesChapitres.find((x) => x.id === c.id)) !== JSON.stringify(c));
-      if (!l.length && !questions.length) return;
-      await this.d.ecrire([...questions, ...l].map((x): Op => ({ store: 'questions', put: brut(x) })));
-      for (const q of questions) this.questions.set(q.id, q);
+      // De même pour le chapitre que j'ai choisi pour une question.
+      const qs = questions.map((q) => { const a = this.questions.get(q.id)?.chap; return a?.par === 'moi' ? { ...q, chap: a } : q; });
+      if (!l.length && !qs.length) return;
+      await this.d.ecrire([...qs, ...l].map((x): Op => ({ store: 'questions', put: brut(x) })));
+      for (const q of qs) this.questions.set(q.id, q);
       this.lesChapitres = [...this.lesChapitres.filter((x) => !l.some((c) => c.id === x.id)), ...l];
       this.d.notifier();
     });

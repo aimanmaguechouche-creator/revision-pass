@@ -249,7 +249,7 @@ function figureDe(pages: PageLue[], zones: Zone[], q: Encours): { figures: Zone[
 // `numero` null : la fin d'une question commencée sur la page d'avant.
 export interface QuestionScannee { annee: string | null; numero: number | null; commun: string | null; enonce: string; items: Item[]; figure: boolean; zone: Boite | null }
 // calcul : biostatistique et biophysique, questions en images (section 8.4) ; fixe : QE, Séance, colle ou EBC (domain/series.ts), un fichier sans aucune année écrite.
-export interface OptionsSujet { calcul: boolean; scans?: Map<number, QuestionScannee[]>; min?: number; fixe?: Bandeau }
+export interface OptionsSujet { calcul: boolean; scans?: Map<number, QuestionScannee[]>; min?: number; fixe?: Bandeau; max?: number }
 // Première page d'une série : ce qui vient après la couverture (titre, consignes, grille à remplir). Le plus souvent, rien.
 function apresCouverture(g: PageLue): Ligne[] {
   if (g.p !== 1) return g.lignes;
@@ -260,11 +260,12 @@ function apresCouverture(g: PageLue): Ligne[] {
 }
 // Pages en image d'une série à faire lire : toutes si aucune question n'est tapée ; sinon seulement là où il manque des numéros. Un formulaire, une table ou une
 // page d'instructions au milieu de questions qui se suivent n'est pas une question.
-export function scansUtiles(pages: readonly PageLue[], tapees: readonly { p: number; n: number }[]): number[] {
+// `max` : le dernier numéro de l'autre document (sujet ou corrigé). S'il va plus loin, les images de la fin portent peut-être la suite.
+export function scansUtiles(pages: readonly PageLue[], tapees: readonly { p: number; n: number }[], max = 0): number[] {
   const scans = pages.filter((g) => g.type === 'scan').map((g) => g.p);
   return !tapees.length ? scans : scans.filter((p) => {
     const avant = Math.max(0, ...tapees.filter((x) => x.p <= p).map((x) => x.n)), apres = tapees.filter((x) => x.p > p).map((x) => x.n);
-    return apres.length > 0 && Math.min(...apres) > avant + 1;
+    return apres.length ? Math.min(...apres) > avant + 1 : max > avant;
   });
 }
 
@@ -404,7 +405,7 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
     questions.push({ b: bs, n: x.numero, type, enonce: x.enonce, items: x.items, commun: x.commun, zones, zonesCommun: [], figures: [], image: o.calcul || x.figure, gemini: true,
       avis: x.items.length !== 5 && type !== 'cause' && !(type === 'patron' && x.items.length === 4) ? [`${x.items.length} items lus au lieu de 5`] : [] });
   }
-  if (fixe) for (const p of scansUtiles(pages, finies.map((e) => ({ p: e.debut.p, n: e.n })))) if (!o.scans?.has(p)) avis.push(`page ${p} : image pas encore lue`);
+  if (fixe) for (const p of scansUtiles(pages, finies.map((e) => ({ p: e.debut.p, n: e.n })), o.max)) if (!o.scans?.has(p)) avis.push(`page ${p} : image pas encore lue`);
   return { questions, avis, consignes, formulaire: finies.length ? formulaire : null, ...(fixe ? { serie: true as const } : {}) };
 }
 
@@ -547,7 +548,7 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }
   const fin = pages.at(-1);
   if (fin) fermer({ p: fin.p, haut: fin.cadre.bas });
   const details = faits.map((x) => ({ b: x.b, n: x.n, vf: x.vf, just: Object.fromEntries(Object.entries(x.just).map(([k, v]) => [k, joindre(v)]).filter(([, v]) => v)) as Record<string, string>, zones: zoneDe(pages, x.debut, x.fin), gemini: false }));
-  if (fixe) for (const p of scansUtiles(pages, faits.map((x) => ({ p: x.debut.p, n: x.n })))) if (!scans.has(p)) avis.push(`corrigé, page ${p} : image pas encore lue`);
+  if (fixe) for (const p of scansUtiles(pages, faits.map((x) => ({ p: x.debut.p, n: x.n })), connues ? Math.max(0, ...connues.map((x) => x.n)) : 0)) if (!scans.has(p)) avis.push(`corrigé, page ${p} : image pas encore lue`);
   return { grille, details: [...details, ...scannes], avis };
 }
 

@@ -73,11 +73,13 @@ export function lireCouvertureSerie(g: PageLue, brut: PageAnnale): CouvertureSer
   r.serie = s;
   return r;
 }
+// Numéros différents : il faut le même titre, mot pour mot (deux chapitres voisins ont souvent la moitié de leurs mots en commun). Sinon, des titres proches suffisent.
+const titresVont = (a: Serie, b: Serie): boolean => titreIdentique(a.titre!, b.titre!) || ((a.n === null || b.n === null || a.n === b.n) && ressemblance(a.titre!, b.titre!) >= 0.5);
 // Deux premières pages (ou un nom et une première page) qui ne parlent pas du même document : en une phrase, sinon null.
 export function desaccord(a: Serie, b: Serie): string | null {
   if (a.t !== b.t) return `l'un est « ${NOMS_SERIES[a.t]} », l'autre « ${NOMS_SERIES[b.t]} »`;
   if (a.qs !== b.qs) return 'l\'un est la Séance, l\'autre ses QCM supplémentaires : deux documents différents';
-  if (a.titre && b.titre) { if (ressemblance(a.titre, b.titre) < 0.5) return `deux titres différents : « ${a.titre} » et « ${b.titre} »`; } else if (a.n !== null && b.n !== null && a.n !== b.n) return `numéros différents : ${a.n} et ${b.n}`;
+  if (a.titre && b.titre) { if (!titresVont(a, b)) return `deux titres différents : « ${a.titre} » et « ${b.titre} »`; } else if (a.n !== null && b.n !== null && a.n !== b.n) return `numéros différents : ${a.n} et ${b.n}`;
   return a.partie && b.partie && a.partie !== b.partie ? 'ce n\'est pas la même partie' : null;
 }
 
@@ -91,7 +93,7 @@ export function note(a: Serie, b: Serie): number {
   if (a.t !== 'qe') return a.n !== b.n ? 0 : a.video === b.video ? 3 : 1;
   if (!a.titre || !b.titre) return meme ? 1 + partie : 0;
   const t = titreIdentique(a.titre, b.titre) ? 2 : ressemblance(a.titre, b.titre);
-  return t >= 0.5 ? t + (meme ? 1 : 0) + partie : 0;
+  return titresVont(a, b) ? t + (meme ? 1 : 0) + partie : 0;
 }
 export function grouperSeries<F extends FichierSerie>(fichiers: readonly F[], liens: ReadonlyMap<string, string> = new Map()): GroupeSerie<F>[] {
   const l = fichiers.flatMap((f) => { const s = serieDuNom(f.nom); return s ? [{ f, s, corrige: roleSerie(f.nom) === 'corrige' }] : []; });
@@ -102,5 +104,7 @@ export function grouperSeries<F extends FichierSerie>(fichiers: readonly F[], li
   for (const a of sujets) { const c = corriges.find((x) => x.f.id === liens.get(a.f.id)); if (c && note(a.s, c.s)) lier(a, c); }
   const notes = sujets.flatMap((a) => corriges.filter((c) => a.f.m === c.f.m && a.f.annee === c.f.annee).map((c) => ({ a, c, n: note(a.s, c.s) + (memeDossier(a.f, c.f) ? 0.2 : 0) }))).filter((x) => x.n >= 0.5).sort((x, y) => y.n - x.n);
   for (const x of notes) lier(x.a, x.c);
+  // Noms sans rapport, mais déjà reconnus par leur première page : toujours ensemble, pour qu'un PDF remplacé soit relu.
+  for (const a of sujets) { const c = corriges.find((x) => x.f.id === liens.get(a.f.id)); if (c && a.f.m === c.f.m && a.s.t === c.s.t && a.s.qs === c.s.qs) lier(a, c); }
   return [...sujets.map((a) => ({ s: a.s, sujet: a.f, corrige: paires.get(a.f)?.f ?? null })), ...corriges.filter((c) => !pris.has(c.f)).map((c) => ({ s: c.s, sujet: null, corrige: c.f }))];
 }

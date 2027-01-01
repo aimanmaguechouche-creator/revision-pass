@@ -82,6 +82,7 @@ it('B : les questions des Séances et des colles, rangées une par une, jamais c
   expect(w.e.lots.flat()).toHaveLength(rangees.reduce((n, x) => n + nb(x), 0));
   expect(w.e.lots.length).toBe([...new Set(rangees.map((x) => x.m))].reduce((n, m) => n + Math.ceil(rangees.filter((x) => x.m === m).reduce((k, x) => k + nb(x), 0) / LOT), 0)); // par lots de 25, une matière à la fois
   expect(w.annales.toutes().every((q) => (q.s === 'qe' ? !q.chap : q.chap?.n === (q.n % 3 ? 1 + (q.n % 2) : null)))).toBe(true);
+  expect(w.annales.chapitres().flatMap((c) => c.avis)).toEqual([]);
   const avant = w.e.lots.length;
   await (await w.rouvrir()).travailler();
   expect([w.e.lots.length, w.e.jpeg]).toEqual([avant, []]);
