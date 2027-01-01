@@ -469,3 +469,39 @@ test('« Ajouter à mes cours » depuis l\'Agenda : le formulaire du Planning s\
   await expect(page.locator('[data-fenetre="ajouter-cours"]')).toBeVisible();
   await expect(page).toHaveURL(/#\/planning/);
 });
+
+test('après le 18 avril, un J0 d\'un cours d\'avant reste montré, sans « plus aucun J » ; le pied dit que Google n\'est plus montré', async ({ page }) => {
+  await ouvrir(page);
+  await page.clock.setFixedTime(new Date('2027-04-20T10:00:00Z'));
+  await page.reload();
+  await expect(page.locator('[data-genre="j"]').first()).toBeVisible();
+  await expect(page.locator('[data-apres-concours]')).toHaveCount(0);
+  await expect(page.locator('[data-pied]')).toContainText('À partir du 19 avril, tes rendez-vous Google ne sont pas montrés ici.');
+});
+
+test('J éclair sans place aujourd\'hui : sur la ligne « journée », avec son bouton', async ({ page }) => {
+  const donnees = chargee();
+  donnees.reglages![0] = PLAGES([]);
+  donnees['niveaux-cartes'] = (donnees['niveaux-cartes'] as { id: string }[]).map((x, i) => (i ? x : { id: x.id, h: [[JOUR('2027-01-11'), 1, 1]] }));
+  await avecAgenda(page, MARDI, new FauxAgenda(), donnees);
+  await allerAgenda(page);
+  await expect(journee(page, '2027-01-12').locator('[data-bloc="eclair-sans-heure"]')).toHaveText('J éclair (facultatif)');
+  await toucher(page, 'eclair-sans-heure');
+  await expect(page.locator('[data-fenetre] [data-commencer-eclair]')).toBeVisible();
+  await verifierZones(page, 'Agenda, J éclair sans heure');
+});
+
+test('zones de toucher : événement Google, cartes à revoir, liste « en attente »', async ({ page }) => {
+  test.setTimeout(180_000);
+  await ouvrir(page);
+  await page.locator('[data-genre="google"]', { hasText: 'TD inventé' }).click();
+  await verifierZones(page, 'Agenda, détail Google');
+  await fermer(page);
+  await page.locator('[data-bloc^="cartes:"]').first().click();
+  await verifierZones(page, 'Agenda, détail cartes à revoir');
+  await fermer(page);
+  await ecrireBase(page, { reglages: [PLAGES([])] });
+  await page.reload();
+  await page.locator('[data-attente]').click();
+  await verifierZones(page, 'Agenda, liste « en attente »');
+});

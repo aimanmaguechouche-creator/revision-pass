@@ -57,10 +57,14 @@ Toucher un bloc ouvre sa fiche, avec les mêmes boutons que dans « Ma journée 
 | Après le 18 avril, « plus aucun J » à côté d'un J0 | un J0 d'un cours d'avant reste dû | « messages : … après le 18 avril » |
 | La croix d'une fiche ignorait un appui rapide | la garde contre le double appui prenait tout | « Grille : … « +1 » à trois » |
 | Mauvais compte Google : le pied disait « lu à » sans prévenir | l'état de la lecture ne change qu'à la lecture suivante | `google.spec.ts`, « onglet Agenda avec un autre compte » |
+| « J éclair », anatomie ou cartes commencées sans place : rien dans l'Agenda | la semaine ne lisait que les blocs du plan | `semaine.test.ts` « ce qui se lance sans heure » ; « J éclair sans place aujourd'hui » |
+| « +2 » au lieu de « +1 » en Grille | le nombre ne comptait pas plusieurs blocs dans une colonne | `semaine.test.ts` « « +N » de la Grille » |
+| Après le 19 avril, le pied disait « lu à » alors que les rendez-vous ne sont pas montrés | Google n'est plus lu à partir de cette date | « après le 18 avril, un J0… » |
 
 ## Défauts laissés exprès
 
-- Après le 18 avril, Google Agenda n'est plus lu (comme avant l'étape 14).
+- Après le 18 avril, Google Agenda n'est plus lu (comme avant l'étape 14) ; le pied le dit.
+- Vacances et jour de repos : les J « Si tu veux avancer » de « Ma journée » ne sont pas dans la semaine (ils sont facultatifs et sans heure).
 - Les semaines passées n'ont pas les rendez-vous Google : ils ne sont pas gardés. La semaine en cours les a depuis le lundi.
 - Un J fait sur papier (« Déjà fait ») n'a pas d'heure : il est sur la ligne « journée ».
 - Une base venue d'une version plus récente du site laisse tous les écrans sur « Chargement… », Agenda compris (ancien).

@@ -53,7 +53,7 @@ export function defautsDeZones(o: { barreSeule: boolean; margeHaut: number; marg
     let r: DOMRect | null = null;
     for (let p = e.parentElement; p && p !== cadre && cadre.contains(p); p = p.parentElement) {
       const s = getComputedStyle(p);
-      if ((/auto|scroll/.test(s.overflowY) && p.scrollHeight > p.clientHeight + 1) || (/auto|scroll/.test(s.overflowX) && p.scrollWidth > p.clientWidth + 1)) r = r ? commun(r, p.getBoundingClientRect()) : p.getBoundingClientRect();
+      if ((/auto|scroll/.test(s.overflowY) && p.scrollHeight > p.clientHeight + 1) || (p.matches('.ag-table') && p.scrollWidth > p.clientWidth + 1)) r = r ? commun(r, p.getBoundingClientRect()) : p.getBoundingClientRect();
     }
     return r;
   };

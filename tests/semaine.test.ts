@@ -19,7 +19,7 @@ const place = (id: string, debut: number, genre: Place['genre'] = 'j'): Place =>
 const vide = (x: Partial<ListeJour> = {}): ListeJour => ({ aujourdhui: [], prevus: [], prevusSansPlace: [], sansPlace: [], ailleurs: new Map(), repousses: [], notables: [], facultatif: [], vacances: false, repos: false, places: [], utile: 0, rattrapage: 0, retires: { cartes: 0, anatomie: 0, eclair: 0 }, limite: null, anatomie: null, ceSoir: {}, manque: { cartes: 0, eclair: false }, aRevoir: [], ...x } as ListeJour);
 const sources = (x: Partial<Sources> = {}): Sources => ({
   auj: AUJ, liste: () => vide(), demain: () => vide(), aVenir: () => ({ places: [], autres: [], manque: { cartes: 0, eclair: false }, partis: [], reste: [], ailleurs: new Map() }),
-  faits: () => [], eclairs: () => [], eclairM: () => null, cours: () => [], tutorat: () => [], google: () => [], occupes: () => [], repos: () => false, vacances: () => false, nom: (l) => l.titre, ...x,
+  faits: () => [], eclairs: () => [], eclairM: () => null, cours: () => [], tutorat: () => [], google: () => [], occupes: () => [], repos: () => false, vacances: () => false, nom: (l) => l.titre, eclairPossible: () => false, cartesCommencees: () => [], jCommences: () => [], ...x,
 });
 const tous = (s: Semaine): BlocSemaine[] => s.jours.flatMap((c) => [...c.blocs, ...c.journee]);
 const du = (s: Semaine, jour: number): BlocSemaine[] => tous(s).filter((b) => b.jour === jour);
@@ -215,5 +215,25 @@ describe('la Grille', () => {
     expect(ouvertureGrille([b('long', 900, 1100)], 960)).toBe(870); // commencé, pas fini : 30 min avant son début
     expect(ouvertureGrille([{ ...b('fait', 840, 950), style: 'fait' }], 990)).toBe(960);
     expect(ouvertureGrille([{ ...b('fait', 900, 980), style: 'fait' }], 990)).toBe(900); // à cheval sur le haut : son début
+  });
+});
+
+describe('ce qui se lance sans heure, aujourd\'hui', () => {
+  const x = () => vide({ anatomie: { etat: 'a-faire', min: 15, cartes: [] }, manque: { cartes: 0, eclair: true } });
+  const lire = (plus: Partial<Sources>): BlocSemaine[] => du(semaine(LUNDI, sources({ liste: x, ...plus })), AUJ);
+  it('anatomie, J éclair facultatif et cartes commencées sans place : sur la ligne « journée », jamais perdus', () => {
+    const l = lire({ eclairPossible: () => true, cartesCommencees: () => ['bca'] });
+    expect(l.map((b) => [b.cle, b.debut])).toEqual(expect.arrayContaining([['anatomie-sans-heure', null], ['eclair-sans-heure', null], ['cartes-commencee:bca', null]]));
+    expect(l).toHaveLength(3);
+    expect(sansJ(semaine(LUNDI, sources({ liste: x, eclairPossible: () => true }))).jours.flatMap((c) => c.journee).map((b) => b.cle)).toEqual(['anatomie-sans-heure']);
+  });
+  it('rien à y réviser : pas de J éclair', () => { expect(lire({}).map((b) => b.cle)).toEqual(['anatomie-sans-heure']); });
+});
+describe('« +N » de la Grille', () => {
+  it('compte les blocs vraiment cachés, même si une colonne en porte plusieurs', () => {
+    const b = (cle: string, debut: number, fin: number): BlocSemaine => ({ cle, jour: LUNDI, debut, fin, titre: cle, m: null, style: 'libre', retard: false, vers: false, tutorat: false, discret: false, ref: { t: 'occupe', bloc: { id: cle, debut, fin, type: 'autre' } } });
+    const d = disposer([b('a', 600, 720), b('b', 600, 660), b('c', 600, 660), b('d', 660, 720)], 480);
+    expect(d.posees.map((p) => p.b.cle).sort()).toEqual(['b', 'c', 'd']); // « a », le plus long, est en 3ᵉ colonne : lui seul est caché
+    expect(d.plus.map((p) => p.caches)).toEqual([1]);
   });
 });

@@ -3,6 +3,7 @@
 // choisie, une clé de cet appareil, jamais sauvegardée.
 import { nomEvenement } from '../domain/agenda';
 import { lundiDe } from '../domain/emploiDuTemps';
+import { idDe } from '../domain/faireJ';
 import { estRenfort, DERNIER_TOUR, minuteDuJour, type Entree } from '../domain/methodeJ';
 import { matiere, MATIERES, type IdMatiere } from '../domain/matieres';
 import { dateLisible, isoDe, vacancesLe } from '../domain/revision';
@@ -27,7 +28,7 @@ import { fenetreEtat } from './fenetreEtat';
 import { ficheJ, pagesTexte } from './ficheJ';
 import { icone } from './icones';
 import { choisirPdf } from './importer';
-import { autresPlaces, boutonFini, boutonOccupe, fermerOccupe, mentionDeplace, mentionFini, phrasePrevu, vueAutrePlace, vueBloc, vueEvenement, vueOccupe } from './journee';
+import { autresPlaces, boutonFini, boutonOccupe, cartesCommencees, eclairFacultatif, fermerOccupe, mentionDeplace, mentionFini, phrasePrevu, vueAutrePlace, vueBloc, vueEvenement, vueOccupe } from './journee';
 import { demanderAuPlanning } from './planning';
 import { redessinPrudent } from './redessin';
 import { partirDeAgenda, partirLire } from './retourLecture';
@@ -101,6 +102,12 @@ export function ecranAgenda(): { element: HTMLElement; nettoyer: () => void } {
       auj: tableau.aujourdhui(), liste: () => ensemble().liste, demain: () => ensemble().demain, aVenir: (j) => ensemble().aVenir(j), faits, eclairs: () => revision.eclairsFaits(), eclairM,
       cours: (j) => emploi.du(j), tutorat: (j) => tutorat.du(j), google: (j) => agenda.jour(j), occupes: (j) => laJournee(j).occupes,
       repos: (j) => tableau.repos(j), vacances: (j) => !!vacancesLe(j, tableau.lesVacances()), nom: (l) => tableau.nomDe(l),
+      eclairPossible: () => ['pret', 'encours'].includes(revision.eclair().etat),
+      cartesCommencees: () => { const x = ensemble().liste, montrees = x.places.some((p) => p.genre === 'cartes') ? x.aRevoir : []; return revision.aReprendre().flatMap(({ seance: y }) => (y.g === 'matiere' && !montrees.includes(y.m) ? [y.m] : [])); },
+      jCommences: () => {
+        const x = ensemble().liste, listes = new Set([...x.aujourdhui, ...x.sansPlace, ...x.repousses, ...x.notables, ...x.facultatif].map((e) => idDe(e.ligne.id, e.r, e.renfort)));
+        return revision.seancesJ().flatMap(({ seance: y }) => { const ligne = tableau.ligne(y.l!); return !listes.has(y.j!) && ligne ? [{ ligne, j: y.j! }] : []; });
+      },
     };
   };
 
@@ -183,7 +190,7 @@ export function ecranAgenda(): { element: HTMLElement; nettoyer: () => void } {
         return x;
       });
       const plus = d.plus.map((p) => {
-        const n = p.blocs.length - 2;
+        const n = p.caches;
         const x = bouton(`+${n}`, () => ouvrir({ t: 'plus', cles: p.blocs.map((b) => b.cle) }), 'ag-plus', { 'data-plus': String(n), 'aria-label': `${p.blocs.length} choses à la même heure : voir la liste` });
         return poser(x, p.haut, 44);
       });
@@ -225,6 +232,8 @@ export function ecranAgenda(): { element: HTMLElement; nettoyer: () => void } {
     if (b.ref.t !== 'place') return [];
     const p = b.ref.place, auj = tableau.aujourdhui(), x = ensemble().liste;
     if (p.genre === 'anatomie' && x.anatomie && b.jour === auj) return fiche.vueAnatomie(x.anatomie, b.debut === null ? undefined : p).detail().slice(1);
+    if (b.debut === null && p.genre === 'eclair') return eclairFacultatif(x.manque);
+    if (b.debut === null && p.genre === 'cartes') return cartesCommencees(x).filter((e) => e.dataset.cartesCommencees === b.m);
     if (p.genre === 'reserve') return vueAutrePlace(p).detail().slice(1);
     const duree = p.fin - p.debut;
     if (b.jour !== auj) return [enTete(b, duree, true), h('p', { class: 'ag-lancer', 'data-a-lancer': '' }, icone('Clock', 20), h('span', {}, h('strong', {}, `À lancer ${jourCourt(b.jour)}`), p.genre === 'cartes' ? h('span', { class: 'detail' }, 'Le nombre de cartes sera connu ce jour-là.') : null))];
@@ -238,6 +247,7 @@ export function ecranAgenda(): { element: HTMLElement; nettoyer: () => void } {
     if (r.t === 'j') return { titre: b.titre, corps: ficheDuJ(b, r.e) };
     if (r.t === 'fait') return { titre: `${estRenfort(r.j) ? 'Renfort du ' : ''}${nomJ(r.j.r, false)} · ${tableau.nomDe(r.ligne)}`, corps: fiche.vueFait(r.ligne, r.j).detail().slice(1) };
     if (r.t === 'eclair-fait') return { titre: b.titre.replace(/^Fait : /, ''), corps: [enTete(b, null), h('p', { class: 'detail' }, 'Fait.')] };
+    if (r.t === 'j-commence') return { titre: b.titre, corps: [h('p', { class: 'detail' }, 'Ta séance d\'hier soir n\'est pas finie.'), h('div', { class: 'dj-actions' }, fiche.boutonJ(r.j, tableau.nomDe(r.ligne), 'principal grand'))] };
     if (r.t === 'place') return { titre: b.titre, corps: ficheDeLaPlace(b) };
     if (r.t === 'cours') return { titre: b.titre, corps: vueCours(r.cours, b.jour, gestes).detail() };
     if (r.t === 'tutorat') return { titre: b.titre, corps: vueCreneau(r.creneau, gestes).detail() };
@@ -296,6 +306,7 @@ export function ecranAgenda(): { element: HTMLElement; nettoyer: () => void } {
     const google = !compte && lu === null ? 'Google n\'est pas connecté : tes rendez-vous ne sont pas dans cette semaine.'
       : !coches.length ? 'Aucun agenda coché : tes rendez-vous ne sont pas dans cette semaine.'
         : lu === null ? (etat === 'lecture' ? 'Lecture de ton agenda Google…' : 'Google Agenda pas encore lu : tes rendez-vous ne sont pas dans cette semaine.')
+          : auj >= DERNIER_TOUR || l + 6 >= DERNIER_TOUR ? 'À partir du 19 avril, tes rendez-vous Google ne sont pas montrés ici.'
           : !navigator.onLine ? `Hors connexion : événements lus ${quandLu(lu)}.`
             : mauvais || etat === 'echec' || etat === 'attente-session' ? `Google Agenda pas relu : événements lus ${quandLu(lu)}.`
               : `Google Agenda lu ${quandLu(lu)}.`;

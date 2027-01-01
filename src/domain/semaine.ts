@@ -17,6 +17,7 @@ export type Ref =
   | { t: 'fait'; ligne: Ligne; j: JourJ }
   | { t: 'eclair-fait'; m: IdMatiere }
   | { t: 'place'; place: Place } // cartes à revoir, J éclair, anatomie, temps gardé
+  | { t: 'j-commence'; ligne: Ligne; j: string } // J commencé hier, absent de la liste du jour
   | { t: 'cours'; cours: Cours }
   | { t: 'tutorat'; creneau: Creneau }
   | { t: 'google'; passage: Passage }
@@ -55,6 +56,10 @@ export interface Sources {
   repos: (jour: number) => boolean;
   vacances: (jour: number) => boolean;
   nom: (l: Ligne) => string; // avec sa lettre A ou B
+  // Aujourd'hui seulement, ce qui se lance sans avoir d'heure (comme dans « Ma journée »).
+  eclairPossible: () => boolean;
+  cartesCommencees: () => IdMatiere[]; // séances commencées qu'aucun bloc de cartes ne montre
+  jCommences: () => { ligne: Ligne; j: string }[];
 }
 
 const vierge = { retard: false, vers: false, tutorat: false, discret: false };
@@ -86,6 +91,11 @@ function colonne(jour: number, s: Sources): Colonne {
     const x = s.liste();
     for (const e of [...x.aujourdhui, ...x.prevus]) leJ(e, e.place);
     places = x.places.filter((p) => p.genre !== 'j');
+    const sansHeure = (cle: string, titre: string, m: IdMatiere | null, genre: Place['genre']): void => { tous.push({ ...vierge, cle, debut: null, fin: null, titre, m, style: 'rempli', ref: { t: 'place', place: { id: genre, genre, debut: 0, fin: 0 } } }); };
+    if (x.anatomie && x.anatomie.etat !== 'fait' && !places.some((p) => p.genre === 'anatomie')) sansHeure('anatomie-sans-heure', 'Anatomie, sans heure', null, 'anatomie');
+    if (x.manque.eclair && s.eclairPossible()) sansHeure('eclair-sans-heure', 'J éclair (facultatif)', null, 'eclair');
+    for (const m of s.cartesCommencees()) sansHeure(`cartes-commencee:${m}`, `${avec('Cartes à revoir', m)} : commencée`, m, 'cartes');
+    for (const { ligne, j } of s.jCommences()) tous.push({ ...vierge, cle: `j-commence:${j}`, debut: null, fin: null, titre: `Commencé hier : ${s.nom(ligne)}`, m: ligne.m, style: 'rempli', ref: { t: 'j-commence', ligne, j } });
     // Les 15 min d'anatomie finies n'ont plus de place dans le plan : elles restent à la ligne « journée ».
     if (x.anatomie?.etat === 'fait' && !places.some((p) => p.genre === 'anatomie')) tous.push({ ...vierge, cle: 'anatomie-faite', debut: null, fin: null, titre: 'Fait : anatomie', m: null, style: 'fait', ref: { t: 'place', place: { id: 'anatomie', genre: 'anatomie', debut: 0, fin: 0 } } });
   } else if (jour === auj + 1) {
@@ -132,7 +142,7 @@ function colonne(jour: number, s: Sources): Colonne {
 }
 
 // « Afficher les J » coupé : les J et les J éclair sont cachés, ni les cartes, ni les cours. Rien d'autre ne change.
-export const estUnJ = (b: Pick<BlocSemaine, 'ref'>): boolean => b.ref.t === 'j' || b.ref.t === 'fait' || b.ref.t === 'eclair-fait' || (b.ref.t === 'place' && b.ref.place.genre === 'eclair');
+export const estUnJ = (b: Pick<BlocSemaine, 'ref'>): boolean => b.ref.t === 'j' || b.ref.t === 'fait' || b.ref.t === 'j-commence' || b.ref.t === 'eclair-fait' || (b.ref.t === 'place' && b.ref.place.genre === 'eclair');
 export const sansJ = (x: Semaine): Semaine => ({ lundi: x.lundi, attente: [], jours: x.jours.map((c) => ({ ...c, blocs: c.blocs.filter((b) => !estUnJ(b)), journee: c.journee.filter((b) => !estUnJ(b)) })) });
 
 // « 8:00 – 10:00 » pour un cours ou un rendez-vous, « 14:30 » (« vers 14:30 » après aujourd'hui) pour ce que le plan place.
@@ -147,7 +157,7 @@ export function heuresBloc(b: Pick<BlocSemaine, 'debut' | 'fin' | 'vers' | 'ref'
 export const PX_HEURE = 96, HAUTEUR_MIN = 44;
 export const DEBUT_GRILLE = 8 * 60, FIN_GRILLE = 22 * 60;
 export interface Posee { b: BlocSemaine; haut: number; hauteur: number; col: number; cols: number }
-export interface Plus { haut: number; blocs: BlocSemaine[] } // à partir de trois à la fois : « +N » ouvre la liste de tous
+export interface Plus { haut: number; blocs: BlocSemaine[]; caches: number } // à partir de trois à la fois : « +N » ouvre la liste de tous
 export interface Disposition { posees: Posee[]; plus: Plus[] }
 // L'heure de départ et de fin de la Grille : 8 h à 22 h, plus large si un bloc de la semaine en sort.
 export function bornes(s: Semaine): { de: number; a: number } {
@@ -181,7 +191,7 @@ export function disposer(blocs: BlocSemaine[], de: number): Disposition {
         dernier = Math.max(dernier, sous);
       }
     }
-    if (colonnes.length > 2) r.plus.push({ haut: depart, blocs: groupe });
+    if (colonnes.length > 2) r.plus.push({ haut: depart, blocs: groupe, caches: colonnes.slice(2).reduce((n, c) => n + c.length, 0) });
     bas = dernier;
   }
   return r;
