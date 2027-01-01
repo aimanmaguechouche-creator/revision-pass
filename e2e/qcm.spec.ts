@@ -4,7 +4,7 @@ import { FauxDrive } from '../tests/aides/fauxDrive';
 import { cinq, couverture, ENONCE, page as feuille, vraiFaux, yDeLigne } from '../tests/aides/pagesAnnales';
 import { creerPdf } from '../tests/aides/pdf';
 import { fichier } from '../tests/aides/fiches';
-import { mettreClient, suivreDossier } from '../tests/aides/reglages';
+import { mettreCle, mettreClient, suivreDossier } from '../tests/aides/reglages';
 import { verifierZones } from '../tests/aides/zones';
 
 // Étape 6 : lire les annales et les montrer (écran provisoire), dans le vrai navigateur. Version de test : rien n'est lu avant que j'ouvre un chapitre.
@@ -33,18 +33,53 @@ function annalesFictives(drive: FauxDrive) {
   poser(stat, 'ACC Loi inventee sujet.pdf', pdf([couverture('Loi inventée', 'SUJET', 'Biostatistique'), feuille(['2012', `2. ${ENONCE}`, ...cinq('une loi'), null, `3. ${ENONCE}`, ...['1', '2', '3', '4', '5'].map((n) => `${n}. Complément ${n} inventé`)])]));
   poser(stat, 'ACC Loi inventee corrigé.pdf', pdf([couverture('Loi inventée', 'CORRIGE', 'Biostatistique'), grille(['2012', 'Q2 : E'], ['2012', 'Q3 : B'])]));
 }
-async function preparer(page: Page): Promise<{ erreurs: string[]; lus: string[]; drive: FauxDrive }> {
+// Livraison 2 : Séances (et une seule avec corrigé), QE des deux années, colle, EBC tout en images ; rangés comme sur le Drive.
+const SCAN: PageAnnale = feuille([], { nue: true, images: [{ px: '8x8', x0: 0, y0: 0, x1: 595, y1: 842 }] });
+function seriesFictives(drive: FauxDrive) {
+  const dossier = (nom: string, parent: string) => drive.ajouter({ name: nom, mimeType: DOSSIER, parents: [parent] }).id;
+  const poser = (parent: string, name: string, contenu: Uint8Array) => drive.ajouter({ name, mimeType: 'application/pdf', parents: [parent], contenu });
+  const bca = [...drive.fichiers.values()].find((f) => f.name === 'Biologie cellulaire approfondie')!.id, qe = dossier('QE', bca);
+  const couv = (role: string, ...l: string[]): PageAnnale => feuille([['Biologie inventée', 200], null, ...l.map((t) => [t, 230] as [string, number]), [role, 260]]);
+  const serie = (d: string, nom: string, titre: string[], sujets: string[], reps: string[]): void => {
+    poser(d, `${nom} sujet.pdf`, pdf([couv('SUJET', ...titre), ...sujets.map((t, i) => feuille([`${i + 1}. ${t} ${ENONCE}`, ...cinq('un item')]))]));
+    if (reps.length) poser(d, `${nom} correc.pdf`, pdf([couv('CORRIGE', ...titre), ...reps.map((x, i) => feuille([`Q${i + 1}`, ...vraiFaux(x)]))]));
+  };
+  serie(qe, 'Seance 5', ['Séance n°5'], [`Selon ${PIEGE},`, 'Autre sujet,'], ['AC', 'E']);
+  serie(qe, 'Seance 6', ['Séance n°6'], ['Un,'], []);
+  serie(qe, 'QE 3 Chapitre fictif', ['QCM d\'entraînement', 'Fiche de cours n°3', 'Chapitre fictif'], ['Un,'], ['B']);
+  serie(qe, 'Colle 2', ['Colle n°2'], ['Un,'], ['D']);
+  poser(bca, 'EBC 1 sujet.pdf', pdf([SCAN])); poser(bca, 'EBC 1 correc.pdf', pdf([SCAN]));
+}
+interface FauxGemini { pages: number; ranges: string[] }
+function repondreGemini(g: FauxGemini, corps: { contents: { parts: { text?: string; inlineData?: unknown }[] }[] }): unknown {
+  const parts = corps.contents.flatMap((c) => c.parts), texte = parts.map((p) => p.text ?? '').join('\n');
+  if (parts.some((p) => p.inlineData)) { // première image : le sujet ; seconde : le corrigé
+    const corrige = ++g.pages === 2;
+    return { couverture: null, questions: [{ numero: 1, commun: null, enonce: `Scannée ${PIEGE}`, items: [...'ABCDE'].map((lettre) => ({ lettre, texte: corrige ? '' : `item ${lettre}`, vrai: corrige ? lettre === 'B' : null, justification: null })), reponse: null, figure: false, haut: 100, bas: 400 }] };
+  }
+  const l = texte.slice(texte.indexOf('Questions :')).split('\n').filter((x) => /^\d+\. /.test(x));
+  g.ranges.push(...l);
+  return { questions: l.map((x, i) => ({ question: i + 1, chapitre: x.includes('Selon') ? 1 : null, sur: x.includes('Selon') })) };
+}
+async function preparer(page: Page, g?: FauxGemini): Promise<{ erreurs: string[]; lus: string[]; drive: FauxDrive }> {
   const drive = new FauxDrive(), erreurs: string[] = [], lus: string[] = [];
   annalesFictives(drive);
+  if (g) seriesFictives(drive);
   page.on('pageerror', (e) => erreurs.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') erreurs.push(m.text()); });
   await page.route('https://accounts.google.com/gsi/client', (r) => r.fulfill({ contentType: 'application/javascript', body: FAUX_GIS }));
-  await page.route('https://generativelanguage.googleapis.com/**', (r) => { erreurs.push('appel à Gemini'); return r.abort(); });
+  await page.route('https://generativelanguage.googleapis.com/**', (r) => {
+    if (!g) { erreurs.push('appel à Gemini'); return r.abort(); }
+    const json = (x: unknown) => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(x) }), req = r.request();
+    if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
+    if (!/enerateContent/.test(req.url())) return json({ models: [{ name: 'models/gemini-helium', displayName: 'Gemini Helium', supportedGenerationMethods: ['generateContent'], inputTokenLimit: 1_000_000, outputTokenLimit: 65_536 }] });
+    return json({ candidates: [{ content: { parts: [{ text: JSON.stringify(repondreGemini(g, req.postDataJSON())) }] }, finishReason: 'STOP' }] });
+  });
   await page.route('https://www.googleapis.com/**', async (r) => {
     const req = r.request();
     if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
     const id = /files\/([^/?]+)\?.*alt=media/.exec(req.url())?.[1], nom = id && drive.fichiers.get(id)?.name;
-    if (nom?.startsWith('ACC')) lus.push(nom);
+    if (nom && !nom.startsWith('FC') && nom.endsWith('.pdf')) lus.push(nom);
     const rep = await drive.fetch(req.url(), { method: req.method(), headers: req.headers(), body: req.postDataBuffer() ? new Uint8Array(req.postDataBuffer()!) : undefined });
     await r.fulfill({ status: rep.status, headers: { ...Object.fromEntries(rep.headers), ...CORS }, body: Buffer.from(await rep.arrayBuffer()) });
   });
@@ -58,9 +93,10 @@ async function preparer(page: Page): Promise<{ erreurs: string[]; lus: string[];
   await page.locator('.panneau-sauvegarde').getByRole('button', { name: 'Fermer' }).click();
   await page.goto('/#/reglages/cours');
   await suivreDossier(page, `https://drive.google.com/drive/folders/${RACINE}`);
-  await expect(page.locator('.fichier')).toHaveCount(5);
+  await expect(page.locator('.fichier')).toHaveCount([...drive.fichiers.values()].filter((f) => f.name.endsWith('.pdf')).length);
   await page.getByRole('button', { name: 'Actualiser', exact: true }).click();
   await expect(page.locator('[data-etat-verif]')).toContainText('Vérifié', { timeout: 60_000 });
+  if (g) { await page.goto('/#/reglages/compte'); await mettreCle(page, 'AIza' + 'x'.repeat(35)); await expect(page.locator('[data-modele]').first()).toBeAttached(); }
   return { erreurs, lus, drive };
 }
 const aller = (page: Page, ancre: string): Promise<void> => page.evaluate((a) => { location.hash = a; }, ancre);
@@ -156,5 +192,68 @@ test('biostatistique : depuis 2011, question en image ; chapitre sans fiche : je
   await page.locator('[data-puce-matiere="biostat"]').click();
   await page.locator('[data-annales]').click();
   await expect(page.locator('[data-lien-fiche="aucun"]')).toBeVisible();
+  expect(erreurs).toEqual([]);
+});
+
+test('QCM sup, colles et EBC : listes séparées, rien de lu avant que j’ouvre, chapitre choisi par Gemini puis par moi', async ({ page }) => {
+  const g: FauxGemini = { pages: 0, ranges: [] };
+  const { erreurs, lus } = await preparer(page, g);
+  await page.locator('[data-nav="qcm"]').click();
+  await page.locator('[data-puce-matiere="bca"]').click();
+  const noms = page.locator('[data-annales] .chap-nom'), onglet = (id: string) => page.locator(`[data-segment="${id}"]`).click();
+  await expect(noms).toHaveText(['Chapitre fictif']);
+  await onglet('ebc'); await expect(noms).toHaveText(['EBC 1']);
+  await onglet('colles'); await expect(noms).toHaveText(['Colle 2']);
+  await onglet('sup'); await expect(noms).toHaveText(['Séance 5', 'Séance 6', 'QE 3 · Chapitre fictif']);
+  await expect(page.locator('[data-annales]').nth(1)).toContainText('Sujet sans son corrigé : pas lu.');
+  await verifierZones(page, 'QCM sup');
+  expect([lus, g]).toEqual([[], { pages: 0, ranges: [] }]);
+
+  // Une Séance : deux questions, un seul appel ; une rangée, l'autre « Sans chapitre ».
+  await page.locator('[data-annales]').first().click();
+  await expect(page.locator('[data-annee="Sans chapitre"]')).toContainText('1 question', { timeout: 30_000 });
+  await expect(page.locator('[data-annee]')).toHaveCount(2);
+  await expect(page.locator('[data-annee]').first()).toContainText('Chapitre fictif');
+  await expect(page.locator('[data-lien-fiche]')).toHaveCount(0);
+  await page.locator('[data-annee="Sans chapitre"] [data-question]').click();
+  await expect(page.locator('h1')).toHaveText('Séance 5, question 2');
+  await expect(page.locator('[data-reponses]')).toHaveText('Réponse : E');
+  await expect(page.locator('[data-chapitre-question="sans"]')).toBeVisible();
+  await page.locator('[data-changer-chapitre] summary').click();
+  await verifierZones(page, 'QCM chapitre d’une question');
+  await page.locator('[data-ranger="3"]').click();
+  await expect(page.locator('[data-chapitre-question="3"]')).toContainText('Choisi par toi.');
+  await page.locator('[data-question-precedente]').click();
+  await expect(page.locator('[data-enonce]')).toContainText(PIEGE);
+  await expect(page.locator('[data-chapitre-question="3"]')).toContainText('Choisi par Gemini.');
+  expect([g.ranges.length, lus.length]).toEqual([2, 2]);
+
+  // Un QE va avec sa fiche ; aucune question rangée une par une.
+  await page.locator('[data-retour]').click(); await page.locator('[data-retour]').click();
+  await page.locator('[data-annales]').nth(2).click();
+  await expect(page.locator('[data-lien-fiche="3"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-question]')).toHaveCount(1);
+
+  // Un EBC tout en images : lu par Gemini, « à vérifier », texte jamais pris pour du HTML.
+  await page.locator('[data-retour]').click();
+  await onglet('ebc');
+  await page.locator('[data-annales]').click();
+  await expect(page.locator('[data-question]')).toHaveCount(1, { timeout: 30_000 });
+  await page.locator('[data-question]').click();
+  await expect(page.locator('[data-reponses]')).toHaveText('Réponse : B');
+  await expect(page.locator('[data-signalement]').first()).toContainText('À vérifier');
+  await expect(page.locator('[data-enonce]')).toContainText(PIEGE);
+  await expect(page.locator('[data-chapitre-question="sans"]')).toBeVisible({ timeout: 15_000 });
+  expect([g.pages, g.ranges.length]).toEqual([2, 3]);
+
+  // App rouverte : mon choix est gardé, rien n'est relu ni redemandé.
+  await page.reload();
+  await page.locator('[data-puce-matiere="bca"]').click();
+  await onglet('sup');
+  await page.locator('[data-annales]').first().click();
+  await expect(page.locator('[data-annee]')).toHaveCount(1);
+  await expect(page.locator('[data-annee]')).toContainText('2 questions');
+  expect([g.pages, g.ranges.length]).toEqual([2, 3]);
+  expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
   expect(erreurs).toEqual([]);
 });

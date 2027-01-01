@@ -26,7 +26,7 @@ describe('A : lecture', () => {
       pdf: { s: suj(SEANCE, MOTS), c: cor(SEANCE, ['A', 'B', 'C']), qs: suj(QSUPP, ['lion']), qc: cor(QSUPP, ['DE']), s2: suj(SEANCE, ['orque']), c2: cor(SEANCE, ['AE']) } });
     await m.annales.travailler();
     expect(reponses(m.annales.toutes())).toEqual({ 'bca:seance:2025-2026:5:1': 'A', 'bca:seance:2025-2026:5:2': 'B', 'bca:seance:2025-2026:5:3': 'C', 'bca:seance:2025-2026:5-qsupp:1': 'DE', 'bca:seance:2026-2027:5:1': 'AE' });
-    expect(m.annales.chapitres().map((c) => [c.titre, c.ed, c.avis]).sort()).toEqual([['Séance 5', '2025-2026', []], ['Séance 5', '2026-2027', []], ['Séance 5 · QCM supplémentaires', '2025-2026', []]]);
+    expect(m.annales.chapitres().map((c) => [c.titre, c.ed, c.avis]).sort()).toEqual([['Séance 5 · QCM supplémentaires', '2025-2026', []], ['Séance 5', '2025-2026', []], ['Séance 5', '2026-2027', []]]);
     const avant = m.e.ecritures;
     await (await m.rouvrir()).travailler();
     expect([m.e.ecritures, m.e.jpeg]).toEqual([avant, []]);

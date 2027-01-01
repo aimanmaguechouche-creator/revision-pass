@@ -1,49 +1,63 @@
-// Onglet QCM, étape 6 : écran provisoire, en lecture seule, pour vérifier ce que le site a lu dans les annales. Matière, chapitres, nombre de questions par
-// année, puis une question avec ses réponses, sa page et ses signalements. L'étape 7 (faire des QCM) le remplacera. Il n'écrit qu'une chose : le chapitre
-// de mes fiches, quand je réponds. Tout texte venu du PDF ou de Gemini passe par `h`, donc jamais comme du HTML.
+// Onglet QCM, étape 6 : écran provisoire, en lecture seule, pour vérifier ce que le site a lu. Quatre listes (annales, QCM sup, colles, EBC), une matière, un
+// document, puis une question avec ses réponses, sa page et ses signalements. L'étape 7 (faire des QCM) le remplacera. Il n'écrit qu'une chose : le chapitre
+// de mes fiches, pour des annales, un QE ou une question, quand je réponds. Tout texte venu du PDF ou de Gemini passe par `h`, donc jamais comme du HTML.
 import type { TypeQuestion, Zone } from '../domain/annales';
+import { seRange } from '../domain/chapitreQuestion';
 import { nomDuChapitre, type Chapitre } from '../domain/chapitres';
-import type { IdMatiere } from '../domain/matieres';
-import { itemsMontres, lienFiche, questionsDe, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type ItemMontre, type Question } from '../domain/questions';
+import { EDITIONS, type IdMatiere } from '../domain/matieres';
+import { itemsMontres, lienFiche, qeRemplaces, questionsDe, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type ItemMontre, type Question } from '../domain/questions';
 import type { FiltreChapitre } from '../domain/routes';
+import type { Serie, TypeSerie } from '../domain/series';
 import { chapitreMontre, chapitres, surChangementCours } from '../services/cours';
 import { EDITION } from '../services/espace';
 import { consigner } from '../services/journal';
-import { annales, FichierChange, imagesDe, surChangementQcm } from '../services/qcm';
+import { annales, chapitresConnus, FichierChange, imagesDe, surChangementQcm } from '../services/qcm';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement } from './enregistre';
 import { icone } from './icones';
 import { redessinPrudent } from './redessin';
-import { pucesMatieres } from './segments';
+import { pucesMatieres, segments } from './segments';
 
 // Un chapitre à l'écran : déjà lu (`c`), ou seulement vu dans le Drive (`g`). Deux éditions du même chapitre n'en font qu'un.
-interface Entree { cle: string; m: IdMatiere; c: ChapitreAnnales | undefined; g: Groupe[]; titre: string }
+interface Entree { cle: string; m: IdMatiere; c: ChapitreAnnales | undefined; g: Groupe[]; titre: string; s: Serie | undefined; ed: string | null }
+type Liste = 'annales' | 'sup' | 'colles' | 'ebc';
+const LISTES: { valeur: Liste; texte: string; types: readonly TypeSerie[]; vide: string }[] = [
+  { valeur: 'annales', texte: 'Annales', types: [], vide: 'Aucune annale dans cette matière. Le site lit les sujets et les corrigés du dossier «\u00a0ACC\u00a0» de chaque matière.' },
+  { valeur: 'sup', texte: 'QCM sup', types: ['seance', 'qe'], vide: 'Aucune Séance ni aucun QE dans cette matière. Le site les lit dans le dossier «\u00a0QE\u00a0» de chaque matière.' },
+  { valeur: 'colles', texte: 'Colles', types: ['colle'], vide: 'Aucune colle dans cette matière. Le site les lit dans le dossier «\u00a0QE\u00a0» de chaque matière.' },
+  { valeur: 'ebc', texte: 'EBC', types: ['ebc'], vide: 'Aucun examen blanc dans cette matière. Le site les lit à la racine du dossier de chaque matière.' },
+];
+const dansListe = (t: TypeSerie | undefined, l: Liste): boolean => (t ? LISTES.find((x) => x.valeur === l)!.types.includes(t) : l === 'annales');
 const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`;
 const TYPES: Record<TypeQuestion, string> = { multiple: 'plusieurs réponses possibles', unique: 'une seule réponse', patron: 'une lettre par combinaison', cause: 'cause à effet' };
 const nomAnnee = (q: Question): string => q.bandeau || String(q.a);
 
 function entrees(m: IdMatiere): Entree[] {
   const r = new Map<string, Entree>();
-  const montrer = (cle: string, c: ChapitreAnnales | undefined, titre: string): Entree => { const e = r.get(cle) ?? { cle, m, c, g: [], titre }; r.set(cle, e); return e; };
+  const montrer = (cle: string, c: ChapitreAnnales | undefined, titre: string, g?: Groupe): Entree => { const e = r.get(cle) ?? { cle, m, c, g: [], titre, s: c?.s ?? g?.s, ed: c?.ed ?? (g?.annee ? EDITIONS[g.annee] : null) }; r.set(cle, e); return e; };
   for (const c of annales.chapitres()) if (c.m === m) montrer(c.id, c, c.titre);
-  for (const g of annales.groupes()) if (g.m === m) { const c = annales.chapitreDe(g); montrer(c?.id ?? g.cle, c, c?.titre ?? g.nom).g.push(g); }
-  return [...r.values()].sort((a, b) => a.titre.localeCompare(b.titre, 'fr') || (a.c?.partie ?? '').localeCompare(b.c?.partie ?? ''));
+  for (const g of annales.groupes()) if (g.m === m) { const c = annales.chapitreDe(g); montrer(c?.id ?? g.cle, c, c?.titre ?? g.nom, g).g.push(g); }
+  return [...r.values()].sort((a, b) => (a.s && b.s ? (b.ed ?? '').localeCompare(a.ed ?? '') : 0) || a.titre.localeCompare(b.titre, 'fr', { numeric: true }) || (a.c?.partie ?? '').localeCompare(b.c?.partie ?? ''));
 }
-const lien = (e: Entree, l: readonly Chapitre[]) => lienFiche(e.c ?? { m: e.m, titre: e.titre }, l, (n) => chapitreMontre(e.m, n));
+const lien = (e: Entree, l: readonly Chapitre[]) => lienFiche(e.c ?? { m: e.m, titre: e.titre, ...(e.s ? { s: e.s } : {}) }, l, (n) => chapitreMontre(e.m, n));
 // Où en est la lecture : une phrase, et si c'est un problème.
 function etat(e: Entree): { texte: string; alerte?: boolean } | null {
   const en = annales.enCours;
   if (en && e.g.some((g) => g.cle === en.cle)) return { texte: en.total ? `Lecture, page ${en.page} sur ${en.total}…` : 'Lecture…' };
   const erreur = e.g.map((g) => annales.erreurs.get(g.cle)).find(Boolean);
   if (erreur) return { texte: erreur.message, alerte: true };
-  if (!e.c) return e.g.every((g) => !g.sujet) ? { texte: 'Corrigé sans son sujet : rien à lire.', alerte: true } : { texte: EDITION === 'stable' ? 'Pas encore lu' : 'Pas encore lu : touche pour le lire' };
+  if (!e.c) return e.g.every((g) => !g.sujet) ? { texte: 'Corrigé sans son sujet : rien à lire.', alerte: true } : e.s && e.g.every((g) => !g.corrige && annales.aJour(g)) ? { texte: 'Sujet sans son corrigé : pas lu.', alerte: true } : { texte: EDITION === 'stable' ? 'Pas encore lu' : 'Pas encore lu : touche pour le lire' };
   const attente = e.c.attente + (e.c.avant ?? []).reduce((n, x) => n + (x.attente ?? 0), 0);
   if (attente) return { texte: `${pluriel(attente, 'page')} scannée${attente > 1 ? 's' : ''} à lire avec Gemini`, alerte: true };
+  if (annales.enRangement === e.c.id) return { texte: 'Gemini cherche le chapitre de chaque question…' };
+  const rate = annales.erreurs.get(`ranger:${e.c.id}`);
+  if (rate) return { texte: `Questions pas encore rangées par chapitre\u00a0: ${rate.message}` };
   return e.g.some((g) => !annales.aJour(g)) ? { texte: e.g.some((g) => annales.ancienneLecture(g)) ? 'Va être relu : la lecture a été améliorée' : 'Nouvelle version à lire' } : null;
 }
 
 // Ce qui est ouvert, gardé d'un onglet à l'autre (pas après une fermeture de l'app : écran provisoire).
+let listeOuverte: Liste = 'annales';
 let matiereOuverte: IdMatiere | null = null;
 let ouvert: string | null = null; // clé d'une entrée
 let questionOuverte: string | null = null;
@@ -56,7 +70,7 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
   if (chercher) { matiereOuverte = filtre!.matiere; ouvert = questionOuverte = null; }
   filtreVu = voulu;
   let vivant = true;
-  let changeLien: string | null = null; // chapitre dont le volet « Changer » est ouvert
+  let changeLien: string | null = null; // chapitre ou question dont le volet « Changer » est ouvert
   let images: { cle: string; element: HTMLElement; urls: string[] } | null = null; // gardées tant que la question reste la même : un redessin ne les fait pas clignoter
   const oublierImages = (): void => { images?.urls.forEach((u) => URL.revokeObjectURL(u)); images = null; };
   const aller = (quoi: () => void): void => { quoi(); maj(); ecran.closest('.centre')?.scrollTo(0, 0); };
@@ -123,7 +137,31 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
         q.zonesCorrige.length ? volet(`Voir le corrigé, ${pages(q.zonesCorrige)}`, { 'data-voir-corrige': '' }, fichier(q.corrige), q.zonesCorrige) : h('p', { class: 'detail' }, q.corrige ? 'Pas de corrigé détaillé pour cette question\u00a0: la grille seulement.' : 'Pas de corrigé.'),
       );
     }
-    ecran.append(images.element, h('div', { class: 'actions' }, voisin(-1, 'Question précédente'), voisin(1, 'Question suivante')));
+    ecran.append(images.element, seRange(q) ? blocChapitre(q) : '', h('div', { class: 'actions' }, voisin(-1, 'Question précédente'), voisin(1, 'Question suivante')));
+  }
+
+  // Volet « Changer » : ses boutons n'existent que volet ouvert ; un redessin le laisse ouvert.
+  function voletChoix(cle: string, titre: string, attrs: Record<string, string>, boutons: () => (HTMLElement | null)[]): HTMLElement {
+    const d = h('details', { class: 'qcm-volet', ...attrs, open: changeLien === cle }, h('summary', {}, titre));
+    const remplir = (): void => {
+      if (d.open) changeLien = cle; else if (changeLien === cle) changeLien = null;
+      if (d.open && d.children.length === 1) d.append(h('div', { class: 'actions' }, ...boutons()));
+    };
+    d.addEventListener('toggle', remplir);
+    if (d.open) remplir();
+    return d;
+  }
+  // Le chapitre d'une question de Séance, de colle ou d'EBC : choisi par Gemini, ou par moi.
+  const montreChap = (q: Question): number | null => (q.chap && q.chap.n !== null ? chapitreMontre(q.m, q.chap.n) : null);
+  function blocChapitre(q: Question): HTMLElement {
+    const tous = chapitres(), n = montreChap(q), connus = chapitresConnus(q.m);
+    const choisir = (x: number | null): Promise<boolean> => { changeLien = null; return enregistrement(annales.rangerMoi(q.id, x)); };
+    return h('section', { class: 'grand-bloc', 'data-chapitre-question': n === null ? (q.chap ? 'sans' : 'attente') : String(n) },
+      h('p', { class: 'qcm-lien' }, n !== null ? `Chapitre\u00a0: ${nomDuChapitre(tous, q.m, n)}` : q.chap ? 'Sans chapitre' : connus.length ? 'Chapitre pas encore cherché' : 'Aucune fiche dans cette matière pour l\'instant'),
+      q.chap ? h('p', { class: 'detail' }, q.chap.par === 'moi' ? 'Choisi par toi.' : n !== null ? 'Choisi par Gemini.' : 'Gemini n\'a pas trouvé de chapitre sûr. La question sera reproposée quand un nouveau chapitre arrivera.') : null,
+      voletChoix(q.id, n !== null ? 'Changer' : 'Choisir le chapitre', { 'data-changer-chapitre': '' }, () => [
+        ...connus.filter((c) => chapitreMontre(q.m, c.n) !== n).map((c) => bouton(nomDuChapitre(tous, q.m, chapitreMontre(q.m, c.n)), () => choisir(c.n), '', { 'data-ranger': String(c.n) })),
+        q.chap?.par === 'moi' && n === null ? null : bouton('Sans chapitre', () => choisir(null), '', { 'data-ranger': 'aucun' })]));
   }
 
   // ---- un chapitre : son lien avec mes fiches, ses années, ses signalements
@@ -135,11 +173,14 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
     if (s) ecran.append(h('p', { class: `message${s.alerte ? ' alerte-texte' : ''}`, 'data-etat-lecture': '', role: 'status' }, s.texte));
     if (s?.alerte && e.g.some((g) => g.sujet && !annales.aJour(g))) ecran.append(h('div', { class: 'actions' }, bouton('Réessayer', () => e.g.forEach((g) => annales.ouvrir(g)), '', { 'data-relire': '' })));
     if (!e.c) return;
-    ecran.append(blocLien(e, e.c));
+    if (!e.s || e.s.t === 'qe') ecran.append(blocLien(e, e.c));
     for (const t of e.c.avis) ecran.append(h('p', { class: 'message alerte-texte', 'data-avis-chapitre': '' }, `À vérifier\u00a0: ${t}`));
     if (annales.illisibles(e.c) && !s) ecran.append(h('div', { class: 'actions' }, bouton('Renvoyer ces pages à Gemini', () => annales.reessayerPages(e.c!.id), '', { 'data-renvoyer-pages': '' })));
-    const annees = new Map<string, Question[]>();
-    for (const q of l) annees.set(nomAnnee(q), [...(annees.get(nomAnnee(q)) ?? []), q]);
+    const annees = new Map<string, Question[]>(), tous = chapitres();
+    // Annales : par année. Séance, colle, EBC : par chapitre, « Sans chapitre » à la fin. QE : toutes ensemble.
+    const groupe = (q: Question): string => (!q.s ? nomAnnee(q) : !seRange(q) ? 'Questions' : montreChap(q) !== null ? nomDuChapitre(tous, q.m, montreChap(q)!) : q.chap ? 'Sans chapitre' : 'Questions');
+    const rang = (q: Question): number => (seRange(q) ? montreChap(q) ?? Infinity : 0);
+    for (const q of e.s ? [...l].sort((a, b) => (rang(a) === rang(b) ? a.n - b.n : rang(a) - rang(b))) : l) annees.set(groupe(q), [...(annees.get(groupe(q)) ?? []), q]);
     for (const [nom, qs] of annees) ecran.append(h('section', { class: 'grand-bloc qcm-annee', 'data-annee': nom }, h('h2', {}, nom, h('small', {}, pluriel(qs.length, 'question'))),
       h('div', { class: 'qcm-numeros' }, ...qs.map((q) => {
         const n = signalements(q).length;
@@ -151,46 +192,49 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
     const nom = x.numero !== null ? nomDuChapitre(tous, e.m, x.numero) : null;
     const choisir = (n: number | null): Promise<boolean> => { changeLien = null; return enregistrement(annales.lier(c.id, n)); };
     const choix = (l: Chapitre[]): HTMLElement[] => l.map((y) => bouton(nomDuChapitre(tous, e.m, y.numero), () => choisir(y.commun ?? y.numero), '', { 'data-lier': String(y.numero) }));
-    const changer = h('details', { class: 'qcm-volet', 'data-changer-lien': '', open: changeLien === c.id }, h('summary', {}, nom || x.choisi ? 'Changer' : 'Choisir un autre chapitre'));
-    const remplir = (): void => { // ses boutons n'existent que volet ouvert ; un redessin le laisse ouvert
-      if (changer.open) changeLien = c.id; else if (changeLien === c.id) changeLien = null;
-      if (changer.open && changer.children.length === 1) changer.append(h('div', { class: 'actions' }, ...choix(tous.filter((y) => y.matiere === e.m && y.numero !== x.numero)), x.choisi && x.numero === null ? null : bouton('Aucun chapitre', () => choisir(null), '', { 'data-lier': 'aucun' })));
-    };
-    changer.addEventListener('toggle', remplir);
-    if (changer.open) remplir();
+    const changer = voletChoix(c.id, nom || x.choisi ? 'Changer' : 'Choisir un autre chapitre', { 'data-changer-lien': '' }, () => [...choix(tous.filter((y) => y.matiere === e.m && y.numero !== x.numero)), x.choisi && x.numero === null ? null : bouton('Aucun chapitre', () => choisir(null), '', { 'data-lier': 'aucun' })]);
     if (nom || x.choisi) return h('section', { class: 'grand-bloc', 'data-lien-fiche': String(x.numero ?? 'aucun') }, h('p', { class: 'qcm-lien' }, nom ? `Va avec ta fiche\u00a0: ${nom}` : 'Ne va avec aucune de tes fiches'), changer);
-    return h('section', { class: 'grand-bloc', 'data-lien-fiche': 'demander' }, h('p', { class: 'qcm-lien' }, x.propositions.length ? 'Avec quel chapitre de tes fiches vont ces annales\u00a0?' : 'Aucune de tes fiches n\'a ce titre pour l\'instant.'),
+    return h('section', { class: 'grand-bloc', 'data-lien-fiche': 'demander' }, h('p', { class: 'qcm-lien' }, x.propositions.length ? `Avec quel chapitre de tes fiches ${e.s ? 'va ce QE' : 'vont ces annales'}\u00a0?` : 'Aucune de tes fiches n\'a ce titre pour l\'instant.'),
       x.propositions.length ? h('div', { class: 'actions' }, ...choix(x.propositions)) : null, changer);
   }
 
   // ---- la liste
   function vueListe(): void {
-    ecran.append(entete('QCM'), h('p', { class: 'detail' }, 'Écran provisoire\u00a0: il montre ce que le site a lu dans tes annales. Pour répondre aux questions, attends l\'étape 7.'));
+    ecran.append(entete('QCM'), h('p', { class: 'detail' }, 'Écran provisoire\u00a0: il montre ce que le site a lu dans tes annales, tes QCM sup, tes colles et tes examens blancs. Pour répondre aux questions, attends l\'étape 7.'));
     if (!annales.charge) { ecran.append(h('p', { class: 'vide' }, 'Chargement…')); return; }
+    ecran.append(segments(LISTES, listeOuverte, (v) => aller(() => { listeOuverte = v; }), 'Annales, QCM sup, colles ou EBC'));
     const nombres: Partial<Record<IdMatiere, number>> = {};
-    for (const q of annales.toutes()) nombres[q.m] = (nombres[q.m] ?? 0) + 1;
+    for (const q of annales.toutes()) if (dansListe(q.s, listeOuverte)) nombres[q.m] = (nombres[q.m] ?? 0) + 1;
     matiereOuverte ??= annales.toutes()[0]?.m ?? annales.groupes()[0]?.m ?? 'biomarqueurs';
     ecran.append(pucesMatieres(matiereOuverte, (m) => aller(() => { matiereOuverte = m; }), { nombres }));
-    const l = entrees(matiereOuverte);
-    if (!l.length) { ecran.append(h('p', { class: 'vide', 'data-aucune-annale': '' }, 'Aucune annale dans cette matière. Le site lit les sujets et les corrigés du dossier «\u00a0ACC\u00a0» de chaque matière.')); return; }
-    ecran.append(h('ul', { class: 'qcm-chapitres' }, ...l.map((e) => {
+    const l = entrees(matiereOuverte).filter((e) => dansListe(e.s?.t, listeOuverte));
+    if (!l.length) { ecran.append(h('p', { class: 'vide', 'data-aucune-annale': '' }, LISTES.find((x) => x.valeur === listeOuverte)!.vide)); return; }
+    const liste = (l: Entree[]): HTMLElement => h('ul', { class: 'qcm-chapitres' }, ...l.map((e) => {
       const qs = e.c ? questionsDe(annales.toutes(), e.c.id) : [], s = etat(e);
       const annees = [...new Set(qs.map((q) => q.a))], aVerifier = qs.filter((q) => signalements(q).length).length + (e.c?.avis.length ?? 0);
       const b = h('button', { type: 'button', class: 'chap-bloc', 'data-annales': e.cle }, h('span', { class: 'chap-nom' }, `${e.titre}${e.c?.partie ? `, partie ${e.c.partie.replace('/', ' sur ')}` : ''}`),
-        h('span', { class: 'chap-sous' }, e.c ? `${pluriel(qs.length, 'question')}${annees.length ? `, ${annees.length > 1 ? `${Math.min(...annees)} à ${Math.max(...annees)}` : annees[0]}` : ''}` : ''),
+        h('span', { class: 'chap-sous' }, e.s ? [e.ed, e.c ? pluriel(qs.length, 'question') : ''].filter(Boolean).join(', ') : e.c ? `${pluriel(qs.length, 'question')}${annees.length ? `, ${annees.length > 1 ? `${Math.min(...annees)} à ${Math.max(...annees)}` : annees[0]}` : ''}` : ''),
         s ? h('span', { class: `chap-sous${s.alerte ? ' alerte-texte' : ''}`, 'data-etat-lecture': '' }, s.texte) : null,
         aVerifier ? h('span', { class: 'chap-sous alerte-texte' }, `${aVerifier} à vérifier`) : null);
       b.addEventListener('click', () => ouvrir(e));
       return h('li', {}, b);
-    })));
+    }));
+    // QE de l'an dernier déjà refaits cette année : à part, jamais effacés.
+    const caches = qeRemplaces(l.map((e) => Object.assign(e, { lu: !!e.c }))), vus = l.filter((e) => !caches.has(e as Entree & { lu: boolean }));
+    const parType = (t: TypeSerie): Entree[] => vus.filter((e) => e.s?.t === t);
+    if (listeOuverte !== 'sup') ecran.append(liste(vus));
+    else for (const [t, nom] of [['seance', 'Séances'], ['qe', 'QE']] as const) if (parType(t).length) ecran.append(h('h2', { class: 'qcm-sorte' }, nom), liste(parType(t)));
+    if (caches.size) ecran.append(h('details', { class: 'qcm-volet', 'data-qe-remplaces': '' }, h('summary', {}, `${caches.size} QE de l'an dernier, remplacé${caches.size > 1 ? 's' : ''} par ceux de cette année`), liste([...caches])));
   }
   const ouvrir = (e: Entree): void => { e.g.forEach((g) => annales.ouvrir(g)); aller(() => { ouvert = e.cle; questionOuverte = null; }); };
 
   function maj(): void {
     if (chercher && annales.charge) {
       const tous = chapitres();
-      const miens = entrees(filtre!.matiere).filter((e) => lien(e, tous).numero === (tous.find((c) => c.matiere === filtre!.matiere && c.numero === filtre!.chapitre)?.commun ?? filtre!.chapitre));
+      const relies = entrees(filtre!.matiere).filter((e) => !e.s || e.s.t === 'qe').filter((e) => lien(e, tous).numero === (tous.find((c) => c.matiere === filtre!.matiere && c.numero === filtre!.chapitre)?.commun ?? filtre!.chapitre));
       chercher = false;
+      const miens = relies.some((e) => !e.s) ? relies.filter((e) => !e.s) : relies; // ses annales d'abord, sinon son QE
+      listeOuverte = miens[0]?.s ? 'sup' : 'annales';
       if (miens.length === 1) { ouvert = miens[0]!.cle; miens[0]!.g.forEach((g) => annales.ouvrir(g)); }
     }
     ecran.replaceChildren();
