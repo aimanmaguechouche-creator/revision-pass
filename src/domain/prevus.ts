@@ -24,7 +24,7 @@ export function lignesPrevues(cours: Cours[], lignes: Ligne[], auj: number, titr
   });
 }
 // Clairement le même titre ? 0 : non, ou doute. La partie écrite à la fin de l'intitulé du CM (« … partie 2 ») n'est pas dans le titre d'une fiche.
-const sansPartie = (t: string): string => t.replace(/[\s(]*(?:partie\s*)?\d{1,2}\)?\s*$/i, '').trim();
+export const sansPartie = (t: string): string => t.replace(/[\s(]*(?:partie\s*)?\d{1,2}\)?\s*$/i, '').trim();
 const seul = (a: string, b: string): number => { const n = memeTitre(a, b) ? ressemblance(a, b) : 0; return n >= 0.6 ? n : 0; }; // un seul mot sur deux en commun : doute
 const pareil = (ligne: string, cm: string): number => Math.max(seul(ligne, cm), seul(ligne, sansPartie(cm)));
 // Les CM de l'emploi du temps qui n'ont pas leur ligne dans « Mes cours ».

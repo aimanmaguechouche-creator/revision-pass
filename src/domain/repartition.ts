@@ -1,7 +1,7 @@
 // Jamais de J sans heure (décision du 31/12/2026, cahier 10.5) : un seul plan, d'aujourd'hui au 18 avril. Chaque jour est d'abord rempli avec ce qui y est prévu
 // (domain/placement.ts) ; ce qui n'y tient pas change de jour, avec une vraie heure là-bas, sans jamais prendre la place de quelqu'un. Calculs purs : aucune date de J
 // ne change, rien n'est écrit. Les jours ne se calculent plus chacun seul : tous les écrans lisent ce plan-ci.
-import { comparerEntrees, dateJ, joursSansVacances, RETARD_LONG, type Entree, type Ligne } from './methodeJ';
+import { comparerEntrees, dateJ, departJ, joursSansVacances, RETARD_LONG, type Entree, type Ligne } from './methodeJ';
 import { ouvrirJournee, type Journee, type OptionsPlan, type Plan } from './placement';
 import type { Plage } from './revision';
 
@@ -31,7 +31,7 @@ const long = (e: Entree): boolean => e.contenu === 'complet';
 export function entreeAu(e: Entree, jour: number, v: Plage[]): Entree {
   const { avance: _, deplace: _d, ouvert: _o, ...x } = e, avance = e.date > jour, premier = Math.min(e.date, ...e.regroupes.map((r) => dateJ(e.ligne, r, v))), retard = avance ? 0 : joursSansVacances(premier, jour, v); // le retard compte depuis le premier J regroupé, comme dans la liste du jour
   const groupe = e.renfort ? (long(e) ? (retard ? 5 : 4) : 6) : e.r === 0 ? 1 : e.r === 1 ? 2 : retard > RETARD_LONG ? 3 : e.date < jour ? 5 : 4;
-  return { ...x, ouvert: null, commence: false, retard, groupe, soir: e.soir && jour === e.ligne.j0, dispo: jour === e.ligne.j0 ? e.dispo : 0, ...(avance ? { avance: true as const } : {}) };
+  return { ...x, ouvert: null, commence: false, retard, groupe, soir: e.soir && jour === departJ(e.ligne), dispo: jour === e.ligne.j0 ? e.dispo : 0, ...(avance ? { avance: true as const } : {}) };
 }
 const unir = (a: Entree, e: Entree, jour: number, v: Plage[]): void => {
   a.regroupes = [...new Set([...a.regroupes, ...(e.renfort ? [] : [e.r, ...e.regroupes])])].filter((r) => r !== a.r).sort((x, y) => x - y);

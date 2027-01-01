@@ -21,7 +21,11 @@ export const journee = (s: Site, n: number): Journee => { const j = s.e.journees
 export const repos = (s: Site, ...l: number[]): void => { for (const n of l) journee(s, n).repos = true; };
 export const annuler = (s: Site, ...l: number[]): void => { for (const n of l) delete journee(s, n).repos; };
 // Un cours dont le J`r` tombe à cette date ; les J d'avant sont faits à la leur (`sauf` : pas faits).
-export const cours = (s: Site, id: string, r: Rang, date: number, x: { s?: Ressenti; sauf?: Rang[]; m?: 'bca' | 'anat-tronc' } = {}) => s.tableau.ajouter({ id, m: x.m ?? 'bca', chapitre: null, titre: `Cours ${id}`, j0: date - r, plage: null, dif: 'moyen', long: 'moyenne', reponses: Object.fromEntries(RANGS.filter((y) => y < r && !x.sauf?.includes(y)).map((y) => [y, x.s ?? 67])) });
+export const cours = async (s: Site, id: string, r: Rang, date: number, x: { s?: Ressenti; sauf?: Rang[]; m?: 'bca' | 'anat-tronc' } = {}) => {
+  const l = await s.tableau.ajouter({ id, m: x.m ?? 'bca', chapitre: null, titre: `Cours ${id}`, j0: date - r, plage: null, dif: 'moyen', long: 'moyenne', reponses: Object.fromEntries(RANGS.filter((y) => y < r && !x.sauf?.includes(y)).map((y) => [y, x.s ?? 67])) });
+  if (x.m === 'anat-tronc' && !r) await s.tableau.corriger(id, { dep: { valeur: date } }); // ses J partent du CM, comme si la fiche était arrivée ce jour-là
+  return l;
+};
 export const ids = (x: ListeJour): string[] => x.aujourdhui.map((e) => `${e.id}${e.avance ? ' avancé' : ''}`).sort();
 export const avances = (s: Site): string[] => s.tableau.liste().aujourdhui.filter((e) => e.avance).map((e) => e.id).sort();
 export const indicatifs = (s: Site, jour: number): string[] => { const x = s.tableau.aVenir(jour); return [...x.places.map((p) => p.prevue.id), ...x.reste.map((p) => p.id)]; };

@@ -138,11 +138,11 @@ describe('J prévus dès l\'importation', () => {
     expect(lireSemaine({ cours: l })).toHaveLength(6);
     expect(lignesPrevues(l, [], LUNDI).map((x) => [x.fin, x.long])).toEqual([[17 * 60, 'longue']]);
   });
-  it('CM d\'anatomie : son J0 prend le soir réservé, aujourd\'hui, demain et plus tard', async () => {
+  it('CM d\'anatomie : aucun J prévu, aucun soir réservé, tant que sa fiche n\'est pas là (décision du 01/01/2027)', async () => {
     const { s } = await ouvrir([0, 1, 3].map((n) => cm(LUNDI + n, 10, 12, 'anat-tronc')));
-    expect(heures(s.tableau.liste().prevus)).toEqual(['J0 Sujet du 0 19-21']);
-    expect(heures(s.tableau.demain().prevus.filter((e) => e.r === 0))).toEqual(['J0 Sujet du 1 19-21']);
-    expect(avenir(s, LUNDI + 3).filter((t) => t.startsWith('J0'))).toEqual(['J0 Sujet du 3 19']);
+    expect(heures(s.tableau.liste().prevus)).toEqual([]);
+    expect(heures(s.tableau.demain().prevus.filter((e) => e.r === 0))).toEqual([]);
+    expect(avenir(s, LUNDI + 3).filter((t) => t.startsWith('J'))).toEqual([]);
   });
   it('CM un jour de repos : son J0 passe au premier jour travaillé, puis son J1, une seule fois', async () => { // le J3 garde sa date : trois jours après le CM
     const { s } = await ouvrir([cm(LUNDI + 3, 10, 12)]);

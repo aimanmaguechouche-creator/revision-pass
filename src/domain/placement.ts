@@ -2,7 +2,7 @@
 // change de jour (domain/repartition.ts). Calculs purs : rien n'est lu ni écrit ici, et rien ne change une date de J ni ce que j'ai fait.
 // L'ordre (domain/methodeJ.ts) décide QUI a une place, l'heure décide de l'affichage : un J n'est accepté que si tous ceux qui passent avant lui gardent
 // la leur. La place se vérifie toujours dans de vrais créneaux, jamais sur un total de minutes.
-import { CONTENU_RENFORT, dateJ, DERNIER_TOUR, dureeJ, etatLigne, estRenfort, finirJ, finirRenfort, idJ, idRenfort, joursSansVacances, jourSemaine, RETARD_LONG, type Contenu, type Entree, type Horaire, type JourJ, type Ligne, type Rang, type ReglesJ } from './methodeJ';
+import { CONTENU_RENFORT, dateJ, departJ, DERNIER_TOUR, dureeJ, etatLigne, estRenfort, finirJ, finirRenfort, idJ, idRenfort, joursSansVacances, jourSemaine, RETARD_LONG, type Contenu, type Entree, type Horaire, type JourJ, type Ligne, type Rang, type ReglesJ } from './methodeJ';
 import type { Choix } from './equilibre';
 import { matiere } from './matieres';
 import { MINUIT, PAUSE_MIN, retirer } from './plages';
@@ -336,7 +336,7 @@ export function toutesPrevues(lignes: Ligne[], joursDe: (id: string) => JourJ[],
   const poser = (jour: number, x: Prevue): void => { if (jour < DERNIER_TOUR && !vacancesLe(jour, v)) r.set(jour, [...(r.get(jour) ?? []), x]); };
   for (const l of lignes) {
     const e = etatLigne(l, joursDe(l.id), auj, v, regles);
-    for (const c of e.cases) if (c.etat === 'a-venir' || c.etat === 'attend-j0') poser(c.date, { id: idJ(l.id, c.r), ligne: l, renfort: false, r: c.r, duree: dureeJ(l, c.r, 'normal', 0, regles), ...(c.r === 0 && l.fin ? { dispo: l.fin } : {}) });
+    for (const c of e.cases) if (c.etat === 'a-venir' || c.etat === 'attend-j0') poser(c.date, { id: idJ(l.id, c.r), ligne: l, renfort: false, r: c.r, duree: dureeJ(l, c.r, 'normal', 0, regles), ...(c.r === 0 && l.fin && c.date === l.j0 ? { dispo: l.fin } : {}) });
     if (e.renfort) poser(e.renfort.date, { id: idRenfort(l.id, e.renfort.r), ligne: l, renfort: true, r: e.renfort.r, duree: e.renfort.duree, contenu: CONTENU_RENFORT[e.renfort.taille] });
   }
   const rang = (x: Prevue): number => (x.renfort ? 2 : x.r === 0 ? -1 : x.r === 1 ? 0 : 1);
@@ -389,7 +389,7 @@ export function entreePrevue(x: Prevue, jour: number, date = jour, v: Plage[] = 
   const groupe = x.renfort ? (!long ? 6 : retard ? 5 : 4) : x.r === 0 ? 1 : x.r === 1 ? 2 : retard > RETARD_LONG ? 3 : retard ? 5 : 4;
   return {
     id: x.id, ligne: x.ligne, renfort: x.renfort, r: x.r, regroupes: [], date, retard, groupe, score, contenu, duree: x.duree, depart: x.duree, reel: false, commence: false, ouvert: null,
-    soir: x.r === 0 && !x.renfort && x.ligne.j0 === jour && !!matiere(x.ligne.m)?.anatomie, dispo: x.dispo ?? 0,
+    soir: x.r === 0 && !x.renfort && departJ(x.ligne) === jour && !!matiere(x.ligne.m)?.anatomie, dispo: x.dispo ?? 0,
   };
 }
 // Une journée à venir toute seule, dans l'ordre donné. `reste` : ce qui n'y tient pas, et changera de jour.

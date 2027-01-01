@@ -24,7 +24,7 @@ const TABLEAU: [string, string, boolean, string[]][] = [
   ['M', '13/1', false, ['14/1', '16/1', '20/1', '27/1', '12/2']], ['N', '13/1', false, ['14/1', '16/1', '20/1', '27/1', '12/2']], ['O', '13/1', false, ['14/1', '16/1', '20/1', '27/1', '12/2']],
   ['P', '14/1', false, ['15/1', '17/1', '21/1', '28/1', '13/2']], ['Q', '14/1', true, ['15/1', '17/1', '21/1', '28/1', '13/2']],
 ];
-const COURS = TABLEAU.map(([id, j0, anat]) => ligne(id, j0, anat ? 'anat-tronc' : 'bca'));
+const COURS = TABLEAU.map(([id, j0, anat]) => ligne(id, j0, anat ? 'anat-tronc' : 'bca', anat ? { dep: J(j0) } : {})); // anatomie : ses J sont partis le jour du CM (depuis le 01/01/2027, sans fiche ils attendent)
 
 // Un cahier de bord fictif : les réponses données jour après jour, par les vraies fonctions.
 class Bord {

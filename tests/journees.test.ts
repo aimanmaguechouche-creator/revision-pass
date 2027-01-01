@@ -17,7 +17,11 @@ const plages = (semaine = [h(14, 20)], we = [h(10, 13)]): ReglagesPlages => ({ p
 type Site = Awaited<ReturnType<typeof site>>;
 const ouvrir = async (p = plages()): Promise<Site> => { const s = await site({ fichiers: [], tableau: true }); s.e.plages = p; s.e.vacances = []; s.e.anatomie = 0; a(s, LUNDI, 13); return s; };
 const a = (s: Site, jour: number, heure: number): void => { s.e.t = (jour * 1440 + Math.round(heure * 60) - 60) * 60_000; };
-const ajouter = (s: Site, id: string, j0: number, x: { m?: 'bca' | 'anat-tronc'; long?: 'courte' | 'moyenne'; fin?: number; reponses?: Record<number, Ressenti> } = {}) => s.tableau.ajouter({ id, m: x.m ?? 'bca', chapitre: null, titre: `Cours ${id}`, j0, plage: null, dif: 'moyen', long: x.long ?? 'moyenne', ...(x.fin ? { fin: x.fin } : {}), ...(x.reponses ? { reponses: x.reponses } : {}) });
+const ajouter = async (s: Site, id: string, j0: number, x: { m?: 'bca' | 'anat-tronc'; long?: 'courte' | 'moyenne'; fin?: number; reponses?: Record<number, Ressenti> } = {}) => {
+  const l = await s.tableau.ajouter({ id, m: x.m ?? 'bca', chapitre: null, titre: `Cours ${id}`, j0, plage: null, dif: 'moyen', long: x.long ?? 'moyenne', ...(x.fin ? { fin: x.fin } : {}), ...(x.reponses ? { reponses: x.reponses } : {}) });
+  if (x.m === 'anat-tronc') await s.tableau.corriger(id, { dep: { valeur: j0 } }); // sa fiche est arrivée le jour du CM
+  return l;
+};
 const jour = (s: Site, n: number): Journee => { const j = s.e.journees.get(n) ?? journeeVide(); s.e.journees.set(n, j); return j; };
 const occuper = (s: Site, n: number, debut: number, fin: number, type: TypeBloc = 'cours'): Bloc => { const b = { id: `${n}-${debut}`, debut: debut * 60, fin: fin * 60, type }; jour(s, n).occupes.push(b); return b; };
 const heures = (x: ListeJour): string[] => x.aujourdhui.map((e) => `${e.id} ${e.place.debut / 60}-${e.place.fin / 60}`);
