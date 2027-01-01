@@ -277,7 +277,7 @@ export class Annales {
       c = null;
     }
     if (!c && !avis.length) avis.push('aucun corrigé trouvé pour ce sujet');
-    const scans = <T>(x: FichierOuvert, conv: (p: PageGemini, g: PageLue) => T): Map<number, T> => new Map(Object.entries(x.lues).map(([n, p]) => [Number(n), conv(p, x.pages[Number(n) - 1]!)]));
+    const scans = <T>(x: FichierOuvert, conv: (p: PageGemini, g: PageLue, titre: string | null) => T): Map<number, T> => new Map(Object.entries(x.lues).map(([n, p]) => [Number(n), conv(p, x.pages[Number(n) - 1]!, x.lues[1]?.couverture?.titre ?? null)]));
     const sujet = lireSujet(s.pages, { calcul, min, scans: scans(s, pourSujet) });
     const lu = assembler(sujet, c && lireCorrige(c.pages, sujet.questions, scans(c, pourCorrige), min), min);
     avis.push(...lu.avis);
@@ -314,7 +314,7 @@ export class Annales {
     this.d.notifier();
     const ouvrir = (id: string, role: ModeSerie['role'], max = 0): Promise<FichierOuvert> => this.ouvrirFichier(id, g, demande, 0, { s: gs, ed: dossier, role, max });
     const couv = (x: FichierOuvert): CouvertureSerie => { const c = x.lues[1]?.couverture; return c ? { serie: serieDuNom(c.titre), role: c.role, edition: c.edition } : lireCouvertureSerie(x.pages[0]!, x.brutes[0]!); };
-    const scans = <T>(x: FichierOuvert, conv: (p: PageGemini, g: PageLue) => T): Map<number, T> => new Map(Object.entries(x.lues).map(([n, p]) => [Number(n), conv(p, x.pages[Number(n) - 1]!)]));
+    const scans = <T>(x: FichierOuvert, conv: (p: PageGemini, g: PageLue, titre: string | null) => T): Map<number, T> => new Map(Object.entries(x.lues).map(([n, p]) => [Number(n), conv(p, x.pages[Number(n) - 1]!, x.lues[1]?.couverture?.titre ?? null)]));
     const brouillon = bandeauSerie(gs, dossier), dernier = (l: readonly { n: number }[]): number => Math.max(0, ...l.map((x) => x.n));
     let s = await ouvrir(g.sujet!.id, 'sujet');
     const cs = couv(s), maxSujet = dernier(lireSujet(s.pages, { calcul, fixe: brouillon, scans: scans(s, pourSujet) }).questions);

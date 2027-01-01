@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { assembler, lireCorrige, lireReponse, lireSujet, lireVraiFaux, preparer, scansUtiles, type PageAnnale } from '../src/domain/annales';
+import { assembler, lireCorrige, lireReponse, lireSujet, lireVraiFaux, preparer, sansEntete, scansUtiles, type PageAnnale } from '../src/domain/annales';
+import { pourCorrige, pourSujet } from '../src/domain/scanAnnales';
 import { bandeauSerie, desaccord, grouperSeries, idSerie, lireCouvertureSerie, nomSerie, roleSerie, serieDuNom, type FichierSerie, type Serie } from '../src/domain/series';
 import { cinq, ENONCE, page, vraiFaux, type LignePage } from './aides/pagesAnnales';
 
@@ -80,6 +81,28 @@ describe('lire une série', () => {
     // Un deuxième cahier au milieu : ses consignes n'entrent ni dans la question d'avant, ni dans celle d'après.
     const milieu = lire([SUJET, page(q(1)), page(consignes), page(q(2))], [CORRIGE, corrigeDe(1, 2)]);
     expect([milieu.questions.map((x) => [x.n, x.rep, x.enonce, x.items.at(-1)!.t, x.zones.map((z) => z.p)]), milieu.avis]).toEqual([[[1, 'B', ENONCE, 'Proposition E inventée sur q1', [2]], [2, 'C', ENONCE, 'Proposition E inventée sur q2', [4]]], []]);
+  });
+  it('en-têtes et pieds de page : jamais dans un énoncé, un item ou une explication, même loin du bord de la page', () => {
+    const entete = (n: number): LignePage[] => ['Examen blanc n°9 – Matière inventée', [['Nom :', 70], ['Prénom :', 260]], 'Numéro d’étudiant : ……………', `Page ${n}/4`];
+    const s = [SUJET, page([...entete(2), '1. Un cas inventé commence ici et continue', 'sur la page suivante']), page([...entete(3), 'avec sa fin : laquelle est exacte ?', ...cinq('un').slice(0, 3)]), page([...entete(4), ...cinq('un').slice(3), ...q(2)])];
+    const c = [CORRIGE, page([...entete(2), 'Question 1', 'A. VRAI', 'B. FAUX : raison inventée', 'coupée par la page']), page([...entete(3), 'puis finie', 'C. FAUX', 'D. FAUX', 'E. FAUX', 'Question 2', 'Réponse : B'])];
+    const r = lire(s, c);
+    expect([r.questions.map((x) => [x.n, x.rep, x.enonce.replace(/\n/g, ' '), x.items.map((i) => i.t)]), r.avis]).toEqual([[[1, 'A', 'Un cas inventé commence ici et continue sur la page suivante avec sa fin : laquelle est exacte ?', cinq('un').map((x) => x.slice(3))], [2, 'B', ENONCE, cinq('q2').map((x) => x.slice(3))]], []]);
+    expect(r.questions[0]!.just.B).toBe('raison inventée coupée par la page puis finie');
+    // « EBC » et « Nom » en bas de la première page : ses questions restent.
+    expect(lire([page([...q(1), null, 'Nom :', 'Épreuve blanche n°9'])], [CORRIGE, corrigeDe(1)]).questions.map((x) => [x.n, x.rep])).toEqual([[1, 'B']]);
+    // Ce qui revient en haut des pages sans être un en-tête.
+    const meme = lire([SUJET, ...[1, 2, 3].map((n) => page(q(n)))], [CORRIGE, corrigeDe(1, 2, 3)]);
+    expect(meme.questions.map((x) => [x.n, x.rep, x.enonce])).toEqual([1, 2, 3].map((n) => [n, 'ABCDE'[n % 5], ENONCE]));
+  });
+  it('en-têtes dans une réponse de Gemini, même déjà gardée : retirés ; un énoncé qui parle d’un nom ou d’un examen ne perd rien', () => {
+    expect(sansEntete('Un cas inventé Nom : ……… Prénom : ……… Numéro d’étudiant : ……… Examen blanc n°9 – 2025-2026 Page 3/12 continue ici')).toBe('Un cas inventé continue ici');
+    expect(sansEntete('Un cas inventé\nNOM : Prénom :\nPage 3\ncontinue ici')).toBe('Un cas inventé\ncontinue ici');
+    expect(sansEntete('Un cas EBC 9 de Matière inventée continue', 'EBC 9 de Matière inventée')).toBe('Un cas continue');
+    for (const t of ['Le nom : il vient du grec. Quel examen demander ?', 'L’examen clinique de la page 3 montre', 'Quel est le prénom du patient ?', 'Une colle  à   deux composants']) expect(sansEntete(t, 'Colle 9')).toBe(t);
+    const g = preparer([scan()])[0]!, lue = { couverture: null, grille: [], questions: [{ annee: null, numero: 1, commun: 'Nom : Prénom :', enonce: 'Nom : Prénom : Laquelle est exacte ?', items: [{ l: 'A', t: 'Un item Page 3/12', v: true, j: 'Une raison Numéro d’étudiant : …' }], figure: false, haut: 0, bas: 500 }] };
+    expect(pourSujet(lue, g)[0]).toMatchObject({ commun: null, enonce: 'Laquelle est exacte ?', items: [{ l: 'A', t: 'Un item' }] });
+    expect(pourCorrige(lue, g).questions[0]!.just).toEqual({ A: 'Une raison' });
   });
   it('numéro en double ou pas à sa place : jamais un corrigé au hasard ; recopiée à l’identique : une seule, sans message', () => {
     const fait = (s: LignePage[], ...c: number[]) => { const r = lire([SUJET, page(s)], [CORRIGE, corrigeDe(...c)]); return [r.questions.map((x) => `${x.n} ${x.items[0]!.t.split(' ').at(-1)} ${x.rep} ${x.avis.length}`), r.avis]; };

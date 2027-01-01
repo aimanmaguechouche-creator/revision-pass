@@ -1,5 +1,5 @@
 // Pages d'annales scannées (section 8.3) : ce qui est demandé à Gemini pour UNE page, et sa réponse vérifiée. Une page tapée n'est jamais envoyée.
-import { lireBandeau, lireReponse, scansUtiles, type PageCorrigeScannee, type PageLue, type QuestionScannee } from './annales';
+import { lireBandeau, lireReponse, sansEntete, scansUtiles, type PageCorrigeScannee, type PageLue, type QuestionScannee } from './annales';
 
 export const CONSIGNE_ANNALES = [
   'Tu recopies une page d\'annales de PASS, donnée en image : un sujet, un corrigé, ou un tableau de réponses. Recopie seulement ce qui est écrit, sans corriger, deviner, résumer ni répondre aux questions.',
@@ -12,7 +12,7 @@ export const CONSIGNE_ANNALES = [
   '  - enonce, puis items : lettre (A à E, ou 1 à 5 pour une question à patron de réponses) et texte. Dans un corrigé : vrai (true pour VRAI, false pour FAUX, null si ce n\'est pas écrit) et justification (le texte qui suit, ou null).',
   '  - figure : vrai si la question contient un dessin, un arbre, un graphique, un tableau, une photo ou une formule compliquée.',
   '  - haut et bas : où commence et où finit la question dans la page, en millièmes de la hauteur (0 : tout en haut, 1000 : tout en bas).',
-  '- Ignore le logo, l\'en-tête, le pied de page et le filigrane. Un mot illisible s\'écrit « [illisible] ».',
+  '- Ignore le logo, l\'en-tête, le pied de page et le filigrane : « Nom », « Prénom », numéro d\'étudiant, titre de l\'examen répété, numéro de page. Ils n\'entrent jamais dans un énoncé ni dans un item, même entre deux morceaux d\'une question. Un mot illisible s\'écrit « [illisible] ».',
 ].join('\n');
 const nul = (type: string): object => ({ type, nullable: true });
 export const SCHEMA_ANNALES = {
@@ -41,7 +41,7 @@ export const CONSIGNE_SERIES = [
   '  - figure : vrai si la question contient un dessin, un arbre, un graphique, un tableau, une photo ou une formule compliquée.',
   '  - haut et bas : où commence et où finit la question dans la page, en millièmes de la hauteur (0 : tout en haut, 1000 : tout en bas).',
   '- Ne sont PAS des questions, et ne donnent rien : un schéma à compléter, à dessiner ou à légender, un formulaire, une table de valeurs, des constantes, des consignes, une grille de réponses vide. Une page sans QCM : questions est une liste vide.',
-  '- Ignore le logo, l\'en-tête, le pied de page et le filigrane. Un mot illisible s\'écrit « [illisible] ».',
+  '- Ignore le logo, l\'en-tête, le pied de page et le filigrane : « Nom », « Prénom », numéro d\'étudiant, titre de l\'examen répété, numéro de page. Ils n\'entrent jamais dans un énoncé ni dans un item, même entre deux morceaux d\'une question. Un mot illisible s\'écrit « [illisible] ».',
 ].join('\n');
 export const SCHEMA_SERIES = {
   type: 'OBJECT',
@@ -100,9 +100,10 @@ export function pageSerieDepuisGemini(json: unknown): PageGemini | null {
 }
 const zone = (q: { haut: number; bas: number }, g: PageLue): { x0: number; y0: number; x1: number; y1: number } =>
   ({ x0: 0, x1: g.largeur, y1: g.hauteur * (1 - Math.max(0, q.haut - 10) / 1000), y0: g.hauteur * (1 - Math.min(1000, q.bas + 10) / 1000) });
-export const pourSujet = (x: PageGemini, g: PageLue): QuestionScannee[] => x.questions.map((q) => ({ annee: q.annee, numero: q.numero, commun: q.commun, enonce: q.enonce, items: q.items.map((i) => ({ l: i.l, t: i.t })), figure: q.figure, zone: zone(q, g) }));
-export const pourCorrige = (x: PageGemini, g: PageLue): PageCorrigeScannee => ({ grille: x.grille, questions: x.questions.map((q) => ({
-  annee: q.annee, numero: q.numero, vf: Object.fromEntries(q.items.filter((i) => i.v !== null).map((i) => [i.l, i.v!])), just: Object.fromEntries(q.items.filter((i) => i.j).map((i) => [i.l, i.j!])), zone: zone(q, g), ...(q.rep ? { rep: q.rep } : {}) })) });
+// Nettoyées ici, et pas à l'arrivée de la réponse : celles déjà gardées en profitent, sans rien redemander.
+export const pourSujet = (x: PageGemini, g: PageLue, titre: string | null = null): QuestionScannee[] => x.questions.map((q) => ({ annee: q.annee, numero: q.numero, commun: q.commun && (sansEntete(q.commun, titre) || null), enonce: sansEntete(q.enonce, titre), items: q.items.map((i) => ({ l: i.l, t: sansEntete(i.t, titre) })), figure: q.figure, zone: zone(q, g) }));
+export const pourCorrige = (x: PageGemini, g: PageLue, titre: string | null = null): PageCorrigeScannee => ({ grille: x.grille, questions: x.questions.map((q) => ({
+  annee: q.annee, numero: q.numero, vf: Object.fromEntries(q.items.filter((i) => i.v !== null).map((i) => [i.l, i.v!])), just: Object.fromEntries(q.items.flatMap((i) => { const j = i.j && sansEntete(i.j, titre); return j ? [[i.l, j]] : []; })), zone: zone(q, g), ...(q.rep ? { rep: q.rep } : {}) })) });
 
 // Les années d'une page, tapée ou déjà lue par Gemini : la plus récente et la dernière écrite.
 function anneesDe(g: PageLue, lue: PageGemini | undefined): number[] {

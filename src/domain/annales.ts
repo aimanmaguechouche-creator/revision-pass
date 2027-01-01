@@ -69,6 +69,22 @@ export interface PageLue { p: number; type: TypePageAnnale; lignes: Ligne[]; ima
 const TITRE_SEUL = /^(?:q(?:uestion)?\s*(?:n\s*[°º]\s*)?\d{1,2}\s*[.:)]?|\d{1,2}\s*[.)])$/i;
 const gabarit = (t: string): string => sansAccents(t).replace(/\d+/g, '#');
 const PIED = /^supmedical\b.*\d{5}|tel\s*:\s*0\d/;
+// En-tête ou pied d'examen : « Nom : … Prénom : … », « Numéro d'étudiant », « Page 3/12 », le titre de l'examen recopié sur les pages. Il n'est pas toujours au bord de la
+// page : une question coupée par un changement de page le recevait au milieu de son énoncé. Mêmes règles pour le texte et pour ce que Gemini a lu.
+const CHAMP = String.raw`(?:noms?(?:\s+de\s+(?:naissance|famille))?|pr[ée]noms?|(?:num[ée]ro|n\s*[°º])\s*(?:de\s+|d\s*['’]\s*)?(?:[ée]tudiante?|candidate?|anonymat|table|place))(?:\s*\([es]\))?(?!\p{L})`;
+const LIGNE_IDENTITE = new RegExp(String.raw`^(?=.*${CHAMP})(?:${CHAMP}|(?:et|groupe|classe|fili[èe]re|date|signature)(?!\p{L})|[\s:._…/,;&|\d–-])+$`, 'iu');
+const COMMENCE_PAR_NOM = /^(?:noms?|pr[ée]noms?)\s*:/i; // « Nom : Dupont », seul sur sa ligne dans un PDF ; un texte de Gemini peut continuer derrière
+const IDENTITE = new RegExp(String.raw`(?<!\p{L})(?:(?:${CHAMP}\s*[:._…][\s:._…]*){2,}|(?:num[ée]ro|n\s*[°º])\s*d\s*['’]\s*[ée]tudiant\s*[:._…]+)`, 'giu');
+const LIGNE_PAGE = /^[-–\s]*page\s*(?:n\s*[°º]\s*)?\d{1,3}(?:\s*(?:\/|sur|de)\s*\d{1,3})?[-–\s]*$/i;
+const TITRE_EXAMEN = /^(?:(?:sujet|corrige|correction)\s+(?:(?:de|du)\s+|de\s+l['’]|d['’])?)?(?:examen|epreuve|concours|ebc|colle|seance|partiel)\b(?!.*[?]).{0,80}$/;
+const ENTETE_DANS_TEXTE = /(?<!\p{L})(?:(?:examen|[ée]preuve|concours)\s+blanc(?:he)?\s*(?:n\s*[°º]?\s*\d+)?(?:\s*[-–]\s*20\d\d\s*[-–/]\s*20\d\d)?|page\s*\d{1,3}\s*(?:\/|sur)\s*\d{1,3})(?!\p{L})\s*[-–|]?/giu;
+// Le même ménage dans un texte rendu par Gemini, où tout peut être sur une seule ligne ; `titre` : celui de la première page.
+export function sansEntete(t: string, titre: string | null = null): string {
+  const lignes = t.split('\n').filter((l) => !LIGNE_IDENTITE.test(l.trim()) && !LIGNE_PAGE.test(l) && !(titre && l.trim() === titre));
+  let r = lignes.join('\n').replace(IDENTITE, ' ').replace(ENTETE_DANS_TEXTE, ' ');
+  if (titre && titre.length >= 8 && TITRE_EXAMEN.test(sansAccents(titre))) r = r.split(titre).join(' ');
+  return r === t ? t : r.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').trim();
+}
 // Les pages d'un fichier, nettoyées. Le filigrane et le logo sont des images à part, les mêmes au même endroit sur la plupart des pages qui ont du texte : sur une
 // page scannée, l'image pleine page est la page elle-même, elle n'est jamais écartée.
 export function preparer(pages: PageAnnale[]): PageLue[] {
@@ -78,7 +94,13 @@ export function preparer(pages: PageAnnale[]): PageLue[] {
   const compte = new Map<string, number>();
   brutes.forEach((ls, i) => { for (const g of new Set(ls.filter((l) => auBord(l, pages[i]!.hauteur)).map((l) => gabarit(l.t)))) compte.set(g, (compte.get(g) ?? 0) + 1); });
   const seuil = Math.max(2, Math.ceil(pages.length / 2));
-  const bord = (l: Ligne, h: number): boolean => /^20\d\d\s*[-–/]\s*20\d\d$/.test(l.t) || (l.y < h * 0.1 && /^\d{1,3}$/.test(l.t)) || PIED.test(sansAccents(l.t)) || (auBord(l, h) && !lireBandeau(l.t) && (compte.get(gabarit(l.t)) ?? 0) >= seuil);
+  // Plus loin du bord : la même ligne à la même hauteur sur la moitié des pages. Le titre de l'examen, lui, est reconnu où qu'il soit, s'il revient ; jamais sur la
+  // première page, où il dit ce qu'est le document.
+  const jamaisEntete = (t: string): boolean => /\?|proposition|^grille|^tableau/i.test(t) || TITRE_SEUL.test(t) || LETTRE.test(t) || !!lireBandeau(t) || !!lireFiliere(t) || /^(?:questions?\b|\d{1,2}\s*[.)]\s*\S)/i.test(t) || lireVraiFaux(t).length > 0;
+  const avec = brutes.filter((ls) => ls.length >= 2).length, ailleurs = (l: Ligne, oui: (x: Ligne) => boolean): number => brutes.filter((ls) => ls.some((x) => gabarit(x.t) === gabarit(l.t) && oui(x))).length;
+  const entete = (l: Ligne, h: number): boolean => l.p > 1 && (LIGNE_IDENTITE.test(l.t) || COMMENCE_PAR_NOM.test(l.t) || LIGNE_PAGE.test(l.t) || (!jamaisEntete(l.t) && (((l.y > h * 0.8 || l.y < h * 0.15) && ailleurs(l, (x) => Math.abs(x.y - l.y) < 4) >= Math.max(2, Math.ceil(avec / 2)))
+    || (TITRE_EXAMEN.test(sansAccents(l.t)) && ailleurs(l, () => true) >= 2))));
+  const bord = (l: Ligne, h: number): boolean => entete(l, h) || /^20\d\d\s*[-–/]\s*20\d\d$/.test(l.t) || (l.y < h * 0.1 && /^\d{1,3}$/.test(l.t)) || PIED.test(sansAccents(l.t)) || (auBord(l, h) && !/^\d{1,2}\s*[.)]\s+\S|^question\s*\d.*\?/i.test(l.t) && !lireBandeau(l.t) && (compte.get(gabarit(l.t)) ?? 0) >= seuil);
   const utiles = brutes.map((ls, i) => ls.filter((l) => !bord(l, pages[i]!.hauteur)));
   const tapee = utiles.map((ls) => ls.reduce((s, l) => s + mots(l.t), 0) >= MOTS_TAPEE);
   const avecTexte = pages.filter((_, i) => utiles[i]!.length >= 2); // une page scannée n'a aucun texte : elle ne compte pas
@@ -87,7 +109,7 @@ export function preparer(pages: PageAnnale[]): PageLue[] {
   for (const im of avecTexte.flatMap((x) => x.images)) if (!recurrentes.some((r) => memeBoite(r, im)) && avecTexte.filter((x) => x.images.some((y) => memeBoite(y, im))).length >= quota) recurrentes.push(im);
   return pages.map((x, i) => {
     const h = x.hauteur;
-    const bords = brutes[i]!.filter((l) => bord(l, h));
+    const bords = brutes[i]!.filter((l) => bord(l, h) && (l.y > h * 0.8 || l.y < h * 0.15)); // un en-tête au milieu de la page n'en réduit pas le cadre
     const logos = recurrentes.filter((r) => r.y0 > h * 0.85);
     const cadre: Cadre = {
       haut: Math.min(h * 0.96, ...bords.filter((l) => l.y > h / 2).map((l) => l.bas - 1), ...logos.map((r) => r.y0)),
@@ -255,7 +277,8 @@ function apresCouverture(g: PageLue): Ligne[] {
   if (g.p !== 1) return g.lignes;
   const t = g.lignes.map((l) => sansAccents(l.t));
   if (t.some((x) => /grille\s+de\s+reponses?/.test(x))) return [];
-  const fin = t.map((x) => /^(?:sujets?|enonces?|corriges?|corrections?)(?:\s.{0,12})?$|^(?:nom|groupe)\s*:|^(?:seance|colle|epreuve blanche|examen blanc|ebc)\s*(?:n\s*[°º]?\s*)?\d/.test(x)).lastIndexOf(true);
+  const a = g.lignes.findIndex((l) => LETTRE.test(l.t)); // « Nom : » ou « EBC 1 » en pied de la première page : la question au-dessus reste
+  const fin = (a < 0 ? t : t.slice(0, a)).map((x) => /^(?:sujets?|enonces?|corriges?|corrections?)(?:\s.{0,12})?$|^(?:nom|groupe)\s*:|^(?:seance|colle|epreuve blanche|examen blanc|ebc)\s*(?:n\s*[°º]?\s*)?\d/.test(x)).lastIndexOf(true);
   return g.lignes.slice(fin + 1);
 }
 // Consignes d'un examen (« Instructions générales », « vérifiez que votre cahier comporte bien 25 pages »), sur une page à elles ou juste au-dessus de la question 1 :
