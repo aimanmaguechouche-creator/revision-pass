@@ -6,6 +6,7 @@ import { choisirPourJ, combienDe, estRecente, joursRestants, ordreJ, type Candid
 import { relecturePrevue } from '../domain/faireJ';
 import type { IdMatiere } from '../domain/matieres';
 import { contenuPour, type Ligne, type Rang } from '../domain/methodeJ';
+import { placeTrouvee, type Rangs } from '../domain/placeCours';
 import { estPossible, placeDe, plusDeCm, type Place } from '../domain/placeQuestion';
 import { lienFiche, qeRemplaces, type ChapitreAnnales, type Question } from '../domain/questions';
 import { faisable, MIN_NOTE, noteScore, scoreDe } from '../domain/reponses';
@@ -22,6 +23,7 @@ export interface DepsChoix {
   chapitres: () => Chapitre[];
   montre: (m: IdMatiere, n: number) => number;
   fichiers: () => FichierSuivi[];
+  placer?: () => boolean; // réglage « Placer les questions dans le cours » ; éteint : les places enregistrées ne servent pas
 }
 interface Vue { question: Question; ici: boolean; possible: boolean }
 
@@ -30,7 +32,7 @@ export class ChoixQcm implements QuestionsJ {
   private memo: { cles: unknown[]; parChapitre: Map<string, Question[]>; docs: Map<string, ChapitreAnnales>; cache: Map<string, unknown> } | null = null;
   // Tout se recalcule quand une question, une réponse, un cours ou une fiche change ; sinon, rien n'est refait (le plan du jour le demande pour chaque J).
   private memoire(): NonNullable<typeof this.memo> {
-    const t = this.d.tableau(), cles = [this.d.version(), this.d.reponses().version, t.version, this.d.chapitres(), t.aujourdhui()];
+    const t = this.d.tableau(), cles = [this.d.version(), this.d.reponses().version, t.version, this.d.chapitres(), t.aujourdhui(), this.d.placer?.() ?? true];
     if (this.memo && cles.every((x, i) => x === this.memo!.cles[i])) return this.memo;
     const docs = new Map(this.d.documents().map((c) => [c.id, c]));
     this.memo = { cles, parChapitre: new Map(), docs, cache: new Map() };
@@ -81,7 +83,11 @@ export class ChoixQcm implements QuestionsJ {
     return l.length > 1 ? l.find((x) => this.ficheDuDocument(x)?.cle === c.cle) ?? l[0] : l[0];
   }
   // « Où est cette question. »
-  place = (q: Question, c: Chapitre): Place => placeDe(this.documentDans(q, c)?.partie, c, this.d.tableau().vueChapitre(c).suite, this.garde(`total ${c.cle}`, () => this.totalDeLaFiche(c)));
+  place = (q: Question, c: Chapitre): Place => this.placeAvec(q, c, this.d.placer?.() ?? true ? this.trouvee(q, c) : null);
+  // Sa page, dite par Gemini ou par moi, dans la fiche du moment.
+  trouvee = (q: Question, c: Chapitre): Rangs | null => placeTrouvee(q.pl, this.d.tableau().vueChapitre(c).suite, this.d.fichiers());
+  partie = (q: Question, c: Chapitre): Place => this.placeAvec(q, c, null);
+  private placeAvec = (q: Question, c: Chapitre, trouvee: Rangs | null): Place => placeDe(this.documentDans(q, c)?.partie, c, this.d.tableau().vueChapitre(c).suite, this.garde(`total ${c.cle}`, () => this.totalDeLaFiche(c)), trouvee);
   // « Est-elle possible » : d'après ce que j'ai vu de son chapitre ; `avec` : la ligne dont je fais le J. « Pas encore vu » : elle attend un nouveau CM du
   // chapitre, ou qu'il n'y en ait plus.
   private vues(c: Chapitre, avec: Ligne | null): Vue[] {

@@ -88,7 +88,8 @@ export async function preparer(page: Page, g?: FauxGemini): Promise<{ erreurs: s
   await page.locator('[data-nuage]').click();
   await page.getByRole('button', { name: 'Oui, c\'est ma première utilisation' }).click();
   await expect(page.locator('[data-etat-sauvegarde]')).toContainText('Tout est sauvegardé', { timeout: 15_000 });
-  await page.locator('.panneau-sauvegarde').getByRole('button', { name: 'Fermer' }).click();
+  // Le panneau se redessine pendant l'envoi : un toucher au mauvais moment est perdu, on touche encore.
+  await expect(async () => { const p = page.locator('.panneau-sauvegarde'); if (await p.isVisible()) await p.getByRole('button', { name: 'Fermer' }).click({ timeout: 1000 }); await expect(p).toBeHidden({ timeout: 500 }); }).toPass({ timeout: 15_000 });
   await page.goto('/#/reglages/cours');
   await suivreDossier(page, `https://drive.google.com/drive/folders/${RACINE}`);
   await expect(page.locator('.fichier')).toHaveCount([...drive.fichiers.values()].filter((f) => f.name.endsWith('.pdf')).length);

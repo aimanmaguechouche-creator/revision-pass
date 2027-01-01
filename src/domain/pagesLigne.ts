@@ -55,6 +55,7 @@ function retrouver(x: Origine, s: PageSuite[], fichiers: FichierSuivi[]): { rang
   const [un, deux] = l;
   return { rang: un && un.part >= PAREILLE && un.part - (deux?.part ?? 0) >= NET ? un.rang : -1, exacte: false, lisible: true };
 }
+export const rangDePage = (x: Origine, s: PageSuite[], fichiers: FichierSuivi[]): number => retrouver(x, s, fichiers).rang; // -1 : plus dans la fiche
 const pagesDeLigne = (l: Pick<Ligne, 'pages'>): Origine[] => l.pages.flatMap((p) => Array.from({ length: p.a - p.de + 1 }, (_, i) => ({ fichier: p.fichier, md5: p.md5, page: p.de + i })));
 
 // ---- les lignes d'un chapitre ------------------------------------------------------------------------------------------------------------------

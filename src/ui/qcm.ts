@@ -12,6 +12,11 @@ import { chapitreMontre, chapitres, surChangementCours } from '../services/cours
 import { EDITION } from '../services/espace';
 import { textePartie } from '../domain/placeQuestion';
 import { annales, chapitresConnus, surChangementQcm } from '../services/qcm';
+import { etatFlashcards, tableau } from '../services/flashcards';
+import { choix, corrigerPlace, placeur, toutPlacer } from '../services/faireQcm';
+import { anneeVue } from '../domain/cours';
+import { ancreCours } from '../domain/routes';
+import { partirLire } from './retourLecture';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement } from './enregistre';
@@ -124,7 +129,30 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
         enImage ? h('section', { class: 'grand-bloc', 'data-corrige-image': '' }, h('p', { class: 'detail' }, `Ce corrigé contient des formules\u00a0: le voici en image, ${pages(q.zonesCorrige)}.`), zonesEnImages(fichier(q.corrige), q.zonesCorrige, 'Corrigé')) : q.zonesCorrige.length ? volet(`Voir le corrigé, ${pages(q.zonesCorrige)}`, { 'data-voir-corrige': '' }, fichier(q.corrige), q.zonesCorrige) : h('p', { class: 'detail' }, q.corrige ? 'Pas de corrigé détaillé pour cette question\u00a0: la grille seulement.' : 'Pas de corrigé.'),
       );
     }
-    ecran.append(images.element, seRange(q) ? blocChapitre(q) : '', h('div', { class: 'actions' }, voisin(-1, 'Question précédente'), voisin(1, 'Question suivante')));
+    ecran.append(images.element, seRange(q) ? blocChapitre(q) : '', blocPlace(q) ?? '', h('div', { class: 'actions' }, voisin(-1, 'Question précédente'), voisin(1, 'Question suivante')));
+  }
+
+  // Sa place dans ma fiche : « page 12, à lire jusqu'à la page 14 », avec « − » et « + » pour corriger. Ma correction n'est jamais remplacée.
+  function blocPlace(q: Question): HTMLElement | null {
+    const c = choix.ficheDeQuestion(q), suite = c ? tableau.vueChapitre(c).suite : [];
+    if (!c || !suite.length) return null;
+    const r = choix.trouvee(q, c), moi = q.pl?.par === 'moi', plusieurs = new Set(suite.map((x) => x.fichier)).size > 1;
+    const nom = (i: number): string => `page ${suite[i]!.page}${plusieurs ? ` (partie ${c.parties[suite[i]!.morceau]?.n ?? 1})` : ''}`;
+    const href = r ? ancreCours({ vue: 'lecteur', matiere: c.matiere, chapitre: c.numero, fichier: suite[r.page]!.fichier, page: suite[r.page]!.page, ...anneeVue(c) }) : '';
+    const lire = r ? h('a', { class: 'bouton', href, 'data-voir-page': '' }, 'Voir la page') : null;
+    const ici = { matiere: matiereOuverte, liste: listeOuverte, ouvert, question: q.id };
+    lire?.addEventListener('click', () => partirLire(href, { texte: 'QCM', ancre: location.hash, revenir: () => { matiereOuverte = ici.matiere; listeOuverte = ici.liste; ouvert = ici.ouvert; questionOuverte = ici.question; } }));
+    const corriger = (f: (x: { page: number; fin: number }) => { page: number; fin: number }): Promise<boolean> => enregistrement(corrigerPlace(q.id, f));
+    const reglage = (titre: string, cle: 'page' | 'fin', i: number, min: number): HTMLElement => h('div', { class: 'qcm-place' }, h('span', { class: 'detail' }, titre), h('span', { class: 'pages-cadre' },
+      bouton('−', () => corriger((x) => ({ ...x, [cle]: x[cle] - 1 })), 'petit pas', { 'aria-label': `${titre}, une page de moins`, [`data-${cle}-moins`]: '', disabled: i <= min }),
+      h('span', { class: 'pages-texte' }, h('strong', {}, nom(i))),
+      bouton('+', () => corriger((x) => ({ ...x, [cle]: x[cle] + 1, ...(cle === 'page' ? { fin: Math.max(x.fin, x.page + 1) } : {}) })), 'petit pas', { 'aria-label': `${titre}, une page de plus`, [`data-${cle}-plus`]: '', disabled: i >= suite.length - 1 })));
+    return h('section', { class: 'grand-bloc', 'data-place-question': r ? q.pl!.par : 'sans' },
+      h('p', { class: 'qcm-lien', 'data-place': '' }, r ? `Dans ta fiche\u00a0: ${nom(r.page)}${r.fin > r.page ? `, à lire jusqu'à la ${nom(r.fin)}` : ''}` : 'Dans ta fiche\u00a0: pas de place'),
+      h('p', { class: 'detail' }, r ? (moi ? 'Choisie par toi.' : 'Trouvée par Gemini.') : q.pl?.page ? `${moi ? 'La page que tu avais choisie' : 'Sa page'} n'est plus dans ta fiche.` : q.pl ? 'Gemini n\'était pas sûr.' : 'Pas encore cherchée.'),
+      etatFlashcards().placerQuestions ? null : h('p', { class: 'detail' }, '«\u00a0Placer les questions dans le cours\u00a0» est éteint dans les réglages\u00a0: cette place ne sert pas.'),
+      r ? h('div', { class: 'qcm-places' }, reglage('Page de la notion', 'page', r.page, 0), reglage('À lire jusqu\'à', 'fin', r.fin, r.page)) : null,
+      h('div', { class: 'actions' }, lire, r ? null : bouton('Choisir la page', () => corriger((x) => x), '', { 'data-choisir-place': '' })));
   }
 
   // Volet « Changer » : ses boutons n'existent que volet ouvert ; un redessin le laisse ouvert.
@@ -218,12 +246,39 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
         lecture || t?.etat === 'pause' ? bouton('Arrêter', () => annales.arreterTout(), '', { 'data-tout-lire-arreter': '' }) : null));
   }
 
+  // « Tout placer dans le cours » : les questions déjà lues, associées à leur page. Les PDF à lire passent d'abord.
+  function blocToutPlacer(): HTMLElement | null {
+    if (!etatFlashcards().placerQuestions) return h('section', { class: 'grand-bloc', 'data-tout-placer': 'eteint' }, h('p', {}, 'Placer les questions dans le cours\u00a0: éteint dans Réglages > Fonctions par onglet.'));
+    const r = placeur.reste(), { etat, obstacle, gemini } = placeur.etat(), en = placeur.enCours, pasLues = annales.restantes().length, attend = etat === 'pause' && !!annales.enCours;
+    if (etat === 'non' && !r.questions && !r.sansFiche && !r.sansTexte) return null;
+    const raisons = { session: 'Ta session Google a expiré\u00a0: touche le bandeau en haut de l\'écran pour te reconnecter.', 'hors-ligne': 'Pas de réseau.', flashcards: 'En pause\u00a0: des flashcards sont en cours d\'écriture.', sauvegarde: 'En attente de ta sauvegarde (icône de nuage en bas à droite).' };
+    const suite = ' Cela reprendra tout seul, app ouverte.';
+    const dit: (string | null)[] = [
+      en ? `${en.chapitre.titre}. Reste dans l'app\u00a0: l'écran reste allumé.` : null,
+      attend ? 'Attend la fin de la lecture des PDF.' : etat === 'pause' && (obstacle || gemini) ? `${obstacle ? raisons[obstacle] : `Gemini ne répond pas pour l'instant\u00a0: ${gemini}`}${suite}` : null,
+      etat === 'limite' ? `Version de test\u00a0: arrêt après ${pluriel(placeur.limite!, 'chapitre')}. Touche encore le bouton pour les suivants.` : null,
+      etat === 'arrete' ? 'Arrêté. Les places trouvées sont gardées.' : null,
+      r.rates && etat !== 'en-cours' ? `${pluriel(r.rates, 'chapitre')} sans réponse utilisable de Gemini\u00a0: réessayé plus tard, ou si tu touches le bouton.` : null,
+      r.sansFiche ? `${pluriel(r.sansFiche, 'document')} sans fiche dans tes cours\u00a0: sauté${r.sansFiche > 1 ? 's' : ''}.` : null,
+      r.sansTexte ? `${pluriel(r.sansTexte, 'chapitre')} en images jamais lues\u00a0: sauté${r.sansTexte > 1 ? 's' : ''}.` : null,
+      pasLues ? `${pluriel(pasLues, 'série')} pas encore lue${pasLues > 1 ? 's' : ''}\u00a0: leurs questions viendront après.` : null,
+    ];
+    return h('section', { class: 'grand-bloc', 'data-tout-placer': etat },
+      h('p', { role: 'status', 'data-reste-places': String(r.questions) }, r.questions ? `${pluriel(r.questions, 'question')} à placer dans le cours, ${pluriel(r.chapitres, 'chapitre')}` : 'Plus rien à placer dans le cours'),
+      ...dit.filter((x): x is string => !!x).map((x) => h('p', { class: 'detail' }, x)),
+      h('div', { class: 'actions' },
+        etat !== 'en-cours' && r.questions && !attend && !(etat === 'pause' && obstacle) ? bouton(etat === 'pause' ? 'Reprendre' : 'Tout placer dans le cours', toutPlacer, '', { 'data-tout-placer-lancer': '' }) : null,
+        etat === 'en-cours' || etat === 'pause' ? bouton('Arrêter', () => placeur.arreter(), '', { 'data-tout-placer-arreter': '' }) : null));
+  }
+
   function vueListe(): void {
     const b = h('a', { class: 'bouton retour-qcm', href: '#/qcm', 'data-retour-onglet': '' }, 'QCM'); b.prepend(icone('ChevronLeft', 18));
     ecran.append(h('header', { class: 'entete' }, h('div', { class: 'entete-titre' }, b, h('h1', {}, 'Options des QCM'))), h('p', { class: 'detail' }, 'Ce que le site a lu dans tes annales, tes QCM sup, tes colles et tes examens blancs.'));
     if (!annales.charge) { ecran.append(h('p', { class: 'vide' }, 'Chargement…')); return; }
     const tout = blocToutLire();
     if (tout) ecran.append(tout);
+    const places = blocToutPlacer();
+    if (places) ecran.append(places);
     ecran.append(segments(LISTES, listeOuverte, (v) => aller(() => { listeOuverte = v; }), 'Annales, QCM sup, colles ou EBC'));
     const nombres: Partial<Record<IdMatiere, number>> = {};
     for (const q of annales.toutes()) if (dansListe(q.s, listeOuverte)) nombres[q.m] = (nombres[q.m] ?? 0) + 1;

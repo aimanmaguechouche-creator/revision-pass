@@ -18,7 +18,11 @@ export interface Question {
   aussi?: { ch: string; rep: string | null }[]; // la même question, classée aussi dans un autre chapitre
   s?: TypeSerie; // QE, Séance, colle ou EBC : `a` est alors l'année de fin de l'édition, pas une année d'examen
   chap?: ChapitreQuestion; // Séance, colle, EBC : le chapitre de cette question (domain/chapitreQuestion.ts)
+  pl?: PlaceCours; // sa place dans ma fiche (étape 7, domain/placeCours.ts)
 }
+// page : celle de la notion ; fin : la dernière nécessaire pour répondre ; null : Gemini n'était pas sûr, et `vus` dit ce qu'il avait lu.
+export interface PagePlace { f: string; md5: string | null; p: number }
+export interface PlaceCours { par: 'moi' | 'gemini'; page: PagePlace | null; fin: PagePlace | null; vus?: string }
 // n : numéro du chapitre de mes fiches, null : « sans chapitre ». vus : chapitres déjà proposés à Gemini quand il n'a pas su choisir.
 export interface ChapitreQuestion { n: number | null; par: 'moi' | 'gemini'; vus?: number[] }
 export interface FichierLu { f: string; v: string; sans: Boite[] } // v : version du fichier lue ; sans : filigrane et logo, à ne pas dessiner
@@ -118,7 +122,7 @@ function relue(a: Question, n: Question, remplace: boolean): Question | null {
   const nouvelle = plusAncienne(a.ed, n.ed), change = changements(a, n);
   // Un scan ne remplace une lecture du texte que s'il apporte du nouveau : des réponses qui manquaient, ou une édition plus récente qui dit autre chose (« à vérifier »).
   const garder = (!n.items.length && a.items.length > 0) || (a.par === 'texte' && n.par === 'gemini' && !(!a.rep && n.rep) && !(nouvelle && change.length && n.rep));
-  const q: Question = garder ? placesDe(a, n) : { ...n, ...(a.aussi ? { aussi: a.aussi } : {}), ...(a.chap && (a.chap.par === 'moi' || proches(a, n)) ? { chap: a.chap } : {}) };
+  const q: Question = garder ? placesDe(a, n) : { ...n, ...(a.aussi ? { aussi: a.aussi } : {}), ...(a.chap && (a.chap.par === 'moi' || proches(a, n)) ? { chap: a.chap } : {}), ...(a.pl && (a.pl.par === 'moi' || proches(a, n)) ? { pl: a.pl } : {}) };
   if (!garder) {
     // Une lecture plus pauvre (corrigé absent) n'efface pas ce que le site savait.
     const memes = lettres(a.enonce) === lettres(n.enonce) && a.items.length === n.items.length && a.items.every((i, k) => i.l === n.items[k]!.l && lettres(i.t) === lettres(n.items[k]!.t));

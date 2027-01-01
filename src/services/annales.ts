@@ -14,6 +14,7 @@ import { pourCorrige, pourSujet, prochaineAEnvoyer, prochaineDeSerie, type PageG
 import { bandeauSerie, desaccord, idSerie, lireCouvertureSerie, nomSerie, serieDuNom, type CouvertureSerie, type Serie } from '../domain/series';
 import { memeTitre, ressemblance } from '../domain/versions';
 import type { Op } from './base';
+import type { EcrirePlaces, LotPlace, Placeur } from './placeur';
 
 // À augmenter quand la lecture s'améliore : chaque chapitre est alors relu une fois (sans nouvel appel à Gemini).
 export const REGLES_ANNALES = 5; // 2 : explication partagée par les items groupés, détail complet avant la grille ; 3 : titres en haut de page du corrigé, items groupés « A, C. Faux » ; 4 : questions « inexactes », pages de consignes, en-têtes ; 5 : page scannée au milieu d'un sujet, pied de la première page
@@ -47,7 +48,7 @@ export type Obstacle = 'session' | 'hors-ligne' | 'flashcards' | 'sauvegarde';
 export interface ToutLire { etat: 'lecture' | 'pause' | 'limite' | 'arrete' | 'fini'; lues: number; obstacle: Obstacle | null; gemini: string | null; coupure: boolean }
 interface FichierOuvert { f: FichierSuivi; pages: PageLue[]; brutes: PageAnnale[]; couverture: CouvertureAnnale; lues: Record<number, PageGemini>; attente: number; erreur: unknown }
 interface ModeSerie { s: Serie; ed: string | null; role: 'sujet' | 'corrige'; max: number } // max : dernier numéro de l'autre document
-class Cede extends Error {} // un chapitre que je viens d'ouvrir passe devant
+export class Cede extends Error {} // un chapitre que je viens d'ouvrir passe devant
 const version = (f: FichierSuivi): string => f.md5 ?? f.modifie;
 const brut = (x: unknown): Record<string, unknown> => JSON.parse(JSON.stringify(x)) as Record<string, unknown>;
 
@@ -117,7 +118,7 @@ export class Annales {
     const t = this.tout;
     if (!t) return this.arrete ? { etat: 'arrete', lues: 0, obstacle: null, gemini: null, coupure: false } : null;
     const obstacle = this.d.obstacle(), x = { lues: t.lues, obstacle, coupure: t.coupure, gemini: this.restantes().map((g) => this.erreurs.get(g.cle)).find((e) => e?.attend)?.message ?? null };
-    return { ...x, etat: t.fini ? (this.plein(t) && this.restantes().some((g) => !t.faits.has(g.cle)) ? 'limite' : 'fini') : this.boucle && !obstacle ? 'lecture' : 'pause' };
+    return { ...x, etat: t.fini ? (this.plein(t) && this.restantes().some((g) => !t.faits.has(g.cle)) ? 'limite' : 'fini') : this.boucle && !this.placement?.enCours && !obstacle ? 'lecture' : 'pause' };
   }
   get limite(): number | null { return this.d.limite; }
   restantes = (): Groupe[] => this.groupes().filter((g) => !this.aJour(g));
@@ -162,7 +163,11 @@ export class Annales {
     }
   }
   // Mon choix pour une question ; `null` : sans chapitre. Jamais refait par Gemini.
-  rangerMoi = (id: string, n: number | null): Promise<void> => this.changerQuestions([id], this.tour, (q) => ({ ...q, chap: { n, par: 'moi' } }));
+  rangerMoi = (id: string, n: number | null): Promise<void> => this.changerQuestions([id], this.tour, (q) => { const { pl, ...x } = q; return { ...x, ...(pl && q.chap?.n === n ? { pl } : {}), chap: { n, par: 'moi' } }; }); // un autre chapitre : sa page n'a plus de sens
+  // La place d'une question dans ma fiche (étape 7) : dite par moi, ou par Gemini (services/placeur.ts). Une restauration entre-temps : rien n'est écrit.
+  placer = (id: string, changer: (q: Question) => Question): Promise<void> => this.changerQuestions([id], this.tour, changer);
+  placement: Pick<Placeur, 'suivant' | 'traiter' | 'enCours'> | null = null;
+  private async placerLot(l: LotPlace): Promise<boolean> { const tour = this.tour, ecrire: EcrirePlaces = (ids, f) => this.changerQuestions(ids, tour, f); return this.placement!.traiter(l, ecrire); }
   // À partir de la question telle qu'elle est au moment d'écrire, jamais d'une copie d'avant l'appel à Gemini.
   private changerQuestions(ids: readonly string[], tour: number, changer: (q: Question) => Question): Promise<void> {
     const p = this.boucleCourante().then(async () => {
@@ -227,7 +232,9 @@ export class Annales {
       }
       if (!g) { // plus rien à lire : fini, sauf ce que Gemini ne peut pas lire pour l'instant
         if (this.tout && !this.d.obstacle() && !this.restantes().some((x) => this.erreurs.get(x.cle)?.attend && this.tout!.faits.has(x.cle))) this.tout.fini = true;
-        return;
+        const p = this.placement?.suivant(); // plus de PDF à lire : les questions à placer dans le cours
+        if (!p || (await this.placerLot(p))) return;
+        continue;
       }
       const demande = this.ouverts.includes(g.cle), compte = !demande && !(this.d.limite !== null && this.ancienneLecture(g)); // version de test : une ancienne lecture est refaite de toute façon, elle ne compte pas
       const noter = (): void => { if (this.tout && !this.tout.fini && compte) { this.tout.faits.add(g.cle); if (this.aJour(g)) this.tout.lues++; } };

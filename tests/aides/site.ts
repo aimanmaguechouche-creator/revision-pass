@@ -48,6 +48,7 @@ export async function site(o: { qcm?: { questions: Question[]; documents: Chapit
   const urgentes = new Set<string>(); // lignes du jour
   const s = {
     pagesLignes, urgentes, ecrire: (ops: Op[]): Promise<void> => ecrire(ops),
+    tableauFichiers: () => fichiers,
     e, idb, base, appels, vues, chapitre, dort, attend, cours,
     pendant: null as null | ((genre: string) => void | Promise<void>), // pendant l'appel à Gemini
     arrivee: async (...l: FichierSuivi[]) => { await base.ecrire(l.map((f) => ({ store: 'fichiers-drive', put: f as unknown as Record<string, unknown> }))); fichiers = [...fichiers.filter((f) => !l.some((x) => x.id === f.id)), ...l]; },

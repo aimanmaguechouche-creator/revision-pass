@@ -2,11 +2,12 @@
 // profil, relecture automatique), modifier / supprimer, reprise d'une génération interrompue, écran gardé allumé.
 import { garderAllume } from './veille';
 import { attendMonAccord, type AutreFiche, type Chapitre, type FichierSuivi } from '../domain/chapitres';
-import { cleChapitre, detailAffiche, estPassagere, estVisible, lireReglagesFlashcards, paquetsDe, profilDe, reglagesFlashcardsParDefaut, sansAncienneAttente, sansFausseLongueur, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
+import { cleChapitre, cleLecture, type LecturePage, detailAffiche, estPassagere, estVisible, lireReglagesFlashcards, paquetsDe, profilDe, reglagesFlashcardsParDefaut, sansAncienneAttente, sansFausseLongueur, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
 import { modelesPourCartes } from '../domain/modeles';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { cartesVues, generationsVues, numeroPour, pourLaBase, type Lien } from '../domain/memeCours';
-import type { PageElements } from '../domain/texteFiche';
+import { lireLegende, preparerPages, type PageElements } from '../domain/texteFiche';
+import type { PageSuite } from '../domain/pagesLigne';
 import { nomChapitre } from '../domain/versions';
 import type { Op } from './base';
 import { brancherBudget, chapitreMontre, chapitres, choisirVersion, dort, etatCours, gemini, noterOccupation, reunirCours, soirTermine, surChangementCours, versionAChoisir } from './cours';
@@ -60,13 +61,14 @@ let intervalles: Intervalles = intervallesParDefaut();
 let vacances: Periode[] = structuredClone(VACANCES_PAR_DEFAUT);
 let sansJ: Plage[] = plages(vacances); // les mêmes, prêtes pour les calculs
 let jEclair = true;
+let placerQuestions = true; // étape 7 : Gemini cherche la page de chaque question
 let cartesAvance = true; // préparation d'avance, facultative (section 13.1) ; sans matière cochée, elle ne fait rien
 let reglagesAvance: ReglagesAvance = lireReglagesAvance(undefined);
 let charge = false;
 const ecouteurs = new Set<() => void>();
 const notifier = (): void => ecouteurs.forEach((f) => f());
 export const surChangementFlashcards = (f: () => void): (() => void) => { ecouteurs.add(f); return () => ecouteurs.delete(f); };
-export const etatFlashcards = () => ({ cartes: [...vues().cartes.values()], generations: vues().generations, reglages, relecture, intervalles, vacances, jEclair, cartesAvance, reglagesAvance, charge, enCours: generateur.enCours, detail: generateur.detail, relais: generateur.relais, surcharge: generateur.surcharge });
+export const etatFlashcards = () => ({ cartes: [...vues().cartes.values()], generations: vues().generations, reglages, relecture, intervalles, vacances, jEclair, cartesAvance, placerQuestions, reglagesAvance, charge, enCours: generateur.enCours, detail: generateur.detail, relais: generateur.relais, surcharge: generateur.surcharge });
 export const cartesDe = (m: IdMatiere, n: number): Carte[] => [...vues().cartes.values()].filter((c) => c.matiere === m && c.chapitre === n);
 export const generationDe = (m: IdMatiere, n: number): Generation | null => vues().generations.get(cleChapitre(m, n)) ?? null;
 // Cartes actives rangées sous ces numéros dans la base, même si elles sont montrées sous un autre.
@@ -74,7 +76,7 @@ export const cartesSous = (m: IdMatiere, numeros: readonly number[]): number => 
 // Mes choix de version sont lus avec les cours : sans eux, une version en sommeil repartirait.
 export const pretAGenerer = (): boolean => charge && etatCours().charge && !base.lectureSeule && sauvegarde.phase === 'pret';
 
-interface Fonctions { relectureCartes?: boolean; jEclair?: boolean; cartesAvance?: boolean }
+interface Fonctions { relectureCartes?: boolean; jEclair?: boolean; cartesAvance?: boolean; placerQuestions?: boolean }
 let remplacees = false; // données remplacées depuis la dernière lecture
 const poserVacances = (l: Periode[]): void => { vacances = l; sansJ = plages(l); };
 const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
@@ -88,6 +90,7 @@ const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   relecture = fonctions?.relectureCartes !== false;
   jEclair = fonctions?.jEclair !== false;
   cartesAvance = fonctions?.cartesAvance !== false;
+  placerQuestions = fonctions?.placerQuestions !== false;
   intervalles = lireIntervalles(await valeur('intervalles'));
   poserVacances(lireVacances(await valeur('vacances')));
   reglagesTableau = lireReglagesTableau(await valeur('tableau'));
@@ -333,9 +336,10 @@ export async function restaurerCarte(cle: string): Promise<void> {
 export const modifierReglagesFlashcards = (f: (r: ReglagesFlashcards) => void): Promise<boolean> =>
   reglagesBase.changer('flashcards', lireReglagesFlashcards, f, (n) => { reglages = n; notifier(); });
 const reglerFonction = (f: (v: Fonctions) => void): Promise<boolean> =>
-  reglagesBase.changer('fonctions', (v) => ({ ...((v as object | undefined) ?? {}) }) as Fonctions, f, (v) => { relecture = v.relectureCartes !== false; jEclair = v.jEclair !== false; cartesAvance = v.cartesAvance !== false; notifier(); });
+  reglagesBase.changer('fonctions', (v) => ({ ...((v as object | undefined) ?? {}) }) as Fonctions, f, (v) => { relecture = v.relectureCartes !== false; jEclair = v.jEclair !== false; cartesAvance = v.cartesAvance !== false; placerQuestions = v.placerQuestions !== false; notifier(); });
 export const reglerRelecture = (oui: boolean): Promise<boolean> => reglerFonction((v) => { v.relectureCartes = oui; });
 export const reglerAvance = (oui: boolean): Promise<boolean> => reglerFonction((v) => { v.cartesAvance = oui; });
+export const reglerPlacement = async (oui: boolean): Promise<boolean> => { const ok = await reglerFonction((v) => { v.placerQuestions = oui; }); redessinerPlan(); return ok; };
 export const modifierAvance = (f: (r: ReglagesAvance) => void): Promise<boolean> => reglagesBase.changer(REGLAGE_AVANCE, lireReglagesAvance, f, (n) => { reglagesAvance = n; notifier(); });
 export const reglerEclair = (oui: boolean): Promise<boolean> => reglerFonction((v) => { v.jEclair = oui; });
 export const modifierIntervalles = (f: (r: Intervalles) => void): Promise<boolean> => reglagesBase.changer('intervalles', lireIntervalles, f, (n) => { intervalles = n; notifier(); });
@@ -355,6 +359,33 @@ async function ouvrir(f: FichierSuivi): Promise<DocumentOuvert> {
     await fermer().catch(() => undefined);
     throw e;
   }
+}
+// Le texte des pages d'une fiche, pour placer les questions (étape 7) : texte du PDF, ou lecture d'une page scannée déjà faite pour les cartes. Aucun appel.
+const lecturesDe = (c: Chapitre): Record<string, LecturePage> => generations.size ? Object.assign({}, ...[...generations.values()].filter((g) => g.matiere === c.matiere).map((g) => g.lectures)) : {};
+let lecturesVues: { g: unknown; cle: string; l: Record<string, LecturePage> } | null = null;
+const lectures = (c: Chapitre): Record<string, LecturePage> => { if (lecturesVues?.g !== generations || lecturesVues.cle !== `${c.matiere} ${versionCartes}`) lecturesVues = { g: generations, cle: `${c.matiere} ${versionCartes}`, l: lecturesDe(c) }; return lecturesVues.l; };
+const typeDe = (x: PageSuite): string | undefined => etatCours().fichiersSuivis.find((f) => f.id === x.fichier)?.pages?.[x.page - 1]?.type;
+export const pageLisible = (x: PageSuite, c: Chapitre): boolean => typeDe(x) === 'tapee' || !!lectures(c)[cleLecture({ id: x.fichier, md5: x.md5 }, x.page)]?.lignes?.length;
+export const versionDesCartes = (): number => versionCartes;
+let textesVus: { cle: string; l: Map<string, string | null> } | null = null; // un chapitre à la fois : plusieurs envois pour les mêmes pages
+export async function textesDesPages(c: Chapitre, pages: PageSuite[]): Promise<(string | null)[]> {
+  const de = (x: PageSuite): string => `${x.fichier}:${x.md5}:${x.page}`;
+  if (textesVus?.cle !== c.cle) textesVus = { cle: c.cle, l: new Map() };
+  const { l } = textesVus;
+  for (const id of new Set(pages.filter((x) => !l.has(de(x))).map((x) => x.fichier))) {
+    const voulues = pages.filter((x) => x.fichier === id && !l.has(de(x))), f = etatCours().fichiersSuivis.find((x) => x.id === id);
+    if (!f) throw new Error('Fiche absente du site.');
+    for (const x of voulues) { const lues = lectures(c)[cleLecture({ id, md5: x.md5 }, x.page)]?.lignes; if (lues?.length) l.set(de(x), lues.filter((y) => !y.retire).map((y) => y.texte).join('\n')); }
+    const reste = voulues.filter((x) => !l.has(de(x)));
+    if (!reste.length) continue;
+    if (!reste.some((x) => typeDe(x) === 'tapee')) { reste.forEach((x) => l.set(de(x), null)); continue; }
+    const doc = await ouvrir(f);
+    try {
+      const legende = lireLegende(f.couverture ? doc.elements[0]?.elements ?? null : null);
+      for (const x of reste) l.set(de(x), (typeDe(x) === 'tapee' && doc.elements[x.page - 1] ? preparerPages(doc.elements, [x.page], legende)[0]?.lignes.join('\n') : null) || null);
+    } finally { await doc.fermer().catch(() => undefined); }
+  }
+  return pages.map((x) => l.get(de(x)) ?? null);
 }
 // Aucun appel : version en sommeil, ou deux versions et aucune choisie (même si la génération a commencé quand il n'y en avait qu'une).
 const enPause = (m: IdMatiere, n: number): boolean => dort(m, n) || versionAChoisir(m, n);

@@ -5,7 +5,7 @@ import { aLieu, vuDe } from '../domain/emploi';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { choixDuModele, CONSIGNE_ANNALES, CONSIGNE_SERIES, pageDepuisGemini, pageSerieDepuisGemini, SCHEMA_ANNALES, SCHEMA_SERIES } from '../domain/scanAnnales';
 import { JOURS_A_VENIR, type FichierLu } from '../domain/questions';
-import { Annales } from './annales';
+import { Annales, type Obstacle } from './annales';
 import { chapitres, etatCours, gemini, surChangementCours } from './cours';
 import { base, enregistrer, relireBientot, sauvegarde, surRestauration } from './donnees';
 import { EDITION } from './espace';
@@ -33,7 +33,18 @@ export function chapitresConnus(m: IdMatiere): ChapitreConnu[] {
   for (const c of chapitres()) if (c.matiere === m && c.titre) { const n = c.commun ?? c.numero; if (!r.has(n)) r.set(n, { n, titre: c.titre }); }
   return [...r.values()];
 }
-export const annales = new Annales({
+// Partagé par la lecture des PDF et par « Tout placer dans le cours » (services/faireQcm.ts).
+export const placementQcm = {
+  auto: (): boolean => EDITION === 'stable' && !!jetonActuel() && navigator.onLine !== false && !generateur.enCours,
+  limite: EDITION === 'stable' ? null : 2,
+  obstacle: (): Obstacle | null => (navigator.onLine === false ? 'hors-ligne' : !jetonActuel() ? 'session' : generateur.enCours ? 'flashcards' : !pretAGenerer() ? 'sauvegarde' : null),
+  attend: (e: unknown): boolean => e instanceof ErreurGemini && !['refus', 'invalide', 'tronquee'].includes(e.code),
+  arret: (e: unknown): boolean => e instanceof ErreurLecture && e.code !== 'introuvable' && e.code !== 'incomplet',
+  horloge: (): number => Date.now(),
+  notifier: (): void => { garderAllume('annales', annales.etatTout()?.etat === 'lecture'); garderAllume('places', !!annales.placement?.enCours); ecouteurs.forEach((f) => f()); },
+};
+export const annales: Annales = new Annales({
+  ...placementQcm,
   lire: () => base.lireTout('questions'),
   ecrire: enregistrer,
   fichiers: () => etatCours().fichiersSuivis,
@@ -61,17 +72,10 @@ export const annales = new Annales({
       aVenir: emploi.tous().filter((c) => c.jour >= auj && c.jour <= auj + JOURS_A_VENIR && aLieu(c)).flatMap((c) => { const v = vuDe(c); return v.m && v.titre ? [{ m: v.m, titre: v.titre }] : []; }),
     };
   },
-  auto: () => EDITION === 'stable' && !!jetonActuel() && navigator.onLine !== false && !generateur.enCours,
   relire: () => !!jetonActuel() && navigator.onLine !== false && !generateur.enCours,
   peutLire: () => pretAGenerer() && document.visibilityState === 'visible',
-  limite: EDITION === 'stable' ? null : 2,
-  obstacle: () => (navigator.onLine === false ? 'hors-ligne' : !jetonActuel() ? 'session' : generateur.enCours ? 'flashcards' : !pretAGenerer() ? 'sauvegarde' : null),
-  attend: (e) => e instanceof ErreurGemini && !['refus', 'invalide', 'tronquee'].includes(e.code),
-  arret: (e) => e instanceof ErreurLecture && e.code !== 'introuvable' && e.code !== 'incomplet',
   pause: () => attendre(1500),
-  horloge: () => Date.now(),
   journal: consigner,
-  notifier: () => { garderAllume('annales', annales.etatTout()?.etat === 'lecture'); ecouteurs.forEach((f) => f()); },
 });
 
 // Mes réponses et mes séances de QCM (étape 7). Lues avant les annales : elles ne dépendent d'aucune lecture de PDF.

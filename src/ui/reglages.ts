@@ -12,6 +12,7 @@ import { icone } from './icones';
 import { blocCours } from './cours';
 import { blocGemini } from './gemini';
 import { blocAvance, blocAvanceFonction } from './reglageAvance';
+import { blocPlacement } from './reglageQcm';
 import { blocMatieresUE } from './reglageEmploi';
 import { blocAnatomieJour, blocEquilibre, blocHoraires, blocIntervalles, blocJoursCM, blocPlafond, blocRattrapage, blocReglageFin, blocReglesJ, blocVacances } from './reglagesRevision';
 import { blocCorbeille, blocCorbeilleTableau, blocCorbeilleTutorat, blocEclairReglage, blocReglagesFlashcards, blocRelecture, remettreParDefaut } from './flashcards';
@@ -73,6 +74,8 @@ function contenuRubrique(id: string, onglet: IdOnglet | null): HTMLElement {
     corps.push(mettre(blocAide()));
   } else if (id === 'fonctions' && (!onglet || onglet === 'flashcards')) {
     corps.push(panneau('Flashcards', null, paire({}, mettre(blocEclairReglage()), mettre(blocRelecture()), mettre(blocAvanceFonction()))));
+  } else if (id === 'fonctions' && onglet === 'qcm') {
+    corps.push(panneau('QCM', null, paire({}, mettre(blocPlacement()))));
   } else {
     const vide = rien('Aucun réglage ici pour l\'instant : ils arrivent avec les fonctions correspondantes.');
     corps.push(id === 'fonctions' ? panneau(ONGLETS.find((o) => o.id === onglet)!.titre, null, vide) : vide);
