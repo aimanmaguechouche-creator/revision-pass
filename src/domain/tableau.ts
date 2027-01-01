@@ -33,6 +33,7 @@ export function texteContenu(e: Pick<Entree, 'renfort' | 'r' | 'contenu'>): stri
 }
 // Détail d'un cours : la date de chaque J, prévue ou faite, et celle de ses renforts, à leur place. `ecrire` : la date en toutes lettres. `reporte` : son retard vient seulement d'un jour de repos.
 export function datesDesJ(e: EtatLigne, jours: JourJ[], auj: number, ecrire: (jour: number) => string, reporte = false): { nom: string; texte: string }[] {
+  if (e.cases[0]?.etat === 'attend-fiche') return [{ nom: 'J0', texte: 'en attente de la fiche, les autres J partiront de lui' }];
   const prevu = (date: number): string => (date === auj ? `prévu aujourd'hui, le ${ecrire(date)}` : `prévu le ${ecrire(date)}`);
   return e.cases.flatMap(({ r, date, etat, jour }) => {
     const texte = etat === 'fait' ? `fait le ${ecrire(jour!.d)}` : etat === 'regroupe' && jour ? `regroupé avec le J${jour.avec}, le ${ecrire(jour.d)}` : etat === 'dernier-tour' ? `pas de J, dernier tour à partir du ${ecrire(DERNIER_TOUR)}`

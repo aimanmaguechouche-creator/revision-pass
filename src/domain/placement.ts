@@ -2,7 +2,7 @@
 // change de jour (domain/repartition.ts). Calculs purs : rien n'est lu ni écrit ici, et rien ne change une date de J ni ce que j'ai fait.
 // L'ordre (domain/methodeJ.ts) décide QUI a une place, l'heure décide de l'affichage : un J n'est accepté que si tous ceux qui passent avant lui gardent
 // la leur. La place se vérifie toujours dans de vrais créneaux, jamais sur un total de minutes.
-import { CONTENU_RENFORT, dateJ, DERNIER_TOUR, dureeJ, etatLigne, estRenfort, finirJ, finirRenfort, idJ, idRenfort, joursSansVacances, jourSemaine, RETARD_LONG, type Contenu, type Entree, type Horaire, type JourJ, type Ligne, type Rang, type ReglesJ } from './methodeJ';
+import { CONTENU_RENFORT, dateJ, departJ, DERNIER_TOUR, dureeJ, etatLigne, estRenfort, finirJ, finirRenfort, idJ, idRenfort, joursSansVacances, jourSemaine, RETARD_LONG, type Contenu, type Entree, type Horaire, type JourJ, type Ligne, type Rang, type ReglesJ } from './methodeJ';
 import type { Choix } from './equilibre';
 import { matiere } from './matieres';
 import { MINUIT, PAUSE_MIN, retirer } from './plages';
@@ -20,7 +20,7 @@ const EN_FIN_DE_JOURNEE = 5e6; // le J0 d'anatomie du jour, sans soir réservé 
 export const MARGE_FIN = 15; // le dernier J peut finir jusqu'à 15 min après mon heure de fin, si cela évite de le changer de jour
 const ESSAIS_MAX = 400; // arrangements essayés avant de dire qu'un J0 ou un J1 ne tient pas
 
-export type GenrePlace = 'j' | 'cartes' | 'anatomie' | 'eclair' | 'reserve';
+export type GenrePlace = 'j' | 'cartes' | 'anatomie' | 'eclair' | 'reserve' | 'relire';
 export interface Place { id: string; genre: GenrePlace; debut: number; fin: number; tard?: true } // tard : après ma dernière plage, avec mon accord
 interface Element { id: string; genre: GenrePlace; duree: number; dispo: number; rang: number; premier: boolean; dans?: number; marge?: true | undefined } // marge : à son jour, il peut dépasser un peu la fin de la journée ; premier : J0 ou J1, qui peut raccourcir une pause ; dans : le début du seul créneau où le mettre
 
@@ -113,9 +113,23 @@ export interface OptionsPlan {
   eclair: number;
   anatomie: number;
   cartes: (sansPlace: ReadonlySet<string>) => number; // minutes de cartes à revoir ; celles d'un cours (son identifiant) dont le J n'a pas de place y comptent
+  relire?: Relire | null; // « Relire le CM d'anatomie », le jour d'un CM d'anatomie
   reserve: number; // minutes gardées pour les J0 que je n'ai pas encore ajoutés
   travail?: { minutes: number; fin: number } | null; // ce que je viens de finir sans pause
   ceSoir: string[]; // J0 que j'accepte de faire après ma dernière plage
+}
+// « Relire le CM d'anatomie » (décision du 01/01/2027) : 15 min, facultatif, un seul par jour. Pas un J : il ne prend que ce qui reste quand tout le reste est placé.
+export const RELIRE_MIN = 15;
+export const RELIRE_DES = 18 * 60; // le soir de préférence
+// dispo : la fin du CM ; soir : le soir des jours d'anatomie, s'il existe ; debut : déjà commencé à cette heure-là, il n'en bouge plus.
+export interface Relire { dispo: number; soir: Horaire | null; debut: number | null }
+function placeRelire(x: Relire, o: OptionsPlan, places: Place[]): Place | null {
+  const tient = (l: Horaire[], des: number): number | undefined => retirer(l, [...o.pris, ...places]).map((h) => ({ debut: Math.max(h.debut, des), fin: h.fin })).find((h) => h.fin - h.debut >= RELIRE_MIN)?.debut;
+  const place = (debut: number | undefined): Place | null => (debut === undefined ? null : { id: 'relire', genre: 'relire', debut, fin: debut + RELIRE_MIN });
+  if (x.debut !== null) return places.some((p) => p.debut < x.debut! + RELIRE_MIN && p.fin > x.debut!) ? null : place(x.debut);
+  const des = Math.max(o.minute, x.dispo), soir = x.soir ? [x.soir] : [];
+  const tot = retirer(o.plages, [...o.pris, ...places]).map((h) => ({ debut: Math.max(h.debut, des), fin: h.fin })).filter((h) => h.fin - h.debut >= RELIRE_MIN).at(-1);
+  return place(tient(o.plages, Math.max(des, RELIRE_DES)) ?? tient(soir, des) ?? (tot && tot.fin - RELIRE_MIN));
 }
 export interface Plan { places: Place[]; sansPlace: string[]; cartesSansPlace: number; cartes: number }
 // Une journée remplie, où l'on peut encore ajouter un J venu d'un autre jour. `essayer` : l'heure où elle finirait avec lui ; `null` : il n'y tient pas, ou
@@ -220,7 +234,8 @@ function placer(o: OptionsPlan, cartesTotal: number): Journee {
       places = [...places, { id, genre: 'j', debut, fin: debut + x!.duree, tard: true }];
       reste.splice(reste.indexOf(x!), 1);
     }
-    const ids = new Set(reste.map((x) => x.id));
+    const ids = new Set(reste.map((x) => x.id)), relire = o.relire && placeRelire(o.relire, o, places);
+    if (relire) places = [...places, relire];
     return { places: places.sort(parHeure), sansPlace: o.ordre.filter((e) => ids.has(e.id)).map((e) => e.id), cartes: cartesTotal, cartesSansPlace: cartesTotal - cartes };
   };
   let garde: (() => void) | null = null;
@@ -232,7 +247,7 @@ function placer(o: OptionsPlan, cartesTotal: number): Journee {
       if (compte(e) && o.limite !== null && rattrapage + e.duree > o.limite) return null;
       if (trous.reduce((n, h) => n + h.fin - h.debut, 0) + tard.marge - tard.fin < e.duree + plan.reduce((n, p) => n + p.fin - p.debut, 0)) return null; // inutile de chercher
       const avantLui = [plan, acceptes, cartes, trous, marge] as const;
-      const fin = prendre({ ...element(e, o.ordre.length + plus.length), marge: undefined }) ? Math.max(...finir().places.filter((p) => p.genre !== 'eclair').map((p) => p.fin)) : null;
+      const fin = prendre({ ...element(e, o.ordre.length + plus.length), marge: undefined }) ? Math.max(...finir().places.filter((p) => p.genre !== 'eclair' && p.genre !== 'relire').map((p) => p.fin)) : null;
       const apresLui = [plan, acceptes, cartes, trous, marge] as const;
       [plan, acceptes, cartes, trous, marge] = avantLui;
       if (fin !== null) garde = () => { [plan, acceptes, cartes, trous, marge] = apresLui; plus.push(e); if (compte(e)) rattrapage += e.duree; };
@@ -254,6 +269,7 @@ export interface Attendu { id: string; duree: number; dispo: number; commence: b
 export type ModeChoix = 'equilibre' | 'approche' | 'veille' | 'repos';
 const NIVEAUX: Record<ModeChoix, number> = { equilibre: 0, approche: 1, veille: 1, repos: 2 };
 export interface PlanGarde extends Plan { id: string; jour: number; cle: string; attendus: Attendu[]; avances?: string[]; repousses?: string[]; montres?: string[]; autres?: Partial<Record<ModeChoix, Choix>>;
+  relu?: true; // « Relire le CM d'anatomie » : son heure est passée, il ne revient pas aujourd'hui
   venus?: string[]; // J d'un jour suivant trop plein, avancés aujourd'hui (domain/repartition.ts)
   venusVus?: string[]; // tous ceux de la journée : l'un d'eux ne tient plus, il reste à noter jusqu'au soir
   deplaces?: Record<string, number>; // le jour donné à chaque J qui a changé de jour
@@ -275,6 +291,7 @@ export const idPlan = (jour: number): string => `plan:${jour}`;
 export const attendusDe = (o: OptionsPlan): Attendu[] => [
   ...o.ordre.map((e) => ({ id: e.id, duree: e.duree, dispo: e.dispo, commence: e.commence, debut: e.ouvert?.debut ?? null })),
   ...([['anatomie', o.anatomie], ['eclair', o.eclair]] as const).filter(([, n]) => n > 0).map(([id, duree]) => ({ id, duree, dispo: 0, commence: false, debut: null })),
+  ...(o.relire ? [{ id: 'relire', duree: RELIRE_MIN, dispo: o.relire.dispo, commence: false, debut: null }] : []),
 ];
 // Tout ce qui, en changeant, refait le plan. `limite` : la limite entière, pas ce qu'il en reste, sinon chaque J fait le referait.
 export const cleDuPlan = (o: OptionsPlan, limite: number | null): string => JSON.stringify([o.plages, o.soir, o.pris, limite, o.reserve, o.ceSoir]);
@@ -289,13 +306,14 @@ export function encoreJuste(p: PlanGarde, o: OptionsPlan, cle: string): boolean 
     if (!a || a.dispo !== x.dispo || (a.commence && !x.commence)) return false; // nouveau, ou séance abandonnée
     ecart += Math.abs(a.duree - x.duree);
     const l = places.get(x.id);
+    if (x.id === 'relire') continue; // facultatif : son heure passée ne met pas ma journée en retard
     if (!l) { if (x.commence && !a.commence) return false; continue; }
     if (x.commence ? (!a.commence && Math.abs((x.debut ?? -Infinity) - l.debut) >= MARGE) || o.minute - l.fin >= MARGE : o.minute - l.debut >= MARGE) return false; // en retard sur le plan
   }
   if (ecart >= MARGE) return false;
   const la = new Set(attendus.map((x) => x.id));
   // Parti (fait, supprimé) en laissant un vrai trou devant moi : les autres peuvent remonter.
-  for (const x of places.values()) if (x.genre !== 'reserve' && !la.has(x.id) && x.fin - Math.max(o.minute, x.debut) >= MARGE) return false;
+  for (const x of places.values()) if (x.genre !== 'reserve' && x.genre !== 'relire' && !la.has(x.id) && x.fin - Math.max(o.minute, x.debut) >= MARGE) return false;
   const sans = new Set(o.ordre.filter((e) => p.sansPlace.includes(e.id)).map((e) => e.ligne.id));
   const prevues = p.places.filter((x) => x.genre === 'cartes').reduce((s, x) => s + Math.max(0, x.fin - Math.max(x.debut, o.minute)), 0);
   return Math.abs(o.cartes(sans) - p.cartesSansPlace - prevues) < MARGE;
@@ -304,7 +322,7 @@ export function encoreJuste(p: PlanGarde, o: OptionsPlan, cle: string): boolean 
 export function resteDuPlan(p: PlanGarde, o: OptionsPlan): Plan {
   const la = new Set(attendusDe(o).map((x) => x.id));
   const cartes = o.cartes(new Set(o.ordre.filter((e) => p.sansPlace.includes(e.id)).map((e) => e.ligne.id)));
-  return { cartes, cartesSansPlace: Math.min(cartes, p.cartesSansPlace), sansPlace: p.sansPlace.filter((id) => la.has(id)), places: p.places.filter((x) => (x.genre === 'cartes' ? cartes > 0 && x.fin > o.minute : x.genre === 'reserve' ? x.fin > o.minute : la.has(x.id))) };
+  return { cartes, cartesSansPlace: Math.min(cartes, p.cartesSansPlace), sansPlace: p.sansPlace.filter((id) => la.has(id)), places: p.places.filter((x) => (x.genre === 'cartes' ? cartes > 0 && x.fin > o.minute : x.genre === 'reserve' || x.genre === 'relire' ? x.fin > o.minute && (x.genre === 'reserve' || la.has(x.id)) : la.has(x.id))) };
 }
 
 // ---- demain : on suppose le plan d'aujourd'hui fait ---------------------------------------------------------------------------------------------------------
@@ -336,7 +354,7 @@ export function toutesPrevues(lignes: Ligne[], joursDe: (id: string) => JourJ[],
   const poser = (jour: number, x: Prevue): void => { if (jour < DERNIER_TOUR && !vacancesLe(jour, v)) r.set(jour, [...(r.get(jour) ?? []), x]); };
   for (const l of lignes) {
     const e = etatLigne(l, joursDe(l.id), auj, v, regles);
-    for (const c of e.cases) if (c.etat === 'a-venir' || c.etat === 'attend-j0') poser(c.date, { id: idJ(l.id, c.r), ligne: l, renfort: false, r: c.r, duree: dureeJ(l, c.r, 'normal', 0, regles), ...(c.r === 0 && l.fin ? { dispo: l.fin } : {}) });
+    for (const c of e.cases) if (c.etat === 'a-venir' || c.etat === 'attend-j0') poser(c.date, { id: idJ(l.id, c.r), ligne: l, renfort: false, r: c.r, duree: dureeJ(l, c.r, 'normal', 0, regles), ...(c.r === 0 && l.fin && c.date === l.j0 ? { dispo: l.fin } : {}) });
     if (e.renfort) poser(e.renfort.date, { id: idRenfort(l.id, e.renfort.r), ligne: l, renfort: true, r: e.renfort.r, duree: e.renfort.duree, contenu: CONTENU_RENFORT[e.renfort.taille] });
   }
   const rang = (x: Prevue): number => (x.renfort ? 2 : x.r === 0 ? -1 : x.r === 1 ? 0 : 1);
@@ -389,7 +407,7 @@ export function entreePrevue(x: Prevue, jour: number, date = jour, v: Plage[] = 
   const groupe = x.renfort ? (!long ? 6 : retard ? 5 : 4) : x.r === 0 ? 1 : x.r === 1 ? 2 : retard > RETARD_LONG ? 3 : retard ? 5 : 4;
   return {
     id: x.id, ligne: x.ligne, renfort: x.renfort, r: x.r, regroupes: [], date, retard, groupe, score, contenu, duree: x.duree, depart: x.duree, reel: false, commence: false, ouvert: null,
-    soir: x.r === 0 && !x.renfort && x.ligne.j0 === jour && !!matiere(x.ligne.m)?.anatomie, dispo: x.dispo ?? 0,
+    soir: x.r === 0 && !x.renfort && departJ(x.ligne) === jour && !!matiere(x.ligne.m)?.anatomie, dispo: x.dispo ?? 0,
   };
 }
 // Une journée à venir toute seule, dans l'ordre donné. `reste` : ce qui n'y tient pas, et changera de jour.

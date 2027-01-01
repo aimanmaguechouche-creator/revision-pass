@@ -1,7 +1,7 @@
 // Jamais de J sans heure (décision du 31/12/2026, cahier 10.5) : un seul plan, d'aujourd'hui au 18 avril. Chaque jour est d'abord rempli avec ce qui y est prévu
 // (domain/placement.ts) ; ce qui n'y tient pas change de jour, avec une vraie heure là-bas, sans jamais prendre la place de quelqu'un. Calculs purs : aucune date de J
 // ne change, rien n'est écrit. Les jours ne se calculent plus chacun seul : tous les écrans lisent ce plan-ci.
-import { comparerEntrees, dateJ, joursSansVacances, RETARD_LONG, type Entree, type Ligne } from './methodeJ';
+import { comparerEntrees, dateJ, departJ, joursSansVacances, RETARD_LONG, type Entree, type Ligne } from './methodeJ';
 import { ouvrirJournee, type Journee, type OptionsPlan, type Plan } from './placement';
 import type { Plage } from './revision';
 
@@ -22,7 +22,7 @@ export interface DemandeRepartition {
   prefere: Readonly<Record<string, number>>; // le jour déjà choisi la dernière fois, repris s'il convient encore : le plan ne bouge pas d'une ouverture à l'autre
   vacances: Plage[];
 }
-export interface JourReparti { jour: number; ordre: Entree[]; partis: Entree[]; plan: Plan } // partis : prévus ce jour-là, sans place
+export interface JourReparti { jour: number; ordre: Entree[]; partis: Entree[]; plan: Plan; relire: boolean } // relire : « Relire le CM d'anatomie » est à placer ce jour-là ; partis : prévus ce jour-là, sans place
 export type Ailleurs = { jour: number; debut: number; fin: number } | { avec: string }; // son nouveau jour ; ou regroupé avec ce J du même cours
 export interface Repartition { jours: Map<number, JourReparti>; ailleurs: Map<string, Ailleurs>; deplaces: Record<string, number>; sansJour: Entree[] } // deplaces : ceux que ce plan a changés de jour ; sansJour : plus aucune place avant le 19 avril
 
@@ -31,7 +31,7 @@ const long = (e: Entree): boolean => e.contenu === 'complet';
 export function entreeAu(e: Entree, jour: number, v: Plage[]): Entree {
   const { avance: _, deplace: _d, ouvert: _o, ...x } = e, avance = e.date > jour, premier = Math.min(e.date, ...e.regroupes.map((r) => dateJ(e.ligne, r, v))), retard = avance ? 0 : joursSansVacances(premier, jour, v); // le retard compte depuis le premier J regroupé, comme dans la liste du jour
   const groupe = e.renfort ? (long(e) ? (retard ? 5 : 4) : 6) : e.r === 0 ? 1 : e.r === 1 ? 2 : retard > RETARD_LONG ? 3 : e.date < jour ? 5 : 4;
-  return { ...x, ouvert: null, commence: false, retard, groupe, soir: e.soir && jour === e.ligne.j0, dispo: jour === e.ligne.j0 ? e.dispo : 0, ...(avance ? { avance: true as const } : {}) };
+  return { ...x, ouvert: null, commence: false, retard, groupe, soir: e.soir && jour === departJ(e.ligne), dispo: jour === e.ligne.j0 ? e.dispo : 0, ...(avance ? { avance: true as const } : {}) };
 }
 const unir = (a: Entree, e: Entree, jour: number, v: Plage[]): void => {
   a.regroupes = [...new Set([...a.regroupes, ...(e.renfort ? [] : [e.r, ...e.regroupes])])].filter((r) => r !== a.r).sort((x, y) => x - y);
@@ -152,9 +152,9 @@ export function repartir({ sources, attente, apresJ0, travailles, prefere, vacan
     else { sansJour.push(e); deplaces[e.id] = sources.at(-1)!.jour; } // dans les deux cas il est noté : sinon il reviendrait dans la liste d'aujourd'hui, qui se referait
   }
   const r = new Map<number, JourReparti>();
-  for (const { jour, ordre, partis, journee, plan } of jours.values()) {
+  for (const { jour, ordre, partis, journee, plan, o } of jours.values()) {
     const p = plan ?? { ...journee!.plan(), sansPlace: partis.map((e) => e.id) }; // ceux qu'un retard de plus de 10 jours a remplacés ne sont dits qu'à leur nouveau jour
-    r.set(jour, { jour, ordre, partis, plan: p });
+    r.set(jour, { jour, ordre, partis, plan: p, relire: !!o.relire });
     for (const y of p.places) if (y.genre === 'j') ailleurs.set(y.id, { jour, debut: y.debut, fin: y.fin });
   }
   return { jours: r, ailleurs, deplaces, sansJour };

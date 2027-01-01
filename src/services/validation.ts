@@ -4,7 +4,7 @@ import { chapitreVise } from '../domain/avance';
 import { fichePrincipale, type Chapitre } from '../domain/chapitres';
 import { estAnnule, remplacement, vuDe, type Correction, type Cours } from '../domain/emploi';
 import { matiere, type IdMatiere } from '../domain/matieres';
-import type { Confirmation, Ligne } from '../domain/methodeJ';
+import { estAnatomie, type Confirmation, type Ligne } from '../domain/methodeJ';
 import { morceauPropose, pagesDe, type Etendue } from '../domain/pagesLigne';
 import { coursAValider, longueurDe, PREFIXE_LIGNE, vientDe } from '../domain/prevus';
 import { jourRevision } from '../domain/revision';
@@ -41,7 +41,8 @@ export class Validation {
     const { m, titre } = vuDe(c), r = remplacement(c);
     if (!m) return null;
     const vise = chapitreVise(c, this.d.chapitres(), this.d.trouver), nom = titre || matiere(m)!.court;
-    if (!vise) return { m, chapitre: null, titre: nom, plage: null, conf: r && r.c === null ? null : 'chapitre' }; // titre que j'ai écrit moi-même : rien à demander
+    if (!vise) return { m, chapitre: null, titre: nom, plage: null, conf: (r && r.c === null) || estAnatomie(m) ? null : 'chapitre' }; // anatomie : sa fiche n'est pas encore là, c'est normal ; titre que j'ai écrit moi-même : rien à demander
+    if (!r && estAnatomie(m)) return { m, chapitre: null, titre: nom, plage: null, conf: null }; // la fiche est rattachée par `rattacher`, seulement sans aucun doute
     if (vise.chapitre.choix && !fichePrincipale(vise.chapitre)) return { m, chapitre: null, titre: vise.chapitre.titre, plage: null, conf: 'chapitre' }; // quelle fiche suit mon prof ?
     const { suite, situation } = this.d.tableau.proposer(vise.chapitre, sauf), x = morceauPropose(vise.chapitre, suite, situation, vise.partie);
     return { m, chapitre: vise.chapitre, titre: vise.chapitre.titre, plage: x && [x.de, x.a], conf: x ? 'page' : null };
@@ -71,9 +72,19 @@ export class Validation {
         await emploi.valider([c.id]);
       } catch (e) { this.rates.set(c.id, n + 1); this.d.journal('cours ajouté tout seul', e); }
     }
+    await this.rattacher();
     // Page pas confirmée : ses cartes se préparent le soir (18 h), jamais dans la demi-heure qui suit l'ajout, pour me laisser répondre.
     const t = this.d.horloge();
     for (const l of tableau.aConfirmer()) if (l.conf === 'page' && this.leSoir(l, t)) await tableau.generer(l.id);
+  }
+  // La fiche d'un cours d'anatomie est arrivée, et le site en est sûr : ses pages lui sont données, ses J partent d'aujourd'hui.
+  private async rattacher(): Promise<void> {
+    const { tableau } = this.d;
+    for (const l of tableau.toutes()) {
+      const x = tableau.ficheSure(l), cle = `fiche:${l.id}`, n = this.rates.get(cle) ?? 0;
+      if (!x || n >= ESSAIS) continue;
+      try { if (!(await tableau.corriger(l.id, x))) return; } catch (e) { this.rates.set(cle, n + 1); this.d.journal('fiche d\'anatomie rattachée', e); }
+    }
   }
   private leSoir = (l: Ligne, t: number): boolean => t - l.cree >= DELAI_CARTES_MS && (jourRevision(t) > jourRevision(l.cree) || this.d.minute() >= 18 * 60);
 
@@ -94,7 +105,7 @@ export class Validation {
     return async () => {
       if (!(await emploi.changer(id, r.avant))) return false;
       if (avant && retirer) return (await tableau.restaurer(`lignes:${avant.id}`)) !== null;
-      if (avant) return (await tableau.corriger(avant.id, { m: avant.m, chapitre: chapitre ?? null, titre: avant.titre, plage: pages?.plage ?? null, conf: avant.conf ?? null })) !== null;
+      if (avant) return (await tableau.corriger(avant.id, { m: avant.m, chapitre: chapitre ?? null, titre: avant.titre, plage: pages?.plage ?? null, conf: avant.conf ?? null, dep: { valeur: avant.dep } })) !== null;
       const l = emploi.ligneDe(id);
       return !(estAnnule(c) && l) || !!(await tableau.supprimer(l));
     };
@@ -102,6 +113,8 @@ export class Validation {
   // La ligne prend le nouveau chapitre, avec les pages que le formulaire proposerait. Même chapitre et même partie : elle ne bouge pas.
   private async accorder(l: Ligne, c: Cours): Promise<void> {
     const p = this.proposition(c, l.id), { tableau } = this.d;
+    const vise = estAnatomie(l.m) && vuDe(c).m === l.m ? chapitreVise(c, this.d.chapitres(), this.d.trouver) : null;
+    if (vise && !remplacement(c) && tableau.chapitreDe(l)?.cle === vise.chapitre.cle) return; // « Revenir au cours prévu » : c'est déjà sa fiche
     if (!p || (p.m === l.m && p.chapitre && tableau.chapitreDe(l)?.cle === p.chapitre.cle && (remplacement(c)?.p ?? null) === null)) return;
     await tableau.corriger(l.id, { m: p.m, chapitre: p.chapitre, titre: p.titre, plage: p.plage, ...this.vues(p), conf: p.conf });
   }

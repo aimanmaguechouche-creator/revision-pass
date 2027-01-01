@@ -27,6 +27,7 @@ export interface Ligne {
   prevu?: true; // CM importé, pas encore ajouté (domain/prevus.ts) : calculé, jamais enregistré
   conf?: Confirmation; // ajouté tout seul à la fin du CM : ce que je n'ai pas encore dit (facultatif)
   fin?: number; // heure de fin du CM, en minutes depuis minuit : son J0 n'est jamais placé avant (étape 13, facultatif)
+  dep?: number | number[]; // anatomie seulement : le jour d'où partent ses J (fiche rattachée, ou « Faire quand même ») ; absent : de `j0` ; une liste : en attente, avec les numéros des chapitres que j'ai refusés
 }
 export type Ressenti = 0 | 33 | 67 | 100;
 export const RESSENTIS: { valeur: Ressenti; nom: string }[] = [{ valeur: 0, nom: 'Pas du tout' }, { valeur: 33, nom: 'Partiellement' }, { valeur: 67, nom: 'Maîtrisé' }, { valeur: 100, nom: 'Tout à fait' }];
@@ -67,7 +68,26 @@ export function joursSansVacances(depuis: number, jusqua: number, v: Plage[]): n
   for (let j = depuis + 1; j <= jusqua; j++) if (!vacancesLe(j, v)) n++;
   return n;
 }
-export const dateJ = (l: Pick<Ligne, 'j0'>, r: Rang, v: Plage[]): number => ajouterJoursJ(l.j0, r, v);
+// ---- le J0 d'anatomie attend la fiche (décision du 01/01/2027) ----------------------------------------------------------------------------
+// La fiche de l'année arrive 3 à 12 jours après le CM. Sans elle : aucun J. Ses J partent du jour où elle est rattachée ; `j0` reste la date du CM, affichée.
+export const estAnatomie = (m: IdMatiere): boolean => !!matiere(m)?.anatomie;
+export const departJ = (l: Pick<Ligne, 'j0' | 'dep'>): number => typeof l.dep === 'number' ? Math.max(l.j0, l.dep) : l.j0;
+export const refusees = (l: Pick<Ligne, 'dep'>): number[] => (Array.isArray(l.dep) ? l.dep : []);
+// Un J déjà fait : le cours a commencé, il garde ses J. Ligne d'avant cette règle, sans pages et sans J fait : elle attend aussi.
+export const attendFiche = (l: Pick<Ligne, 'm' | 'pages' | 'dep'>, jours: readonly JourJ[] = []): boolean => estAnatomie(l.m) && !l.pages.length && typeof l.dep !== 'number' && !jours.some((j) => j.etat === 'fait');
+export const QUAND_MEME = 14; // jours après le CM, sans fiche : « Faire quand même »
+export const peutQuandMeme = (l: Ligne, jours: readonly JourJ[], auj: number): boolean => attendFiche(l, jours) && auj >= l.j0 + QUAND_MEME;
+// Le jour de départ d'une ligne qui s'écrit : posé quand elle reçoit ses pages, retiré si elle les perd. Un J fait : plus rien ne bouge. Les autres matières ne l'ont jamais.
+export function avecDepart(l: Ligne, avant: Ligne | null, jours: readonly JourJ[], auj: number): Ligne {
+  const { dep, ...sans } = l;
+  if (!estAnatomie(l.m)) return dep === undefined ? l : sans;
+  if (jours.some((j) => j.etat === 'fait')) return l;
+  const avait = !!avant && estAnatomie(avant.m) && avant.pages.length > 0;
+  if (l.pages.length) return avait ? l : { ...sans, dep: auj };
+  return avait ? sans : l;
+}
+
+export const dateJ = (l: Pick<Ligne, 'j0' | 'dep'>, r: Rang, v: Plage[]): number => ajouterJoursJ(departJ(l), r, v);
 export const jourSemaine = (jour: number): number => (((jour + 3) % 7) + 7) % 7; // 0 = lundi … 6 = dimanche
 // Minutes écoulées depuis minuit, dans le jour de révision : 0 h 30 = 24 h 30 de la veille.
 const heure = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
@@ -138,7 +158,7 @@ export function dateRenfort(seance: number, suivant: number | null, v: Plage[]):
 }
 
 // ---- état d'une ligne, un jour donné ------------------------------------------------------------------------------------------------------------
-export type EtatCase = 'fait' | 'regroupe' | 'a-faire' | 'rate' | 'a-venir' | 'attend-j0' | 'dernier-tour';
+export type EtatCase = 'fait' | 'regroupe' | 'a-faire' | 'rate' | 'a-venir' | 'attend-j0' | 'attend-fiche' | 'dernier-tour'; // attend-fiche : anatomie sans fiche, aucune date
 export interface Case { r: Rang; date: number; etat: EtatCase; jour: JourJ | null }
 export interface SeanceJ { r: Rang; regroupes: Rang[]; date: number; premier: number; retard: number } // `premier` : date du premier J pas fait
 export interface RenfortJ { r: Rang; date: number; taille: Taille; duree: number; retard: number }
@@ -155,6 +175,7 @@ export const dernierFait = (jours: JourJ[]): JourJ | null => faits(jours).filter
 // `avance` : le J qui tombe dans ce nombre de jours (1 ou 2) peut se faire aujourd'hui, parce que le plan l'a avancé (domain/equilibre.ts, domain/repos.ts) ;
 // jamais au choix. Sa date ne change pas.
 export function etatLigne(l: Ligne, jours: JourJ[], auj: number, v: Plage[], x: ReglesJ = DEPART, avance = 0): EtatLigne {
+  if (attendFiche(l, jours)) return { cases: RANGS.map((r) => ({ r, date: dateJ(l, r, v), etat: 'attend-fiche', jour: null })), seance: null, renfort: null, suivant: null, score: null };
   const j = parRang(jours, false);
   const dates = new Map(RANGS.map((r) => [r, dateJ(l, r, v)]));
   const date = (r: Rang): number => dates.get(r)!;
@@ -162,15 +183,15 @@ export function etatLigne(l: Ligne, jours: JourJ[], auj: number, v: Plage[], x: 
   const j0 = j.get(0);
   const j0Fait = j0?.etat === 'fait' ? j0 : null;
   const passe = (r: Rang): boolean => (der !== null && r <= der.r) || j.has(r); // un J d'avant le dernier fait est toujours derrière moi, même sans trace
-  const finie = (r: Rang): boolean => date(r) >= DERNIER_TOUR || (r > 0 && auj >= DERNIER_TOUR);
+  const finie = (r: Rang): boolean => (r === 0 ? l.j0 : date(r)) >= DERNIER_TOUR || (r > 0 && auj >= DERNIER_TOUR);
   // Après un J0 fait en retard, le J suivant vient au plus tôt le lendemain.
   const des = (r: Rang): number => Math.max(date(r), j0Fait ? j0Fait.d + 1 : -Infinity);
   const montree = (r: Rang): number => (r > 0 && j0Fait && j0Fait.d >= date(r) ? Math.max(date(r), ajouterJoursJ(j0Fait.d, 1, v)) : date(r));
   const reste = RANGS.filter((r) => !passe(r) && !finie(r));
-  const prets = !j0Fait && !passe(0) ? reste.filter((r) => r === 0 && l.j0 <= auj) : reste.filter((r) => des(r) <= auj + avance);
+  const prets = !j0Fait && !passe(0) ? reste.filter((r) => r === 0 && departJ(l) <= auj) : reste.filter((r) => des(r) <= auj + avance);
   const r = prets.at(-1);
   const seance: SeanceJ | null = r === undefined ? null : { r, regroupes: prets.slice(0, -1), date: date(r), premier: date(prets[0]!), retard: joursSansVacances(date(prets[0]!), auj, v) };
-  const venir = passe(0) ? reste.filter((x) => !prets.includes(x)) : l.j0 > auj ? reste.slice(0, 1) : [];
+  const venir = passe(0) ? reste.filter((x) => !prets.includes(x)) : departJ(l) > auj ? reste.slice(0, 1) : [];
   const prochaine = venir.length ? Math.min(...venir.map(montree)) : null;
   const cases = RANGS.map((x): Case => {
     const jour = j.get(x) ?? null;
@@ -224,6 +245,7 @@ export function annulerDernier(jours: JourJ[]): { supprimer: string[]; poser: Jo
 export type Reponses = Partial<Record<Rang, Ressenti | null>>;
 export function reponsesPassees(l: Ligne, x: Reponses, auj: number, v: Plage[], photo: (jour: number) => Photo | null, regles: ReglesJ = DEPART): JourJ[] {
   const jours = new Map<string, JourJ>();
+  l = attendFiche(l) ? { ...l, dep: l.j0 } : l; // déjà fait sans la fiche : à la date que je dis
   for (const r of RANGS) {
     const jour = dateJ(l, r, v);
     const s = x[r];
@@ -232,7 +254,7 @@ export function reponsesPassees(l: Ligne, x: Reponses, auj: number, v: Plage[], 
   }
   return [...jours.values()];
 }
-export const passes = (l: Pick<Ligne, 'j0'>, auj: number, v: Plage[]): Rang[] => RANGS.filter((r) => dateJ(l, r, v) < Math.min(auj, DERNIER_TOUR));
+export const passes = (l: Pick<Ligne, 'j0' | 'dep'>, auj: number, v: Plage[]): Rang[] => RANGS.filter((r) => dateJ(l, r, v) < Math.min(auj, DERNIER_TOUR));
 
 // ---- horaires de révision de l'étape 12 : lus une dernière fois pour être convertis en plages (domain/plages.ts), jamais effacés -------------------------------------------------------------------------------------------------------------------------------
 export interface Horaire { debut: number; fin: number } // minutes depuis minuit
@@ -297,7 +319,7 @@ function entrees(l: Ligne, jours: JourJ[], o: OptionsListe): Entree[] {
     const ouvert = o.commence?.(idJ(l.id, s.r)) ?? null;
     const contenu = ouvert?.ct ?? contenuPour(s.r, score, o.regles);
     const groupe: Groupe = s.r === 0 ? 1 : s.r === 1 ? 2 : s.retard > RETARD_LONG ? 3 : s.date >= o.auj ? 4 : 5;
-    return [{ ...commun, id: idJ(l.id, s.r), renfort: false, r: s.r, regroupes: s.regroupes, date: s.date, retard: s.retard, groupe, contenu, ...temps(false, s.r, ouvert?.prev ?? dureeJ(l, s.r, contenu, o.cartes4?.(l), o.regles)), commence: !!ouvert, ouvert: ouvert?.ouvert ?? null, soir: s.r === 0 && s.date === o.auj && !!matiere(l.m)?.anatomie, dispo: s.r === 0 && s.date === o.auj ? l.fin ?? 0 : 0, ...(s.date > o.auj ? { avance: true as const } : {}) }];
+    return [{ ...commun, id: idJ(l.id, s.r), renfort: false, r: s.r, regroupes: s.regroupes, date: s.date, retard: s.retard, groupe, contenu, ...temps(false, s.r, ouvert?.prev ?? dureeJ(l, s.r, contenu, o.cartes4?.(l), o.regles)), commence: !!ouvert, ouvert: ouvert?.ouvert ?? null, soir: s.r === 0 && s.date === o.auj && !!matiere(l.m)?.anatomie, dispo: s.r === 0 && s.date === o.auj && l.j0 === o.auj ? l.fin ?? 0 : 0, ...(s.date > o.auj ? { avance: true as const } : {}) }];
   }
   if (!n || n.date > o.auj) return [];
   const ouvert = o.commence?.(idRenfort(l.id, n.r)) ?? null;

@@ -19,7 +19,7 @@ import { ErreurLecture } from './lecturePdf';
 import { lireElements, pageEnJpeg } from './pdf';
 import { ouvrirPdf } from './pdfjs';
 import { intervallesParDefaut, jourDe, lireIntervalles, lireVacances, plages, VACANCES_PAR_DEFAUT, type Intervalles, type Periode, type Plage, type Suivi } from '../domain/revision';
-import { minuteDuJour, type Contenu, type Ouvert } from '../domain/methodeJ';
+import { departJ, minuteDuJour, type Contenu, type Ouvert } from '../domain/methodeJ';
 import { idJournee, journeeVide, lireJournee, lireReglagesPlages, plagesParDefaut, REGLAGE_JOURNEE, type Journee, type ReglagesPlages } from '../domain/plages';
 import { lignesPrevues } from '../domain/prevus';
 import { ouverture } from '../domain/seance';
@@ -381,7 +381,7 @@ export const generateur = new Generateur({
 // Cartes préparées d'avance et budget du jour (étape 13 bis).
 export const avance = new Avance({
   reglages: () => reglagesAvance, actif: () => cartesAvance && !base.lectureSeule, aujourdhui: () => revision.aujourdhui(), du: emploi.du, cours: emploi.cours, importe: () => emploi.importe, ajoute: (id) => emploi.ligneDe(id) !== null,
-  chapitres, trouver: (m, n) => trouverChapitre(chapitres(), m, chapitreMontre(m, n)), lignes: () => tableau.toutes(),
+  chapitres, trouver: (m, n) => trouverChapitre(chapitres(), m, chapitreMontre(m, n)), lignes: () => tableau.toutes().map((l) => ({ id: l.id, j0: departJ(l) })), // anatomie : ses cartes se demandent quand la fiche arrive
   pagesLigne: (id) => { const l = tableau.ligne(id), c = l && tableau.chapitreDe(l); return c ? { chapitre: c, pages: tableau.pages(l).pages } : null; },
   ligneDe: tableau.ligneDe, aFaire: (c, partie, pages) => generateur.resteAFaire(c, partie, pages), occupe: (c) => !!vues().generations.get(c.cle)?.travail, preparer: (m, n, partie, cours) => generateur.preparerAvance(m, n, partie, cours),
 });

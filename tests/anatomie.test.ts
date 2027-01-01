@@ -49,6 +49,7 @@ describe('la ligne', () => {
   it('jour d\'un J0 d\'anatomie : pas de ligne, à faire (même en retard) comme fait ; elle revient le lendemain', async () => {
     const s = await ouvrir(TROIS());
     await ajouter(s, 'l1', 1, false);
+    await s.tableau.corriger('l1', { dep: { valeur: AUJ - 1 } }); // fait quand même sans la fiche : ses J partent du CM
     expect([etat(s), s.tableau.liste().retires.anatomie, await s.revision.commencer(CIBLE_ANATOMIE)]).toEqual([null, 0, null]);
     await s.tableau.fait('l1', 0, 67);
     expect(etat(s)).toBeNull();

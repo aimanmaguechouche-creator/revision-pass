@@ -1,5 +1,7 @@
 # Étape 12 : document de préparation
 
+> Depuis le 01/01/2027, en anatomie, le J0 attend la fiche : voir le cahier, section 10.5. Cela remplace ici « anatomie sans fiche : J normaux » et « J0 le jour du CM ».
+
 Version 3, du 24/12/2026. Elle remplace les précédentes. À donner au début de la session qui codera l'étape 12.
 
 Nouveau dans cette version : la biostatistique est terminée, et la fiche de l'année remplace l'ancienne toute seule (point 3.11).
@@ -129,8 +131,8 @@ Dans les groupes 4, 5 et 6 : du score le plus bas au plus haut. Sans score : com
 ### 3.8 Cas particuliers
 - **Cours déjà passés** : pour chaque J passé, « fait » (avec ressenti) ou « pas fait ». Cartes déjà révisées depuis le CM : le J0 est proposé « fait ».
 - **Biostatistique** : la ligne suit la **fiche principale** (cahier, 6.1 ter). Rien n'est coché : le site demande laquelle prendre avant toute génération, et ma réponse coche la case. Changer de fiche principale : point 3.11.
-- **Anatomie sans fiche** : ligne « fiche en attente », J normaux, score sur le ressenti seul. Les cartes provisoires de ma fiche perso ne comptent pas dans le score.
-- **Deux CM d'anatomie le même jour** : les deux J0 le jour même, un avant 18 h 30, un le soir (placement : étape 13).
+- **Anatomie sans fiche** : « En attente de la fiche », aucun J (01/01/2027, section 10.5). Après « Faire quand même » : J normaux, score sur le ressenti seul. Les cartes provisoires de ma fiche perso ne comptent pas dans le score.
+- **Deux fiches d'anatomie le même jour** : un seul J0 le soir, l'autre selon les règles habituelles.
 - **Ligne supprimée** : elle part à la corbeille avec ses J et ses renforts. Ses cartes sont mises en sommeil, jamais effacées, et se réveillent si je restaure ou rajoute le cours.
 - **Ligne corrigée** : les J déjà faits sont gardés, les dates suivent la nouvelle date du CM.
 
@@ -425,7 +427,7 @@ Même organisation que l'étape 10 : calculs purs dans `src/domain/`, un seul se
 ### Livraison 3 : anatomie
 **Contenu**
 - **Réduite aux 15 min d'anatomie** (décision du 24/12/2026). « Importer ma fiche » et les cartes provisoires passent en priorité 3 : rien n'en est codé, la ligne « fiche en attente » suffit d'ici là ;
-- 15 min d'anatomie : cartes à revoir des 3 anatomies, mélangées, au chronomètre, une fois par jour. Pas de ligne s'il n'y a rien à revoir, ni un jour où un J0 d'anatomie est à faire ou a été fait. Les cartes d'un cours n'y sont pas si son J tombe aujourd'hui, si c'est un J1, ou si un J de ce cours a été fait aujourd'hui ; celles d'un J en retard (J3 ou plus) y sont, même s'il est dans « Plus tard ». Durée réglable, 0 pour désactiver.
+- 15 min d'anatomie : cartes à revoir des 3 anatomies, mélangées, au chronomètre, une fois par jour. Pas de ligne s'il n'y a rien à revoir, ni un jour où un J0 d'anatomie est à faire ou a été fait, ni le jour d'un CM d'anatomie (« Relire le CM d'anatomie », section 10.5). Les cartes d'un cours n'y sont pas si son J tombe aujourd'hui, si c'est un J1, ou si un J de ce cours a été fait aujourd'hui ; celles d'un J en retard (J3 ou plus) y sont, même s'il est dans « Plus tard ». Durée réglable, 0 pour désactiver.
 
 **Tests** : 15 min absentes les jours de J0 d'anatomie, fin au chronomètre, reprise, séance de la veille, une fois par jour, temps qui reste sans double compte. Avec la priorité 3 : envoi coupé puis repris, un seul appel à Gemini, cartes provisoires archivées et jamais effacées.
 

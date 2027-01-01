@@ -33,6 +33,7 @@ export const lienCours = (l: Ligne): string | null => {
   const p = v.etat === 'ok' ? v.pages[0] : undefined;
   return ancreCours({ vue: p ? 'lecteur' : 'chapitre', matiere: c.matiere, chapitre: c.numero, fichier: p?.fichier ?? null, page: p?.de ?? 1 });
 };
+export const ATTENTE_FICHE = 'En attente de la fiche'; // anatomie : aucun J tant qu'elle n'est pas là
 export const pagesTexte = (l: Ligne): string => { const p = tableau.pages(l); return p.pages.length ? `${textePages(p.pages)}${p.etat === 'a-verifier' ? ' (à vérifier)' : ''}` : 'fiche en attente'; };
 
 export interface CtxFiche {

@@ -3,7 +3,7 @@ import type { Carte } from '../domain/flashcards';
 import { rangDe, trouverChapitre, type Chapitre } from '../domain/chapitres';
 import { matiere, MATIERES, type IdMatiere } from '../domain/matieres';
 import { idDe, texteFraicheur, type Fraicheur } from '../domain/faireJ';
-import { dernierFait, estRenfort, idJ, idRenfort, passes, RESSENTIS, type Case, type Difficulte, type Ligne, type Longueur, type Rang, type Reponses, type Ressenti } from '../domain/methodeJ';
+import { dernierFait, estAnatomie, estRenfort, idJ, idRenfort, passes, RESSENTIS, type Case, type Difficulte, type Ligne, type Longueur, type Rang, type Reponses, type Ressenti } from '../domain/methodeJ';
 import { texteHeure } from '../domain/plages';
 import { borneMax, morceauPropose, nbPages, pagesDe, textePages, type Etendue } from '../domain/pagesLigne';
 import { dateLisible, isoDe, jourDe, vacancesLe } from '../domain/revision';
@@ -18,7 +18,7 @@ import { consigner } from '../services/journal';
 import { estAnnule, remplacement, vuDe, type Cours } from '../domain/emploi';
 import { chapitreVise } from '../domain/avance';
 import { fermerChange, ouvrirChange, vueAAjouter, vueChange, vueCours, type GestesCours } from './coursImportes';
-import { court, ficheJ, lienCours, pagesTexte } from './ficheJ';
+import { ATTENTE_FICHE, court, ficheJ, lienCours, pagesTexte } from './ficheJ';
 import { choisirPdf } from './importer';
 import { fenetreTutorat, fermerTutorat, vueCreneau, vueTutorat } from './tutorat';
 import { bouton } from './bouton';
@@ -277,7 +277,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     return h('section', { class: 'encadre formulaire ajout', 'data-formulaire': '', 'aria-label': 'Ajouter un cours' },
       bloc('Matière', pucesMatieres(f.m || null, (v) => { Object.assign(f, { m: v ?? '', cle: '', morceau: null, fin: null, memeCm: false }); redessine(); })),
       f.m ? bloc('Chapitre', choix<string>('Chapitre', f.cle, [['', 'Choisir…'], ...liste.map((x) => [x.cle, nomChap(x)] as const), ['autre', 'La fiche n\'est pas encore là : écrire le titre']], (v) => { Object.assign(f, { cle: v, morceau: null, fin: null, memeCm: false }); redessine(); }), f.cle === 'autre' ? titre : null) : null,
-      f.cle === 'autre' ? h('p', { class: 'detail' }, 'Les J comptent normalement. Le site proposera les pages quand la fiche arrivera.') : null,
+      f.cle === 'autre' ? h('p', { class: 'detail' }, estAnatomie(f.m as IdMatiere) ? 'Anatomie : aucun J tant que la fiche n\'est pas là. Ils partiront du jour où elle arrive.' : 'Les J comptent normalement. Le site proposera les pages quand la fiche arrivera.') : null,
       c && aCocher(c) ? questionFiche(c) : null,
       bloc('Date du cours', segments([{ valeur: 'auj', texte: 'Auj.' }, { valeur: 'hier', texte: 'Hier' }, { valeur: 'autre', texte: 'Autre' }], quelJour, changerJour, 'Jour du cours', { 'data-quel-jour': '' }), quelJour === 'autre' ? date : null, j0 !== null ? h('span', { class: 'detail' }, dateLisible(j0)) : null),
       p ? bloc('Pages vues', p.element) : null,
@@ -314,9 +314,21 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
   const revisionDate = (j0: number, r: Rang): number => tableau.dateDuJ(j0, r);
 
   // ---- à vérifier -----------------------------------------------------------------------------------------------------------------------------------
+  // Anatomie : la fiche d'un cours qui l'attend est peut-être là. Une question, un appui ; ses J partent alors d'aujourd'hui.
+  function vueFicheArrivee({ ligne, chapitre: c, proposition }: ReturnType<typeof tableau.aVerifier>[number]): HTMLElement {
+    const p = pages(c, corrections.get(ligne.id) ?? { morceau: null, fin: null }, proposition, (v) => corrections.set(ligne.id, v), ligne.id), lecture = { disabled: base.lectureSeule !== null }, attend = tableau.sansFiche(ligne);
+    return h('section', { class: 'encadre', 'data-fiche-arrivee': ligne.id }, h('h2', { class: 'groupe' }, 'Est-ce la fiche de ce cours ?'),
+      h('p', {}, 'Cours du ', `${court(ligne.j0)} : `, h('strong', {}, ligne.titre), '. Fiche arrivée : ', h('strong', {}, nomChap(c)), '.'),
+      attend ? h('p', { class: 'detail' }, 'Si oui, son J0 se place aujourd\'hui et ses autres J partent de là.') : tableau.joursDe(ligne.id).some((j) => j.etat === 'fait') ? null : h('p', { class: 'detail' }, 'Si oui, ses J repartent d\'aujourd\'hui.'),
+      h('div', { class: 'actions' }, p.element,
+        p.plage ? bouton('Oui, c\'est sa fiche', async () => { if (await agir(() => tableau.corriger(ligne.id, { chapitre: c, titre: ligne.titre, plage: p.plage, pagesVues: p.vues }))) { corrections.delete(ligne.id); redessine(); messageDiscret('Fiche rattachée'); } }, 'principal grand', { 'data-confirmer-fiche': '', ...lecture }) : null,
+        attend ? bouton('Non', () => agir(() => tableau.refuserFiche(ligne.id, c)).then(() => undefined), '', { 'data-refuser-fiche': '', ...lecture }) : null));
+  }
   function vueAVerifier(): HTMLElement[] {
-    const l = tableau.aVerifier();
-    if (!l.length) return [];
+    const tous = tableau.aVerifier(), arrivees = tous.filter((x) => estAnatomie(x.ligne.m) && !x.ligne.pages.length && !aCocher(x.chapitre)), l = tous.filter((x) => !arrivees.includes(x));
+    return [...arrivees.map(vueFicheArrivee), ...(l.length ? vuePagesAVerifier(l) : [])];
+  }
+  function vuePagesAVerifier(l: ReturnType<typeof tableau.aVerifier>): HTMLElement[] {
     return [h('section', { class: 'encadre', 'data-a-verifier': String(l.length) }, h('h2', { class: 'groupe' }, 'Pages à vérifier'), ...l.map(({ ligne, chapitre: c, proposition, raison }) => {
       const p = aCocher(c) ? null : pages(c, corrections.get(ligne.id) ?? { morceau: null, fin: null }, proposition, (v) => corrections.set(ligne.id, v), ligne.id);
       return h('div', { class: 'ligne-verifier', 'data-verifier': ligne.id },
@@ -507,11 +519,12 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
   }
 
   // ---- tableau ---------------------------------------------------------------------------------------------------------------------------------------
-  const NOMS_ETATS: Record<Case['etat'], string> = { fait: 'fait', regroupe: 'regroupé', 'a-faire': 'à faire', rate: 'raté', 'a-venir': 'à venir', 'attend-j0': 'attend le J0', 'dernier-tour': 'dernier tour' };
+  const NOMS_ETATS: Record<Case['etat'], string> = { fait: 'fait', regroupe: 'regroupé', 'a-faire': 'à faire', rate: 'raté', 'a-venir': 'à venir', 'attend-j0': 'attend le J0', 'attend-fiche': ATTENTE_FICHE.toLowerCase(), 'dernier-tour': 'dernier tour' };
   // Le J à faire de ce cours n'attend qu'à cause d'un jour de repos.
   const estReporte = (l: Ligne): boolean => { const s = tableau.vue(l).etat.seance; return !!s && tableau.reporte({ ligne: l, renfort: false, ...s }); };
   function puces(l: Ligne, auj: number): HTMLElement {
     const { cases, renfort } = tableau.vue(l).etat, reporte = estReporte(l);
+    if (tableau.sansFiche(l)) return h('span', { class: 'puces' }, h('span', { class: 'puce', 'data-attend-fiche': '' }, ATTENTE_FICHE));
     return h('span', { class: 'puces' }, ...cases.map((c) => {
       const classe = c.etat === 'a-faire' && c.date < auj && !reporte ? 'rate' : c.etat;
       const quand = c.etat === 'fait' ? `, le ${court(c.jour!.d)}` : c.etat === 'dernier-tour' || c.etat === 'attend-j0' ? '' : `, ${court(c.date)}`;
@@ -533,9 +546,9 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
         const { etat: { suivant, seance, score }, fraicheur } = tableau.vue(l);
         const b = h('button', { class: `suivi-ligne bloc-interieur ${couleurDe(l.m)}`, type: 'button', 'aria-expanded': String(ouverte === l.id), 'data-ligne': l.id },
           h('span', { class: `tuile t46 ${couleurDe(l.m)}`, 'aria-hidden': 'true' }, icone(iconeDeMatiere(l.m), 22)),
-          h('span', { class: 'suivi-cours' }, h('span', { class: 'detail sr-seul' }, matiere(l.m)!.court), h('span', { class: 'paquet-titre' }, titreDe(l)), h('span', { class: 'detail' }, `${court(l.j0)} · ${pagesTexte(l)}`)),
+          h('span', { class: 'suivi-cours' }, h('span', { class: 'detail sr-seul' }, matiere(l.m)!.court), h('span', { class: 'paquet-titre' }, titreDe(l)), h('span', { class: 'detail' }, tableau.sansFiche(l) ? court(l.j0) : `${court(l.j0)} · ${pagesTexte(l)}`)),
           puces(l, auj),
-          h('span', { class: 'suivi-etat' }, pastille(fraicheur), h('span', { class: 'detail suivi-prochain' }, seance ? `J${seance.r} ${seance.date >= auj ? 'aujourd\'hui' : 'à faire'}` : suivant ? `J${suivant.r} ${court(suivant.date)}` : 'J terminés')),
+          h('span', { class: 'suivi-etat' }, pastille(fraicheur), h('span', { class: 'detail suivi-prochain' }, seance ? `J${seance.r} ${seance.date >= auj ? 'aujourd\'hui' : 'à faire'}` : suivant ? `J${suivant.r} ${court(suivant.date)}` : tableau.sansFiche(l) ? '' : 'J terminés')),
           h('span', { class: 'suivi-rond' }, scoreCourt(score), rondMini(score, 54)));
         b.addEventListener('click', () => { toutFermer(); ouverte = l.id; corrections.delete(l.id); redessine(); });
         return h('div', { class: 'suivi-bloc' }, b);
@@ -583,9 +596,11 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
           }, 'effacer-danger', { 'data-supprimer-oui': '' }), bouton('Annuler', () => { aSupprimer = null; redessine(); })))
         : h('div', { class: 'actions' },
           jid ? boutonJ(jid, `${jid.includes(':R') ? 'renfort du ' : ''}J${jid.split(':').at(-1)!.replace('R', '')}, ${titreDe(l)}`) : null,
+          tableau.quandMeme(l) ? bouton('Faire quand même', async () => { const { dep } = l; if (await agir(() => tableau.faireQuandMeme(l.id))) messageAnnulable('Son J0 est à faire aujourd\'hui', () => agir(() => tableau.corriger(l.id, { dep: { valeur: dep } }))); }, 'principal', { 'data-quand-meme': '', disabled: lecture }) : null,
           c ? lireCours(lienCours(l)!, 'bouton petit') : null,
           !lecture && !g && tableau.aGenerer(l) ? bouton('Générer ses flashcards', () => agir(() => tableau.generer(l.id)).then(() => undefined), 'petit', { 'data-generer-ligne': '' }) : null,
           der ? bouton(`Annuler le ${estRenfort(der) ? 'renfort du ' : ''}J${der.r}`, () => agir(() => tableau.annuler(l.id, der.id)).then(() => undefined), 'petit', { 'data-annuler-dernier': '', disabled: lecture }) : null,
+          estAnatomie(l.m) && v.pages.etat === 'ok' && !faits ? bouton('Ce n\'est pas sa fiche', async () => { const { dep } = l, plage = v.pages.plage; if (await agir(() => tableau.refuserFiche(l.id))) messageAnnulable('Le cours attend de nouveau sa fiche', () => agir(() => tableau.corriger(l.id, { chapitre: c ?? null, titre: l.titre, plage, conf: l.conf ?? null, dep: { valeur: dep } }))); }, 'petit', { 'data-pas-sa-fiche': '', disabled: lecture }) : null,
           bouton('Supprimer ce cours', () => { aSupprimer = l.id; redessine(); }, 'petit', { 'data-supprimer-ligne': '', disabled: lecture })));
   }
 
