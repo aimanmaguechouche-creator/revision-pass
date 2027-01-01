@@ -234,7 +234,7 @@ export function ecranAgenda(): { element: HTMLElement; nettoyer: () => void } {
     if (p.genre === 'anatomie' && x.anatomie && b.jour === auj) return fiche.vueAnatomie(x.anatomie, b.debut === null ? undefined : p).detail().slice(1);
     if (b.debut === null && p.genre === 'eclair') return eclairFacultatif(x.manque);
     if (b.debut === null && p.genre === 'cartes') return cartesCommencees(x).filter((e) => e.dataset.cartesCommencees === b.m);
-    if (p.genre === 'reserve') return vueAutrePlace(p).detail().slice(1);
+    if (p.genre === 'reserve' || p.genre === 'relire') return vueAutrePlace(p).detail().slice(1);
     const duree = p.fin - p.debut;
     if (b.jour !== auj) return [enTete(b, duree, true), h('p', { class: 'ag-lancer', 'data-a-lancer': '' }, icone('Clock', 20), h('span', {}, h('strong', {}, `À lancer ${jourCourt(b.jour)}`), p.genre === 'cartes' ? h('span', { class: 'detail' }, 'Le nombre de cartes sera connu ce jour-là.') : null))];
     const rang = Number(b.cle.split(':').at(-1));

@@ -13,7 +13,7 @@ export interface JourneePlacee { o: OptionsPlan; plan: Plan }
 export interface Essai { auj: JourneePlacee; demain: JourneePlacee }
 
 // La fin d'une journée ; rien de placé : le moment où elle aurait commencé.
-export const finDuJour = ({ o, plan }: JourneePlacee): number => (plan.places.length ? Math.max(...plan.places.map((p) => p.fin)) : Math.max(o.minute, o.plages[0]?.debut ?? 0));
+export const finDuJour = ({ o, plan: { places } }: JourneePlacee, l = places.filter((p) => p.genre !== 'relire')): number => (l.length ? Math.max(...l.map((p) => p.fin)) : Math.max(o.minute, o.plages[0]?.debut ?? 0));
 // Tout ce qui est prévu a une place : J, renforts, cartes, anatomie, J éclair, et le temps gardé pour les J0.
 export function toutPlace({ o, plan }: JourneePlacee): boolean {
   const minutes = (genre: string): number => plan.places.filter((p) => p.genre === genre).reduce((s, p) => s + p.fin - p.debut, 0);

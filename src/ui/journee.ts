@@ -11,6 +11,7 @@ import { CIBLE_ANATOMIE } from '../domain/seance';
 import { nomEntree, texteDuree } from '../domain/tableau';
 import { base } from '../services/donnees';
 import { agenda, compterEvenements, laJournee, modifierJournee, revision, tableau } from '../services/flashcards';
+import { RELIRE } from '../domain/semaine';
 import type { JourAVenir, ListeJour, Manque } from '../services/tableau';
 import { bouton } from './bouton';
 import { h } from './dom';
@@ -168,13 +169,13 @@ export function texteHeuresDetail(b: BlocJour, jour: number): string {
 }
 // Ce qui n'est ni un J ni la séance d'anatomie. `rang` : plusieurs blocs de cartes le même jour.
 export function vueAutrePlace(p: Place, rang = 0, m: IdMatiere | null = null, action: (() => HTMLElement | null) | null = null): BlocJour {
-  const texte = { cartes: 'Cartes à revoir', eclair: 'J éclair', reserve: 'Gardé pour les J0 de tes cours du jour', anatomie: 'Anatomie, au chronomètre', j: '' }[p.genre], duree = texteDuree(p.fin - p.debut);
-  const ou = { cartes: 'Durée estimée, à 10 s par carte. Elles sont aussi dans l\'onglet Flashcards.', eclair: 'Il est aussi dans l\'onglet Flashcards.', reserve: 'Aucun autre J n\'est placé à ces heures-là.', anatomie: '', j: '' }[p.genre];
+  const texte = { cartes: 'Cartes à revoir', eclair: 'J éclair', reserve: 'Gardé pour les J0 de tes cours du jour', anatomie: 'Anatomie, au chronomètre', relire: RELIRE, j: '' }[p.genre], duree = texteDuree(p.fin - p.debut);
+  const ou = { cartes: 'Durée estimée, à 10 s par carte. Elles sont aussi dans l\'onglet Flashcards.', eclair: 'Il est aussi dans l\'onglet Flashcards.', reserve: 'Aucun autre J n\'est placé à ces heures-là.', anatomie: '', relire: 'Facultatif : relis ton cours du jour tant qu\'il est frais. Ce n\'est pas un J : rien à noter, et rien ne s\'accumule si tu le sautes. Ce jour-là, pas de cartes d\'anatomie.', j: '' }[p.genre];
   const nom = m ? matiere(m)!.court : null;
   return {
     cle: `${p.genre}:${rang}`, debut: p.debut, fin: p.fin, genre: p.genre === 'reserve' ? 'libre' : 'travail', attrs: { [`data-place-${p.genre}`]: `${p.debut}` },
-    couleur: p.genre === 'reserve' ? 'couleur-libre' : m ? couleurDe(m) : p.genre === 'cartes' ? 'couleur-cartes' : 'couleur-eclair', icone: { cartes: 'Layers', eclair: 'Zap', reserve: 'Lock', anatomie: iconeDeMatiere(CIBLE_ANATOMIE.m), j: '' }[p.genre],
-    titre: texte, sous: [nom, duree], aFaire: p.genre !== 'reserve', actif: true, detail: () => [titreDetail(texte), h('p', {}, ...parPoints([nom, duree])), ou ? h('p', { class: 'detail' }, ou) : null, action?.() ?? null],
+    couleur: p.genre === 'reserve' ? 'couleur-libre' : m ? couleurDe(m) : p.genre === 'cartes' ? 'couleur-cartes' : 'couleur-eclair', icone: { cartes: 'Layers', eclair: 'Zap', reserve: 'Lock', anatomie: iconeDeMatiere(CIBLE_ANATOMIE.m), relire: 'BookOpen', j: '' }[p.genre],
+    titre: texte, sous: [nom, duree, p.genre === 'relire' ? 'facultatif' : null], aFaire: p.genre !== 'reserve' && p.genre !== 'relire', actif: true, detail: () => [titreDetail(texte), h('p', {}, ...parPoints([nom, duree])), ou ? h('p', { class: 'detail' }, ou) : null, action?.() ?? null],
   };
 }
 const actions = (...x: HTMLElement[]): HTMLElement => h('div', { class: 'dj-actions' }, ...x);
@@ -205,9 +206,9 @@ function boutonEclair(commencer: string, reprendre: string, classe: string): HTM
 }
 // Pas de place aujourd'hui pour le J éclair : il reste faisable, sans heure, jamais dans Google Agenda ni en retard (décision du 31/12/2026).
 export const eclairFacultatif = (m: Manque): HTMLElement[] => { const b = m.eclair ? boutonEclair('J éclair (facultatif)', 'Reprendre le J éclair (facultatif)', '') : null; return b ? [h('div', { class: 'actions', 'data-eclair-facultatif': '' }, b)] : []; };
-export const phraseManque = (m: Manque): HTMLElement[] => { const l = [m.cartes > 0 ? `${texteDuree(m.cartes)} de cartes à revoir` : '', m.eclair ? 'le J éclair (20 min)' : ''].filter(Boolean); return l.length ? [h('p', { class: 'detail', 'data-manque': `${m.cartes}${m.eclair ? '+eclair' : ''}` }, `Pas de place dans tes plages pour ${l.join(' ni pour ')}.`)] : []; };
+export const phraseManque = (m: Manque): HTMLElement[] => { const l = [m.cartes > 0 ? `${texteDuree(m.cartes)} de cartes à revoir` : '', m.eclair ? 'le J éclair (20 min)' : ''].filter(Boolean); const r = m.relire ? [h('p', { class: 'detail', 'data-relire-sans-place': '' }, `${RELIRE} (15 min, facultatif) : pas de créneau libre ce jour-là.`)] : []; return l.length ? [...r, h('p', { class: 'detail', 'data-manque': `${m.cartes}${m.eclair ? '+eclair' : ''}` }, `Pas de place dans tes plages pour ${l.join(' ni pour ')}.`)] : r; };
 // L'heure où finit ma journée de travail : J, cartes, anatomie et J éclair compris.
-export const phraseFin = (places: { fin: number; genre?: Place['genre'] }[]): HTMLElement[] => { const fins = places.filter((p) => p.genre !== 'reserve').map((p) => p.fin); return fins.length ? [h('p', { class: 'detail', 'data-fin-journee': String(Math.max(...fins)) }, `Ta journée finit à ${texteHeure(Math.max(...fins))}.`)] : []; };
+export const phraseFin = (places: { fin: number; genre?: Place['genre'] }[]): HTMLElement[] => { const fins = places.filter((p) => p.genre !== 'reserve' && p.genre !== 'relire').map((p) => p.fin); return fins.length ? [h('p', { class: 'detail', 'data-fin-journee': String(Math.max(...fins)) }, `Ta journée finit à ${texteHeure(Math.max(...fins))}.`)] : []; };
 // Les places du plan qui ne sont pas des J, avec leur rang.
 export function autresPlaces(places: Place[], jour: number, sauf: Place['genre'][] = [], aRevoir: IdMatiere[] = []): BlocJour[] {
   const rangs = new Map<string, number>();
@@ -219,7 +220,7 @@ export function autresPlaces(places: Place[], jour: number, sauf: Place['genre']
     // Aujourd'hui seulement : les mêmes séances que dans l'onglet Flashcards ; leur fin ramène ici.
     const action = jour !== tableau.aujourdhui() ? null : p.genre === 'cartes' ? () => boutonsCartes(aRevoir)
       : p.genre === 'eclair' ? () => { const b = boutonEclair('Commencer', 'Reprendre', 'principal grand'); return b && actions(b); } : null;
-    return vueAutrePlace(p, n, e && 'm' in e ? e.m : p.genre === 'anatomie' ? CIBLE_ANATOMIE.m : null, action);
+    return vueAutrePlace(p, n, e && 'm' in e ? e.m : p.genre === 'anatomie' || p.genre === 'relire' ? CIBLE_ANATOMIE.m : null, action);
   });
 }
 // Dans l'ordre des heures ; sans heure, à la fin.

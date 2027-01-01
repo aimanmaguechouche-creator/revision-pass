@@ -10,6 +10,7 @@ import { evenementsVoulus } from '../src/services/planAgenda';
 import { Validation } from '../src/services/validation';
 import { copieJour, type JourPlages } from '../src/domain/plages';
 import { h } from './aides/plan';
+import { carteDe } from './aides/cartes';
 import { site } from './aides/site';
 import { fiche } from './aides/suivis';
 
@@ -181,6 +182,91 @@ describe('3. « Faire quand même »', () => {
     await m.arrivee(X1, X2);
     await m.suivre(LUNDI + 16);
     expect([m.l('x').pages.length, m.dates('x'), m.l('y').pages.length, m.dates('y')]).toEqual([1, DEPUIS(16), 1, DEPUIS(14)]);
+  });
+});
+
+describe('4. « Relire le CM d\'anatomie »', () => {
+  const places = (x: { places: { genre: string; debut: number; fin: number }[] }) => x.places.filter((p) => p.genre === 'relire' || p.genre === 'anatomie').map((p) => [p.genre, p.debut / 60, p.fin - p.debut]);
+  const avenir = (m: Monde, jour: number) => places({ places: m.tableau.aVenir(jour).autres });
+  // Une carte d'anatomie et une d'une autre matière, à revoir tous ces jours-là.
+  const avecCartes = async (m: Monde): Promise<Monde> => {
+    m.e.anatomie = 15;
+    for (const [id, matiere] of [['a1', 'anat-tete'], ['b1', 'bca']] as const) await m.ecrire([{ store: 'flashcards', put: carteDe(id, { matiere }) as never }, { store: 'niveaux-cartes', put: { id, h: [[LUNDI - 60, 3, 3]] } }]);
+    await m.relire();
+    return m;
+  };
+  it('le soir du CM, à la place des cartes d\'anatomie ; ces cartes ne vont pas dans « Cartes à revoir » ; le lendemain, les 15 min habituelles', async () => {
+    const m = await avecCartes(await ouvrir([cm(LUNDI, 10)]));
+    m.aller(LUNDI, 13);
+    const x = m.tableau.liste();
+    expect([places(x), x.anatomie, x.aRevoir]).toEqual([[['relire', 18, 15]], null, ['bca']]);
+    expect(places(m.tableau.demain())).toEqual([['anatomie', expect.any(Number), 15]]);
+    await m.suivre(); // le CM importé devient une vraie ligne : rien ne change
+    expect(places(m.tableau.liste())).toEqual([['relire', 18, 15]]);
+    expect(m.agenda().filter((t) => /relire|anatomie/i.test(t))).toEqual([]); // jamais dans Google Agenda
+  });
+  it('deux CM le même jour : un seul bloc ; demain et les jours suivants aussi ; rien un jour de repos ni pendant les vacances', async () => {
+    const m = await avecCartes(await ouvrir([0, 1, 2, 3].flatMap((n) => [cm(LUNDI + n, 8), cm(LUNDI + n, 10, AUTRE)]).concat([4, 5].map((n) => cm(LUNDI + n, 10)))));
+    for (const n of [2, 3]) expect(avenir(m, LUNDI + n)).toEqual([['relire', 18, 15]]);
+    expect([places(m.tableau.liste()), places(m.tableau.demain())]).toEqual([[['relire', 18, 15]], [['relire', 18, 15]]]);
+    m.e.journees.set(LUNDI + 4, { occupes: [], finis: {}, soir: [], repos: true } as never);
+    m.e.vacances = [[LUNDI + 5, LUNDI + 6]];
+    for (const n of [4, 5]) expect(avenir(m, LUNDI + n)).toEqual([]);
+  });
+  it('sauté : il disparaît une fois son heure passée, ne revient pas ce soir-là même rouvert ou refait, et rien ne s\'accumule', async () => {
+    const m = await avecCartes(await ouvrir([], {}));
+    m.aller(LUNDI, 13);
+    await m.ajouterCours('x', LUNDI);
+    expect(places(m.tableau.liste())).toEqual([['relire', 18, 15]]);
+    m.aller(LUNDI, 18.1); // pendant : il ne glisse pas
+    expect(places(m.tableau.liste())).toEqual([['relire', 18, 15]]);
+    m.aller(LUNDI, 18.3);
+    expect(places(m.tableau.liste())).toEqual([]);
+    await m.ajouterCours('b', LUNDI, { m: 'bca', titre: 'Autre matière' }); // le plan est refait
+    expect(places(m.tableau.liste())).toEqual([]);
+    await m.tableau.recharger();
+    expect([places(m.tableau.liste()), m.tableau.liste().manque.relire]).toEqual([[], undefined]);
+    expect(places(m.tableau.demain())).toEqual([['anatomie', expect.any(Number), 15]]);
+    expect(m.tableau.joursDe('x')).toEqual([]);
+  });
+  it('jamais avant la fin du CM ; il ne prend la place de rien : mêmes J, mêmes cartes, mêmes heures que sans lui', async () => {
+    const plan = async (minutes: number) => {
+      const m = await ouvrir(); m.e.eclair = true; m.aller(LUNDI, 13); m.e.anatomie = minutes;
+      for (let i = 0; i < 4; i++) await m.ajouterCours(`b${i}`, LUNDI, { m: 'bca', titre: `Autre ${i}`, long: 'courte' });
+      await m.ajouterCours('x', LUNDI, { fin: 19 * 60 + 15 });
+      return m.tableau.liste().places;
+    };
+    const avec = await plan(15), relire = avec.find((p) => p.genre === 'relire')!;
+    expect(avec.filter((p) => p !== relire)).toEqual(await plan(0)); // 0 : réglage « Anatomie par jour » coupé, pas de bloc non plus
+    expect(relire.debut).toBeGreaterThanOrEqual(19 * 60 + 15);
+  });
+  it('soirée pleine : plus tôt, après le CM ; aucune place : dit, sans rien déplacer', async () => {
+    const m = await avecCartes(await ouvrir([cm(LUNDI, 10)]));
+    m.aller(LUNDI, 13);
+    const occuper = (debut: number, fin: number) => { m.e.journees.set(LUNDI, { occupes: [{ id: 'o', debut: debut * 60, fin: fin * 60 }], finis: {}, soir: [] } as never); };
+    occuper(17, 23);
+    expect(places(m.tableau.liste())).toEqual([['relire', 16.75, 15]]);
+    occuper(13, 23);
+    expect([places(m.tableau.liste()), m.tableau.liste().manque.relire]).toEqual([[], true]);
+  });
+  it('CM dont le J0 est ce jour-là (fiche déjà là) : pas de relecture en plus ; autre matière : rien', async () => {
+    const m = await avecCartes(await ouvrir([], { fichiers: [X1] }));
+    m.aller(LUNDI, 13);
+    await m.ajouterCours('b', LUNDI, { m: 'bca', titre: 'Autre matière' });
+    expect(places(m.tableau.liste()).map(([g]) => g)).toEqual(['anatomie']);
+    await m.ajouterCours('x', LUNDI, { chapitre: m.chapitre(A, 1)!, plage: [0, 2] });
+    expect([places(m.tableau.liste()), J0(m).some(([t, h0]) => t === TITRE && h0 === 19)]).toEqual([[], true]);
+  });
+  it('une fiche arrive le jour d\'un autre CM d\'anatomie : son J0 le soir, et la relecture ailleurs, sans se toucher', async () => {
+    const m = await avecCartes(await ouvrir());
+    await m.ajouterCours('x', LUNDI);
+    await m.arrivee(X1);
+    m.aller(LUNDI + 7, 13);
+    await m.ajouterCours('y', LUNDI + 7, { titre: AUTRE });
+    await m.suivre();
+    const l = m.tableau.liste().places.slice().sort((a, b) => a.debut - b.debut);
+    expect([l.filter((p) => p.genre === 'relire').length, J0(m)]).toEqual([1, [[TITRE, 19]]]);
+    for (let i = 1; i < l.length; i++) expect(l[i]!.debut).toBeGreaterThanOrEqual(l[i - 1]!.fin);
   });
 });
 

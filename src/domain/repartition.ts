@@ -22,7 +22,7 @@ export interface DemandeRepartition {
   prefere: Readonly<Record<string, number>>; // le jour déjà choisi la dernière fois, repris s'il convient encore : le plan ne bouge pas d'une ouverture à l'autre
   vacances: Plage[];
 }
-export interface JourReparti { jour: number; ordre: Entree[]; partis: Entree[]; plan: Plan } // partis : prévus ce jour-là, sans place
+export interface JourReparti { jour: number; ordre: Entree[]; partis: Entree[]; plan: Plan; relire: boolean } // relire : « Relire le CM d'anatomie » est à placer ce jour-là ; partis : prévus ce jour-là, sans place
 export type Ailleurs = { jour: number; debut: number; fin: number } | { avec: string }; // son nouveau jour ; ou regroupé avec ce J du même cours
 export interface Repartition { jours: Map<number, JourReparti>; ailleurs: Map<string, Ailleurs>; deplaces: Record<string, number>; sansJour: Entree[] } // deplaces : ceux que ce plan a changés de jour ; sansJour : plus aucune place avant le 19 avril
 
@@ -152,9 +152,9 @@ export function repartir({ sources, attente, apresJ0, travailles, prefere, vacan
     else { sansJour.push(e); deplaces[e.id] = sources.at(-1)!.jour; } // dans les deux cas il est noté : sinon il reviendrait dans la liste d'aujourd'hui, qui se referait
   }
   const r = new Map<number, JourReparti>();
-  for (const { jour, ordre, partis, journee, plan } of jours.values()) {
+  for (const { jour, ordre, partis, journee, plan, o } of jours.values()) {
     const p = plan ?? { ...journee!.plan(), sansPlace: partis.map((e) => e.id) }; // ceux qu'un retard de plus de 10 jours a remplacés ne sont dits qu'à leur nouveau jour
-    r.set(jour, { jour, ordre, partis, plan: p });
+    r.set(jour, { jour, ordre, partis, plan: p, relire: !!o.relire });
     for (const y of p.places) if (y.genre === 'j') ailleurs.set(y.id, { jour, debut: y.debut, fin: y.fin });
   }
   return { jours: r, ailleurs, deplaces, sansJour };

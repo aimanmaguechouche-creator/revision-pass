@@ -1,6 +1,6 @@
 // Ce que le plan entier doit toujours respecter (décision du 31/12/2026, cahier 10.5) : aucun J sans heure, rien au-delà de l'heure de fin plus 15 min, aucun doublon.
 import { expect } from 'vitest';
-import { DERNIER_TOUR } from '../../src/domain/methodeJ';
+import { departJ, DERNIER_TOUR } from '../../src/domain/methodeJ';
 import { MARGE_FIN, type Place } from '../../src/domain/placement';
 import { matiere } from '../../src/domain/matieres';
 import { jourPlagesLe, plagesDuJour, type Journee, type ReglagesPlages } from '../../src/domain/plages';
@@ -45,6 +45,6 @@ export function verifierEnsemble(tableau: Tableau, de: (jour: number) => Horaire
 // Mes plages de chaque jour, dans un site de test : fin des cours du matin et soir d'anatomie compris.
 interface SiteVu { e: { plages: ReglagesPlages; journees: Map<number, Journee> }; tableau: Tableau }
 export const plagesDuSite = ({ e, tableau }: SiteVu) => (d: number): Horaire[] => {
-  const { plages, soir } = plagesDuJour(jourPlagesLe(e.plages.periodes, d), e.journees.get(d)?.matin, tableau.toutes().some((l) => l.j0 === d && matiere(l.m)!.anatomie));
+  const { plages, soir } = plagesDuJour(jourPlagesLe(e.plages.periodes, d), e.journees.get(d)?.matin, tableau.toutes().some((l) => departJ(l) === d && matiere(l.m)!.anatomie && !tableau.sansFiche(l)));
   return [...plages, ...(soir ? [soir] : [])];
 };

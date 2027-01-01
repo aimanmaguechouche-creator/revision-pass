@@ -64,7 +64,8 @@ export interface Sources {
 
 const vierge = { retard: false, vers: false, tutorat: false, discret: false };
 export const nomJ = (r: number, renfort: boolean): string => `${renfort ? 'Renfort ' : ''}J${r}`;
-const NOMS_PLACES: Record<Place['genre'], string> = { cartes: 'Cartes à revoir', eclair: 'J éclair', anatomie: 'Anatomie', reserve: 'Gardé pour les J0', j: '' };
+export const RELIRE = 'Relire le CM d\'anatomie';
+const NOMS_PLACES: Record<Place['genre'], string> = { cartes: 'Cartes à revoir', eclair: 'J éclair', anatomie: 'Anatomie', reserve: 'Gardé pour les J0', relire: RELIRE, j: '' };
 const NOMS_COURS: Record<Cours['genre'], string> = { cours: 'CM', stage: 'Stage', mineure: 'Mineure' };
 const avec = (nom: string, m: IdMatiere | null): string => (m ? `${nom} · ${matiere(m)!.court}` : nom);
 export const ordreBlocs = (a: BlocSemaine, b: BlocSemaine): number => (a.debut ?? 0) - (b.debut ?? 0) || (a.fin ?? 0) - (b.fin ?? 0) || a.titre.localeCompare(b.titre, 'fr') || a.cle.localeCompare(b.cle);

@@ -13,7 +13,7 @@ import { equilibrer, SANS_CHOIX, type Choix, type Essai, type JourneePlacee } fr
 import { avancerAvantRepos } from '../domain/repos';
 import { fraicheur, lireIdJ, prevision, relecturePrevue, scoreChapitre, TEMPS_MAX, type Fraicheur, type JourMesure } from '../domain/faireJ';
 import { cartesDesLignes, pagesDe, recaler, situerLignes, suitePages, type Etendue, type PageSuite, type Situation, type VuePages } from '../domain/pagesLigne';
-import { attendusDe, choixDeCote, cleDuPlan, creneauDuSoir, enAttente, encoreJuste, entreePrevue, idPlan, joursAvecJ0Reporte, modeDuPlan, planDuJour, reserveJ0, resteDuPlan, retardDesDimanches, seancesApresRepos, seancesPrevues, suiteDuJ0, supposerFait, toutesPrevues, type Attente, type ModeChoix, type OptionsPlan, type Place, type Plan, type PlanGarde } from '../domain/placement';
+import { attendusDe, choixDeCote, cleDuPlan, creneauDuSoir, enAttente, encoreJuste, entreePrevue, idPlan, joursAvecJ0Reporte, modeDuPlan, planDuJour, reserveJ0, resteDuPlan, retardDesDimanches, seancesApresRepos, seancesPrevues, suiteDuJ0, supposerFait, toutesPrevues, type Attente, type ModeChoix, type OptionsPlan, type Place, type Plan, type PlanGarde, type Relire } from '../domain/placement';
 import { repartir, type Ailleurs, type JourSource, type Repartition } from '../domain/repartition';
 import { estFerie, jourPlagesLe, occupation, plagesDuJour, tempsUtile, type Bloc, type Journee, type ReglagesPlages } from '../domain/plages';
 import { isoDe, jourRevision, vacancesLe, type Entree as Note, type Plage, type Suivi } from '../domain/revision';
@@ -95,7 +95,7 @@ export interface ListeJour {
   aRevoir: IdMatiere[]; // les matières des « cartes à revoir », sans celles qui sont dans un J ou dans les minutes d'anatomie
 }
 // Ce qui n'a pas trouvé de place ce jour-là, dit à l'écran : des minutes de cartes à revoir, le J éclair.
-export interface Manque { cartes: number; eclair: boolean }
+export interface Manque { cartes: number; eclair: boolean; relire?: true } // relire : aucun créneau libre pour « Relire le CM d'anatomie »
 // Un jour d'après demain : les mêmes heures exactes. `partis` : prévus ce jour-là, passés à un autre (`ailleurs`) ; `reste` : aucune place avant le 19 avril.
 export interface JourAVenir { places: { prevue: Entree; debut: number; fin: number }[]; autres: Place[]; manque: Manque; partis: Entree[]; reste: Entree[]; ailleurs: ReadonlyMap<string, Ailleurs> }
 interface Preparation { tous: Entree[]; attendent: Entree[]; o: OptionsPlan; repousses: Entree[]; notables: Entree[]; vacances: boolean; repos: boolean; facultatif: Entree[]; rattrape: number; limite: number | null; anatomie: Anatomie | null; revoir: (sansPlace: ReadonlySet<string>) => IdMatiere[] }
@@ -335,10 +335,19 @@ export class Tableau {
     if (lignes.some((l) => this.etat(l, jour).seance?.r === 0 || faitLe(l, true))) return null;
     const s = jour === this.aujourdhui() ? this.d.anatomie!.seance() : null;
     if (s) return s;
-    if (this.lignesPrevues().some((l) => matiere(l.m)?.anatomie && this.etat(l, jour).seance?.r === 0)) return null; // J0 d'anatomie prévu ce jour-là
+    if (this.cmAnatomie(jour).length) return null; // « Relire le CM d'anatomie » à la place
     const ailleurs = new Set(lignes.filter((l) => { const j = this.etat(l, jour).seance; return j?.r === 1 || (j?.date ?? 0) >= jour || faitLe(l, false); }).map((l) => l.id));
     const cartes = this.d.anatomie!.dues(jour).filter((c) => { const l = this.ligneDe(c); return !l || !ailleurs.has(l); }).map((c) => c.id);
     return cartes.length ? { etat: 'a-faire', min, cartes } : null;
+  }
+  // Les cours d'anatomie de ce jour-là, importés ou ajoutés, dont le J0 n'est pas ce jour-là (ils attendent leur fiche, ou l'ont eue plus tard).
+  private cmAnatomie = (jour: number): Ligne[] => (this.chome(jour) || jour >= DERNIER_TOUR ? [] : this.lignesDuPlan().filter((l) => l.j0 === jour && estAnatomie(l.m) && (this.sansFiche(l) || departJ(l) !== jour)));
+  // « Relire le CM d'anatomie » : un seul bloc, même avec deux CM. Coupé avec les 15 min d'anatomie. Son heure passée, il ne revient pas.
+  private relire(jour: number, l = this.cmAnatomie(jour)): Relire | null {
+    if (!l.length || !this.d.anatomie?.minutes()) return null;
+    const p = this.plan?.jour === jour && jour === this.aujourdhui() ? this.plan : null, minute = minuteDuJour(this.d.horloge()), place = p?.places.find((x) => x.genre === 'relire');
+    if (p?.relu || (place && place.fin <= minute)) return null;
+    return { dispo: Math.max(...l.map((x) => x.fin ?? 0)), soir: jourPlagesLe(this.d.plages().periodes, jour).anatomie?.soir ?? null, debut: place && place.debut <= minute ? place.debut : null };
   }
   // ---- le plan (étape 13) ------------------------------------------------------------------------------------------------------------------
   // Tout ce dont le plan d'un jour a besoin. `sansCartes` : cartes à ne pas compter (demain : celles d'aujourd'hui, supposées faites).
@@ -355,11 +364,11 @@ export class Tableau {
     // Mis par le site à un jour qui n'est pas encore là : il l'y attend, sauf si je l'ai commencé.
     const attendent = jour === this.aujourdhui() && !vacances && !repos ? tous.filter((e) => !e.commence && !e.avance && e.date < jour && (e.r >= 3 || e.renfort) && this.deplaces[e.id]! > jour) : [];
     const ordre = tous.filter((e) => !repousses.includes(e) && !notables.includes(e) && !attendent.includes(e)).map((e) => (this.deplaces[e.id] === jour && e.date < jour && jour === this.aujourdhui() ? { ...e, deplace: true as const } : e)); // repoussé mais commencé quand même : il revient
-    const anatomie = this.anatomie(jour);
+    const anatomie = this.anatomie(jour), cm = this.cmAnatomie(jour), relire = this.relire(jour, cm), sansAnatomie = cm.length > 0 && !!this.d.anatomie?.minutes(); // à la place des cartes d'anatomie : elles attendent le lendemain
     const enAnatomie = new Set(anatomie?.cartes);
     const attend = this.avecJ(jour);
     for (const e of [...repousses, ...notables, ...attendent]) attend.delete(e.ligne.id); // son J n'est plus aujourd'hui : ses cartes à revoir, si
-    const dues = MATIERES.flatMap((m) => this.d.dues(m.id, jour)).filter((c) => !enAnatomie.has(c.id) && !sansCartes.has(c.id)).map((c) => ({ m: c.matiere, l: this.ligneDe(c) }));
+    const dues = MATIERES.flatMap((m) => this.d.dues(m.id, jour)).filter((c) => !enAnatomie.has(c.id) && !sansCartes.has(c.id) && !(sansAnatomie && estAnatomie(c.matiere))).map((c) => ({ m: c.matiere, l: this.ligneDe(c) }));
     // Celles d'un J qui a une place, ou des 15 min d'anatomie, sont dans leur durée.
     const duesLibres = (sansPlace: ReadonlySet<string>): typeof dues => (repos ? [] : dues.filter(({ l }) => !l || !attend.has(l) || sansPlace.has(l)));
     const j = this.d.journee(jour), { periodes } = this.d.plages();
@@ -371,7 +380,7 @@ export class Tableau {
       tous, attendent, repousses, notables: repos ? [] : notables, vacances, repos, rattrape, limite, anatomie, revoir: (sansPlace) => [...new Set(duesLibres(sansPlace).map((x) => x.m))], facultatif: vacances || repos ? [...ordre.filter((e) => !e.ligne.prevu), ...(repos ? notables : [])] : [],
       o: {
         minute, plages, soir, pris: this.pris(jour), ordre: vacances || repos ? [] : ordre, limite: limite === null ? null : Math.max(0, limite - rattrape), eclair: !vacances && !repos && this.d.eclair(jour) ? 20 : 0,
-        anatomie: anatomie && anatomie.etat !== 'fait' && !repos ? anatomie.min : 0, reserve, ceSoir: j.soir, ...(jour === this.aujourdhui() ? { travail: this.d.travail?.() ?? null } : {}),
+        anatomie: anatomie && anatomie.etat !== 'fait' && !repos ? anatomie.min : 0, ...(relire ? { relire } : {}), reserve, ceSoir: j.soir, ...(jour === this.aujourdhui() ? { travail: this.d.travail?.() ?? null } : {}),
         cartes: (sansPlace) => Math.min(CARTES_MAX, Math.round((duesLibres(sansPlace).length * SECONDES_PAR_CARTE) / 60)),
       },
     };
@@ -399,13 +408,13 @@ export class Tableau {
     const de = new Map(o.ordre.map((e) => [e.id, e]));
     const places = plan.places.flatMap((place) => { const e = de.get(place.id); return e ? [{ ...e, place }] : []; });
     const aujourdhui = places.filter((e) => !e.ligne.prevu), sans = plan.sansPlace.map((id) => de.get(id)!), sansPlace = sans.filter((e) => !e.ligne.prevu);
-    const soirs = sansPlace.filter((e) => e.r === 0 && !e.renfort).map((e) => [e.id, creneauDuSoir(e, o, plan.places)] as const).filter((y): y is readonly [string, number] => y[1] !== null);
+    const soirs = sansPlace.filter((e) => e.r === 0 && !e.renfort).map((e) => [e.id, creneauDuSoir(e, o, plan.places.filter((p) => p.genre !== 'relire'))] as const).filter((y): y is readonly [string, number] => y[1] !== null);
     return {
       aujourdhui, prevus: places.filter((e) => e.ligne.prevu), prevusSansPlace: sans.filter((e) => e.ligne.prevu), sansPlace, ailleurs: new Map(), repousses: x.repousses, notables: x.notables, facultatif: x.facultatif, vacances: x.vacances, repos: x.repos, places: plan.places, utile: Math.floor(tempsUtile(o.plages, o.pris, o.minute) + 1e-6),
       rattrapage: x.rattrape + aujourdhui.filter((e) => [3, 5, 6].includes(e.groupe)).reduce((t, e) => t + e.duree, 0),
       // Ce que le site annonce : seulement ce qui a une place dans le plan. Aucun bloc de cartes : aucune minute de cartes.
       retires: { cartes: placee(plan, 'cartes') ? plan.cartes - plan.cartesSansPlace : 0, anatomie: placee(plan, 'anatomie') ? o.anatomie : 0, eclair: placee(plan, 'eclair') ? o.eclair : 0 }, limite: x.limite, anatomie: x.anatomie, ceSoir: Object.fromEntries(soirs),
-      manque: { cartes: Math.round(Math.max(0, plan.cartesSansPlace)), eclair: o.eclair > 0 && !placee(plan, 'eclair') }, aRevoir: x.revoir(new Set(sans.map((e) => e.ligne.id))),
+      manque: { cartes: Math.round(Math.max(0, plan.cartesSansPlace)), eclair: o.eclair > 0 && !placee(plan, 'eclair'), ...(o.relire && !placee(plan, 'relire') ? { relire: true as const } : {}) }, aRevoir: x.revoir(new Set(sans.map((e) => e.ligne.id))),
     };
   }
   // Le plan entier d'un seul coup, pour qui lit plusieurs jours (écran, Google Agenda).
@@ -420,7 +429,7 @@ export class Tableau {
       aVenir: (jour) => {
         const y = r.jours.get(jour), de = new Map(y?.ordre.map((e) => [e.id, e]));
         return { places: y?.plan.places.flatMap((p) => { const prevue = de.get(p.id); return prevue ? [{ prevue, debut: p.debut, fin: p.fin }] : []; }) ?? [], autres: y?.plan.places.filter((p) => p.genre !== 'j') ?? [],
-          manque: { cartes: Math.round(Math.max(0, y?.plan.cartesSansPlace ?? 0)), eclair: !!y && !this.chome(jour) && jour < DERNIER_TOUR && !placee(y.plan, 'eclair') && (eclair ??= this.d.suite?.().eclair ?? false) }, partis: y?.partis ?? [], reste: y?.partis.filter((e) => r.sansJour.some((z) => z.id === e.id)) ?? [], ailleurs };
+          manque: { cartes: Math.round(Math.max(0, y?.plan.cartesSansPlace ?? 0)), eclair: !!y && !this.chome(jour) && jour < DERNIER_TOUR && !placee(y.plan, 'eclair') && (eclair ??= this.d.suite?.().eclair ?? false), ...(y?.relire && !placee(y.plan, 'relire') ? { relire: true as const } : {}) }, partis: y?.partis ?? [], reste: y?.partis.filter((e) => r.sansJour.some((z) => z.id === e.id)) ?? [], ailleurs };
       },
     };
   }
@@ -464,7 +473,8 @@ export class Tableau {
       if (!y.plan.sansPlace.some((id) => !r.plan.sansPlace.includes(id))) [r, venus] = [y, [...gardes, ...avances]];
       else this.deplaces = avant;
     }
-    this.poserPlan(this.avecCote({ ...r.plan, ...choix, ...(choix ? { montres } : {}), ...(venus.length || vus.length ? { venus, venusVus: [...new Set([...vus, ...venus])] } : {}), ...(Object.keys(this.deplaces).length ? { deplaces: this.deplaces } : {}), id: idPlan(jour), jour, cle, attendus: attendusDe(r.x.o) }));
+    const ancien = this.plan?.jour === jour ? this.plan : null, relu = !!ancien && (!!ancien.relu || ancien.places.some((p) => p.genre === 'relire' && p.fin <= minute));
+    this.poserPlan(this.avecCote({ ...r.plan, ...(relu ? { relu: true as const } : {}), ...choix, ...(choix ? { montres } : {}), ...(venus.length || vus.length ? { venus, venusVus: [...new Set([...vus, ...venus])] } : {}), ...(Object.keys(this.deplaces).length ? { deplaces: this.deplaces } : {}), id: idPlan(jour), jour, cle, attendus: attendusDe(r.x.o) }));
     this.repartition(r.x, r.plan); // le jour donné à ce qui n'a pas de place est noté tout de suite avec le plan
     return r;
   }
@@ -475,12 +485,12 @@ export class Tableau {
     const auj = this.aujourdhui(), v = this.d.vacances(), travailles = this.travailles(auj), places = new Set(plan.places.map((p) => p.id));
     const { x1, sources: suite } = this.suppose(x.o.ordre.filter((e) => places.has(e.id)), plan.places, plan.cartesSansPlace, (vues) => this.joursSuivants(vues));
     const ferme = x.vacances || x.repos;
-    const sources: JourSource[] = [{ jour: auj, o: ferme ? null : x.o, ...(libre ? {} : { plan }), ...(travailles.size > 0 && !plan.places.length ? { complet: true as const } : {}) }, ...suite];
+    const sources: JourSource[] = [{ jour: auj, o: ferme ? null : x.o, ...(libre ? {} : { plan }), ...(travailles.size > 0 && !plan.places.some((p) => p.genre !== 'relire') ? { complet: true as const } : {}) }, ...suite];
     // Pendant un repos ou des vacances : ce qui attend, et que les jours suivants ne reprennent pas déjà.
     const la = new Set(suite.flatMap((s) => s.o?.ordre.map((e) => e.id) ?? [])), sans = new Set([...x.attendent.map((e) => e.id), ...plan.sansPlace]);
     const attente = x.tous.filter((e) => !e.avance && (ferme ? !la.has(e.id) : sans.has(e.id) && (e.r > 1 || e.renfort)));
     const venus = !libre && this.plan?.jour === auj ? this.plan.venus ?? [] : [];
-    const entree = JSON.stringify([auj, libre, plan.places, [...travailles], attente.map((e) => e.id), v, venus, sources.map((s) => s.o && [s.jour, s.complet, s.o.plages, s.o.soir, s.o.pris, s.o.limite, s.o.eclair, s.o.anatomie, s.o.reserve, s.o.cartes(new Set()), s.o.ordre.map((e) => [e.id, e.duree, e.dispo, e.groupe, e.regroupes, e.date, e.commence, e.ligne.titre, e.ligne.m])])]);
+    const entree = JSON.stringify([auj, libre, plan.places, [...travailles], attente.map((e) => e.id), v, venus, sources.map((s) => s.o && [s.jour, s.complet, s.o.plages, s.o.soir, s.o.pris, s.o.limite, s.o.eclair, s.o.anatomie, s.o.relire, s.o.reserve, s.o.cartes(new Set()), s.o.ordre.map((e) => [e.id, e.duree, e.dispo, e.groupe, e.regroupes, e.date, e.commence, e.ligne.titre, e.ligne.m])])]);
     const cle = (): string => `${entree} ${JSON.stringify(this.deplaces)}`;
     if (this.entier?.cle === cle()) return { r: this.entier.r, x1 };
     const ouvre = (d: number): number | null => { let j = d; while (this.chome(j) && j < DERNIER_TOUR) j++; return j < DERNIER_TOUR ? j : null; };
@@ -544,10 +554,10 @@ export class Tableau {
       ].map((e) => this.affiner(e)).sort(comparerEntrees);
       const { plages, soir } = plagesDuJour(jourPlagesLe(periodes, jour), this.d.journee(jour).matin, l.some((e) => e.soir)); // J0 d'anatomie ce jour-là : ses plages et son soir réservé
       const j0DuJour = this.j0Le(lignes, jour), siens = new Set(l.map((e) => e.ligne.id)), cartes = (reviennent.get(jour) ?? []).map((x) => ({ ...x, son: x.l !== null && siens.has(x.l) }));
-      const enAnatomie = anatomie > 0 && !j0DuJour.some((x) => estAnatomie(x.m)) && cartes.some((x) => x.anatomie && !x.son);
-      const dues = cartes.filter((x) => !(enAnatomie && x.anatomie && !x.son));
+      const relire = this.relire(jour), enAnatomie = anatomie > 0 && !relire && !j0DuJour.some((x) => estAnatomie(x.m)) && cartes.some((x) => x.anatomie && !x.son);
+      const dues = cartes.filter((x) => !((enAnatomie || relire) && x.anatomie && !x.son));
       sources.push({ jour, o: {
-        minute: 0, plages, soir, pris: this.pris(jour), ordre: l, limite: vacancesLe(jour, pause) ? null : limite, eclair: suite?.eclair ? 20 : 0, anatomie: enAnatomie ? anatomie : 0, reserve: this.reserve(jour, 0, j0DuJour, soir !== null), ceSoir: [],
+        minute: 0, plages, soir, pris: this.pris(jour), ordre: l, limite: vacancesLe(jour, pause) ? null : limite, eclair: suite?.eclair ? 20 : 0, anatomie: enAnatomie ? anatomie : 0, ...(relire ? { relire } : {}), reserve: this.reserve(jour, 0, j0DuJour, soir !== null), ceSoir: [],
         cartes: (sansPlace) => Math.min(CARTES_MAX, Math.round((dues.filter((x) => !x.son || sansPlace.has(x.l!)).length * SECONDES_PAR_CARTE) / 60)),
       } });
     }
