@@ -531,8 +531,8 @@ test('temps de la séance : celui passé avant « Carte correcte » ou « Suppri
 // Retour de l'utilisateur après un essai sur l'iPad (23/12/2026) : toucher un chapitre ouvrait la liste de ses 171 cartes.
 test('onglet Flashcards : trois blocs, un appui sur un chapitre lance sa séance ou la reprend, et on y revient', async ({ page }, info) => {
   await preparer(page, [...dix.slice(0, 3), carte('c4', { chapitre: 2 }), carte('c5', { chapitre: 2, partie: 2 }), carte('c6', { chapitre: 2, partie: 2 }), carte('v1', { matiere: 'biostat', chapitre: 3 })]);
-  await expect(page.locator('[data-ecran="flashcards"] h2')).toHaveText(['À réviser aujourd\'hui', 'Tous les chapitres']);
-  await expect(page.locator('[data-eclair] strong')).toHaveText('J éclair, 20 min');
+  await expect(page.locator('[data-ecran="flashcards"] h2')).toHaveText(['J éclair', 'À réviser aujourd\'hui', 'Tous les chapitres']);
+  await expect(page.locator('.fc-eclair > h2')).toHaveText('J éclair');
   await expect(page.locator('[data-bloc-chapitres] .puce-matiere')).toHaveText(['Biomarqueurs', 'Biostat', 'Biophysique', 'Reproduction', 'BioCell', 'Abdomen', 'Tronc', 'Tête et cou']); // l'ordre des matières du cahier
   await page.locator('[data-puce-matiere="biostat"]').click();
   await expect(page.locator('[data-chapitres-matiere="biostat"] [data-lancer-chapitre]')).toHaveCount(1);
@@ -771,9 +771,12 @@ test('« Voir dans le cours » pendant la séance, puis retour à la même carte
   await expect(page.locator('[data-voir-cours]')).toHaveText('Voir dans le cours, p. 3');
   await calme(page);
   await page.locator('[data-voir-cours]').click();
-  await page.locator('[data-retour-seance]').first().click();
+  await expect(page.locator('[data-retour]')).toHaveText('Séance');
+  await page.locator('[data-retour-seance]').click();
   await expect(page.locator('[data-carte-seance="c1"]')).toBeVisible();
   await expect(place(page)).toHaveText('Tour 1 · 1 sur 3');
+  await expect(page.locator('[data-carte-seance="c1"]')).toHaveAttribute('data-cote', 'verso'); // comme je l'ai quittée
+  await expect(page.locator('[data-niveau="4"]')).toBeVisible();
 });
 
 test('carte très longue : la page ne bouge pas, la carte défile, les niveaux restent à l\'écran', async ({ page }, info) => {
@@ -848,7 +851,13 @@ test('J éclair : proposé, terminé, « fait aujourd\'hui », désactivable', a
   const jour = Date.UTC(2027, 0, 12) / 86_400_000;
   await preparer(page, dix.slice(0, 5), { 'niveaux-cartes': [{ id: 'c1', h: [[jour - 1, 1, 1]] }, { id: 'c2', h: [[jour - 2, 2, 2]] }, { id: 'c3', h: [[jour - 2, 4, 7]] }] });
   const eclair = page.locator('[data-eclair]');
-  await expect(eclair).toContainText('J éclair, 20 min');
+  await expect(eclair).toContainText('20 min');
+  await expect(page.locator('.fc-eclair > h2')).toHaveText('J éclair');
+  const commeLesMatieres = async (): Promise<void> => {
+    const [boite, matiere] = [(await eclair.boundingBox())!, (await page.locator('[data-paquet-jour]').first().boundingBox())!];
+    expect([Math.round(boite.y), Math.round(boite.height)]).toEqual([Math.round(matiere.y), Math.round(matiere.height)]);
+  };
+  await commeLesMatieres();
   await expect(eclair).toContainText('Biologie cellulaire, 2 cartes');
   await page.locator('[data-reviser-eclair]').click();
   await expect(page.locator('h1')).toHaveText('J éclair');
@@ -865,6 +874,7 @@ test('J éclair : proposé, terminé, « fait aujourd\'hui », désactivable', a
   await montrerBoutons(page);
   await page.locator('[data-quitter]').click();
   await expect(page.locator('[data-reviser-eclair]')).toHaveText('Reprendre le J éclair (1 carte à refaire)');
+  await commeLesMatieres();
   await page.locator('[data-reviser-eclair]').click();
   await refaire(page, 'Refaire la carte');
   await repondre(page, 3);

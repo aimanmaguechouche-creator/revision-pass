@@ -8,6 +8,7 @@ import { base } from '../services/donnees';
 import { laJournee, modifierRepos, tableau } from '../services/flashcards';
 import { bouton } from './bouton';
 import { h } from './dom';
+import { champDate } from './heure';
 import { enregistrement, messageAnnulable } from './enregistre';
 import { icone } from './icones';
 
@@ -67,7 +68,7 @@ export function vueChoixRepos(redessine: () => void): HTMLElement | null {
   const [de, a] = [jourDe(o.de), jourDe(o.a)];
   const c: ChangementRepos = de === null || a === null ? { bloc: [], oui: [], non: [], erreur: 'dates' } : changerRepos({ de, a, auj, estRepos, remplace: o.remplace });
   const date = (nom: string, valeur: string, poser: (iso: string) => void): HTMLElement => {
-    const x = h('input', { class: 'champ petit', type: 'date', value: valeur, min: isoDe(auj), max: isoDe(DERNIER_TOUR - 1), 'aria-label': nom });
+    const x = champDate({ class: 'champ petit', value: valeur, min: isoDe(auj), max: isoDe(DERNIER_TOUR - 1), 'aria-label': nom });
     x.addEventListener('change', () => { poser(x.value); x.blur(); redessine(); });
     const jour = jourDe(valeur);
     return h('div', { class: 'champ-ligne' }, h('span', { class: 'champ-nom' }, nom), h('span', { class: 'champ-valeur' }, x, jour === null ? null : h('span', { class: 'detail' }, dateLisible(jour))));

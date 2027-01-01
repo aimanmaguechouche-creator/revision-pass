@@ -15,7 +15,7 @@ import type { JourAVenir, ListeJour, Manque } from '../services/tableau';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement, messageAnnulable } from './enregistre';
-import { champHeure } from './heure';
+import { champDate, champHeure } from './heure';
 import { icone } from './icones';
 import { grandRepos } from './repos';
 import { lancerSeance } from './seance';
@@ -46,7 +46,7 @@ export function vueOccupe(redessine: () => void): HTMLElement | null {
   if (!o) return null;
   const auj = tableau.aujourdhui();
   const message = h('p', { class: 'message alerte-texte', role: 'status', 'data-occupe-message': '' });
-  const date = h('input', { class: 'champ petit', type: 'date', value: o.iso, min: isoDe(auj), 'aria-label': 'Jour occupé' });
+  const date = champDate({ class: 'champ petit', value: o.iso, min: isoDe(auj), 'aria-label': 'Jour occupé' });
   date.addEventListener('input', () => { o.iso = date.value; });
   const type = h('select', { class: 'champ petit', 'aria-label': 'Type' }, ...TYPES_BLOC.map(([v, t]) => h('option', { value: v, selected: v === o.type }, t)));
   type.addEventListener('change', () => { o.type = type.value as TypeBloc; });
@@ -178,15 +178,18 @@ export function vueAutrePlace(p: Place, rang = 0, m: IdMatiere | null = null, ac
   };
 }
 const actions = (...x: HTMLElement[]): HTMLElement => h('div', { class: 'dj-actions' }, ...x);
+// Les séances de cartes à lancer : une par matière qui en a, la commencée d'abord, avec son nombre de cartes. Sert aussi à « Ensuite », à la fin d'une séance.
+export function cartesParMatiere(matieres: IdMatiere[]): { m: IdMatiere; commencee: boolean; compte: string }[] {
+  const l = matieres.map((m) => ({ m, vue: revision.enCours({ g: 'matiere', m, c: null, p: null }), n: revision.contenu({ g: 'matiere', m, c: null, p: null }).length })).filter((x) => x.vue || x.n).sort((a, b) => Number(!!b.vue) - Number(!!a.vue));
+  return l.map(({ m, vue, n }) => ({ m, commencee: !!vue, compte: pluriel(vue ? vue.reste.length + vue.revoir.length : n, 'carte') }));
+}
 // Une séance par matière, comme dans l'onglet Flashcards : la première en grand, les autres dessous.
 function boutonsCartes(matieres: IdMatiere[]): HTMLElement | null {
-  const l = matieres.map((m) => ({ m, vue: revision.enCours({ g: 'matiere', m, c: null, p: null }), n: revision.contenu({ g: 'matiere', m, c: null, p: null }).length })).filter((x) => x.vue || x.n).sort((a, b) => Number(!!b.vue) - Number(!!a.vue));
+  const l = cartesParMatiere(matieres);
   if (!l.length) return null;
-  const compte = ({ vue, n }: (typeof l)[number]): string => pluriel(vue ? vue.reste.length + vue.revoir.length : n, 'carte');
-  return h('div', {}, h('p', {}, `${l.length > 1 ? 'D\'abord ' : ''}${matiere(l[0]!.m)!.court}, ${compte(l[0]!)}`), actions(...l.map((x, i) => {
-    const { m, vue } = x;
-    const nom = matiere(m)!.court, geste = vue ? 'Reprendre' : 'Commencer';
-    return bouton(i ? `${nom}, ${compte(x)}` : geste, () => lancerSeance({ g: 'matiere', m, planning: true }), i ? '' : 'principal grand', { 'data-commencer-cartes': m, 'aria-label': `${geste} : cartes à revoir, ${nom}, ${compte(x)}`, ...verrou() });
+  return h('div', {}, h('p', {}, `${l.length > 1 ? 'D\'abord ' : ''}${matiere(l[0]!.m)!.court}, ${l[0]!.compte}`), actions(...l.map(({ m, commencee, compte }, i) => {
+    const nom = matiere(m)!.court, geste = commencee ? 'Reprendre' : 'Commencer';
+    return bouton(i ? `${nom}, ${compte}` : geste, () => lancerSeance({ g: 'matiere', m, planning: true }), i ? '' : 'principal grand', { 'data-commencer-cartes': m, 'aria-label': `${geste} : cartes à revoir, ${nom}, ${compte}`, ...verrou() });
   })));
 }
 // Aujourd'hui : une séance de cartes commencée d'ici ou de l'onglet Flashcards, alors que plus aucun bloc de cartes ne la montre.
@@ -237,17 +240,26 @@ export function texteAilleurs(a: Ailleurs | undefined): string {
   if ('avec' in a) return `regroupé avec le J${a.avec.split(':').at(-1)!.replace('R', '')}`;
   return `${a.jour === tableau.aujourdhui() + 1 ? 'demain' : jourCourt(a.jour)}, ${heures(a)}`;
 }
+// Aujourd'hui sans aucun J parce qu'ils sont à d'autres jours : où ils sont, en une ligne (« 3 J passés à demain, 1 à jeudi 14 »).
+export function phraseTousPartis(l: Entree[], ailleurs: ReadonlyMap<string, Ailleurs>): HTMLElement | null {
+  const jours = new Map<number, number>();
+  let regroupes = 0;
+  for (const e of l) { const a = ailleurs.get(e.id); if (!a) continue; if ('avec' in a) regroupes++; else jours.set(a.jour, (jours.get(a.jour) ?? 0) + 1); }
+  const ou = [...jours].sort(([a], [b]) => a - b).map(([jour, n], i) => `${n} J ${i ? '' : n > 1 ? 'passés ' : 'passé '}à ${jour === tableau.aujourdhui() + 1 ? 'demain' : jourCourt(jour)}`);
+  if (regroupes) ou.push(`${regroupes} J regroupé${regroupes > 1 ? 's' : ''} avec un autre`);
+  return ou.length ? h('p', { class: 'vide court', 'data-tous-partis': '' }, `${ou.join(', ')}.`) : null;
+}
 export const phrasePartis = (l: Entree[], ailleurs: ReadonlyMap<string, Ailleurs>, titre: (l: Ligne) => string): HTMLElement[] => (l.length ? [h('p', { class: 'detail', 'data-partis': String(l.length) }, `${l.length > 1 ? 'Passés à un autre jour' : 'Passé à un autre jour'}, faute de place : ${l.map((e) => `${nomEntree(e)} de « ${titre(e.ligne)} » (${texteAilleurs(ailleurs.get(e.id))})`).join(' ; ')}.`)] : []);
 
 export interface VueSuite { avant: HTMLElement[]; blocs: BlocJour[]; attrs: Record<string, string>; vide: HTMLElement | null; apres: HTMLElement[]; facultatif?: BlocJour[] } // facultatif : « Si tu veux avancer »
-// `vue` : ce que services/tableau.ts a calculé pour ce jour-là, avec une heure de début et de fin pour chaque J. Rien ne s'y commence.
-export function vueSuite(jour: number, vue: { demain: ListeJour } | { aVenir: JourAVenir }, dire: { titre: (l: Ligne) => string; pages: (l: Ligne) => string; cours: BlocJour[] }, redessine: () => void): VueSuite {
+// `vue` : ce que services/tableau.ts a calculé pour ce jour-là, avec une heure de début et de fin pour chaque J. Un J déjà dû aujourd'hui s'y commence et s'y note ; les autres ne donnent que leur fiche (`dire.actions`).
+export function vueSuite(jour: number, vue: { demain: ListeJour } | { aVenir: JourAVenir }, dire: { titre: (l: Ligne) => string; pages: (l: Ligne) => string; cours: BlocJour[]; actions: (e: Entree, cle: string) => (HTMLElement | null)[] }, redessine: () => void): VueSuite {
   const occupes = [...vuesOccupees(jour, redessine), ...dire.cours];
   const prevu = (e: Entree, place: { debut: number; fin: number }, attrs: Record<string, string>): BlocJour => {
     const { ligne } = e, [court, groupe] = nomEntree(e).split(/, (.*)/s), titre = `${court} · ${dire.titre(ligne)}`;
     return {
       cle: `j:${e.id}`, debut: place.debut, fin: place.fin, genre: 'travail', attrs, couleur: `${couleurDe(ligne.m)}${ligne.prevu ? CLASSE_PREVU : ''}`, icone: iconeDeMatiere(ligne.m), titre, sous: [ligne.prevu ? mentionPrevu() : null, matiere(ligne.m)!.court, texteDuree(e.duree), groupe ?? null, mentionDeplace(e)], aFaire: true, actif: true,
-      detail: () => [titreDetail(titre), h('p', {}, ...parPoints([matiere(ligne.m)!.court, texteDuree(e.duree), mentionDeplace(e)])), h('p', { class: 'detail' }, ...parPoints([groupe ?? null, `cours du ${dateLisible(ligne.j0)}`, ligne.prevu ? null : dire.pages(ligne)])), ligne.prevu ? h('p', { class: 'detail', 'data-detail-prevu': '' }, phrasePrevu(ligne.j0)) : null],
+      detail: () => [titreDetail(titre), h('p', {}, ...parPoints([matiere(ligne.m)!.court, texteDuree(e.duree), mentionDeplace(e)])), h('p', { class: 'detail' }, ...parPoints([groupe ?? null, `cours du ${dateLisible(ligne.j0)}`, ligne.prevu ? null : dire.pages(ligne)])), ligne.prevu ? h('p', { class: 'detail', 'data-detail-prevu': '' }, phrasePrevu(ligne.j0)) : null, ...dire.actions(e, `j:${e.id}`)],
     };
   };
   if ('demain' in vue) {

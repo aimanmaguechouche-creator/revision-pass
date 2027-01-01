@@ -1,0 +1,13 @@
+# Notices de maintenance
+
+Pour corriger le site sans rien savoir de son histoire. Une page par sujet ; ne lis que celle qui te concerne.
+Les règles générales sont dans `CLAUDE.md` (à la racine), le style dans `../style.md`.
+
+| Quel problème | Quelle page |
+|---|---|
+| « Lire le cours » puis le retour ramène au mauvais endroit, ou la carte revient côté question | [planning-et-retours.md](planning-et-retours.md) |
+| « Ma journée » : un J a disparu, un autre jour n'a pas les bons boutons, « Sans place », « J passés à demain » | [planning-et-retours.md](planning-et-retours.md) |
+| La bande des jours, « Ces boutons concernent aujourd'hui » | [planning-et-retours.md](planning-et-retours.md) |
+| Un champ date ou heure déborde, ou une date vide n'affiche rien | [planning-et-retours.md](planning-et-retours.md) |
+| « Ensuite : <matière> » après des cartes, le bloc « J éclair » de Flashcards, « J0 à faire » dans Cours | [planning-et-retours.md](planning-et-retours.md) |
+| Revérifier sur l'iPad après une grosse refonte | [verifier.md](verifier.md) |

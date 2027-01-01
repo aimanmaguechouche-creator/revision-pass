@@ -1,0 +1,23 @@
+# Revérifier sur l'iPad après une grosse refonte
+
+Dans la version de test. Fermer complètement l'app, puis la rouvrir.
+Il faut au moins un J aujourd'hui (hors vacances) : sinon « Ajouter un cours » avec un chapitre qui a une fiche.
+
+## Ma journée, retours, champs date ([détail](planning-et-retours.md))
+
+1. Toucher « Occupé », début maintenant, fin 23 h 59, « Ajouter ».
+2. Une ligne dit « … J passé à demain ».
+3. Toucher demain, puis le J : « Commencer », « Lire le cours », « Déjà fait » (ne pas toucher à « Déjà fait »).
+4. « Lire le cours », puis « ‹ Planning » : même jour, même bloc.
+5. Choisir une date dans une semaine, toucher un J de ce cours : « Lire le cours » seulement.
+6. La bande montre cette semaine-là ; « Ces boutons concernent aujourd'hui » s'affiche.
+7. Toucher « Aujourd'hui », puis supprimer le bloc « Occupé ».
+8. Flashcards : commencer une séance, retourner la carte, « Voir dans le cours », « ‹ Séance » : côté réponse.
+9. Flashcards : « J éclair » est aligné avec les blocs de matières.
+10. « Gérer les cartes », un chapitre, « voir dans le cours » : le retour dit « ‹ Flashcards ».
+11. Réglages > « Planning et horaires » : dans « Mes heures de révision » (bouton « Modifier ») et « Vacances et pause » (« Ajouter une période »), aucun champ ne dépasse ; une date vide dit « Choisir une date ».
+12. « Ajouter un cours » : le champ date (« Autre ») ne dépasse pas. Fermer sans ajouter.
+13. Après des cartes lancées du Planning, avec deux matières à revoir : « Ensuite : … ».
+14. Cours > une matière : le grand bloc dit « J… à faire » et « … cartes à revoir ».
+
+Remettre ensuite en état : supprimer le cours ajouté pour l'essai.

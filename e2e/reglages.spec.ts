@@ -467,3 +467,25 @@ test('zones de toucher 2 B : les sept rubriques des réglages', async ({ page })
     await verifierZones(page, `Réglages, ${rubrique}`);
   }
 });
+test('champs heure et date : sans largeur propre à Safari, rien ne déborde de sa colonne ; une date vide dit « Choisir une date »', async ({ page }) => {
+  await page.goto('/#/reglages/planning');
+  const verifier = async (): Promise<void> => {
+    const l = await page.locator('.fen:visible input[type="time"], .fen:visible input[type="date"]').evaluateAll((champs) => champs.map((x) => {
+      const s = getComputedStyle(x), r = x.getBoundingClientRect(), p = x.parentElement!.getBoundingClientRect();
+      return { nom: x.getAttribute('aria-label'), apparence: s.getPropertyValue('-webkit-appearance') || s.appearance, min: s.minWidth, dedans: r.width > 60 && r.left >= p.left - 1 && r.right <= p.right + 1 };
+    }));
+    expect(l.length).toBeGreaterThan(0);
+    expect(l.filter((x) => x.apparence !== 'none' || x.min !== '0px' || !x.dedans)).toEqual([]);
+  };
+  await ouvrirReglage(page, 'horaires');
+  await verifier();
+  await fermerReglage(page);
+  await ouvrirReglage(page, 'vacances');
+  await page.locator('[data-ouvrir-ajout="vacances"]').click();
+  await verifier();
+  const neuf = page.locator('[data-nouvelle-periode] input[type="date"]').first();
+  await expect(neuf).toHaveAttribute('data-vide', '');
+  expect(await neuf.evaluate((x) => getComputedStyle(x).backgroundImage)).toContain('Choisir');
+  await neuf.fill('2027-03-01');
+  await expect(neuf).not.toHaveAttribute('data-vide');
+});

@@ -16,7 +16,8 @@ import { apercuDuFond, lecture } from '../services/lectureCours';
 import { ErreurLecture } from '../services/lecturePdf';
 import { h, vider } from './dom';
 import { blocFlashcards, boutonSeance } from './flashcards';
-import { cibleDe, retourSeance } from './seance';
+import { cibleDe } from './seance';
+import { retourLecture } from './retourLecture';
 import { redessinPrudent } from './redessin';
 import { icone } from './icones';
 import { partager, preparerPdf } from './partage';
@@ -67,6 +68,15 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
       h('h1', {}, titre), ...plus),
     boutonReglages('#/reglages/cours', 'Réglages de l\'onglet Cours'));
   const pasDeFiches = (): HTMLElement => h('p', { class: 'vide' }, 'Aucune fiche pour l\'instant. Suis ton dossier de cours (Réglages > Compte et Gemini, puis Mes cours et le Drive) et touche « Actualiser » : les fiches apparaissent ici.');
+
+  // Venu du Planning, d'une séance ou de Flashcards (« Lire le cours ») : le retour y ramène.
+  const retourAilleurs = (): HTMLElement | null => {
+    const r = retourLecture();
+    if (!r) return null;
+    const a = h('a', { class: 'retour', href: r.ancre, 'data-retour': '', [r.texte === 'Séance' ? 'data-retour-seance' : 'data-retour-ailleurs']: '' }, icone('ChevronLeft', 18), r.texte);
+    a.addEventListener('click', () => r.revenir?.());
+    return a;
+  };
 
   // ---- 1. liste des matières ----------------------------------------------------------------------------------------------
   // Les mêmes nombres que l'onglet Flashcards : les cartes à revoir d'un côté, les nouvelles (parties commencées) à part.
@@ -338,7 +348,7 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
     const options = h('button', { class: 'bouton', type: 'button', 'data-options': '' }, icone('SlidersHorizontal', 18), 'Options');
     ecran.append(h('header', { class: `entete-chapitre ${couleurDe(m)}` }, tuileMatiere(m, 58),
       h('div', { class: 'entete-textes' },
-        h('a', { class: 'retour', href: ancreCours(routeMatiere(m)), 'data-retour': '' }, icone('ChevronLeft', 18), matiere(m)!.court),
+        retourAilleurs() ?? h('a', { class: 'retour', href: ancreCours(routeMatiere(m)), 'data-retour': '' }, icone('ChevronLeft', 18), matiere(m)!.court),
         h('div', { class: 'entete-ligne' }, h('h1', {}, titreChapitre(c)),
           c.incomplete === true ? h('span', { class: 'mention', 'data-incomplete': '' }, 'incomplète') : null,
           marqueAVerifier(c))),
@@ -406,10 +416,9 @@ export function ecranCours(route: RouteCours | undefined): EcranCours {
       : sienne.version === annee || f.genre !== 'fiche' || !f.identification ? `${titreChapitre(sienne)} (${sienne.version})` : `${f.identification.numero}. ${f.identification.titre} (${annee})`;
     // Le début de la barre (retour, titre, accès à la page du chapitre) est recréé à chaque fois : un nœud n'a qu'un parent.
     const debut = (): Node[] => ([
-      h('a', { class: 'retour', href: ancreCours(retourRoute), 'data-retour': '' }, icone('ChevronLeft', 18), retourTexte),
+      retourAilleurs() ?? h('a', { class: 'retour', href: ancreCours(retourRoute), 'data-retour': '' }, icone('ChevronLeft', 18), retourTexte),
       h('h1', { class: 'lecteur-titre' }, titre),
       c && !pageChapitre ? h('a', { class: 'bouton accent lecteur-chapitre', href: ancreCours(routeChapitre(c)), 'data-details-chapitre': '' }, icone('Layers', 18), 'Flashcards, vidéos et raccourcis') : null,
-      retourSeance(f.id) ? h('a', { class: 'bouton accent lecteur-chapitre', href: retourSeance(f.id)!, 'data-retour-seance': '' }, icone('ChevronLeft', 18), 'Revenir à la séance') : null,
     ] as (Node | null)[]).filter((x): x is Node => !!x);
     const zone = h('div', { class: 'lecteur-zone', 'data-zone-lecteur': '' });
     ecran.append(zone);

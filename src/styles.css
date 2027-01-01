@@ -281,7 +281,7 @@ a.lecteur-chapitre { display: inline-flex; align-items: center; gap: 8px; flex: 
 .paquet-jour .detail { flex: 1 1 320px; min-width: 0; }
 .paquet-titre { display: block; color: var(--titre); font-size: 16px; overflow-wrap: anywhere; }
 .coupe { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.champ[type='date'] { min-width: 132px; min-height: 44px; }
+.champ[type='date'] { min-height: 44px; }
 .nouvelle-periode { align-items: center; }
 .maitrise-1 { color: var(--n1); } .maitrise-2 { color: var(--n2); } .maitrise-3 { color: var(--n3); } .maitrise-4 { color: var(--n4); }
 
@@ -537,7 +537,14 @@ select.champ { min-height: 44px; }
 .horaire-plages, .horaire-anatomie { display: grid; gap: 8px; justify-items: start; }
 .horaire-plages { flex: 1 1 320px; }
 .horaire-plage, .jours-cours { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.champ[type='time'] { min-width: 96px; min-height: 44px; }
+.champ[type='time'] { min-height: 44px; }
+/* Safari sur iPad donne aux champs date et heure une largeur à lui, qui déborde de leur colonne : on la lui retire. */
+input[type='date'], input[type='time'] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; }
+.champ[type='date']:not(.grand) { width: 11em; min-width: 0; }
+.champ[type='time']:not(.grand) { width: 7em; min-width: 0; }
+input::-webkit-date-and-time-value { margin: 0; min-height: 1.4em; text-align: left; }
+input[type='date'][data-vide]:not(:focus) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='20'%3E%3Ctext x='0' y='15' font-family='-apple-system,system-ui,sans-serif' font-size='15' fill='%23a9b3cc'%3EChoisir une date%3C/text%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: 12px center; }
+input[type='date'][data-vide]:not(:focus)::-webkit-datetime-edit, input[type='date'][data-vide]:not(:focus)::-webkit-date-and-time-value { opacity: 0; }
 .jours-cours { gap: 8px 16px; }
 .jours-cours label { display: inline-flex; align-items: center; min-height: 40px; }
 .heures { font-variant-numeric: tabular-nums; white-space: nowrap; }

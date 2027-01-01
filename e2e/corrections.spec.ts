@@ -411,7 +411,7 @@ test('doute 1 : un J prévu aujourd\'hui sans carte à revoir : « Aucune carte 
   const { 'fichiers-drive': f, lignes, jours } = riche();
   await preparer(page, { 'fichiers-drive': f!, lignes: lignes!, jours: jours! }, '#/cours/bca');
   const bloc = page.locator('[data-bloc-revoir="0"]');
-  await expect(page.locator('[data-chapitres="revoir"]')).toContainText('J7');
+  await expect(page.locator('[data-chapitres="revoir"] [data-a-faire]').first()).toHaveText(/^J7 à faire/);
   await expect(bloc).toContainText('Aucune carte à revoir');
   await expect(bloc).not.toContainText('Tu es à jour');
   await aller(page, '#/cours/biophysique');
