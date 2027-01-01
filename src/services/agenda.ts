@@ -1,7 +1,8 @@
-// Lecture de Google Agenda (étape 13, livraison 2) : le seul fichier qui l'appelle, et il ne fait que LIRE. Agendas cochés seulement, d'aujourd'hui au
+// Lecture de Google Agenda (étape 13, livraison 2) : le seul fichier qui l'appelle, et il ne fait que LIRE. Agendas cochés seulement, du lundi de cette semaine au
 // 18 avril, toutes les pages. Un agenda est lu en entier ou pas du tout : une lecture ratée garde la dernière bonne, avec son heure, et ne veut jamais
 // dire « agenda vide ». Ce qui est lu va dans le magasin `agenda-lu` (recréable) : ni sauvegardé, ni dans le journal. Dépendances passées : testé sans navigateur.
 import { lireAgendas, lireEvenement, parJour, type AgendaBrut, type AgendaGoogle, type Evenement, type EvenementBrut, type Passage, type ReglagesAgenda } from '../domain/agenda';
+import { lundiDe } from '../domain/emploiDuTemps';
 import { DERNIER_TOUR } from '../domain/methodeJ';
 import { isoDe, jourRevision } from '../domain/revision';
 import { ErreurGoogle, lireJson, type DepsDrive } from './drive';
@@ -60,12 +61,12 @@ export class LecteurAgenda {
   evenements = (): Evenement[] => this.coches().flatMap((id) => this.ligne(id)?.evenements ?? []);
   jour(jour: number): Passage[] {
     const r = this.d.reglages(), auj = jourRevision(this.d.horloge()), compte = this.d.compte();
-    if (this.memo?.r !== r || this.memo.auj !== auj || this.memo.compte !== compte) this.memo = { r, auj, compte, jours: parJour(this.evenements(), new Set(r.ignores), auj) };
+    if (this.memo?.r !== r || this.memo.auj !== auj || this.memo.compte !== compte) this.memo = { r, auj, compte, jours: parJour(this.evenements(), new Set(r.ignores), lundiDe(auj)) };
     const { double } = this.d;
     return (this.memo.jours.get(jour) ?? []).filter((x) => !double?.(x.evenement));
   }
-  // Ce qui bloque ce jour-là : le seul point d'entrée du placement.
-  bloque = (jour: number): Passage[] => this.jour(jour).filter((x) => x.etat === 'bloque');
+  // Ce qui bloque ce jour-là : le seul point d'entrée du placement. Jamais un jour passé : le plan commence aujourd'hui.
+  bloque = (jour: number): Passage[] => (jour < jourRevision(this.d.horloge()) ? [] : this.jour(jour).filter((x) => x.etat === 'bloque'));
   // L'heure de la plus ancienne lecture utilisée ; `null` : rien n'a encore été lu.
   get lu(): number | null {
     const l = this.coches().flatMap((id) => this.ligne(id)?.lu ?? []);
@@ -139,7 +140,7 @@ export class LecteurAgenda {
     const auj = jourRevision(this.d.horloge());
     if (auj >= DERNIER_TOUR) return []; // plus aucun J : rien à lire
     // En temps universel, un peu plus large que mes jours de révision (4 h, heure de Paris) : le tri se fait ensuite, sans décalage horaire écrit en dur.
-    const l = await this.pages<EvenementBrut>(`calendars/${encodeURIComponent(id)}/events`, { singleEvents: 'true', maxResults: '2500', maxAttendees: '1', timeMin: `${isoDe(auj)}T00:00:00Z`, timeMax: `${isoDe(DERNIER_TOUR)}T04:00:00Z`, fields: CHAMPS }, 'calendar#events');
+    const l = await this.pages<EvenementBrut>(`calendars/${encodeURIComponent(id)}/events`, { singleEvents: 'true', maxResults: '2500', maxAttendees: '1', timeMin: `${isoDe(lundiDe(auj))}T00:00:00Z`, timeMax: `${isoDe(DERNIER_TOUR)}T04:00:00Z`, fields: CHAMPS }, 'calendar#events');
     return l.map(lireEvenement).filter((e): e is Evenement => e !== null);
   }
   // Toutes les pages, ou une erreur. Une réponse qui n'a pas la forme attendue n'est jamais prise pour une liste vide.
