@@ -55,6 +55,7 @@ Tests : `tests/{reponses,seanceQcm,choixJ,qcmDuJ,placeQcm}.test.ts`, `e2e/{repon
 | Séance de QCM écrasée par une neuve | « Commencer » avant que les réponses soient lues ; refusé et dit à l'écran (`PAS_LUES`) | `tests/seanceQcm.test.ts` |
 | Temps d'une séance compté dans la suivante | réserve commune à toutes ; `entrer` la vide en changeant de séance | `tests/seanceQcm.test.ts` |
 | Ma page corrigée perdue si une relecture de PDF finissait au même instant | `enregistrer` ne reprenait que mon chapitre | `tests/placeQcm.test.ts` |
+| Onglet Agenda trois fois plus lent juste après l'ouverture | le plan n'est pas gardé tant que les questions ne sont pas lues, donc refait à chaque dessin ; `provisoire` (`src/services/tableau.ts`) le garde en mémoire, sans rien écrire | `tests/journees.test.ts`, `e2e/agenda.spec.ts` |
 | Test `e2e/qcm.spec.ts` parfois en échec, machine chargée | le panneau de sauvegarde se redessine pendant le toucher sur « Fermer » ; l'aide de test touche encore | le même |
 
 ## Laissé exprès

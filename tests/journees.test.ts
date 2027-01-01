@@ -53,6 +53,26 @@ describe('jours de suite', () => {
     expect([...y.aujourdhui, ...y.sansPlace]).toHaveLength(10); // 8 J0 et 2 J1
     expect(y.aujourdhui.filter((e) => e.r === 0).length).toBeGreaterThanOrEqual(3);
   });
+  it('démarrage, tout n\'est pas encore lu : le plan n\'est cherché qu\'une fois, suit mes changements, et rien n\'est gardé', async () => {
+    const s = await ouvrir(), d = (s.tableau as unknown as { d: { pret?: () => boolean; garder?: (p: unknown) => void } }).d;
+    for (let k = 0; k < 4; k++) await ajouter(s, `c${k}`, LUNDI - 4 + k, {});
+    a(s, LUNDI, 13);
+    const attendu = heures(s.tableau.liste());
+    await s.tableau.recharger();
+    (s.tableau as unknown as { plan: null }).plan = null;
+    let cherches = 0, gardes = 0, pret = false;
+    d.pret = () => pret; d.garder = () => { gardes++; };
+    const t = s.tableau as unknown as { chercherPlan: (...x: unknown[]) => unknown }, vrai = t.chercherPlan.bind(s.tableau);
+    t.chercherPlan = (...x) => { cherches++; return vrai(...x); };
+    for (let k = 0; k < 5; k++) expect(heures(s.tableau.ensemble().liste)).toEqual(attendu);
+    expect(cherches).toBeLessThanOrEqual(2); // avant : à chaque dessin
+    occuper(s, LUNDI, 14, 16);
+    expect(s.tableau.ensemble().liste.aujourdhui.every((e) => e.place.debut >= 16 * 60)).toBe(true);
+    expect(gardes).toBe(0);
+    pret = true;
+    s.tableau.ensemble();
+    expect(gardes).toBeGreaterThan(0);
+  });
   it('TD ou colle ajouté au dernier moment sur un J déjà placé : le J se déplace, il ne se perd pas', async () => {
     const s = await ouvrir();
     await ajouter(s, 'c', LUNDI, {});

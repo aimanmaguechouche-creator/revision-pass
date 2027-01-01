@@ -507,6 +507,14 @@ export class Tableau {
     const x = this.preparerPlan(jour, minute);
     const cle = `${cleDuPlan(x.o, x.limite)}${this.equilibre() ? ' équilibré' : ''}${this.mode(jour) === 'approche' ? ' approche' : ''}${x.repos ? ' repos' : ''}${this.reposApres(jour).map((d) => ` avant ${d}`).join('')}`;
     if (this.plan?.jour === jour && encoreJuste(this.plan, x.o, cle)) return { x, plan: resteDuPlan(this.plan, x.o) };
+    if (this.d.pret?.() ?? true) { this.provisoire = null; return this.chercherPlan(jour, minute, cle); }
+    // Au démarrage, tout n'est pas encore lu : ce plan n'est pas gardé (`poserPlan`). En mémoire, le même tant que rien ne change, sinon chaque dessin le referait.
+    const entree = JSON.stringify([cle, minute, this.version, this.deplaces, x.o.pris, x.o.cartes(new Set()), x.o.eclair, x.o.anatomie, x.o.reserve, x.o.ordre.map((e) => [e.id, e.duree, e.groupe])]);
+    if (this.provisoire?.entree !== entree) this.provisoire = { entree, r: this.chercherPlan(jour, minute, cle) };
+    return this.provisoire.r;
+  }
+  private provisoire: { entree: string; r: { x: Preparation; plan: Plan } } | null = null;
+  private chercherPlan(jour: number, minute: number, cle: string): { x: Preparation; plan: Plan } {
     const choix = this.avantRepos(jour, minute) ?? this.equilibrer(jour);
     const memeMode = this.plan?.jour === jour && modeDuPlan(this.plan) === modeDuPlan({ cle }) ? this.plan : null; // un repos posé puis annulé : ce qu'il a fait avancer ne reste pas
     const venusAvant = memeMode?.venus ?? [], gardes = this.garderFaits(jour, { ...SANS_CHOIX, avances: venusAvant }, SANS_CHOIX).avances;
