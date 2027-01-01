@@ -47,6 +47,7 @@ test.describe('navigation', () => {
       else if (nom === 'Flashcards') await expect(page.locator('.vide')).toContainText('Aucune flashcard pour l\'instant');
       else if (nom === 'Planning') await expect(page.locator('.vide')).toContainText('Aucun cours suivi pour l\'instant');
       else if (nom === 'Agenda') await expect(page.locator('[data-ecran="agenda"] [data-vue-agenda]')).toBeVisible();
+      else if (nom === 'QCM') await expect(page.locator('.vide')).toContainText('Aucune annale dans cette matière'); // étape 6
       else await expect(page.locator('.vide')).toContainText('vide pour l\'instant');
     }
   });

@@ -52,6 +52,7 @@ Une version d'avant les garde et les sauvegarde sans les lire. Les images sont d
 
 ### Pièges
 
+- `demarrerQcm` (`src/main.ts`) est lancé sans être attendu : la sauvegarde ne doit jamais attendre les annales. L'attendre retardait le premier appel au Drive et rendait un test de `e2e/planning.spec.ts` instable.
 - Le filigrane est une image, parfois par-dessus une figure : reconnu parce qu'il revient à la même place d'une page à l'autre. Certains PDF posent sous lui un rectangle gris à moitié transparent, à retirer aussi.
 - Une grille peut avoir deux années dans la même cellule : les morceaux gardent leur vraie place (`Cellule.m`).
 - Une même année peut avoir plusieurs examens (mai et juin, seconde édition, annulée, PACES) : c'est la variante. « 2021 PACES » est lue et montrée à part.

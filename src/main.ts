@@ -89,5 +89,6 @@ annoncerArrivees();
 window.addEventListener('hashchange', afficher);
 afficher();
 void demarrerMiseAJour();
+// Les annales démarrent à part : la sauvegarde ne les attend jamais.
 // Données du navigateur et sauvegarde : jamais bloquant pour l'affichage ; tout échec est consigné, jamais un écran blanc.
-demarrerDonnees(async () => { await demarrerCours(); await demarrerFlashcards(); await demarrerQcm(); }).catch((e) => consigner('démarrage des données', e));
+demarrerDonnees(async () => { await demarrerCours(); await demarrerFlashcards(); void demarrerQcm().catch((e) => consigner('démarrage des annales', e)); }).catch((e) => consigner('démarrage des données', e));
