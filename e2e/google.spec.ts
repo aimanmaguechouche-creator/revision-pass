@@ -159,6 +159,20 @@ test.describe('connexion Google (simulée)', () => {
     await expect(page.locator('.bandeau-google')).toContainText('Mauvais compte Google. Reconnecte-toi avec moi@gmail.com.');
   });
 
+  test('onglet Agenda avec un autre compte : dit clairement, et la dernière lecture reste montrée avec son heure', async ({ page }) => {
+    const etat = { compte: MOI };
+    const agenda = await simulerGoogle(page, etat);
+    await connecter(page);
+    await expect.poll(() => agenda.lectures).toBe(1);
+    etat.compte = { emailAddress: 'autre@gmail.com', permissionId: 'P2' };
+    await ouvrirReglage(page, 'connexion-avancee');
+    await page.getByRole('button', { name: 'Tester un autre compte' }).click();
+    await expect(page.locator('.message.alerte')).toContainText('Mauvais compte Google.');
+    await page.evaluate(() => { location.hash = '#/agenda'; });
+    await expect(page.locator('[data-pied]')).toContainText('Google Agenda pas relu : événements lus');
+    await expect(page.locator('[data-pied] [data-agenda-alerte]')).toHaveText('Mauvais compte Google. Reconnecte-toi avec moi@gmail.com.');
+  });
+
   test('Google Agenda : lu une fois par connexion, jamais avec un mauvais compte, relu tout de suite après « Changer de compte »', async ({ page }) => {
     const etat = { compte: MOI };
     const agenda = await simulerGoogle(page, etat);

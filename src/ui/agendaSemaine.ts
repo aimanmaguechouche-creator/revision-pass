@@ -290,19 +290,19 @@ export function ecranAgenda(): { element: HTMLElement; nettoyer: () => void } {
 
   // ---- le pied : ce que vaut ce que je vois -----------------------------------------------------------------------------------------------------------------
   function pied(): HTMLElement {
-    const { compte } = lireEtatGoogle(), { lu, etat } = agenda, l = lundiVu(), auj = tableau.aujourdhui();
+    const { compte, etat: session, message } = lireEtatGoogle(), mauvais = session === 'mauvais-compte', { lu, etat } = agenda, l = lundiVu(), auj = tableau.aujourdhui();
     const coches = lesReglagesAgenda().coches, lecture = etatLecture();
     const heures = 'Après aujourd\'hui, les heures sont indicatives.';
     const google = !compte && lu === null ? 'Google n\'est pas connecté : tes rendez-vous ne sont pas dans cette semaine.'
       : !coches.length ? 'Aucun agenda coché : tes rendez-vous ne sont pas dans cette semaine.'
         : lu === null ? (etat === 'lecture' ? 'Lecture de ton agenda Google…' : 'Google Agenda pas encore lu : tes rendez-vous ne sont pas dans cette semaine.')
           : !navigator.onLine ? `Hors connexion : événements lus ${quandLu(lu)}.`
-            : etat === 'echec' || etat === 'attente-session' ? `Google Agenda pas relu : événements lus ${quandLu(lu)}.`
+            : mauvais || etat === 'echec' || etat === 'attente-session' ? `Google Agenda pas relu : événements lus ${quandLu(lu)}.`
               : `Google Agenda lu ${quandLu(lu)}.`;
     return h('div', { class: 'ag-pied', 'data-pied': '' },
       h('p', { role: 'status' }, [google, l + 6 < lundiDe(auj) ? 'Les semaines passées sont sans tes rendez-vous Google.' : heures].join(' · ')),
-      ...lecture.alerte.filter((t) => t !== 'Il sera lu dès que tu seras reconnecté à Google.').map((t) => h('p', { class: 'message alerte-texte', role: 'status', 'data-agenda-alerte': '' }, t)),
-      etat === 'attente-session' ? h('p', { class: 'message alerte-texte', 'data-agenda-alerte': '' }, 'Session Google expirée : touche le bandeau en haut pour te reconnecter.') : null,
+      ...[...new Set([...(mauvais ? [message] : []), ...lecture.alerte])].filter((t) => t !== 'Il sera lu dès que tu seras reconnecté à Google.').map((t) => h('p', { class: 'message alerte-texte', role: 'status', 'data-agenda-alerte': '' }, t)),
+      etat === 'attente-session' && !mauvais ? h('p', { class: 'message alerte-texte', 'data-agenda-alerte': '' }, 'Session Google expirée : touche le bandeau en haut pour te reconnecter.') : null,
       compte ? bouton('Actualiser', () => { void agenda.actualiser(); }, 'petit', { 'data-actualiser-agenda': '', disabled: etat === 'lecture' || !navigator.onLine }) : null);
   }
 

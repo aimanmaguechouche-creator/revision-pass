@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { allerAgenda, avecAgenda, chargee, COURS, ecrireBase, erreurs, EVT, consignes, FAIT, LIGNE, MARDI, PLAGES, preparer, SEMAINE } from '../tests/aides/agenda';
+import { allerAgenda, avecAgenda, chargee, COURS, ecrireBase, erreurs, J as JOUR, EVT, consignes, FAIT, LIGNE, MARDI, PLAGES, preparer, SEMAINE } from '../tests/aides/agenda';
 import { FauxAgenda } from '../tests/aides/fauxAgenda';
 import { lireBase } from '../tests/aides/planning';
 import { montrerBoutons, verifierZones } from '../tests/aides/zones';
@@ -191,7 +191,11 @@ test('« Déjà fait » puis « Annuler » : pareil dans l\'Agenda et dans le Pl
 });
 
 test('J éclair et cartes à revoir : à lancer le jour même seulement', async ({ page }) => {
-  await ouvrir(page);
+  const donnees = chargee();
+  donnees['niveaux-cartes'] = (donnees['niveaux-cartes'] as { id: string }[]).map((x, i) => (i ? x : { id: x.id, h: [[JOUR('2027-01-11'), 1, 1]] }));
+  await avecAgenda(page, MARDI, google(), donnees);
+  await allerAgenda(page);
+  expect(await page.locator('[data-bloc^="eclair:"]').count()).toBeGreaterThan(0);
   for (const cle of await page.locator('[data-bloc^="cartes:"], [data-bloc^="eclair:"]').evaluateAll((l) => l.map((x) => x.getAttribute('data-bloc')!))) {
     await toucher(page, cle);
     const auj = cle.includes(`:${Math.floor(Date.parse(MARDI) / 86_400_000)}:`);
@@ -407,4 +411,61 @@ test('ouvrir la semaine avec un semestre : moins de 500 ms', async ({ page }, in
   console.log(`ouverture de la semaine : ${Math.round(ms)} ms`);
   info.annotations.push({ type: 'mesure', description: `${Math.round(ms)} ms` });
   expect(ms).toBeLessThan(500);
+});
+
+test('« Chargement… » tant que mes données ne sont pas lues : jamais une semaine vide', async ({ page }) => {
+  await preparer(page, MARDI, { lignes: [LIGNE('a', '2027-01-11')] });
+  await page.addInitScript(() => {
+    const vrai = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (...a: [string, number?]) {
+      const r = vrai.apply(this, a);
+      let suite: ((e: Event) => void) | null = null;
+      Object.defineProperty(r, 'onsuccess', { set: (f) => { suite = f; }, get: () => suite });
+      r.addEventListener('success', (e) => setTimeout(() => suite?.call(r, e), 1500));
+      return r;
+    };
+  });
+  await page.goto('/#/agenda');
+  await page.reload();
+  await expect(page.locator('[data-chargement]')).toHaveText('Chargement…');
+  await expect(page.locator('[data-vue-agenda]')).toHaveCount(0);
+  await expect(page.locator('[data-vue-agenda] [data-bloc]').first()).toBeVisible({ timeout: 20_000 });
+});
+
+test('Google jamais lu : dit en clair', async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem('preview.pass.google', JSON.stringify({ clientId: 'c.apps.googleusercontent.com', methode: 'fenetre', dossiers: [], compte: { email: 'moi@exemple.fr', permissionId: 'P1' } })); });
+  await preparer(page, MARDI, { lignes: [LIGNE('a', '2027-01-11')], reglages: [{ id: 'agenda', valeur: { coches: ['primary'], ignores: [], vu: true } }] });
+  await allerAgenda(page);
+  await expect(page.locator('[data-pied]')).toContainText('Google Agenda pas encore lu : tes rendez-vous ne sont pas dans cette semaine.');
+});
+
+test('Google refuse le droit de lire : dit en clair', async ({ page }) => {
+  await ouvrir(page);
+  await page.route(/googleapis\.com\/calendar/, (r) => r.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: { code: 403, message: 'Request had insufficient authentication scopes.', errors: [{ reason: 'insufficientPermissions' }] } }) }));
+  await page.locator('[data-actualiser-agenda]').click();
+  await expect(page.locator('[data-pied] [data-agenda-alerte]')).toContainText('n\'a pas donné au site le droit de lire ton agenda');
+});
+
+test('lecture seule (le site déjà ouvert ailleurs) : la semaine se lit, les boutons qui écrivent sont grisés', async ({ page, context }) => {
+  await preparer(page, MARDI, { lignes: [LIGNE('a', '2027-01-11')] });
+  const second = await context.newPage();
+  await second.clock.setFixedTime(new Date(MARDI));
+  await second.goto('/#/agenda');
+  await expect(second.locator('[data-vue-agenda] [data-bloc]').first()).toBeVisible({ timeout: 20_000 });
+  await expect(second.locator('[data-occupe]')).toBeDisabled();
+  await expect(second.locator('[data-importer-edt]')).toBeDisabled();
+  await toucher(second, 'j:a:0');
+  await expect(fiche(second).locator('[data-commencer-j]')).toBeDisabled();
+  await expect(fiche(second).locator('[data-fait]')).toBeDisabled();
+});
+
+test('« Ajouter à mes cours » depuis l\'Agenda : le formulaire du Planning s\'ouvre', async ({ page }) => {
+  const donnees = chargee();
+  donnees.reglages!.push(SEMAINE('2027-01-11', [COURS('2027-01-12', 900, 960, 'Gamètes inventés', 'reproduction')]));
+  await avecAgenda(page, MARDI, new FauxAgenda(), donnees);
+  await allerAgenda(page);
+  await toucher(page, 'cours:2027-01-12T900');
+  await page.locator('[data-fenetre] [data-ajouter-depuis]').click();
+  await expect(page.locator('[data-fenetre="ajouter-cours"]')).toBeVisible();
+  await expect(page).toHaveURL(/#\/planning/);
 });
