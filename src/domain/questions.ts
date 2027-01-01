@@ -53,13 +53,14 @@ export function signalements(q: Question): string[] {
 // vrai : ce que dit le corrigé, sinon ce que la réponse permet d'affirmer ; juste : fond vert. Rien d'enregistré.
 export interface ItemMontre extends ItemQuestion { vrai: boolean | undefined; juste: boolean }
 export function itemsMontres(q: Pick<Question, 'type' | 'items' | 'image' | 'rep' | 'enonce'>): ItemMontre[] {
-  const patron = q.type === 'patron', combinaison = patron ? patronDeLaLettre(q.rep) : null, faux = chercheLeFaux(q.enonce);
+  const patron = q.type === 'patron', combinaison = patron ? patronDeLaLettre(q.rep) : null, faux = q.type !== 'cause' && chercheLeFaux(q.enonce);
   // Question en image : les cinq, même celles que la lecture du texte n'a pas trouvées (l'image les montre). Un patron peut n'en avoir que quatre.
   const complets = !q.image || (patron && q.items.length === 4) ? q.items : [...(patron ? '12345' : 'ABCDE')].map((l) => q.items.find((i) => i.l === l) ?? { l, t: '' });
   return complets.map((i) => {
-    const cochee = !patron && !!q.rep?.includes(i.l);
-    const vrai = i.v ?? (patron ? (combinaison ? combinaison.includes(i.l) : undefined) : q.rep && q.type !== 'cause' ? cochee !== faux : undefined);
-    return { ...i, vrai, juste: patron ? vrai === true : cochee };
+    // À cocher (`juste`, en vert) et VRAI sont deux choses : question « inexacte », on coche les FAUX.
+    const cochee = patron ? combinaison?.includes(i.l) : !!q.rep?.includes(i.l);
+    const vrai = i.v ?? (patron ? (combinaison ? cochee !== faux : undefined) : q.rep && q.type !== 'cause' ? cochee !== faux : undefined);
+    return { ...i, vrai, juste: patron ? vrai === !faux : !!cochee };
   });
 }
 

@@ -1,6 +1,6 @@
 // Étape 6 : lecture d'un sujet et d'un corrigé d'annales, sur des pages inventées (les vraies : tests-prives/annales.test.ts).
 import { describe, expect, it } from 'vitest';
-import { anneeMin, assembler, lettreDuPatron, lireBandeau, lireCorrige, lireGrille, lireCouvertureAnnale, lireSujet, lireVraiFaux, lignesDe, preparer, type PageAnnale, type QuestionLue } from '../src/domain/annales';
+import { anneeMin, assembler, chercheLeFaux, lettreDuPatron, lireBandeau, lireCorrige, lireGrille, lireCouvertureAnnale, lireSujet, lireVraiFaux, lignesDe, preparer, type PageAnnale, type QuestionLue } from '../src/domain/annales';
 import { sansImages, type CodesAnnales } from '../src/services/pdf';
 import { cinq, couverture, ENONCE, FILIGRANE, page, vraiFaux, yDeLigne } from './aides/pagesAnnales';
 
@@ -90,6 +90,20 @@ describe('sujet et corrigé', () => {
   it('« laquelle est inexacte » : la réponse est l’item FAUX', () => {
     const r = lire([page(['2025', '1. Parmi les propositions suivantes, laquelle est inexacte ?', ...cinq('a')])], [page([['TABLEAU DE REPONSES', 220], ['2025', 200], ['Q1 : B', 200]]), page(['2025', 'Question 1', ...vraiFaux('ACDE')])]);
     expect(r.questions[0]).toMatchObject({ type: 'unique', rep: 'B', detail: 'B', avis: [] });
+  });
+  it('tournures « inexacte » : l’énoncé seul décide, et l’adjectif doit parler des propositions', () => {
+    for (const t of ['Parmi les propositions suivantes, laquelle (lesquelles) est (sont) inexacte(s) ?', 'Quelle(s) est (sont) la (les) proposition(s) INEXACTE(S) ?', 'Indiquez la ou les propositions fausses :', 'Cochez la (les) réponse(s) fausse(s).', 'Concernant les marmottes, quelles sont les inexactes ?',
+      'Laquelle des propositions suivantes concernant la marmotte est fausse ?', 'Lesquelles ne sont pas exactes ?', 'Quelle est l’affirmation incorrecte ?', 'Parmi les propositions suivantes sur un tirage exact, indiquez celle qui est erronée', 'Toutes les propositions suivantes sont exactes, sauf une. Laquelle ?'.replace('. Laquelle ?', ' :')]) expect(chercheLeFaux(t), t).toBe(true);
+    for (const t of [ENONCE, 'Quelle est la probabilité de rejeter H0 alors qu’elle est fausse ?', 'Quels sont les faux positifs de ce test ? Sélectionnez la réponse exacte.', 'Parmi les propositions suivantes sur une hypothèse fausse, laquelle est exacte ?', 'Un appareil donne une mesure inexacte. Quelle est la valeur de l’erreur ?',
+      'Quelle est la probabilité que le diagnostic soit erroné ?', 'Quelle est la réponse juste ?']) expect(chercheLeFaux(t), t).toBe(false);
+  });
+  it('« inexactes » avec le détail seul : les FAUX sont à cocher, les libellés restent ; un item qui parle de « fausse » ne change rien ; la grille n’est jamais inversée', () => {
+    const items = [...cinq('a').slice(0, 4), 'E. L’une des propositions A, B, C ou D est fausse'];
+    const feuille = (e: string): PageAnnale[] => [page(['2025', `1. ${e}`, ...items])];
+    const inexactes = lire(feuille('Indiquez la ou les propositions inexactes :'), [page(['2025', 'Question 1', ...vraiFaux('ACE')])]).questions[0]!;
+    expect(inexactes).toMatchObject({ rep: 'BD', vf: { A: true, B: false, C: true, D: false, E: true }, avis: [] });
+    expect(lire(feuille(ENONCE), [page(['2025', 'Question 1', ...vraiFaux('ACE')])]).questions[0]!.rep).toBe('ACE');
+    expect(lire(feuille('Indiquez la ou les propositions inexactes :'), [page([['TABLEAU DE REPONSES', 220], ['2025', 200], ['Q1 : D', 200]])]).questions[0]!.rep).toBe('D');
   });
   it('deux épreuves la même année, chacune avec ses réponses', () => {
     const r = lire([page(['Juin 2024', `5. ${ENONCE}`, ...cinq('a')]), page(['Mai 2024 (annulée)', `5. ${ENONCE}`, ...cinq('b')])], [page([['TABLEAU DE REPONSES', 220], [['Juin', 205], ['Mai', 305]], [['2024', 200], ['2024', 300]], [['Q5 : A', 198], ['Q5 : CD', 298]]])]);

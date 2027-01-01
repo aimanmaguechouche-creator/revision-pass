@@ -560,13 +560,28 @@ export function lettreDuPatron(vf: Record<string, boolean>): string {
   const v = Object.keys(vf).filter((k) => vf[k] && /\d/.test(k)).sort().join('');
   return Object.keys(COMBINAISONS).find((l) => COMBINAISONS[l] === v) ?? 'E';
 }
-// « … laquelle est inexacte ? » : la bonne réponse est l'item FAUX.
-export const chercheLeFaux = (enonce: string): boolean => /(?:est|sont|\))\s+(?:inexacte|fausse|incorrecte|erronee)/.test(sansAccents(enonce));
+// « … laquelle est inexacte ? », « cochez la (les) proposition(s) fausse(s) » : il faut cocher les items FAUX. L'énoncé seul compte, jamais les items, et l'adjectif
+// doit qualifier les propositions (« rejeter H0 alors qu'elle est fausse », « les faux positifs » ne disent rien). S'il y en a plusieurs, le dernier l'emporte.
+const ADJ = String.raw`(?:(in[- ]?exact|incorrect|erronee?|fausse|faux(?!\s+(?:positif|negatif)))|(?:exact|correct|vrai|juste))(?:e?s?\b|e?\()`;
+const NOMS = String.raw`(?:propositions?|reponses?|affirmations?|assertions?|items?|enonces?|phrases?|complements?|laquelle|lesquelles|lequel|lesquels)`;
+const LIENS = String.raw`((?:[\s(),:«»"'’/]|\b(?:s|la|le|les|l|une|des|ou|et|qui|que|est|sont|soit|soient|n|ne|pas|non|suivante?s?|ci-dessous|parmi|celles?|ceux|lesquelles|sauf|toutes?|tous)\b)*?)`;
+const JUGEES = new RegExp(String.raw`\b(?:${NOMS}|celles?|celui|ceux|quel(?:le)?s?|(?:indiqu|coch|selectionn|donn|trouv|choisi|entour|relev|design)\p{L}*)${LIENS}\b${ADJ}`, 'gu');
+const EN_FIN = new RegExp(String.raw`\b${NOMS}\b.*(?<!\b(?:elle|il|h0|h1|h₀|h₁|hypothese|nulle|alternative)\s)((?:\b(?:est|sont|n['’]est|ne)\b|\))[\s()]*(?:(?:sont|est|pas|non)[\s()]+)*)${ADJ}[\s():s,;»"]*$`, 'u');
+export function chercheLeFaux(enonce: string): boolean {
+  let faux = false;
+  for (const phrase of sansAccents(enonce).split(/[.?!;]/)) {
+    const trouves = [...phrase.matchAll(JUGEES)], m = trouves.at(-1) ?? EN_FIN.exec(phrase);
+    if (!m) continue;
+    faux = !!m[2] !== /\b(?:pas|non)\b/.test(m[1]!);
+    if (/\b(?:sauf|excepte|a l['’]exception d)/.test(phrase.slice(m.index)) && !faux) faux = true; // « toutes exactes, sauf une »
+  }
+  return faux;
+}
 export function reponsesDuDetail(type: TypeQuestion, items: Item[], enonce: string, vf: Record<string, boolean>): string | null {
   const attendus = items.length ? items.map((i) => i.l) : 'ABCDE'.split('');
   if (attendus.some((l) => vf[l] === undefined)) return null;
-  if (type === 'patron') return lettreDuPatron(vf);
-  const faux = chercheLeFaux(enonce);
+  const faux = type !== 'cause' && chercheLeFaux(enonce);
+  if (type === 'patron') return lettreDuPatron(faux ? Object.fromEntries(Object.entries(vf).map(([l, v]) => [l, !v])) : vf);
   return attendus.filter((l) => vf[l] !== faux).join('');
 }
 export const TRES_DIFFERENT = 'La grille et le corrigé détaillé ne disent pas la même chose';
@@ -599,12 +614,12 @@ export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { 
     const vf = d?.vf ?? {};
     const juges = Object.keys(vf).filter((l) => q.items.some((i) => i.l === l) || !q.items.length);
     // Un corrigé de série n'écrit parfois que la bonne réponse (« D. VRAI ») : c'est une réponse donnée, pas un corrigé incomplet.
-    const cible = !chercheLeFaux(q.enonce), seules = s.serie && juges.length && juges.length < (q.items.length || 5) && juges.every((l) => vf[l] === cible) && !/\d/.test(juges[0]!) ? [...juges].sort().join('') : null;
+    const faux = q.type !== 'cause' && chercheLeFaux(q.enonce), cible = !faux, seules = s.serie && juges.length && juges.length < (q.items.length || 5) && juges.every((l) => vf[l] === cible) && !/\d/.test(juges[0]!) ? [...juges].sort().join('') : null;
     const donnee = seules && (!g?.rep || g.rep === seules) && (q.type === 'unique' || q.type === 'cause' || g?.rep) ? seules : null;
     const grille = g?.rep || donnee;
     let detail = d ? reponsesDuDetail(q.type, q.items, q.enonce, vf) : null;
     // Question « inexacte » dont le corrigé écrit VRAI devant la réponse à cocher : les deux lectures existent, la grille tranche.
-    if (detail && grille && detail !== grille && chercheLeFaux(q.enonce) && reponsesDuDetail(q.type, q.items, '', vf) === grille) detail = grille;
+    if (detail && grille && detail !== grille && faux && reponsesDuDetail(q.type, q.items, '', vf) === grille) detail = grille;
     if (c && juges.length && detail === null && !donnee) signaux.push(`corrigé détaillé incomplet : ${q.items.map((i) => i.l).filter((l) => vf[l] === undefined).join(', ')} sans VRAI ni FAUX`);
     // Le détail fait foi quand il est complet, et rien n'est signalé (décision du 01/01/2027) : les deux valeurs restent enregistrées. Tout FAUX, il ne
     // donne aucune réponse : la grille, et c'est dit.

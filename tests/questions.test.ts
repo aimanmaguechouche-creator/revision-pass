@@ -100,6 +100,7 @@ describe('propositions à l’écran', () => {
   it('propositions 1 à 5 : vert sur les VRAI ; sans corrigé détaillé, d’après la lettre', () => {
     expect(vu({ type: 'patron', rep: 'B', items: chiffres('13') })).toBe('1V* 2F 3V* 4F 5F');
     expect(vu({ type: 'patron', rep: 'C', items: chiffres() })).toBe('1F 2V* 3F 4V* 5F');
+    expect(vu({ type: 'patron', rep: 'C', items: chiffres('135'), enonce: 'Quelles sont les propositions inexactes ?' })).toBe('1V 2F* 3V 4F* 5V'); // à cocher : les FAUX
     expect(vu({ type: 'patron', rep: 'E', items: chiffres() })).toBe('1? 2? 3? 4? 5?'); // « autre combinaison » : laquelle n'est pas dite
     expect(vu({ type: 'patron', rep: 'D', items: chiffres().slice(0, 4) })).toBe('1F 2F 3F 4V*');
   });

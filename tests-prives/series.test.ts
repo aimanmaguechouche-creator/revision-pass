@@ -4,9 +4,10 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { assembler, estCalcul, lireCorrige, lireSujet, preparer, type CorrigeLu, type PageAnnale, type PageLue, type QuestionLue, type SujetLu } from '../src/domain/annales';
+import { assembler, chercheLeFaux, estCalcul, lireCorrige, lireSujet, preparer, reponsesDuDetail, type CorrigeLu, type PageAnnale, type PageLue, type QuestionLue, type SujetLu } from '../src/domain/annales';
 import { LOT } from '../src/domain/chapitreQuestion';
 import type { IdMatiere } from '../src/domain/matieres';
+import { itemsMontres } from '../src/domain/questions';
 import { bandeauSerie, desaccord, grouperSeries, lireCouvertureSerie, nomSerie, serieDuNom, type FichierSerie } from '../src/domain/series';
 import { RAISON_SERIES } from '../src/domain/rangement';
 import type { PageGemini } from '../src/domain/scanAnnales';
@@ -15,7 +16,7 @@ import { fichier, monde } from '../tests/aides/mondeAnnales';
 
 const ICI = resolve(import.meta.dirname, '../../revision-pass-tests');
 interface Paire { m: IdMatiere; sujet: string; corrige: string; nom: string; questions: Record<string, string>; figures: string[] }
-interface Attendus { paires: Paire[]; seuls: { m: IdMatiere; sujet?: string; corrige?: string; nom: string; nb: number; formulaire?: number }[]; ebc: Omit<Paire, 'figures'> & { pages: Record<string, [number, number]> }; ignores: string[] }
+interface Attendus { paires: Paire[]; seuls: { m: IdMatiere; sujet?: string; corrige?: string; nom: string; nb: number; formulaire?: number }[]; ebc: Omit<Paire, 'figures'> & { pages: Record<string, [number, number]> }; ignores: string[]; inexactes: { seul: Record<string, string>; paires: { sujet: string; corrige: string; n: number; rep: string; libre?: boolean }[] } }
 const a = JSON.parse(readFileSync(resolve(ICI, 'series.json'), 'utf8')) as Attendus;
 async function lire(nom: string): Promise<{ brutes: PageAnnale[]; pages: PageLue[] }> {
   const doc = await getDocument({ data: new Uint8Array(readFileSync(resolve(ICI, 'Annales', nom))), isEvalSupported: false, verbosity: 0 } as never).promise;
@@ -61,6 +62,18 @@ describe('séance dont le sujet et le corrigé ne vont pas ensemble', () => {
     expect(corrige.details.map((d) => d.n)).toEqual(Array.from({ length: c.nb }, (_, i) => i + 1));
   }, 60_000);
 });
+it('« laquelle est inexacte » : la réponse à cocher est l’item FAUX, d’après le détail comme d’après la lettre', async () => {
+  const seul = a.seuls.find((x) => x.corrige)!, fixe = bandeauSerie(serieDuNom(seul.corrige!)!, null), c = lireCorrige((await lire(seul.corrige!)).pages, null, new Map(), 0, fixe);
+  for (const [n, rep] of Object.entries(a.inexactes.seul)) expect(reponsesDuDetail('unique', [], 'Parmi les propositions suivantes, quelle est la proposition inexacte ?', c.details.find((d) => d.n === Number(n))!.vf), n).toBe(rep);
+  for (const x of a.inexactes.paires) {
+    const [s, k] = [await lire(x.sujet), await lire(x.corrige)], annale = x.libre ? fixe : undefined; // `libre` : un sujet sans année au-dessus de ses questions
+    const q = lireSujet(s.pages, { calcul: true, ...(annale ? { fixe: annale } : {}) }), lu = assembler(q, lireCorrige(k.pages, q.questions, new Map(), 0, annale ?? null), annale ? 0 : 2011).questions.find((y) => y.n === x.n && (annale || y.b.annee === 2025))!;
+    expect(chercheLeFaux(lu.enonce)).toBe(true);
+    if (x.libre) continue; // document CAPEC : son corrigé (énoncé recopié, puis la lettre) sera lu à l'étape 8
+    expect(lu.rep).toBe(x.rep);
+    expect(itemsMontres({ ...lu, items: lu.items.map((i) => ({ ...i, ...(lu.vf[i.l] === undefined ? {} : { v: lu.vf[i.l]! }) })) }).map((i) => [i.l, i.vrai, i.juste])).toEqual([...'ABCDE'].map((l) => [l, l !== x.rep, l === x.rep]));
+  }
+}, 60_000);
 it('tous les fichiers du dossier : chaque sujet avec son corrigé, les listes de notes ignorées', () => {
   const noms = readdirSync(resolve(ICI, 'Annales')).filter((n) => /colle|ebc|qe|seance/i.test(n));
   const g = grouperSeries(noms.map((nom): FichierSerie => ({ id: nom, nom, m: 'bca', annee: 'precedente', version: '1', dossier: 'QE' })));
