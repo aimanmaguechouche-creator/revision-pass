@@ -10,7 +10,7 @@ import { chapitres, etatCours, gemini, surChangementCours } from './cours';
 import { base, enregistrer, relireBientot, sauvegarde, surRestauration } from './donnees';
 import { EDITION } from './espace';
 import { emploi, generateur, pretAGenerer, surChangementFlashcards, tableau } from './flashcards';
-import { enBase64 } from './gemini';
+import { enBase64, ErreurGemini } from './gemini';
 import { nomModele } from '../domain/modeles';
 import { jetonActuel, lireEtatGoogle, surChangementGoogle } from './google';
 import { consigner } from './journal';
@@ -18,6 +18,7 @@ import { lecture } from './lectureCours';
 import { ErreurLecture } from './lecturePdf';
 import { dessinerZone, lirePageAnnale, pageEnJpeg, type CodesAnnales } from './pdf';
 import { ouvrirPdf } from './pdfjs';
+import { garderAllume } from './veille';
 
 const ecouteurs = new Set<() => void>();
 export const surChangementQcm = (f: () => void): (() => void) => { ecouteurs.add(f); return () => ecouteurs.delete(f); };
@@ -60,11 +61,14 @@ export const annales = new Annales({
   auto: () => EDITION === 'stable' && !!jetonActuel() && navigator.onLine !== false && !generateur.enCours,
   relire: () => !!jetonActuel() && navigator.onLine !== false && !generateur.enCours,
   peutLire: () => pretAGenerer() && document.visibilityState === 'visible',
+  limite: EDITION === 'stable' ? null : 2,
+  obstacle: () => (navigator.onLine === false ? 'hors-ligne' : !jetonActuel() ? 'session' : generateur.enCours ? 'flashcards' : !pretAGenerer() ? 'sauvegarde' : null),
+  attend: (e) => e instanceof ErreurGemini && !['refus', 'invalide', 'tronquee'].includes(e.code),
   arret: (e) => e instanceof ErreurLecture && e.code !== 'introuvable' && e.code !== 'incomplet',
   pause: () => attendre(1500),
   horloge: () => Date.now(),
   journal: consigner,
-  notifier: () => ecouteurs.forEach((f) => f()),
+  notifier: () => { garderAllume('annales', annales.etatTout()?.etat === 'lecture'); ecouteurs.forEach((f) => f()); },
 });
 
 export async function demarrerQcm(): Promise<void> {
@@ -77,7 +81,8 @@ export async function demarrerQcm(): Promise<void> {
   surChangementFlashcards(() => { if (!generateur.enCours) reprendre(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (annales.charge) reprendre(); else void relire(); } });
   window.addEventListener('online', reprendre);
-  surChangementGoogle(() => { if (lireEtatGoogle().etat === 'connecte') reprendre(); });
+  surChangementGoogle(() => { if (lireEtatGoogle().etat === 'connecte') reprendre(); if (annales.etatTout()) ecouteurs.forEach((f) => f()); });
+  window.addEventListener('offline', () => ecouteurs.forEach((f) => f()));
   setInterval(reprendre, 15 * 60_000); // pages scannées en attente d'un quota, fichier en échec : domain/questions.ts dit si c'est l'heure
   await relire();
 }

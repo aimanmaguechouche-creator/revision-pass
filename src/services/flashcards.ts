@@ -1,5 +1,6 @@
 // Branchement des flashcards sur le site (étape 9) : cartes et générations relues depuis la base, réglages (niveau de détail,
 // profil, relecture automatique), modifier / supprimer, reprise d'une génération interrompue, écran gardé allumé.
+import { garderAllume } from './veille';
 import { attendMonAccord, type AutreFiche, type Chapitre, type FichierSuivi } from '../domain/chapitres';
 import { cleChapitre, detailAffiche, estPassagere, estVisible, lireReglagesFlashcards, paquetsDe, profilDe, reglagesFlashcardsParDefaut, sansAncienneAttente, sansFausseLongueur, sansModele, texteReprise, type Carte, type Detail, type Generation, type ReglagesFlashcards } from '../domain/flashcards';
 import { modelesPourCartes } from '../domain/modeles';
@@ -421,25 +422,9 @@ export const cocherPrincipale = (c: Chapitre, version: string): Promise<() => Pr
   choisirVersion(c, version, () => (c.numeros?.length && enGeneration(c) ? GENERATION_EN_COURS : null));
 export const direMemeCours = (c: Chapitre, avec: AutreFiche | null): Promise<boolean> => reunirCours(c, avec, () => (!charge ? 'tes flashcards ne sont pas encore lues, réessaie dans un instant.' : enGeneration(c) ? GENERATION_EN_COURS : null));
 
-// Écran gardé allumé pendant la génération (Screen Wake Lock) ; iPadOS le relâche en arrière-plan : redemandé au retour.
-let veille: { release: () => Promise<void>; released: boolean } | null = null;
-let demandeVeille = false;
-async function garderAllume(): Promise<void> {
-  const w = (navigator as unknown as { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void>; released: boolean }> } }).wakeLock;
-  if (!w || demandeVeille || (veille && !veille.released) || document.visibilityState !== 'visible') return;
-  demandeVeille = true;
-  try { veille = await w.request('screen'); } catch { /* refusé : le rappel « Reste dans l'app, écran allumé » suffit */ } finally { demandeVeille = false; }
-  if (!generateur.enCours) void relacher();
-}
-async function relacher(): Promise<void> {
-  const v = veille;
-  veille = null;
-  await v?.release().catch(() => undefined);
-}
 let minuteur: ReturnType<typeof setTimeout> | null = null;
 function suivreTravail(): void {
-  if (generateur.enCours) void garderAllume();
-  else void relacher();
+  garderAllume('flashcards', !!generateur.enCours); // écran gardé allumé pendant la génération
   // Quota du jour atteint : alerte dans le nuage, et reprise toute seule à la remise à zéro. Autre arrêt passager : reprise à l'heure notée.
   let prochaine = Infinity;
   for (const g of vues().generations.values()) {
@@ -497,7 +482,6 @@ export async function demarrerFlashcards(): Promise<void> {
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
-    if (generateur.enCours) void garderAllume();
     notifier(); // le jour a pu changer pendant que l'app était en arrière-plan
     if (charge) { reprendre(); lireAgenda(); } else void relire();
   });

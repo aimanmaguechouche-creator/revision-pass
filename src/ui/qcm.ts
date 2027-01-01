@@ -203,9 +203,39 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
   }
 
   // ---- la liste
+  // « Tout lire maintenant » : toutes les matières, d'affilée ; l'écran dit toujours combien il en reste et pourquoi c'est arrêté.
+  function blocToutLire(): HTMLElement | null {
+    const t = annales.etatTout(), n = annales.restantes().length, ratees = annales.ratees(), en = annales.enCours, lecture = t?.etat === 'lecture';
+    if (!t && !n) return null;
+    const seuls = annales.groupes().filter((g) => g.s && g.sujet && !g.corrige && annales.aJour(g) && !annales.chapitreDe(g)).length;
+    const reste = `${pluriel(n, 'série')} à lire`;
+    const suite = ' La lecture reprendra toute seule où elle en était.';
+    const obstacles = {
+      session: `Ta session Google a expiré\u00a0: touche le bandeau en haut de l'écran pour te reconnecter.${suite}`, 'hors-ligne': `Pas de réseau.${suite}`,
+      flashcards: `En pause\u00a0: des flashcards sont en cours d'écriture.${suite}`, sauvegarde: `En attente de ta sauvegarde (icône de nuage en bas à droite).${suite}`,
+    };
+    const dit: (string | null)[] = !t ? [] : lecture
+      ? [en ? `${en.nom}${en.total ? `, page ${en.page} sur ${en.total}` : ''}` : annales.enRangement ? 'Gemini cherche le chapitre de chaque question…' : null, 'Reste dans l\'app\u00a0: l\'écran reste allumé.']
+      : t.etat === 'pause' ? [t.obstacle ? obstacles[t.obstacle] : t.coupure ? `Google ne répond pas pour l'instant.${suite} Tu peux aussi toucher «\u00a0Reprendre\u00a0».` : null]
+      : t.etat === 'limite' ? [`Version de test\u00a0: arrêt après ${pluriel(annales.limite!, 'série')}. Touche encore le bouton pour les suivantes.`]
+      : t.etat === 'arrete' ? ['Lecture arrêtée. Ce qui est lu est gardé. Le reste ne se lira que si tu l\'ouvres, si tu touches ce bouton, ou à la prochaine ouverture de l\'app.']
+      : [n ? 'Lecture terminée.' : 'Tout est lu.'];
+    if (t?.gemini) dit.push(`Gemini ne peut pas lire les pages scannées pour l'instant\u00a0: ${t.gemini} Elles seront reprises toutes seules, app ouverte.`);
+    if (t && ratees) dit.push(`${pluriel(ratees, 'série')} n'${ratees > 1 ? 'ont' : 'a'} pas pu être lue${ratees > 1 ? 's' : ''}\u00a0: la raison est écrite dans sa liste.`);
+    if (t && seuls) dit.push(`${pluriel(seuls, 'sujet')} sans corrigé\u00a0: pas lu${seuls > 1 ? 's' : ''}.`);
+    return h('section', { class: 'grand-bloc', 'data-tout-lire': t?.etat ?? 'non' },
+      h('p', { role: 'status', 'data-reste': String(n) }, lecture ? `Lecture en cours, il reste ${pluriel(n, 'série')}.` : n ? reste[0]!.toUpperCase() + reste.slice(1) : 'Plus rien à lire'),
+      ...dit.filter((x): x is string => !!x).map((x) => h('p', { class: 'detail' }, x)),
+      h('div', { class: 'actions' },
+        !lecture && n && !(t?.etat === 'pause' && t.obstacle) ? bouton(t?.etat === 'pause' ? 'Reprendre' : 'Tout lire maintenant', () => annales.toutLire(), 'accent', { 'data-tout-lire-lancer': '' }) : null,
+        lecture || t?.etat === 'pause' ? bouton('Arrêter', () => annales.arreterTout(), '', { 'data-tout-lire-arreter': '' }) : null));
+  }
+
   function vueListe(): void {
     ecran.append(entete('QCM'), h('p', { class: 'detail' }, 'Écran provisoire\u00a0: il montre ce que le site a lu dans tes annales, tes QCM sup, tes colles et tes examens blancs. Pour répondre aux questions, attends l\'étape 7.'));
     if (!annales.charge) { ecran.append(h('p', { class: 'vide' }, 'Chargement…')); return; }
+    const tout = blocToutLire();
+    if (tout) ecran.append(tout);
     ecran.append(segments(LISTES, listeOuverte, (v) => aller(() => { listeOuverte = v; }), 'Annales, QCM sup, colles ou EBC'));
     const nombres: Partial<Record<IdMatiere, number>> = {};
     for (const q of annales.toutes()) if (dansListe(q.s, listeOuverte)) nombres[q.m] = (nombres[q.m] ?? 0) + 1;

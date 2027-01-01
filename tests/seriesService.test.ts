@@ -230,3 +230,67 @@ describe('C : examens blancs, pages toutes en images', () => {
     expect(pageSerieDepuisGemini({ questions: 'rien' })).toBeNull();
   });
 });
+
+describe('« Tout lire maintenant »', () => {
+  const N = ['41', '42', '43', '44'], nom = (n: string): LignePage[] => [[`Séance n°${n}`, 240]];
+  const quatre = (x: { auto?: boolean; limite?: number } = {}) => monde({ auto: false, ...x, fichiers: N.flatMap((n) => [f(`s${n}`, `Seance ${n} sujet`), f(`c${n}`, `Seance ${n} correc`)]), pdf: Object.fromEntries(N.flatMap((n) => [[`s${n}`, suj(nom(n), ['girafe'])], [`c${n}`, cor(nom(n), ['A'])]])) });
+  const lus = (l: string[]) => [...new Set(l.map((x) => x.slice(1)))].length;
+  it('lit tout ce qui ne l’est pas, d’affilée, sans relire ce qui l’est', async () => {
+    const m = await quatre();
+    m.annales.ouvrir(m.annales.groupes()[0]!);
+    await m.annales.travailler();
+    expect([m.e.ouverts.length, m.annales.restantes().length, m.annales.etatTout()]).toEqual([2, 3, null]);
+    m.annales.toutLire();
+    expect(m.annales.etatTout()!.etat).toBe('lecture');
+    await m.annales.travailler();
+    expect([m.e.ouverts.length, new Set(m.e.ouverts).size, m.annales.restantes().length, m.annales.etatTout()!.etat]).toEqual([8, 8, 0, 'fini']);
+    m.annales.toutLire(); await m.annales.travailler();
+    expect(m.e.ouverts).toHaveLength(8);
+  });
+  it('version de test : deux séries, puis deux autres au toucher suivant', async () => {
+    const m = await quatre({ limite: 2 });
+    m.annales.toutLire(); await m.annales.travailler(); await m.annales.travailler();
+    expect([lus(m.e.ouverts), m.annales.etatTout()!.etat]).toEqual([2, 'limite']);
+    m.annales.toutLire(); await m.annales.travailler();
+    expect([lus(m.e.ouverts), m.annales.etatTout()!.etat]).toEqual([4, 'fini']);
+  });
+  it('« Arrêter » : tout de suite, même en version stable ; ce que j’ouvre est encore lu, et le bouton reprend', async () => {
+    const m = await quatre({ auto: true });
+    m.e.avantPage = (id, n) => { if (lus(m.e.ouverts) === 2 && id.startsWith('s') && n === 2) m.annales.arreterTout(); };
+    m.annales.toutLire(); await m.annales.travailler(); await m.annales.travailler();
+    expect([m.annales.restantes().length, m.annales.etatTout()!.etat]).toEqual([3, 'arrete']);
+    m.e.avantPage = null;
+    m.annales.ouvrir(m.annales.restantes()[2]!); await m.annales.travailler();
+    expect(m.annales.restantes()).toHaveLength(2);
+    m.annales.toutLire(); await m.annales.travailler();
+    expect(m.annales.restantes()).toHaveLength(0);
+  });
+  it('session Google expirée en route : en pause, rien n’est perdu ; reconnecté, la suite seulement', async () => {
+    const m = await quatre();
+    m.e.avantPage = (id) => { if (lus(m.e.ouverts) === 3 && id.startsWith('s')) { m.e.obstacle = 'session'; m.e.coupe = true; throw new Error('session'); } };
+    m.annales.toutLire(); await m.annales.travailler();
+    expect([m.annales.restantes().length, m.annales.etatTout()]).toEqual([2, expect.objectContaining({ etat: 'pause', obstacle: 'session' })]);
+    m.e.ouverts.length = 0; m.e.avantPage = null; m.e.obstacle = null; m.e.coupe = false;
+    await m.annales.travailler();
+    expect([lus(m.e.ouverts), m.annales.restantes().length, m.annales.etatTout()!.etat]).toEqual([2, 0, 'fini']);
+  });
+  it('quota épuisé : les séries tapées sont lues, celle en images attend et c’est dit ; reprise une heure après', async () => {
+    const m = await quatre();
+    m.e.pdf.s42 = [scan(), scan()];
+    m.annales.toutLire(); await m.annales.travailler();
+    expect([m.annales.restantes().map((g) => g.cle), m.annales.ratees(), m.annales.etatTout()]).toEqual([['s42'], 0, expect.objectContaining({ etat: 'pause', gemini: 'Quota épuisé' })]);
+    const essais = m.e.jpeg.length;
+    await m.annales.travailler();
+    expect(m.e.jpeg).toHaveLength(essais); // rien de redemandé avant l'heure
+    m.e.gemini = () => ({ couverture: null, grille: [], questions: [], illisible: true }) as unknown as PageGemini; m.e.t += 3_700_000;
+    await m.annales.travailler();
+    expect(m.e.jpeg.length).toBeGreaterThan(essais);
+    expect(m.annales.etatTout()!.gemini).toBeNull();
+  });
+  it('un PDF illisible n’arrête pas les autres, et il est compté à part', async () => {
+    const m = await quatre();
+    delete m.e.pdf.s41;
+    m.annales.toutLire(); await m.annales.travailler();
+    expect([m.annales.restantes().length, m.annales.ratees(), m.annales.etatTout()!.etat]).toEqual([1, 1, 'fini']);
+  });
+});

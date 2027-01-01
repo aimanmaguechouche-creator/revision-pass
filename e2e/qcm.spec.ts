@@ -262,3 +262,29 @@ test('QCM sup, colles et EBC : listes séparées, rien de lu avant que j’ouvre
   expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
   expect(erreurs).toEqual([]);
 });
+
+test('« Tout lire maintenant » : combien il en reste, écran gardé allumé, arrêt après deux séries en version de test, sans rien relire', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __veille: string[] }; w.__veille = [];
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => { w.__veille.push('allumé'); const v = { released: false, release: async () => { v.released = true; w.__veille.push('relâché'); } }; return v; } } });
+  });
+  const { erreurs, lus } = await preparer(page, { pages: 0, ranges: [] });
+  await page.locator('[data-nav="qcm"]').click();
+  const bloc = page.locator('[data-tout-lire]'), reste = page.locator('[data-reste]');
+  await expect(bloc).toContainText(/\d séries à lire/);
+  const avant = Number(await reste.getAttribute('data-reste'));
+  await verifierZones(page, 'QCM tout lire');
+  expect(lus).toEqual([]);
+  await page.locator('[data-tout-lire-lancer]').click();
+  await expect(bloc).toHaveAttribute('data-tout-lire', 'limite', { timeout: 60_000 });
+  await expect(bloc).toContainText('Version de test\u00a0: arrêt après 2 séries');
+  await expect(reste).toHaveAttribute('data-reste', String(avant - 2));
+  expect(lus).toHaveLength(4);
+  expect(await page.evaluate(() => (window as unknown as { __veille: string[] }).__veille)).toEqual(['allumé', 'relâché']);
+  await page.locator('[data-tout-lire-lancer]').click();
+  await expect(bloc).not.toHaveAttribute('data-tout-lire', 'lecture', { timeout: 60_000 });
+  await expect(reste).toHaveAttribute('data-reste', String(Math.max(0, avant - 4)), { timeout: 60_000 });
+  expect(new Set(lus).size).toBe(lus.length); // aucun PDF repris deux fois
+  await verifierZones(page, 'QCM tout lu');
+  expect(erreurs).toEqual([]);
+});

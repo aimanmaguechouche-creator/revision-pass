@@ -94,7 +94,7 @@ it('lecture complète, coupée puis reprise : rien n’est refait, tout est là,
   const neuf = (): Annales => new Annales({
     lire: () => base.lireTout('questions'), ecrire: async (ops) => { await base.ecrire(ops); }, fichiers: () => fichiers,
     ouvrir: async (f) => { ouverts.push(f.id); if (ouverts.length === 4) { ouvert = false; throw new Error('app fermée'); } const p = await lire(f.nom); return { nb: p.length, page: async (n) => p[n - 1]!, jpeg: async () => new Uint8Array(1), fermer: async () => undefined }; },
-    chapitres: () => [], ranger: async () => { throw new Error('pas ici'); }, gemini: async () => { gemini++; throw new Error('jamais'); }, voulus: () => ({ suivi: [], aVenir: [] }), auto: () => true, relire: () => true, peutLire: () => ouvert, arret: () => false, pause: async () => undefined, horloge: () => 1, journal: () => undefined, notifier: () => undefined });
+    chapitres: () => [], ranger: async () => { throw new Error('pas ici'); }, gemini: async () => { gemini++; throw new Error('jamais'); }, voulus: () => ({ suivi: [], aVenir: [] }), auto: () => true, relire: () => true, peutLire: () => ouvert, limite: null, obstacle: () => null, attend: () => false, arret: () => false, pause: async () => undefined, horloge: () => 1, journal: () => undefined, notifier: () => undefined });
   let annales = neuf();
   await annales.recharger();
   await annales.travailler();

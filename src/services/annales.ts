@@ -33,12 +33,18 @@ export interface DepsAnnales {
   auto: () => boolean; // faux en version de test : seulement les chapitres que j'ouvre
   relire: () => boolean; // un chapitre déjà lu avec d'anciennes règles peut être relu tout seul, même en version de test
   peutLire: () => boolean;
+  limite: number | null; // « Tout lire maintenant » : combien de séries au plus, en version de test
+  obstacle: () => Obstacle | null; // ce qui empêche de lire pour l'instant ; la lecture repart toute seule après
+  attend: (e: unknown) => boolean; // Gemini ne peut pas répondre pour l'instant (quota, surcharge) : rien de cassé, c'est repris plus tard
   arret: (e: unknown) => boolean; // réseau ou session : inutile d'essayer les autres fichiers
   pause: () => Promise<void>; // entre deux chapitres lus sans que je le demande
   horloge: () => number;
   journal: (source: string, e: unknown) => void;
   notifier: () => void;
 }
+export type Obstacle = 'session' | 'hors-ligne' | 'flashcards' | 'sauvegarde';
+// « Tout lire maintenant ». En mémoire : rien de nouveau dans les données ; ce qui est lu est enregistré série par série, jamais relu.
+export interface ToutLire { etat: 'lecture' | 'pause' | 'limite' | 'arrete' | 'fini'; lues: number; obstacle: Obstacle | null; gemini: string | null; coupure: boolean }
 interface FichierOuvert { f: FichierSuivi; pages: PageLue[]; brutes: PageAnnale[]; couverture: CouvertureAnnale; lues: Record<number, PageGemini>; attente: number; erreur: unknown }
 interface ModeSerie { s: Serie; ed: string | null; role: 'sujet' | 'corrige'; max: number } // max : dernier numéro de l'autre document
 class Cede extends Error {} // un chapitre que je viens d'ouvrir passe devant
@@ -48,7 +54,7 @@ const brut = (x: unknown): Record<string, unknown> => JSON.parse(JSON.stringify(
 export class Annales {
   charge = false;
   enCours: { cle: string; nom: string; page: number; total: number } | null = null;
-  erreurs = new Map<string, { message: string; quand: number }>();
+  erreurs = new Map<string, { message: string; quand: number; attend?: true }>(); // attend : seulement Gemini qui ne répond pas pour l'instant
   private questions = new Map<string, Question>();
   private lesChapitres: ChapitreAnnales[] = [];
   private scans = new Map<string, PagesScannees>();
@@ -92,11 +98,34 @@ export class Annales {
   private aChercher = (g: Groupe): boolean => { const l = this.orphelins(g); return l.length > 0 && !this.chapitreDe(g) && !this.cherches.has(this.cleCherche(g, l)); };
   chapitreDe = (g: Groupe): ChapitreAnnales | undefined => chapitreDuGroupe(g, this.lesChapitres);
   ancienneLecture = (g: Groupe): boolean => { const e = paireDuGroupe(g, this.lesChapitres); return !!e && e.regles !== REGLES_ANNALES; };
+  // ---- « Tout lire maintenant » : la même lecture, pour toutes les matières, sans ouvrir chaque série
+  private tout: { faits: Set<string>; lues: number; fini: boolean; coupure: boolean } | null = null;
+  private arrete = false; // arrêté par moi : plus rien ne se lit tout seul, sauf ce que j'ouvre, jusqu'à ce bouton ou à la prochaine ouverture de l'app
+  toutLire(): void {
+    if (!this.tout || this.tout.fini) this.tout = { faits: new Set(), lues: 0, fini: false, coupure: false };
+    this.tout.coupure = this.arrete = false;
+    for (const g of this.groupes()) if (!this.aJour(g)) this.erreurs.delete(g.cle); // je le demande : un échec d'avant est retenté
+    this.d.notifier();
+    void this.travailler();
+  }
+  arreterTout(): void { this.tout = null; this.arrete = true; this.d.notifier(); }
+  etatTout(): ToutLire | null {
+    const t = this.tout;
+    if (!t) return this.arrete ? { etat: 'arrete', lues: 0, obstacle: null, gemini: null, coupure: false } : null;
+    const obstacle = this.d.obstacle(), x = { lues: t.lues, obstacle, coupure: t.coupure, gemini: this.restantes().map((g) => this.erreurs.get(g.cle)).find((e) => e?.attend)?.message ?? null };
+    return { ...x, etat: t.fini ? (this.plein(t) && this.restantes().some((g) => !t.faits.has(g.cle)) ? 'limite' : 'fini') : this.boucle && !obstacle ? 'lecture' : 'pause' };
+  }
+  get limite(): number | null { return this.d.limite; }
+  restantes = (): Groupe[] => this.groupes().filter((g) => !this.aJour(g));
+  ratees = (): number => this.restantes().filter((g) => { const e = this.erreurs.get(g.cle); return !!e && !e.attend; }).length;
+  private plein = (t: { faits: Set<string> }): boolean => this.d.limite !== null && t.faits.size >= this.d.limite;
+  private parTout = (g: Groupe): boolean => !!this.tout && !this.tout.fini && !this.d.obstacle() && (this.tout.faits.has(g.cle) || !this.plein(this.tout));
+  private auto = (): boolean => !this.arrete && this.d.auto();
   // Ce qui reste à lire, dans l'ordre.
   aLire(): Groupe[] {
-    const t = this.d.horloge(), auto = this.d.auto(), relire = auto || this.d.relire();
-    if (!relire && !this.ouverts.length) return [];
-    const l = this.groupes().filter((g) => !this.aJour(g) && !((this.erreurs.get(g.cle)?.quand ?? 0) > t) && (auto || this.ouverts.includes(g.cle) || (relire && this.ancienneLecture(g))));
+    const t = this.d.horloge(), auto = this.auto(), relire = auto || (!this.arrete && this.d.relire());
+    if (!relire && !this.ouverts.length && !this.tout) return [];
+    const l = this.groupes().filter((g) => !this.aJour(g) && !((this.erreurs.get(g.cle)?.quand ?? 0) > t) && (auto || this.ouverts.includes(g.cle) || this.parTout(g) || (relire && this.ancienneLecture(g))));
     return l.length ? ordonner(l, { ...this.d.voulus(), ouverts: this.ouverts }, (g) => this.chapitreDe(g)?.titre) : [];
   }
   // ---- le chapitre de chaque question d'une Séance, d'une colle ou d'un EBC (domain/chapitreQuestion.ts)
@@ -106,7 +135,7 @@ export class Annales {
   // Le prochain envoi : les séries que j'ai ouvertes, puis, en version stable, toutes les autres ; plusieurs séries d'une matière dans le même appel.
   private lotARanger(): { m: IdMatiere; questions: Question[]; demande: boolean } | null {
     const t = this.d.horloge(), rang = (c: ChapitreAnnales): number => this.ouverts.indexOf(c.sujet.f);
-    const l = this.lesChapitres.filter((c) => c.s && c.s.t !== 'qe' && (rang(c) >= 0 || this.d.auto()) && !((this.erreurs.get(`ranger:${c.id}`)?.quand ?? 0) > t))
+    const l = this.lesChapitres.filter((c) => c.s && c.s.t !== 'qe' && (rang(c) >= 0 || this.auto() || (!!this.tout?.faits.has(c.sujet.f) && !this.d.obstacle())) && !((this.erreurs.get(`ranger:${c.id}`)?.quand ?? 0) > t))
       .sort((a, b) => Number(rang(a) < 0) - Number(rang(b) < 0) || rang(a) - rang(b)).map((c) => ({ c, q: this.aRangerDe(c) })).filter((x) => x.q.length);
     if (!l.length) return null;
     const m = l[0]!.c.m;
@@ -190,18 +219,24 @@ export class Annales {
         try { await this.ranger(lot); } catch (e) { if (!(e instanceof Cede)) { this.d.notifier(); if (this.d.arret(e)) return; } }
         continue;
       }
-      if (!g) return;
-      const demande = this.ouverts.includes(g.cle);
+      if (!g) { // plus rien à lire : fini, sauf ce que Gemini ne peut pas lire pour l'instant
+        if (this.tout && !this.d.obstacle() && !this.restantes().some((x) => this.erreurs.get(x.cle)?.attend && this.tout!.faits.has(x.cle))) this.tout.fini = true;
+        return;
+      }
+      const demande = this.ouverts.includes(g.cle), compte = !demande && !(this.d.limite !== null && this.ancienneLecture(g)); // version de test : une ancienne lecture est refaite de toute façon, elle ne compte pas
+      const noter = (): void => { if (this.tout && !this.tout.fini && compte) { this.tout.faits.add(g.cle); if (this.aJour(g)) this.tout.lues++; } };
       try {
         await (g.s ? this.lireSerie(g, g.s, demande) : this.lireGroupe(g, demande));
+        noter();
       } catch (e) {
         if (e instanceof Cede) continue;
-        this.erreurs.set(g.cle, { message: e instanceof Error && e.message ? e.message : 'Lecture impossible.', quand: this.d.horloge() + ESSAI_MS });
+        this.erreurs.set(g.cle, { message: e instanceof Error && e.message ? e.message : 'Lecture impossible.', quand: this.d.horloge() + ESSAI_MS, ...(this.d.attend(e) ? { attend: true as const } : {}) });
         this.d.notifier();
-        if (this.d.arret(e)) { if (!demande) this.erreurs.delete(g.cle); return; }
+        if (this.d.arret(e)) { if (!demande) this.erreurs.delete(g.cle); if (this.tout) this.tout.coupure = true; return; }
+        noter();
         this.d.journal('lecture d\'annales', e);
       }
-      if (!this.ouverts.includes(this.aLire()[0]?.cle ?? '')) await this.d.pause();
+      if (!this.ouverts.includes(this.aLire()[0]?.cle ?? '') && (!this.tout || this.tout.fini)) await this.d.pause(); // « Tout lire maintenant » : d'affilée
     }
   }
 
@@ -213,6 +248,7 @@ export class Annales {
       const brutes: PageAnnale[] = [];
       for (let n = 1; n <= pdf.nb; n++) {
         this.enCours = { cle: g.cle, nom: g.nom, page: n, total: pdf.nb };
+        if (this.arrete && !demande) throw new Cede(); // « Arrêter » : tout de suite ; les pages déjà lues par Gemini sont gardées
         brutes.push(await pdf.page(n));
       }
       const pages = preparer(brutes);
@@ -225,6 +261,7 @@ export class Annales {
       for (;;) {
         const n = prochaine();
         if (n === null) break;
+        if (this.arrete && !demande) throw new Cede();
         if (this.aLire()[0] && this.aLire()[0]!.cle !== g.cle && this.ouverts[0] !== g.cle) throw new Cede();
         this.enCours = { cle: g.cle, nom: g.nom, page: n, total: pdf.nb };
         this.d.notifier();
