@@ -1,0 +1,587 @@
+// Lecture des annales classées SupMédical (étape 6, sections 8.3 à 8.5) : le texte d'un sujet et de son corrigé, avec sa place dans la page, devient des
+// questions. Calculs purs, sans pdf.js. Règle générale : ce qui n'est pas compris est signalé, jamais deviné.
+import type { IdMatiere } from './matieres';
+import { sansAccents } from './reglages';
+
+// ---- ce que donne le lecteur de PDF (coordonnées du PDF : y vers le haut) ----------------------------------------------------------
+export interface Boite { x0: number; y0: number; x1: number; y1: number }
+export interface TexteAnnale { t: string; x: number; y: number; l: number; h: number } // espaces compris
+export interface ImageAnnale extends Boite { px: string } // px : taille de l'image d'origine (« 604x933 »)
+export interface PageAnnale { largeur: number; hauteur: number; textes: TexteAnnale[]; images: ImageAnnale[]; traits: Boite[] }
+export interface Zone extends Boite { p: number } // p : page du PDF, à partir de 1
+
+export interface Cellule { x: number; x1: number; t: string; m?: { x: number; x1: number; t: string }[] } // m : ses morceaux, chacun à sa vraie place
+export interface Ligne { p: number; x: number; x1: number; y: number; haut: number; bas: number; t: string; cellules: Cellule[] }
+
+const EXPOSANTS: Record<string, string> = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '−': '⁻', '–': '⁻', n: 'ⁿ' };
+const INDICES: Record<string, string> = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '-': '₋' };
+const decale = (t: string, table: Record<string, string>): string => ([...t].every((c) => table[c] || c === ' ') ? [...t].map((c) => table[c] ?? c).join('') : t);
+const propre = (t: string): string => t.normalize('NFC').replace(/[\s\u00a0]+/g, ' ').trim();
+
+// Lignes d'une page, de haut en bas. Un petit texte collé à un plus grand (exposant, indice) reste dans sa ligne.
+export function lignesDe(page: PageAnnale, p: number): Ligne[] {
+  const pleins = page.textes.filter((e) => e.t.trim());
+  const voisin = (e: TexteAnnale): TexteAnnale | undefined => pleins.find((g) => g !== e && g.h > e.h * 1.2 && e.y > g.y - g.h * 0.4 && e.y < g.y + g.h * 0.75 && e.x < g.x + g.l + g.h * 0.4 && e.x + e.l > g.x - g.h * 0.4);
+  const groupes: { y: number; l: TexteAnnale[] }[] = [];
+  const petits: { e: TexteAnnale; v: TexteAnnale }[] = [];
+  for (const e of pleins) {
+    const v = voisin(e);
+    if (v) { petits.push({ e, v }); continue; }
+    const g = groupes.find((x) => Math.abs(x.y - e.y) <= 2.5);
+    if (g) g.l.push(e); else groupes.push({ y: e.y, l: [e] });
+  }
+  for (const { e, v } of petits) {
+    let racine = v;
+    for (let k = 0; k < 4; k++) { const x = petits.find((y) => y.e === racine); if (!x) break; racine = x.v; }
+    const g = groupes.find((x) => x.l.includes(racine));
+    const d = e.y - racine.y;
+    const t = Math.abs(d) < racine.h * 0.08 ? e.t : decale(e.t, d > 0 ? EXPOSANTS : INDICES);
+    if (g) g.l.push({ ...e, t }); else groupes.push({ y: e.y, l: [e] });
+  }
+  const espaces = page.textes.filter((e) => e.t && !e.t.trim() && e.l > 0.5);
+  return groupes.sort((a, b) => b.y - a.y).map(({ y, l }) => {
+    l.sort((a, b) => a.x - b.x);
+    const cellules: Cellule[] = [];
+    for (const e of l) {
+      const c = cellules.at(-1);
+      const trou = c ? e.x - c.x1 : Infinity;
+      if (c && trou < e.h * 1.5) {
+        const blanc = trou > e.h * 0.2 || (trou > e.h * 0.05 && espaces.some((s) => Math.abs(s.y - e.y) < 2.5 && s.x + s.l / 2 > c.x1 - 1 && s.x + s.l / 2 < e.x + 1));
+        c.t += (blanc ? ' ' : '') + e.t;
+        c.x1 = Math.max(c.x1, e.x + e.l);
+        c.m!.push({ x: e.x, x1: e.x + e.l, t: (blanc ? ' ' : '') + e.t });
+      } else cellules.push({ x: e.x, x1: e.x + e.l, t: e.t, m: [{ x: e.x, x1: e.x + e.l, t: e.t }] });
+    }
+    const net = cellules.map((c) => ({ ...c, t: propre(c.t) })).filter((c) => c.t);
+    return { p, y, x: l[0]!.x, x1: Math.max(...l.map((e) => e.x + e.l)), haut: Math.max(...l.map((e) => e.y + e.h * 0.95)), bas: Math.min(...l.map((e) => e.y - e.h * 0.28)), t: net.map((c) => c.t).join(' '), cellules: net };
+  }).filter((l) => l.t);
+}
+
+// ---- en-tête, pied de page, filigrane ------------------------------------------------------------------------------------------------
+const mots = (t: string): number => (t.match(/\p{L}{2,}/gu) ?? []).length;
+const MOTS_TAPEE = 25;
+const memePlace = (a: Boite, b: Boite): boolean => Math.abs(a.x0 - b.x0) < 3 && Math.abs(a.y0 - b.y0) < 3 && Math.abs(a.x1 - b.x1) < 3 && Math.abs(a.y1 - b.y1) < 3;
+const memeBoite = (a: ImageAnnale, b: ImageAnnale): boolean => a.px === b.px && memePlace(a, b);
+export interface Cadre { haut: number; bas: number; recurrentes: ImageAnnale[] } // haut et bas : entre l'en-tête et le pied de page
+export type TypePageAnnale = 'texte' | 'scan' | 'vide';
+export interface PageLue { p: number; type: TypePageAnnale; lignes: Ligne[]; images: ImageAnnale[]; traits: Boite[]; cadre: Cadre; largeur: number; hauteur: number }
+
+const gabarit = (t: string): string => sansAccents(t).replace(/\d+/g, '#');
+const PIED = /^supmedical\b.*\d{5}|tel\s*:\s*0\d/;
+// Les pages d'un fichier, nettoyées. Le filigrane et le logo sont des images à part, les mêmes au même endroit sur la plupart des pages qui ont du texte : sur une
+// page scannée, l'image pleine page est la page elle-même, elle n'est jamais écartée.
+export function preparer(pages: PageAnnale[]): PageLue[] {
+  const brutes = pages.map((x, i) => lignesDe(x, i + 1));
+  const auBord = (l: Ligne, h: number): boolean => l.y > h * 0.88 || l.y < h * 0.1;
+  const compte = new Map<string, number>();
+  brutes.forEach((ls, i) => { for (const g of new Set(ls.filter((l) => auBord(l, pages[i]!.hauteur)).map((l) => gabarit(l.t)))) compte.set(g, (compte.get(g) ?? 0) + 1); });
+  const seuil = Math.max(2, Math.ceil(pages.length / 2));
+  const bord = (l: Ligne, h: number): boolean => /^20\d\d\s*[-–/]\s*20\d\d$/.test(l.t) || (l.y < h * 0.1 && /^\d{1,3}$/.test(l.t)) || PIED.test(sansAccents(l.t)) || (auBord(l, h) && !lireBandeau(l.t) && (compte.get(gabarit(l.t)) ?? 0) >= seuil);
+  const utiles = brutes.map((ls, i) => ls.filter((l) => !bord(l, pages[i]!.hauteur)));
+  const tapee = utiles.map((ls) => ls.reduce((s, l) => s + mots(l.t), 0) >= MOTS_TAPEE);
+  const avecTexte = pages.filter((_, i) => utiles[i]!.length >= 2); // une page scannée n'a aucun texte : elle ne compte pas
+  const quota = Math.max(2, Math.ceil(avecTexte.length / 2));
+  const recurrentes: ImageAnnale[] = [];
+  for (const im of avecTexte.flatMap((x) => x.images)) if (!recurrentes.some((r) => memeBoite(r, im)) && avecTexte.filter((x) => x.images.some((y) => memeBoite(y, im))).length >= quota) recurrentes.push(im);
+  return pages.map((x, i) => {
+    const h = x.hauteur;
+    const bords = brutes[i]!.filter((l) => bord(l, h));
+    const logos = recurrentes.filter((r) => r.y0 > h * 0.85);
+    const cadre: Cadre = {
+      haut: Math.min(h * 0.96, ...bords.filter((l) => l.y > h / 2).map((l) => l.bas - 1), ...logos.map((r) => r.y0)),
+      bas: Math.max(h * 0.03, ...bords.filter((l) => l.y < h / 2).map((l) => l.haut + 1)), recurrentes,
+    };
+    const images = x.images.filter((im) => !recurrentes.some((r) => memeBoite(r, im)) && im.x1 - im.x0 > 6 && im.y1 - im.y0 > 6);
+    // Une image grande comme une page, et trop peu de texte pour une question : page scannée (ou formulaire en image).
+    const grande = images.some((im) => (im.x1 - im.x0) * (im.y1 - im.y0) > 0.25 * x.largeur * h);
+    return { p: i + 1, type: tapee[i] ? 'texte' as const : grande ? 'scan' as const : utiles[i]!.length ? 'texte' as const : 'vide' as const, lignes: utiles[i]!, images, traits: x.traits.filter((t) => !recurrentes.some((r) => memePlace(r, t))), cadre, largeur: x.largeur, hauteur: h };
+  });
+}
+
+// ---- année d'un bandeau --------------------------------------------------------------------------------------------------------------
+// Une question = matière + année d'examen + numéro. Une même année peut avoir deux épreuves : la variante les sépare (« paces », « mai »).
+export type Filiere = 'pass' | 'paces';
+export interface Bandeau { annee: number; variante: string | null; annulee: boolean; libelle: string }
+const MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'septembre', 'octobre', 'novembre', 'decembre'];
+// « 2025 », « 2021 PASS », « Juin 2024 », « Mai 2024 (annulée) », « 2013 2nd édition », « Année 2025-2026 » (examen de 2026). Autre chose dans la ligne : null.
+export function lireBandeau(t: string, filiere: Filiere | null = null): Bandeau | null {
+  const s = sansAccents(t).replace(/[()[\]:.,]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (s.length > 45) return null;
+  const a = /(?:^|\s)(20\d\d)(?:\s*[-–/]\s*(20\d\d))?(?=\s|$)/.exec(s);
+  if (!a || (a[2] && (Number(a[2]) !== Number(a[1]) + 1 || !/annee/.test(s)))) return null;
+  const annee = Number(a[2] ?? a[1]);
+  let f = filiere, mois: string | null = null, edition: string | null = null, annulee = false;
+  for (const m of s.replace(a[0], ' ').split(/[\s–-]+/).filter(Boolean)) {
+    if (m === 'pass' || m === 'paces') f = m;
+    else if (MOIS.includes(m)) mois = m;
+    else if (/^(?:1re|1ere|premiere|2e|2de|2nde?|2eme|seconde|deuxieme)$/.test(m)) edition = /^(?:1|p)/.test(m) ? null : '2e-edition';
+    else if (/^annulee?s?$/.test(m)) annulee = true;
+    else if (!/^(?:annee|concours|examen|session|edition|de|d|las)$/.test(m)) return null;
+  }
+  const habituelle: Filiere = annee >= 2021 ? 'pass' : 'paces'; // sans précision, ou écrite dans une édition et pas dans l'autre : la même question
+  const v = [f && f !== habituelle ? f : null, mois, edition, annulee && !mois && !edition ? 'annulee' : null].filter(Boolean);
+  // « PACES » puis « 2021 » sur deux lignes : le libellé affiché dit les deux.
+  const libelle = filiere && filiere !== habituelle && !/pass|paces/.test(s) ? `${propre(t)} ${filiere.toUpperCase()}` : propre(t);
+  return { annee, variante: v.length ? v.join('-') : null, annulee, libelle };
+}
+const lireFiliere = (t: string): Filiere | null => { const m = /^(?:annales?\s+)?(pass|paces)$/.exec(sansAccents(t).trim()); return (m?.[1] as Filiere | undefined) ?? null; };
+export const idQuestion = (m: IdMatiere, b: Pick<Bandeau, 'annee' | 'variante'>, n: number): string => `${m}:${b.annee}${b.variante ? `-${b.variante}` : ''}:${n}`;
+
+// ---- première page -------------------------------------------------------------------------------------------------------------------------
+export type Role = 'sujet' | 'corrige';
+export interface CouvertureAnnale { matiere: string | null; titre: string | null; partie: string | null; role: Role | null; edition: string | null }
+const PARTIE = /\s*[-–:(]*\s*partie\s*(\d+)(?:\s*(?:\/|sur)\s*(\d+))?\s*\)?/i;
+export const roleDuTexte = (t: string): Role | null => { const s = sansAccents(t); return /corrig|correc/.test(s) ? 'corrige' : /sujet|enonce/.test(s) ? 'sujet' : null; };
+export function lireCouvertureAnnale(l: PageLue, brut: PageAnnale): CouvertureAnnale {
+  const r: CouvertureAnnale = { matiere: null, titre: null, partie: null, role: null, edition: null };
+  for (const x of lignesDe(brut, l.p)) { const e = /^(20\d\d)\s*[-–/]\s*(20\d\d)$/.exec(x.t); if (e) r.edition = `${e[1]}-${e[2]}`; }
+  const titres: string[] = [];
+  let apres = false;
+  for (const { t } of l.lignes) {
+    const s = sansAccents(t);
+    if (/^(?:sujet|enonces?|corriges?|correction)s?$/.test(s)) { r.role = roleDuTexte(t); break; }
+    if (/annales?\s+classees?/.test(s)) { apres = true; continue; }
+    if (!apres) { r.matiere ??= t; continue; }
+    titres.push(t.replace(/^(?:fc|fiche(?: de cours)?|chapitre)\s*(?:n\s*°\s*\d+\s*)?:\s*/i, ''));
+  }
+  // « Optique et Basses fréquences : » annonce le thème ; le titre est la ligne qui porte « Partie 1/2 », sinon tout ce qui suit le thème.
+  const utiles = titres.length > 1 && /:\s*$/.test(titres[0]!) ? titres.slice(1) : titres;
+  const k = utiles.findIndex((t) => PARTIE.test(t));
+  const entier = (k >= 0 ? utiles.slice(0, k + 1) : utiles).join(' ');
+  const p = PARTIE.exec(entier);
+  r.partie = p ? `${p[1]}${p[2] ? `/${p[2]}` : ''}` : null;
+  r.titre = propre(entier.replace(PARTIE, ' ')).replace(/[\s:–-]+$/, '') || null;
+  return r;
+}
+
+// ---- sujet -----------------------------------------------------------------------------------------------------------------------------------
+export type TypeQuestion = 'multiple' | 'unique' | 'patron' | 'cause'; // section 8.5 ; les trois derniers : une seule lettre
+export interface Item { l: string; t: string }
+export interface QuestionSujet {
+  b: Bandeau; n: number; type: TypeQuestion; enonce: string; items: Item[]; commun: string | null;
+  zones: Zone[]; zonesCommun: Zone[]; figures: Zone[]; image: boolean; gemini: boolean; avis: string[];
+}
+export interface Annonces { unique: boolean; patron: boolean; cause: boolean }
+export interface SujetLu { questions: QuestionSujet[]; avis: string[]; consignes: number | null; formulaire: number | null }
+
+interface Encours { b: Bandeau; n: number; x: number; enonce: Ligne[]; items: { l: string; lignes: Ligne[]; x: number }[]; debut: Ligne; preambule: Ligne[]; commun: Commun | null; section: TypeQuestion | null; fin?: Repere }
+interface Commun { de: number; a: number; lignes: Ligne[]; fin?: Repere }
+interface Repere { p: number; haut: number } // où commence ce qui suit
+const COMMUNES = /^(?:questions?\s+(?:n\s*[°º]\s*)?(\d{1,2})\s*(?:et|a|-|–|&|,)\s*(?:n\s*[°º]\s*)?(\d{1,2})\b(?:\s*[:.,–-]?\s*(?:donnees?|enonces?)\s+commune?s?)?|(?:donnees?|enonces?)\s+commune?s?\s+(?:aux|pour les)\s+questions?\s+(\d{1,2})\s*(?:et|a|-|–)\s*(\d{1,2}))/;
+const QUESTION = /^question\s*(?:n\s*[°º]\s*)?(\d{1,2})(?!\d)\s*[.:)–-]*\s*(.*)$/i;
+const NUMERO = /^(\d{1,2})(?:\s*([.)])\s*|\s+[-–]\s+|\s+)(.*)$/;
+const LETTRE = /^([A-E])\s*[.):\]]\s*(.*)$/;
+const CHIFFRE = /^([1-6])\s*[.)]\s*(.*)$/;
+const ESPECE = /^[A-E]\.\s*(?:coli|elegans|albicans|difficile|perfringens|botulinum|cerevisiae|melanogaster|rerio)\b/i;
+const LARGE = (t: string): boolean => /^[\p{Lu}\d«"“[(]/u.test(t);
+
+export const MAL_LU = /[\ue000-\uf8ff\ufffd\u0000-\u0008]/; // caractère sans correspondance : le texte n'est pas sûr
+const memesMots = /suivante?s?|ci-?(?:dessous|contre|apres|joint)/;
+const PARLE_D_UNE_FIGURE = /(?:arbre|figure|schema|image|cliche|photo\w*|graphique|courbe|tableau|gel|electrophoregramme)/;
+export const renvoieAUneFigure = (enonce: string): boolean => { const s = sansAccents(enonce); return PARLE_D_UNE_FIGURE.test(s) && memesMots.test(s.replace(/propositions? suivantes?/g, '').replace(/parmi les suivantes/g, '')); };
+
+function joindre(l: Ligne[], retours = false): string {
+  if (!l.length) return '';
+  const bord = Math.max(...l.map((x) => x.x1));
+  let r = '';
+  l.forEach((x, i) => { const avant = l[i - 1]; r += !avant ? x.t : /\p{L}-$/u.test(avant.t) ? x.t : retours && avant.x1 < bord - 110 ? `\n${x.t}` : ` ${x.t}`; });
+  return r;
+}
+export function typeDe(enonce: string, items: Item[], annonces: Annonces, section: TypeQuestion | null, calcul: boolean): TypeQuestion {
+  const s = sansAccents(enonce);
+  if (items.length && /\d/.test(items[0]!.l)) return 'patron';
+  if (!items.length) return 'cause';
+  if (section === 'multiple' || section === 'unique') return section;
+  if (/lesquelles|quelle\(s\)|laquelle\s*\(|quels?\s+sont/.test(s)) return 'multiple';
+  if (/laquelle\s+est|(?:quel(?:le)?)\s+est|selectionnez\s+(?:la|l'|l’)|celle\s+qui\s+est/.test(s)) return 'unique';
+  return annonces.unique || calcul ? 'unique' : 'multiple';
+}
+
+const zoneDe = (pages: PageLue[], debut: Repere, fin: Repere | undefined): Zone[] => {
+  const z: Zone[] = [];
+  const derniere = fin?.p ?? pages.at(-1)!.p;
+  for (const g of pages) {
+    if (g.p < debut.p || g.p > derniere || g.type === 'scan') continue;
+    const haut = g.p === debut.p ? Math.min(g.cadre.haut, debut.haut) : g.cadre.haut;
+    const bas = fin && g.p === fin.p ? Math.max(g.cadre.bas, fin.haut) : g.cadre.bas;
+    // Serré autour de ce qui est vraiment dessiné entre les deux.
+    const dedans: Boite[] = [...g.lignes.map((l) => ({ x0: l.x, x1: l.x1, y0: l.bas, y1: l.haut })), ...g.images, ...g.traits.filter((t) => !(t.y1 - t.y0 > g.hauteur * 0.9))]
+      .filter((b) => (b.y0 + b.y1) / 2 < haut && (b.y0 + b.y1) / 2 > bas);
+    if (!dedans.length || haut - bas < 6) continue;
+    z.push({ p: g.p, x0: Math.max(0, Math.min(...dedans.map((b) => b.x0)) - 8), x1: Math.min(g.largeur, Math.max(...dedans.map((b) => b.x1)) + 8), y0: Math.max(bas, Math.min(...dedans.map((b) => b.y0)) - 4), y1: Math.min(haut, Math.max(...dedans.map((b) => b.y1)) + 3) });
+  }
+  return z;
+};
+
+// Figure d'une question en texte : images et dessins entre l'énoncé et les items. `doute` : mieux vaut montrer toute la question en image.
+function figureDe(pages: PageLue[], zones: Zone[], q: Encours): { figures: Zone[]; enonce: Ligne[]; doute: boolean } {
+  const boites = zones.flatMap((z) => {
+    const g = pages.find((x) => x.p === z.p)!;
+    const dans = (b: Boite): boolean => (b.y0 + b.y1) / 2 > z.y0 && (b.y0 + b.y1) / 2 < z.y1;
+    const souligne = (b: Boite): boolean => b.y1 - b.y0 < 2.5 && g.lignes.some((l) => b.y1 <= l.y + 2 && b.y0 > l.y - 6 && b.x0 > l.x - 4 && b.x1 < l.x1 + 4);
+    const cadre = (b: Boite): boolean => g.lignes.filter((l) => l.y > b.y0 && l.y < b.y1 && l.x > b.x0 && l.x1 < b.x1).length >= 4 && b.x1 - b.x0 > g.largeur * 0.7; // encadrement de toute la question
+    return [...g.images.filter(dans), ...g.traits.filter((b) => dans(b) && !souligne(b) && !cadre(b) && (b.x1 - b.x0 > 3 || b.y1 - b.y0 > 3))].map((b) => ({ ...b, p: z.p }));
+  });
+  if (!boites.length) return { figures: [], enonce: q.enonce, doute: false };
+  const parPage = [...new Set(boites.map((b) => b.p))];
+  const p = parPage[0]!;
+  const f: Zone = { p, x0: Math.min(...boites.map((b) => b.x0)), x1: Math.max(...boites.map((b) => b.x1)), y0: Math.min(...boites.map((b) => b.y0)), y1: Math.max(...boites.map((b) => b.y1)) };
+  let doute = parPage.length > 1;
+  const surFigure = (l: Ligne): boolean => l.p === p && l.haut > f.y0 && l.bas < f.y1;
+  const etiquettes = new Set<Ligne>();
+  // Étiquettes de la figure (« I », « II », légendes) : elles vont avec l'image, pas dans l'énoncé.
+  for (let k = 0; k < 3; k++) for (const l of q.enonce.slice(1)) {
+    if (etiquettes.has(l)) continue;
+    const pres = l.p === p && mots(l.t) <= 1 && l.t.length <= 6 && l.haut > f.y0 - 30 && l.bas < f.y1 + 30;
+    if (!surFigure(l) && !pres) continue;
+    etiquettes.add(l);
+    f.x0 = Math.min(f.x0, l.x); f.x1 = Math.max(f.x1, l.x1); f.y0 = Math.min(f.y0, l.bas); f.y1 = Math.max(f.y1, l.haut);
+  }
+  const phrase = (l: Ligne): boolean => mots(l.t) > 6 && l.cellules.length < 2;
+  if ([...etiquettes].some(phrase) || surFigure(q.enonce[0]!) || q.items.some((i) => i.lignes.some((l) => surFigure(l) && Math.min(l.haut, f.y1) - Math.max(l.bas, f.y0) > 2))) doute = true;
+  const g = pages.find((x) => x.p === p)!;
+  return { figures: [{ p, x0: Math.max(0, f.x0 - 6), x1: Math.min(g.largeur, f.x1 + 6), y0: Math.max(g.cadre.bas, f.y0 - 4), y1: Math.min(g.cadre.haut, f.y1 + 4) }], enonce: q.enonce.filter((l) => !etiquettes.has(l)), doute };
+}
+
+// Une page scannée, lue par Gemini (domain/lectureAnnales.ts) : ses questions prennent l'année en cours si le bandeau est sur une page d'avant.
+// `numero` null : la fin d'une question commencée sur la page d'avant.
+export interface QuestionScannee { annee: string | null; numero: number | null; commun: string | null; enonce: string; items: Item[]; figure: boolean; zone: Boite | null }
+export interface OptionsSujet { calcul: boolean; scans?: Map<number, QuestionScannee[]>; min?: number } // calcul : biostatistique et biophysique, questions en images (section 8.4)
+
+export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
+  const avis: string[] = [];
+  const annonces: Annonces = { unique: false, patron: false, cause: false };
+  let filiere: Filiere | null = null, b: Bandeau | null = null, section: TypeQuestion | null = null;
+  let q: Encours | null = null, commun: Commun | null = null, dansCommun = false, dansConsignes = false;
+  let preambule: Ligne[] = [];
+  let consignes: number | null = null, formulaire: number | null = null, sansAnnee = 0;
+  const finies: Encours[] = [], communs: Commun[] = [];
+  const scannees: { b: Bandeau; x: QuestionScannee & { numero: number }; zones: Zone[] }[] = [];
+  const attendues = (): boolean => !b || b.annee >= (o.min ?? 0); // après la dernière année utile, une page scannée n'est pas lue, et ce n'est pas un défaut
+
+  const haut = (g: PageLue, l: Ligne): number => Math.max(l.haut, ...g.traits.filter((t) => t.y0 <= l.y + 2 && t.y1 >= l.haut - 2 && t.y1 - t.y0 < 40 && t.y1 - t.y0 > 5 && t.x0 <= l.x && t.x1 >= l.x1).map((t) => t.y1)) + 2;
+  const fermer = (r: Repere): void => {
+    if (q && !q.fin) { q.fin = r; finies.push(q); }
+    if (dansCommun && commun && !commun.fin) commun.fin = r;
+    q = null; dansCommun = false;
+  };
+  const complete = (): boolean => !!q && q.items.length >= 5;
+  const ouvrir = (g: PageLue, l: Ligne, n: number, reste: string): void => {
+    const debut = preambule[0] ?? l;
+    const gd = pages.find((x) => x.p === debut.p) ?? g;
+    fermer({ p: debut.p, haut: haut(gd, debut) });
+    q = { b: b!, n, x: l.x, enonce: reste ? [{ ...l, t: reste }] : [], items: [], debut, preambule, commun: commun && n >= commun.de && n <= commun.a ? commun : null, section };
+    preambule = [];
+  };
+  // Cinq réponses sur une seule ligne : « A) 3   B) 6   C) 12 ».
+  const plusieurs = (l: Ligne): Ligne[] => (l.cellules.length > 1 && l.cellules.every((c, i) => i === 0 || LETTRE.test(c.t)) && LETTRE.test(l.cellules[0]!.t) ? l.cellules.map((c) => ({ ...l, x: c.x, x1: c.x1, t: c.t, cellules: [c] })) : [l]);
+
+  const traiter = (g: PageLue, l: Ligne): void => {
+    const s = sansAccents(l.t);
+    const f = lireFiliere(l.t);
+    const enCause = !!q && !q.items.length && !/\bcar\b/.test(sansAccents(joindre(q.enonce)));
+    if (f) { fermer({ p: l.p, haut: haut(g, l) }); preambule = []; filiere = f; b = null; section = null; commun = null; return; }
+    const nb = enCause && q!.enonce.length && l.x > q!.x + 2 && !/[?:.]$/.test(q!.enonce.at(-1)!.t) ? null : lireBandeau(l.t, filiere);
+    if (nb) { fermer({ p: l.p, haut: haut(g, l) }); preambule = []; b = nb; section = null; commun = null; dansConsignes = false; return; }
+    // Consignes (« Questions à patron de réponses ») : en tête du sujet, ou en tête d'une section.
+    const t = /patron/.test(s) && /question/.test(s) && s.length < 90 ? 'patron' : /cause\s+a\s+effet/.test(s) && s.length < 90 ? 'cause' : /questions?\s+a\s+(?:reponse|choix)\s+unique/.test(s) ? 'unique' : /questions?\s+a\s+choix\s+multiples?/.test(s) ? 'multiple' : null;
+    if (t) {
+      if (t !== 'multiple') annonces[t] = true;
+      if (b) { fermer({ p: l.p, haut: haut(g, l) }); section = t; } else consignes ??= l.p;
+      dansConsignes = true;
+      return;
+    }
+    if (/^annales\s+classees/.test(s)) { fermer({ p: l.p, haut: haut(g, l) }); return; }
+    if (!b) { if (QUESTION.test(l.t) || (NUMERO.test(l.t) && /laquelle|lesquelles/.test(s))) sansAnnee++; return; }
+    const c = COMMUNES.exec(s);
+    if (c) {
+      fermer({ p: l.p, haut: haut(g, l) });
+      preambule = [];
+      commun = { de: Number(c[1] ?? c[3]), a: Number(c[2] ?? c[4]), lignes: [l] };
+      communs.push(commun);
+      dansCommun = true; dansConsignes = false;
+      return;
+    }
+    const mq = QUESTION.exec(l.t);
+    if (mq) { dansConsignes = false; ouvrir(g, l, Number(mq[1]), mq[2]!); return; }
+    const mn = NUMERO.exec(l.t);
+    if (mn && Number(mn[1]) >= 1 && Number(mn[1]) <= 80) {
+      const n = Number(mn[1]), point = !!mn[2], reste = mn[3]!;
+      if (!q) { if (point || LARGE(reste)) { dansConsignes = false; ouvrir(g, l, n, reste); return; } } else {
+        const attendu = q.items.length ? (/\d/.test(q.items[0]!.l) ? q.items.length + 1 : null) : q.enonce.length ? 1 : null;
+        const commeUnItem = point && attendu === n && n <= 5 && !(q.items.length >= 4 && Math.abs(l.x - q.x) < 6 && Math.abs(l.x - q.items[0]!.x) > 6);
+        if (!commeUnItem) {
+          const aGauche = l.x <= q.x + 10;
+          if (complete() ? (point && (LARGE(reste) || n > q.n || !reste)) || (LARGE(reste) && aGauche && n > q.n && /^\p{Lu}/u.test(reste)) : q.items.length || !enCause || annonces.cause ? point && LARGE(reste) && aGauche && n > q.n : false) { ouvrir(g, l, n, reste); return; }
+        }
+      }
+    }
+    if (q) {
+      const items = q.items;
+      const ml = ESPECE.test(l.t) ? null : LETTRE.exec(l.t);
+      if (ml) {
+        const lettres = items.length > 0 && /[A-E]/.test(items[0]!.l);
+        const suivante = 'ABCDE'[lettres ? items.length : 0];
+        if (ml[1] === suivante && (!lettres || Math.abs(l.x - items[0]!.x) < 14 || l.cellules.length === 1)) {
+          if (!lettres && items.length) { q.enonce.push(...items.flatMap((i) => i.lignes)); items.length = 0; } // une liste 1, 2, 3 dans l'énoncé
+          items.push({ l: ml[1]!, lignes: [{ ...l, t: ml[2]! }], x: l.x });
+          return;
+        }
+      }
+      const mc = CHIFFRE.exec(l.t);
+      if (mc && (items.length ? /\d/.test(items[0]!.l) && Number(mc[1]) === items.length + 1 : mc[1] === '1' && q.enonce.length)) { items.push({ l: mc[1]!, lignes: [{ ...l, t: mc[2]! }], x: l.x }); return; }
+      const dernier = items.at(-1);
+      // Après le dernier item, un texte plus à gauche que les lettres : ce n'est plus un item, c'est le début de la question suivante.
+      if (dernier && complete() && (l.x < dernier.x - 4 || preambule.length)) { preambule.push(l); return; }
+      (dernier ? dernier.lignes : q.enonce).push(l);
+      return;
+    }
+    if (dansCommun) { commun!.lignes.push(l); return; }
+    if (!dansConsignes) preambule.push(l);
+  };
+
+  for (const g of pages) {
+    const scan = o.scans?.get(g.p);
+    if (g.type === 'scan' && !scan) { if (!b && !finies.length) formulaire ??= g.p; else if (attendues()) avis.push(`page ${g.p} : image pas encore lue`); continue; }
+    if (scan) {
+      fermer({ p: g.p, haut: g.hauteur });
+      for (const x of scan) {
+        b = (x.annee ? lireBandeau(x.annee, filiere) : null) ?? b;
+        const zone: Zone = { p: g.p, ...(x.zone ?? { x0: 0, y0: 0, x1: g.largeur, y1: g.hauteur }) }, avant = scannees.at(-1);
+        if (x.numero === null) { if (avant) Object.assign(avant, { x: { ...avant.x, enonce: [avant.x.enonce, x.enonce].filter(Boolean).join(' '), items: [...avant.x.items, ...x.items.filter((i) => !avant.x.items.some((y) => y.l === i.l))], figure: avant.x.figure || x.figure }, zones: [...avant.zones, zone] }); continue; }
+        if (b) scannees.push({ b, x: { ...x, numero: x.numero }, zones: [zone] }); else sansAnnee++;
+      }
+      continue;
+    }
+    for (const l of g.lignes.flatMap(plusieurs)) traiter(g, l);
+  }
+  const dernierePage = pages.at(-1);
+  if (dernierePage) fermer({ p: dernierePage.p, haut: dernierePage.cadre.bas });
+  if (sansAnnee) avis.push(`${sansAnnee} question${sansAnnee > 1 ? 's' : ''} sans année au-dessus`);
+
+  const questions: QuestionSujet[] = finies.map((e) => {
+    const gd = pages.find((x) => x.p === e.debut.p)!;
+    const zones = zoneDe(pages, { p: e.debut.p, haut: haut(gd, e.debut) }, e.fin);
+    const f = o.calcul ? { figures: [], enonce: e.enonce, doute: false } : figureDe(pages, zones, e);
+    const items = e.items.map((i) => ({ l: i.l, t: joindre(i.lignes) }));
+    const enonce = joindre([...e.preambule, ...f.enonce], true);
+    const c = e.commun && e.commun.lignes.length ? e.commun : null;
+    const type = typeDe(enonce, items, annonces, e.section, o.calcul);
+    const signaux: string[] = [];
+    if (items.length !== 5 && !(type === 'cause' && /\bcar\b/.test(sansAccents(enonce))) && !(type === 'patron' && items.length === 4)) signaux.push(items.length ? `${items.length} items lus au lieu de 5` : 'aucun item lu');
+    const texte = enonce + items.map((i) => i.t).join(' ');
+    const g0 = c && pages.find((x) => x.p === c.lignes[0]!.p)!;
+    const zonesCommun = c ? zoneDe(pages, { p: c.lignes[0]!.p, haut: haut(g0!, c.lignes[0]!) }, c.fin) : [];
+    const communAvecFigure = !o.calcul && zonesCommun.some((z) => pages.find((x) => x.p === z.p)!.images.some((im) => im.y0 < z.y1 && im.y1 > z.y0));
+    const figureAbsente = !f.figures.length && !communAvecFigure && renvoieAUneFigure(enonce);
+    return { b: e.b, n: e.n, type, enonce, items, commun: c ? joindre(c.lignes.slice(1), true) || joindre(c.lignes) : null, zones, zonesCommun, figures: f.figures, gemini: false,
+      image: o.calcul || f.doute || figureAbsente || communAvecFigure || MAL_LU.test(texte) || signaux.length > 0 || items.some((i) => !i.t), avis: signaux };
+  });
+  for (const { b: bs, x, zones } of scannees) {
+    const type = typeDe(x.enonce, x.items, annonces, null, o.calcul);
+    questions.push({ b: bs, n: x.numero, type, enonce: x.enonce, items: x.items, commun: x.commun, zones, zonesCommun: [], figures: [], image: o.calcul || x.figure, gemini: true,
+      avis: x.items.length !== 5 && type !== 'cause' && !(type === 'patron' && x.items.length === 4) ? [`${x.items.length} items lus au lieu de 5`] : [] });
+  }
+  return { questions, avis, consignes, formulaire };
+}
+
+// ---- corrigé --------------------------------------------------------------------------------------------------------------------------------------
+export interface ReponseGrille { b: Bandeau; n: number; rep: string; annulee: boolean; gemini?: true }
+export interface DetailCorrige { b: Bandeau; n: number; vf: Record<string, boolean>; just: Record<string, string>; zones: Zone[]; gemini: boolean }
+export interface CorrigeLu { grille: ReponseGrille[]; details: DetailCorrige[]; avis: string[] }
+const CASE = /^(?:Q(?:uestion)?\s*(?:n\s*[°º]\s*)?)?(\d{1,2})\s*[:.]?\s*((?:[A-E][\s,]*){1,5}|annul[ée]e)?\s*(?:\((.*)\))?$/i;
+const estCase = (t: string): boolean => /^Q/i.test(t) ? /^Q(?:uestion)?\s*(?:n\s*[°º]\s*)?\d/i.test(t) : /^\d{1,2}\s*:\s*[A-E]{1,5}$/.test(t);
+
+// La grille se lit par colonnes : chaque « Q5 : ACE » prend l'année écrite au-dessus d'elle. « PASS / PACES », « Juin / Mai », « 2nde édition » : sur leur propre ligne.
+export function lireGrille(pages: PageLue[]): { grille: ReponseGrille[]; pages: Set<number>; avis: string[] } {
+  const grille: ReponseGrille[] = [], lues = new Set<number>(), avis: string[] = [];
+  const centre = (c: Cellule): number => (c.x + c.x1) / 2;
+  for (const g of pages) {
+    if (g.type !== 'texte') continue;
+    const annoncee = g.lignes.some((l) => /tableau.{0,6}reponses/.test(sansAccents(l.t)));
+    // Deux colonnes serrées se touchent parfois (« 2018 2017 ») : chaque année et chaque « Q5 » recommence une case, à sa vraie place.
+    const lignes = g.lignes.map((l) => l.cellules.flatMap((c): Cellule[] => {
+      const r: Cellule[] = [];
+      for (const m of c.m ?? [c]) { const d = r.at(-1); if (d && !/^\s*(?:Q\s*\d|20\d\d)/i.test(m.t)) { d.t += m.t; d.x1 = m.x1; } else r.push({ x: m.x, x1: m.x1, t: m.t }); }
+      return r.map((x) => ({ ...x, t: propre(x.t) }));
+    }).flatMap((c): Cellule[] => {
+      const t = c.t.split(/\s+(?=Q\s*\d|20\d\d)/i);
+      return t.length < 2 ? [c] : t.map((x, i) => ({ t: x, x: c.x + ((c.x1 - c.x) * i) / t.length, x1: c.x + ((c.x1 - c.x) * (i + 1)) / t.length }));
+    }));
+    const cases = lignes.flat().filter((c) => estCase(c.t) && CASE.exec(c.t)?.[2]);
+    if (cases.length < (annoncee ? 1 : 3)) continue;
+    lues.add(g.p);
+    let entetes: { c: Cellule; seule: boolean }[] = [];
+    let reponsesVues = false;
+    for (const l of lignes) {
+      const rep = l.filter((c) => estCase(c.t));
+      if (!rep.length) {
+        const e = l.filter((c) => lireBandeau(c.t) || lireBandeau(`2024 ${c.t}`));
+        if (!e.length) continue;
+        if (reponsesVues) { entetes = []; reponsesVues = false; }
+        entetes.push(...e.map((c) => ({ c, seule: e.length === 1 && !!lireFiliere(c.t) })));
+        continue;
+      }
+      reponsesVues = true;
+      for (const c of rep) {
+        const m = CASE.exec(c.t);
+        const annee = entetes.filter((e) => /20\d\d/.test(e.c.t)).sort((a, b) => Math.abs(centre(a.c) - centre(c)) - Math.abs(centre(b.c) - centre(c)))[0];
+        const autres = entetes.filter((e) => e !== annee && !/20\d\d/.test(e.c.t) && (e.seule || Math.abs(centre(e.c) - centre(c)) < 28));
+        const b = annee && lireBandeau([annee.c.t, ...autres.map((e) => e.c.t)].join(' '));
+        if (!m || !b) { avis.push(`grille, page ${g.p} : « ${c.t} » pas comprise`); continue; }
+        const annulee = /annul/i.test(`${m[2] ?? ''} ${m[3] ?? ''}`);
+        const lettres = /annul/i.test(m[2] ?? '') ? '' : [...new Set((m[2] ?? '').toUpperCase().replace(/[^A-E]/g, ''))].sort().join('');
+        if (!lettres && !annulee) { avis.push(`grille, page ${g.p} : pas de réponse pour « ${c.t} »`); continue; }
+        grille.push({ b, n: Number(m[1]), rep: lettres, annulee });
+      }
+    }
+  }
+  return { grille, pages: lues, avis };
+}
+
+// « A. VRAI », « B : FAUX : justification », « C. Vrai. », « A. FAUX, B. VRAI et E. FAUX : … », et les fautes de frappe courantes (« VRA »).
+const VF = /^([A-E1-5])\s*[.:)\-–]*\s*[.:)\-–\s]\s*(vrai?|faux?)(?![\p{L}])\s*[.:,–-]*\s*/iu;
+export function lireVraiFaux(t: string): { l: string; v: boolean }[] & { reste?: string } {
+  const r: { l: string; v: boolean }[] & { reste?: string } = [];
+  let s = t;
+  for (;;) {
+    const m = VF.exec(s);
+    if (!m) break;
+    r.push({ l: m[1]!.toUpperCase(), v: /^v/i.test(m[2]!) });
+    s = s.slice(m[0].length).replace(/^(?:et|,|;)\s+(?=[A-E1-5]\s*[.:)])/i, '');
+  }
+  r.reste = s;
+  return r;
+}
+export interface PageCorrigeScannee { grille: { annee: string; numero: number; reponses: string; annulee?: true }[]; questions: { annee: string | null; numero: number | null; vf: Record<string, boolean>; just: Record<string, string>; zone: Boite | null }[] }
+
+// `connues` : les questions du sujet. Un nombre seul sur sa ligne n'est un titre que si le sujet a cette question cette année-là.
+export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }[] | null, scans: Map<number, PageCorrigeScannee> = new Map(), min = 0): CorrigeLu {
+  const g0 = lireGrille(pages);
+  const avis = [...g0.avis];
+  const grille = [...g0.grille];
+  interface EnDetail { b: Bandeau; n: number; debut: Repere; fin?: Repere; vf: Record<string, boolean>; just: Record<string, Ligne[]>; dernier: Ligne[] | null }
+  const faits: EnDetail[] = [];
+  const scannes: DetailCorrige[] = [];
+  let filiere: Filiere | null = null, b: Bandeau | null = null, d: EnDetail | null = null;
+  const fermer = (r: Repere): void => { if (d) { d.fin = r; faits.push(d); } d = null; };
+  const haut = (g: PageLue, l: Ligne): number => Math.max(l.haut, ...g.traits.filter((t) => t.y0 <= l.y + 2 && t.y1 >= l.haut - 2 && t.y1 - t.y0 < 40 && t.y1 - t.y0 > 5 && t.x0 <= l.x && t.x1 >= l.x1).map((t) => t.y1)) + 2;
+  const ici = (n: number): boolean => !connues || !b || connues.some((c) => c.n === n && c.b.annee === b!.annee);
+  for (const g of pages) {
+    if (g0.pages.has(g.p)) continue;
+    const scan = scans.get(g.p);
+    if (scan) {
+      fermer({ p: g.p, haut: g.hauteur });
+      for (const x of scan.grille) { const y = lireBandeau(x.annee); const l = [...new Set(x.reponses.toUpperCase().replace(/[^A-E]/g, ''))].sort().join(''); if (y && (l || x.annulee)) grille.push({ b: y, n: x.numero, rep: l, annulee: y.annulee || !!x.annulee, gemini: true }); }
+      for (const x of scan.questions) {
+        b = (x.annee ? lireBandeau(x.annee, filiere) : null) ?? b;
+        const zone: Zone = { p: g.p, ...(x.zone ?? { x0: 0, y0: 0, x1: g.largeur, y1: g.hauteur }) }, avant = scannes.at(-1);
+        if (x.numero === null) { if (avant) { avant.vf = { ...x.vf, ...avant.vf }; avant.just = { ...x.just, ...avant.just }; avant.zones.push(zone); } continue; }
+        if (b) scannes.push({ b, n: x.numero, vf: x.vf, just: x.just, zones: [zone], gemini: true });
+      }
+      continue;
+    }
+    if (g.type === 'scan') { if (!b || b.annee >= min) avis.push(`corrigé, page ${g.p} : image pas encore lue`); continue; }
+    const marge = Math.min(...g.lignes.map((l) => l.x));
+    for (const l of g.lignes) {
+      const f = lireFiliere(l.t);
+      if (f) { fermer({ p: l.p, haut: haut(g, l) }); filiere = f; b = null; continue; }
+      const nb = lireBandeau(l.t, filiere);
+      if (nb) { fermer({ p: l.p, haut: haut(g, l) }); b = nb; continue; }
+      if (!b) continue;
+      const vf = lireVraiFaux(l.t);
+      if (vf.length && d) {
+        // Une réponse déjà donnée revient : le titre de la question suivante n'a pas été reconnu. Mieux vaut le dire que mélanger deux questions.
+        if (vf.some((x) => d!.vf[x.l] !== undefined)) { avis.push(`${d.b.libelle}, question ${d.n} : une réponse écrite deux fois dans le corrigé détaillé`); fermer({ p: l.p, haut: haut(g, l) }); continue; }
+        // Une ligne peut grouper des items : ils partagent la même explication, sa suite comprise.
+        const partagee: Ligne[] = vf.reste ? [{ ...l, t: vf.reste }] : [];
+        for (const x of vf) { d.vf[x.l] = x.v; d.just[x.l] = partagee; }
+        d.dernier = partagee;
+        continue;
+      }
+      // Un nombre seul sans point n'est un titre qu'à gauche de la page : au milieu, c'est un morceau de formule (le bas d'une fraction).
+      const titre = QUESTION.exec(l.t), mq = titre ?? /^(\d{1,2})\s*[.):]$/.exec(l.t) ?? (l.x < marge + 40 ? /^(\d{1,2})$/.exec(l.t) : null);
+      if (mq && !COMMUNES.test(sansAccents(l.t)) && ((titre && mots(titre[2]!) < 3) || ici(Number(mq[1])))) {
+        fermer({ p: l.p, haut: haut(g, l) });
+        d = { b, n: Number(mq[1]), debut: { p: l.p, haut: haut(g, l) }, vf: {}, just: {}, dernier: null };
+        continue;
+      }
+      d?.dernier?.push(l);
+    }
+  }
+  const fin = pages.at(-1);
+  if (fin) fermer({ p: fin.p, haut: fin.cadre.bas });
+  const details = faits.map((x) => ({ b: x.b, n: x.n, vf: x.vf, just: Object.fromEntries(Object.entries(x.just).map(([k, v]) => [k, joindre(v)]).filter(([, v]) => v)) as Record<string, string>, zones: zoneDe(pages, x.debut, x.fin), gemini: false }));
+  return { grille, details: [...details, ...scannes], avis };
+}
+
+// ---- sujet + corrigé = questions avec leurs réponses ------------------------------------------------------------------------------------------------------
+// Patron de réponses : les compléments 1 à 4 justes donnent une seule lettre (section 8.4).
+const COMBINAISONS: Record<string, string> = { A: '123', B: '13', C: '24', D: '4' };
+export const patronDeLaLettre = (lettre: string | null): string | null => COMBINAISONS[lettre ?? ''] ?? null; // E : « autre combinaison », pas dite
+export function lettreDuPatron(vf: Record<string, boolean>): string {
+  const v = Object.keys(vf).filter((k) => vf[k] && /\d/.test(k)).sort().join('');
+  return Object.keys(COMBINAISONS).find((l) => COMBINAISONS[l] === v) ?? 'E';
+}
+// « … laquelle est inexacte ? » : la bonne réponse est l'item FAUX.
+export const chercheLeFaux = (enonce: string): boolean => /(?:est|sont|\))\s+(?:inexacte|fausse|incorrecte|erronee)/.test(sansAccents(enonce));
+export function reponsesDuDetail(type: TypeQuestion, items: Item[], enonce: string, vf: Record<string, boolean>): string | null {
+  const attendus = items.length ? items.map((i) => i.l) : 'ABCDE'.split('');
+  if (attendus.some((l) => vf[l] === undefined)) return null;
+  if (type === 'patron') return lettreDuPatron(vf);
+  const faux = chercheLeFaux(enonce);
+  return attendus.filter((l) => vf[l] !== faux).join('');
+}
+export const TRES_DIFFERENT = 'La grille et le corrigé détaillé ne disent pas la même chose';
+export interface QuestionLue extends QuestionSujet { rep: string | null; grille: string | null; detail: string | null; vf: Record<string, boolean>; just: Record<string, string>; zonesCorrige: Zone[]; annulee: boolean }
+const meme = (a: Bandeau, b: Bandeau): boolean => a.annee === b.annee && a.variante === b.variante;
+
+export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { questions: QuestionLue[]; avis: string[] } {
+  const avis = [...s.avis, ...(c?.avis ?? [])];
+  const utiles = s.questions.filter((q) => q.b.annee >= anneeMin);
+  const vus = new Map<string, number>();
+  for (const q of utiles) { const k = `${q.b.annee}-${q.b.variante} ${q.n}`; vus.set(k, (vus.get(k) ?? 0) + 1); }
+  // Même année et même numéro ; le libellé de l'année peut varier entre le sujet et le corrigé (« 2024 », « Juin 2024 ») tant qu'une seule question convient.
+  const trouver = <T extends { b: Bandeau; n: number }>(l: T[], q: { b: Bandeau; n: number }): T | undefined => {
+    const exacte = l.find((x) => x.n === q.n && meme(x.b, q.b));
+    if (exacte) return exacte;
+    const proches = l.filter((x) => x.n === q.n && x.b.annee === q.b.annee && !utiles.some((y) => y.n === x.n && meme(y.b, x.b)));
+    return proches.length === 1 && utiles.filter((y) => y.n === q.n && y.b.annee === q.b.annee && !l.some((x) => x.n === y.n && meme(x.b, y.b))).length === 1 ? proches[0] : undefined;
+  };
+  const questions = utiles.filter((q) => {
+    const k = `${q.b.annee}-${q.b.variante} ${q.n}`;
+    const fois = vus.get(k)!;
+    if (fois === 1) return true;
+    if (fois === Infinity) return false;
+    vus.set(k, Infinity);
+    avis.push(`${q.b.libelle}, question ${q.n} : écrite deux fois dans le sujet, la seconde est laissée de côté`);
+    return true;
+  }).map((q): QuestionLue => {
+    const g = c && trouver(c.grille, q), d = c && trouver(c.details, q);
+    const signaux = [...q.avis];
+    const vf = d?.vf ?? {};
+    const grille = g?.rep || null;
+    const juges = Object.keys(vf).filter((l) => q.items.some((i) => i.l === l) || !q.items.length);
+    let detail = d ? reponsesDuDetail(q.type, q.items, q.enonce, vf) : null;
+    // Question « inexacte » dont le corrigé écrit VRAI devant la réponse à cocher : les deux lectures existent, la grille tranche.
+    if (detail && grille && detail !== grille && chercheLeFaux(q.enonce) && reponsesDuDetail(q.type, q.items, '', vf) === grille) detail = grille;
+    if (c && juges.length && detail === null) signaux.push(`corrigé détaillé incomplet : ${q.items.map((i) => i.l).filter((l) => vf[l] === undefined).join(', ')} sans VRAI ni FAUX`);
+    if (grille && detail !== null && grille !== detail) signaux.push(`${TRES_DIFFERENT} : ${grille} dans la grille, ${detail || 'aucune bonne réponse'} dans le détail (${detail ? 'le détail est gardé' : 'la grille est gardée'})`);
+    // Le détail fait foi quand il est complet (décision du 01/01/2027) ; tout FAUX, il ne donne aucune réponse : la grille.
+    const rep = detail || grille;
+    if (c && !rep) signaux.push('pas de réponse trouvée dans le corrigé');
+    const type = q.type === 'unique' && rep && rep.length > 1 ? 'multiple' : q.type;
+    if (q.type !== 'multiple' && type === 'multiple') signaux.push('annoncée à réponse unique, mais plusieurs bonnes réponses');
+    return { ...q, type, rep, grille, detail, vf, just: d?.just ?? {}, zonesCorrige: d?.zones ?? [], annulee: q.b.annulee || !!g?.annulee || !!g?.b.annulee, gemini: q.gemini || !!d?.gemini || !!g?.gemini, avis: signaux };
+  });
+  if (c) {
+    const sansSujet = new Map<string, string>();
+    for (const x of [...c.grille, ...c.details]) if (x.b.annee >= anneeMin && !utiles.some((q) => trouver([x], q))) sansSujet.set(`${x.b.annee}-${x.b.variante} ${x.n}`, `${x.b.libelle}, question ${x.n} : dans le corrigé, pas dans le sujet`);
+    avis.push(...sansSujet.values());
+  }
+  return { questions, avis };
+}
+
+export const ANNEE_MIN = 2021, ANNEE_MIN_CALCUL = 2011;
+export const estCalcul = (m: IdMatiere): boolean => m === 'biostat' || m === 'biophysique';
+export const anneeMin = (m: IdMatiere): number => (estCalcul(m) ? ANNEE_MIN_CALCUL : ANNEE_MIN);

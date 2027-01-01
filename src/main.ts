@@ -11,6 +11,7 @@ import { demarrerListe } from './services/fichiers';
 import { demarrerDonnees } from './services/donnees';
 import { demarrerCours } from './services/cours';
 import { demarrerFlashcards } from './services/flashcards';
+import { demarrerQcm } from './services/qcm';
 import { consigner } from './services/journal';
 import { installerRenouvellement, traiterRetourRedirection } from './services/google';
 import { demarrerMiseAJour } from './services/miseAJour';
@@ -19,6 +20,7 @@ import { creerCoque } from './ui/coque';
 import { vider } from './ui/dom';
 import { ecranAgenda } from './ui/agendaSemaine';
 import { ecranOnglet } from './ui/ecrans';
+import { ecranQcm } from './ui/qcm';
 import { ecranFlashcards } from './ui/flashcards';
 import { ecranCours } from './ui/ongletCours';
 import { ecranImporter } from './ui/importer';
@@ -70,6 +72,10 @@ function afficher(): void {
     const { element, nettoyer: arret } = route.seance ? ecranSeance(route.seance) : route.vue === 'importer' ? ecranImporter() : ecranPlanning(route.vue);
     nettoyer = arret;
     coque.centre.append(element);
+  } else if (route.page === 'qcm') {
+    const { element, nettoyer: arret } = ecranQcm(route.filtre);
+    nettoyer = arret;
+    coque.centre.append(element);
   } else {
     coque.centre.append(ecranOnglet(route.page));
   }
@@ -83,5 +89,6 @@ annoncerArrivees();
 window.addEventListener('hashchange', afficher);
 afficher();
 void demarrerMiseAJour();
+// Les annales démarrent à part : la sauvegarde ne les attend jamais.
 // Données du navigateur et sauvegarde : jamais bloquant pour l'affichage ; tout échec est consigné, jamais un écran blanc.
-demarrerDonnees(async () => { await demarrerCours(); await demarrerFlashcards(); }).catch((e) => consigner('démarrage des données', e));
+demarrerDonnees(async () => { await demarrerCours(); await demarrerFlashcards(); void demarrerQcm().catch((e) => consigner('démarrage des annales', e)); }).catch((e) => consigner('démarrage des données', e));

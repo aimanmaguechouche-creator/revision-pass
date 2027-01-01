@@ -1,0 +1,213 @@
+// Les questions d'annales gardées dans le site (étape 6) : une ligne par question, une par chapitre d'annales, une par fichier scanné, toutes dans le magasin
+// « questions » (sauvegardé). Calculs purs : quoi écrire quand un fichier est lu ou relu, à quel chapitre de mes fiches il correspond, quoi lire d'abord.
+// Une question n'est JAMAIS supprimée : mes réponses (étape 7) la désignent par son identifiant.
+import { chercheLeFaux, idQuestion, patronDeLaLettre, type Boite, type QuestionLue, type TypeQuestion, type Zone } from './annales';
+import type { Chapitre } from './chapitres';
+import { estMatiere, type Annee, type IdMatiere } from './matieres';
+import { sansAccents } from './reglages';
+import { memeTitre, ressemblance, titreIdentique } from './versions';
+
+export interface ItemQuestion { l: string; t: string; v?: boolean; j?: string } // v : VRAI ou FAUX dans le corrigé détaillé ; j : sa justification
+export interface Question {
+  id: string; k: 'q'; m: IdMatiere; a: number; v: string | null; n: number; bandeau: string; annulee: boolean; type: TypeQuestion;
+  enonce: string; commun: string | null; items: ItemQuestion[]; rep: string | null; grille: string | null; detail: string | null;
+  image: boolean; zones: Zone[]; zonesCommun: Zone[]; figures: Zone[]; zonesCorrige: Zone[]; // places dans le sujet, sauf la dernière
+  ch: string; sujet: string; corrige: string | null; ed: string | null; par: 'texte' | 'gemini'; avis: string[];
+  mod?: string[]; // ce qui a changé à la dernière édition : lettres des items, « énoncé », « réponses »
+  aussi?: { ch: string; rep: string | null }[]; // la même question, classée aussi dans un autre chapitre
+}
+export interface FichierLu { f: string; v: string; sans: Boite[] } // v : version du fichier lue ; sans : filigrane et logo, à ne pas dessiner
+export interface PaireLue { sujet: FichierLu; corrige: FichierLu | null; refuse?: FichierLu; attente?: number; regles?: number } // refuse : le corrigé trouvé portait un autre titre ; attente : pages scannées pas encore lues ; regles : REGLES_ANNALES de cette lecture
+export interface ChapitreAnnales extends PaireLue {
+  id: string; k: 'c'; m: IdMatiere; titre: string; partie: string | null; ed: string | null; regles: number;
+  avis: string[]; attente: number;
+  consignes: number | null; formulaire: number | null;
+  lien?: number | null; // mon choix : numéro du chapitre de mes fiches, null : aucun. Absent : calculé d'après le titre
+  avant?: PaireLue[]; // éditions d'avant : certaines de leurs questions n'ont pas été reprises
+}
+export interface PagesScannees { id: string; k: 'f'; v: string; pages: Record<string, unknown> } // ce que Gemini a lu, page par page : jamais redemandé
+export const idChapitreAnnales = (m: IdMatiere, titre: string, partie: string | null): string => `chapitre:${m}:${sansAccents(titre).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}${partie ? `:${partie.replace('/', '-')}` : ''}`;
+export const idPages = (fichier: string): string => `fichier:${fichier}`;
+
+const objet = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object';
+export const estQuestion = (x: unknown): x is Question => objet(x) && x.k === 'q' && typeof x.id === 'string' && estMatiere(x.m) && typeof x.a === 'number' && Array.isArray(x.items);
+export const estChapitreAnnales = (x: unknown): x is ChapitreAnnales => objet(x) && x.k === 'c' && typeof x.id === 'string' && estMatiere(x.m) && typeof x.titre === 'string' && objet(x.sujet);
+export const estPages = (x: unknown): x is PagesScannees => objet(x) && x.k === 'f' && typeof x.id === 'string' && objet(x.pages);
+
+// ---- signalements d'une question, à l'écran --------------------------------------------------------------------------------------------------
+export const SCAN = 'lue par Gemini sur une page scannée : à vérifier';
+export const DISPARUE = 'pas retrouvée dans la dernière version du PDF : son texte et ses réponses sont gardés, pas ses images';
+export function signalements(q: Question): string[] {
+  return [...(q.par === 'gemini' ? [SCAN] : []), ...q.avis, ...(q.aussi ?? []).filter((x) => x.rep && q.rep && x.rep !== q.rep).map((x) => `le même numéro est classé dans un autre chapitre, avec une autre réponse : ${x.rep}`)];
+}
+
+// ---- les propositions d'une question, à l'écran ------------------------------------------------------------------------------------------------------
+// vrai : ce que dit le corrigé, sinon ce que la réponse permet d'affirmer ; juste : fond vert. Rien d'enregistré.
+export interface ItemMontre extends ItemQuestion { vrai: boolean | undefined; juste: boolean }
+export function itemsMontres(q: Pick<Question, 'type' | 'items' | 'image' | 'rep' | 'enonce'>): ItemMontre[] {
+  const patron = q.type === 'patron', combinaison = patron ? patronDeLaLettre(q.rep) : null, faux = chercheLeFaux(q.enonce);
+  // Question en image : les cinq, même celles que la lecture du texte n'a pas trouvées (l'image les montre). Un patron peut n'en avoir que quatre.
+  const complets = !q.image || (patron && q.items.length === 4) ? q.items : [...(patron ? '12345' : 'ABCDE')].map((l) => q.items.find((i) => i.l === l) ?? { l, t: '' });
+  return complets.map((i) => {
+    const cochee = !patron && !!q.rep?.includes(i.l);
+    const vrai = i.v ?? (patron ? (combinaison ? combinaison.includes(i.l) : undefined) : q.rep && q.type !== 'cause' ? cochee !== faux : undefined);
+    return { ...i, vrai, juste: patron ? vrai === true : cochee };
+  });
+}
+
+// ---- une lecture arrive : ce qui change -------------------------------------------------------------------------------------------------------------
+const lettres = (t: string): string => sansAccents(t).replace(/[^\p{L}\p{N}]+/gu, '');
+// Part des mots en commun : deux énoncés du même numéro parlent-ils de la même question ?
+export function proches(a: Pick<Question, 'enonce' | 'items'>, b: Pick<Question, 'enonce' | 'items'>): boolean {
+  const sac = (q: Pick<Question, 'enonce' | 'items'>): Set<string> => new Set(sansAccents(`${q.enonce} ${q.items.map((i) => i.t).join(' ')}`).split(/[^a-z0-9]+/).filter((m) => m.length > 3));
+  const [x, y] = [sac(a), sac(b)];
+  if (!x.size || !y.size) return true;
+  return [...x].filter((m) => y.has(m)).length / Math.min(x.size, y.size) >= 0.5;
+}
+// « 2025-2026 » < « 2026-2027 » ; une édition inconnue ne passe jamais avant une édition connue.
+const plusAncienne = (a: string | null, b: string | null): boolean => (a ?? '') < (b ?? '');
+
+// `remplaces` : ceux de ces deux fichiers dont une autre version avait été lue.
+export interface Lecture { chapitre: ChapitreAnnales; questions: QuestionLue[]; fichiers: { sujet: string; corrige: string | null }; remplaces?: readonly string[] }
+export function enQuestion(m: IdMatiere, q: QuestionLue, l: Pick<Lecture, 'chapitre' | 'fichiers'>): Question {
+  return {
+    id: idQuestion(m, q.b, q.n), k: 'q', m, a: q.b.annee, v: q.b.variante, n: q.n, bandeau: q.b.libelle, annulee: q.annulee, type: q.type, enonce: q.enonce, commun: q.commun,
+    items: q.items.map((i) => ({ l: i.l, t: i.t, ...(q.vf[i.l] !== undefined ? { v: q.vf[i.l]! } : {}), ...(q.just[i.l] ? { j: q.just[i.l]! } : {}) })),
+    rep: q.rep, grille: q.grille, detail: q.detail, image: q.image, zones: q.zones, zonesCommun: q.zonesCommun, figures: q.figures, zonesCorrige: q.zonesCorrige,
+    ch: l.chapitre.id, sujet: l.fichiers.sujet, corrige: l.fichiers.corrige, ed: l.chapitre.ed, par: q.gemini ? 'gemini' : 'texte', avis: q.avis,
+  };
+}
+const identique = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+// Les places viennent toujours de la dernière lecture du fichier : gardées d'une version d'avant, elles montreraient un autre morceau du PDF.
+function placesDe(a: Question, n: Question): Question {
+  const sujet = a.sujet === n.sujet && n.zones.length, corrige = !!a.corrige && a.corrige === n.corrige;
+  return { ...a, ...(sujet ? { zones: n.zones, zonesCommun: n.zonesCommun, figures: n.figures, image: a.image || n.image } : {}), ...(corrige ? { zonesCorrige: n.zonesCorrige } : {}), avis: a.avis.filter((x) => x !== DISPARUE || !sujet) };
+}
+// Ce qu'une lecture dit d'autre qu'avant. Un blanc (réponse pas encore lue, item sans VRAI ni FAUX) n'est jamais un changement.
+function changements(a: Question, n: Question): string[] {
+  return [
+    ...(lettres(a.enonce) !== lettres(n.enonce) || lettres(a.commun ?? '') !== lettres(n.commun ?? '') ? ['énoncé'] : []),
+    ...n.items.filter((i) => { const x = a.items.find((y) => y.l === i.l); return !x || lettres(x.t) !== lettres(i.t) || (x.v !== undefined && i.v !== undefined && x.v !== i.v); }).map((i) => i.l),
+    ...(a.rep && a.rep !== n.rep ? ['réponses'] : []),
+  ];
+}
+// Une question déjà là, relue dans le même chapitre. L'identifiant ne change jamais ; `null` : rien à écrire. `remplace` : un de ses deux PDF a changé.
+function relue(a: Question, n: Question, remplace: boolean): Question | null {
+  if (plusAncienne(n.ed, a.ed)) return null;
+  const nouvelle = plusAncienne(a.ed, n.ed), change = changements(a, n);
+  // Un scan ne remplace une lecture du texte que s'il apporte du nouveau : des réponses qui manquaient, ou une édition plus récente qui dit autre chose (« à vérifier »).
+  const garder = (!n.items.length && a.items.length > 0) || (a.par === 'texte' && n.par === 'gemini' && !(!a.rep && n.rep) && !(nouvelle && change.length && n.rep));
+  const q: Question = garder ? placesDe(a, n) : { ...n, ...(a.aussi ? { aussi: a.aussi } : {}) };
+  if (!garder) {
+    // Une lecture plus pauvre (corrigé absent) n'efface pas ce que le site savait.
+    const memes = lettres(a.enonce) === lettres(n.enonce) && a.items.length === n.items.length && a.items.every((i, k) => i.l === n.items[k]!.l && lettres(i.t) === lettres(n.items[k]!.t));
+    if (!n.rep && a.rep && memes) Object.assign(q, { rep: a.rep, grille: a.grille, detail: a.detail, items: a.items, corrige: a.corrige, zonesCorrige: a.corrige === n.corrige ? n.zonesCorrige : a.zonesCorrige, avis: a.avis.filter((x) => x !== DISPARUE) });
+    const mod = nouvelle || remplace || a.sujet !== n.sujet ? changements(a, q) : [];
+    if (mod.length) q.mod = mod; else if (a.mod) q.mod = a.mod;
+  }
+  return identique({ ...a, aussi: null }, { ...q, aussi: null }) ? null : q;
+}
+export interface Fusion { ecrire: Question[]; nouvelles: number; modifiees: number; avis: string[] }
+export function fusionner(anciennes: ReadonlyMap<string, Question>, l: Lecture): Fusion {
+  const r: Fusion = { ecrire: [], nouvelles: 0, modifiees: 0, avis: [] };
+  const remplaces = l.remplaces ?? [], lues = new Set<string>();
+  for (const lue of l.questions) {
+    const n = enQuestion(l.chapitre.m, lue, l);
+    lues.add(n.id);
+    const a = anciennes.get(n.id);
+    if (!a) { r.ecrire.push(n); r.nouvelles++; continue; }
+    if (a.ch !== n.ch) {
+      if (!proches(a, n)) { r.avis.push(`${n.bandeau}, question ${n.n} : un autre chapitre a déjà une question différente avec cette année et ce numéro, celle-ci n'est pas ajoutée`); continue; }
+      const aussi = [...(a.aussi ?? []).filter((x) => x.ch !== n.ch), { ch: n.ch, rep: n.rep }];
+      if (!identique(aussi, a.aussi)) r.ecrire.push({ ...a, aussi });
+      continue;
+    }
+    if (!proches(a, n) && !plusAncienne(n.ed, a.ed)) r.avis.push(`${n.bandeau}, question ${n.n} : son énoncé a beaucoup changé depuis la lecture d'avant`);
+    const q = relue(a, n, remplaces.length > 0);
+    if (q) { r.ecrire.push(q); r.modifiees++; }
+  }
+  // Une question qui n'est plus dans un PDF remplacé garde son texte et ses réponses, mais plus ses images : leurs places ne valent que pour l'ancien.
+  for (const a of anciennes.values()) {
+    if (a.ch !== l.chapitre.id || lues.has(a.id)) continue;
+    const sujet = remplaces.includes(a.sujet) && !a.avis.includes(DISPARUE), corrige = !!a.corrige && remplaces.includes(a.corrige) && a.zonesCorrige.length > 0;
+    if (sujet || corrige) r.ecrire.push({ ...a, ...(sujet ? { zones: [], zonesCommun: [], figures: [], image: false, avis: [...a.avis, DISPARUE] } : {}), ...(corrige ? { zonesCorrige: [] } : {}) });
+  }
+  return r;
+}
+export const questionsDe = (toutes: Iterable<Question>, ch: string): Question[] => [...toutes].filter((q) => q.ch === ch || q.aussi?.some((x) => x.ch === ch)).sort((a, b) => b.a - a.a || (a.v ?? '').localeCompare(b.v ?? '') || a.n - b.n);
+
+// Le chapitre d'annales déjà connu qui est celui-ci : même titre et même partie, sinon plus de la moitié de ses questions (titre changé d'une édition à l'autre).
+export function memeChapitre(l: readonly ChapitreAnnales[], toutes: ReadonlyMap<string, Question>, n: Pick<ChapitreAnnales, 'm' | 'titre' | 'partie' | 'ed'>, lues: readonly QuestionLue[], present: (fichier: string) => boolean): ChapitreAnnales | null {
+  const memes = l.filter((c) => c.m === n.m);
+  const t = memes.find((c) => titreIdentique(c.titre, n.titre) && c.partie === n.partie);
+  if (t) return t;
+  for (const c of memes) {
+    if (c.ed === n.ed && present(c.sujet.f)) continue; // deux fichiers de la même édition : deux chapitres
+    const communes = lues.filter((q) => { const a = toutes.get(idQuestion(n.m, q.b, q.n)); return !!a && a.ch === c.id && proches(a, q); }).length;
+    if (communes >= 2 && communes > lues.length / 2) return c;
+  }
+  return null;
+}
+
+// ---- le chapitre de mes fiches ---------------------------------------------------------------------------------------------------------------------------
+// Relié tout seul seulement si un seul titre est le même (« FC : » et les parties ignorés). Sinon le site propose, et c'est moi qui dis. Rien de calculé n'est écrit.
+export interface LienFiche { numero: number | null; choisi: boolean; propositions: Chapitre[] } // numero null : à me demander, ou « aucun » si `choisi`
+const numeroCommun = (c: Chapitre): number => c.commun ?? c.numero;
+export function lienFiche(c: Pick<ChapitreAnnales, 'm' | 'titre' | 'lien'>, chapitres: readonly Chapitre[], montre: (n: number) => number = (n) => n): LienFiche {
+  const l = chapitres.filter((x) => x.matiere === c.m);
+  const propositions = l.map((x) => ({ x, n: memeTitre(x.titre, c.titre) ? 1 : ressemblance(x.titre, c.titre) })).filter((p) => p.n >= 0.5).sort((a, b) => b.n - a.n).slice(0, 4).map((p) => p.x);
+  if (c.lien !== undefined) return { numero: c.lien === null ? null : montre(c.lien), choisi: true, propositions };
+  const memes = [...new Set(l.filter((x) => titreIdentique(x.titre, c.titre)).map(numeroCommun))];
+  return { numero: memes.length === 1 ? memes[0]! : null, choisi: false, propositions };
+}
+
+// ---- quels fichiers vont ensemble (avant de les ouvrir : leurs noms seulement) --------------------------------------------------------------------------------
+export interface FichierAnnales { id: string; nom: string; m: IdMatiere; annee: Annee | null; version: string; dossier: string }
+export interface Groupe { cle: string; m: IdMatiere; annee: Annee | null; nom: string; sujet: FichierAnnales | null; corrige: FichierAnnales | null }
+export const roleDuNom = (nom: string): 'sujet' | 'corrige' | null => { const s = sansAccents(nom); return /corr(?:ig|ec)|\bcor\b/.test(s) ? 'corrige' : /sujet|enonce/.test(s) ? 'sujet' : null; };
+export const titreDuNom = (nom: string): string => nom.normalize('NFC').replace(/\.pdf$/i, '').replace(/(?<![\p{L}\d])(?:acc|sujets?|[ée]nonc[ée]s?|corr(?:ig|ec)\p{L}*|cor|actu\p{L}*|annales?|class[ée]es)(?![\p{L}\d])/giu, ' ')
+  .replace(/\((?:f|v\d|\d)\)/gi, ' ').replace(/([a-zà-ÿ])([A-ZÀ-Þ])/g, '$1 $2').replace(/[-–_.]+/g, ' ').replace(/\s+/g, ' ').trim();
+// `liens` : sujet → corrigé, déjà reconnus par leur première page alors que leurs noms ne se ressemblent pas.
+export function grouper(fichiers: readonly FichierAnnales[], liens: ReadonlyMap<string, string> = new Map()): Groupe[] {
+  const parDossier = new Map<string, FichierAnnales[]>();
+  for (const f of [...fichiers].sort((a, b) => a.nom.localeCompare(b.nom) || a.id.localeCompare(b.id))) { const k = `${f.m}|${f.dossier}`; parDossier.set(k, [...(parDossier.get(k) ?? []), f]); }
+  return [...parDossier.values()].flatMap((l) => {
+    const corriges = l.filter((f) => roleDuNom(f.nom) === 'corrige'), sujets = l.filter((f) => roleDuNom(f.nom) !== 'corrige');
+    const paires = new Map<string, FichierAnnales>();
+    const partie = (f: FichierAnnales): string => /(\d)\s*(?:sur|\/)\s*(\d)|partie\s*(\d)/i.exec(f.nom)?.slice(1).filter(Boolean).join('/') ?? '';
+    const note = (s: FichierAnnales, c: FichierAnnales): number => { const [a, b] = [titreDuNom(s.nom), titreDuNom(c.nom)]; return partie(s) !== partie(c) ? 0 : lettres(a) === lettres(b) ? 2 : titreIdentique(a, b) ? 1.5 : ressemblance(a, b); };
+    // Les noms identiques d'abord, puis les plus ressemblants : un corrigé ne sert qu'à un sujet.
+    const notes = sujets.flatMap((s) => corriges.map((c) => ({ s, c, n: note(s, c) }))).filter((x) => x.n >= 0.5).sort((a, b) => b.n - a.n);
+    const pris = new Set<string>();
+    for (const s of sujets) { const c = corriges.find((x) => x.id === liens.get(s.id)); if (c && !pris.has(c.id)) { paires.set(s.id, c); pris.add(c.id); } }
+    for (const x of notes) if (!paires.has(x.s.id) && !pris.has(x.c.id)) { paires.set(x.s.id, x.c); pris.add(x.c.id); }
+    const un = (f: FichierAnnales, sujet: FichierAnnales | null, corrige: FichierAnnales | null): Groupe => ({ cle: f.id, m: f.m, annee: f.annee, nom: titreDuNom(f.nom) || f.nom, sujet, corrige });
+    return [...sujets.map((s) => un(s, s, paires.get(s.id) ?? null)), ...corriges.filter((c) => !pris.has(c.id)).map((c) => un(c, null, c))];
+  });
+}
+// Le chapitre déjà lu de ce groupe, et s'il est encore à jour (mêmes fichiers, même version, mêmes règles de lecture, aucune page en attente).
+export const chapitreDuGroupe = (g: Groupe, l: readonly ChapitreAnnales[]): ChapitreAnnales | undefined => l.find((c) => c.sujet.f === g.sujet?.id || c.avant?.some((x) => x.sujet.f === g.sujet?.id));
+// Sa lecture à lui : celle du chapitre, ou celle d'une édition d'avant, relue elle aussi quand les règles changent.
+export function paireDuGroupe(g: Groupe, l: readonly ChapitreAnnales[]): PaireLue | undefined {
+  const c = chapitreDuGroupe(g, l);
+  return c?.sujet.f === g.sujet?.id ? c : c?.avant?.find((x) => x.sujet.f === g.sujet?.id);
+}
+export function aJour(g: Groupe, l: readonly ChapitreAnnales[], regles: number): boolean {
+  if (!g.sujet) return true; // un corrigé seul : rien à lire, c'est dit à l'écran
+  const e = paireDuGroupe(g, l);
+  return !!e && e.regles === regles && e.sujet.v === g.sujet.version && !e.attente && (!g.corrige || [e.corrige, e.refuse].some((x) => x?.f === g.corrige!.id && x.v === g.corrige!.version));
+}
+
+// ---- dans quel ordre lire ---------------------------------------------------------------------------------------------------------------------------------
+// Le chapitre ouvert, puis ceux du tableau de suivi, puis ceux des deux semaines à venir, puis le reste ; à égalité, l'édition la plus récente d'abord.
+export interface Voulus { ouverts: readonly string[]; suivi: readonly { m: IdMatiere; titre: string }[]; aVenir: readonly { m: IdMatiere; titre: string }[] }
+export const JOURS_A_VENIR = 14;
+export const correspond = (g: Pick<Groupe, 'm' | 'nom'>, x: { m: IdMatiere; titre: string }, connu?: string): boolean => g.m === x.m && [g.nom, ...(connu ? [connu] : [])].some((t) => memeTitre(t, x.titre) || ressemblance(t, x.titre) >= 0.5);
+export function rangLecture(g: Groupe, v: Voulus, connu?: string): number {
+  if (v.ouverts.includes(g.cle)) return 0;
+  return v.suivi.some((x) => correspond(g, x, connu)) ? 1 : v.aVenir.some((x) => correspond(g, x, connu)) ? 2 : 3;
+}
+export function ordonner(l: readonly Groupe[], v: Voulus, connu: (g: Groupe) => string | undefined = () => undefined): Groupe[] {
+  const annee = (g: Groupe): number => (g.annee === 'courante' ? 0 : 1);
+  return l.map((g, i) => ({ g, i, r: rangLecture(g, v, connu(g)) })).sort((a, b) => a.r - b.r || (a.r === 0 ? v.ouverts.indexOf(a.g.cle) - v.ouverts.indexOf(b.g.cle) : 0) || annee(a.g) - annee(b.g) || a.i - b.i).map((x) => x.g);
+}

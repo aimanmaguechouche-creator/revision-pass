@@ -1,6 +1,7 @@
 // Fabrique de PDF fictifs pour les tests (section 12 bis : aucun de mes documents). Chaque page : des lignes de texte
 // (police Helvetica), et si demandé une image pleine page (filigrane ou page scannée) dessinée sous le texte.
-export interface PageFictive { lignes: string[]; image?: boolean; texteInvisible?: boolean }
+import type { PageAnnale } from '../../src/domain/annales';
+export interface PageFictive { lignes: string[]; image?: boolean; texteInvisible?: boolean; annale?: PageAnnale } // annale : textes et images placés, tels quels
 
 const latin1 = (t: string): string => t.replace(/[^\x20-\x7e\u00a0-\u00ff]/g, '?').replace(/([\\()])/g, '\\$1');
 
@@ -18,6 +19,8 @@ export function creerPdf(pages: PageFictive[]): Uint8Array {
   const kids: number[] = [];
   for (const p of pages) {
     const ops: string[] = [];
+    for (const i of p.annale?.images ?? []) ops.push(`q ${i.x1 - i.x0} 0 0 ${i.y1 - i.y0} ${i.x0} ${i.y0} cm /Im1 Do Q`);
+    for (const t of p.annale?.textes ?? []) ops.push(`BT /F1 ${t.h} Tf ${t.x} ${t.y} Td (${latin1(t.t)}) Tj ET`);
     if (p.image) ops.push('q 595 0 0 842 0 0 cm /Im1 Do Q');
     ops.push('BT /F1 11 Tf 14 TL');
     if (p.texteInvisible) ops.push('3 Tr');

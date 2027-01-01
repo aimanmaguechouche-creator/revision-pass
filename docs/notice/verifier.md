@@ -30,3 +30,11 @@ Remettre ensuite en état : supprimer le cours ajouté pour l'essai.
 4. Toucher le même J, « Lire le cours », puis « ‹ Agenda » : la fiche du J est encore ouverte. Fermer avec la croix.
 5. Toucher « Afficher les J » : les J disparaissent, les cours restent. Toucher de nouveau.
 6. Comparer trois rendez-vous avec l'app Google Agenda : mêmes heures.
+
+## Onglet QCM, annales ([détail](etape-6-annales.md))
+
+1. Toucher « QCM », une matière, puis un chapitre « Pas encore lu » : les questions arrivent, année par année.
+2. Ouvrir une question et la comparer au PDF : même année, même numéro, mêmes réponses.
+3. En biomarqueurs, ouvrir une question avec un arbre généalogique : l'arbre est entier, sans filigrane.
+4. En biostatistique, ouvrir une question : elle est en image, sur fond blanc, rien n'est coupé.
+5. Fermer l'app, la rouvrir, revenir au chapitre : tout s'affiche tout de suite.

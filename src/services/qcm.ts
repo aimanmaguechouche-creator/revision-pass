@@ -1,0 +1,103 @@
+// Branchement de la lecture des annales (services/annales.ts) sur le reste du site, et images des questions pour l'onglet QCM.
+import type { Zone } from '../domain/annales';
+import { aLieu, vuDe } from '../domain/emploi';
+import { CONSIGNE_ANNALES, pageDepuisGemini, SCHEMA_ANNALES } from '../domain/scanAnnales';
+import { JOURS_A_VENIR, type FichierLu } from '../domain/questions';
+import { Annales } from './annales';
+import { etatCours, gemini, surChangementCours } from './cours';
+import { base, enregistrer, relireBientot, sauvegarde, surRestauration } from './donnees';
+import { EDITION } from './espace';
+import { emploi, generateur, pretAGenerer, surChangementFlashcards, tableau } from './flashcards';
+import { enBase64 } from './gemini';
+import { jetonActuel, lireEtatGoogle, surChangementGoogle } from './google';
+import { consigner } from './journal';
+import { lecture } from './lectureCours';
+import { ErreurLecture } from './lecturePdf';
+import { dessinerZone, lirePageAnnale, pageEnJpeg, type CodesAnnales } from './pdf';
+import { ouvrirPdf } from './pdfjs';
+
+const ecouteurs = new Set<() => void>();
+export const surChangementQcm = (f: () => void): (() => void) => { ecouteurs.add(f); return () => ecouteurs.delete(f); };
+const attendre = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms));
+
+export const annales = new Annales({
+  lire: () => base.lireTout('questions'),
+  ecrire: enregistrer,
+  fichiers: () => etatCours().fichiersSuivis,
+  ouvrir: async (f) => {
+    const { doc, ops, fermer } = await ouvrirPdf((await lecture.obtenir(f)).octets.slice());
+    return { nb: doc.numPages, page: (n) => lirePageAnnale(doc, n, ops as CodesAnnales), jpeg: async (n) => new Uint8Array(await (await pageEnJpeg(doc, n)).arrayBuffer()), fermer };
+  },
+  gemini: async (jpeg, contexte, demande) => (await gemini.generer({
+    tache: 'lecture-page', priorite: demande ? 1 : 4, consigne: CONSIGNE_ANNALES, schema: SCHEMA_ANNALES, extraction: true, contexte,
+    parties: [{ inlineData: { mimeType: 'image/jpeg', data: enBase64(jpeg) } }], verifier: pageDepuisGemini,
+  })).resultat,
+  voulus: () => {
+    const auj = tableau.aujourdhui();
+    return {
+      suivi: tableau.toutes().map((l) => ({ m: l.m, titre: l.titre })),
+      aVenir: emploi.tous().filter((c) => c.jour >= auj && c.jour <= auj + JOURS_A_VENIR && aLieu(c)).flatMap((c) => { const v = vuDe(c); return v.m && v.titre ? [{ m: v.m, titre: v.titre }] : []; }),
+    };
+  },
+  auto: () => EDITION === 'stable' && !!jetonActuel() && navigator.onLine !== false && !generateur.enCours,
+  relire: () => !!jetonActuel() && navigator.onLine !== false && !generateur.enCours,
+  peutLire: () => pretAGenerer() && document.visibilityState === 'visible',
+  arret: (e) => e instanceof ErreurLecture && e.code !== 'introuvable' && e.code !== 'incomplet',
+  pause: () => attendre(1500),
+  horloge: () => Date.now(),
+  journal: consigner,
+  notifier: () => ecouteurs.forEach((f) => f()),
+});
+
+export async function demarrerQcm(): Promise<void> {
+  const relire = (): Promise<void> => annales.recharger().then(() => void annales.travailler()).catch((e) => { consigner('lecture des annales', e); relireBientot(e, () => void relire()); });
+  const reprendre = (): void => { if (annales.charge) void annales.travailler(); };
+  surRestauration(() => void relire());
+  sauvegarde.surChangement(() => { if (sauvegarde.phase === 'pret' && !annales.enCours) reprendre(); });
+  let fichiers = etatCours().fichiersSuivis;
+  surChangementCours(() => { if (etatCours().fichiersSuivis !== fichiers) { fichiers = etatCours().fichiersSuivis; reprendre(); ecouteurs.forEach((f) => f()); } });
+  surChangementFlashcards(() => { if (!generateur.enCours) reprendre(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (annales.charge) reprendre(); else void relire(); } });
+  window.addEventListener('online', reprendre);
+  surChangementGoogle(() => { if (lireEtatGoogle().etat === 'connecte') reprendre(); });
+  setInterval(reprendre, 15 * 60_000); // pages scannées en attente d'un quota, fichier en échec : domain/questions.ts dit si c'est l'heure
+  await relire();
+}
+
+// ---- une zone de page en image (sujet ou corrigé), sans filigrane, gardée dans le cache des images (recréable, jamais sauvegardé) ---------------------------
+const LARGEUR = 1400; // deux fois la largeur d'affichage : net sur l'écran de l'iPad
+interface ImageZone { id: string; cle: string; octets: Uint8Array }
+const cleZone = (f: FichierLu, z: Zone): string => `${f.v}:${z.p}:${[z.x0, z.y0, z.x1, z.y1].map((n) => Math.round(n)).join(',')}:${LARGEUR}`;
+let file: Promise<unknown> = Promise.resolve(); // un dessin à la fois : la mémoire des canvas de Safari est limitée (section 2.4)
+export class FichierChange extends Error {}
+export function imagesDe(f: FichierLu, zones: readonly Zone[]): Promise<Uint8Array[]> {
+  const tache = file.catch(() => undefined).then(async () => {
+    const r: (Uint8Array | null)[] = [];
+    for (const z of zones) { const cle = cleZone(f, z), e = (await base.lire('cache-images', `annales:${f.f}:${cle}`).catch(() => undefined)) as unknown as ImageZone | undefined; r.push(e?.cle === cle && e.octets?.length ? e.octets : null); }
+    if (r.every((x) => x)) return r as Uint8Array[];
+    const suivi = etatCours().fichiersSuivis.find((x) => x.id === f.f);
+    if (!suivi) throw new Error('Ce PDF n\'est plus dans la liste du Drive.');
+    // Les places ont été relevées dans une version précise du PDF : sur une autre, l'image montrerait autre chose.
+    if ((suivi.md5 ?? suivi.modifie) !== f.v) throw new FichierChange('Ce PDF vient d\'être remplacé sur le Drive : il sera relu, puis l\'image reviendra.');
+    const pdf = await lecture.obtenir(suivi);
+    if (pdf.ancienne) throw new FichierChange('La bonne version de ce PDF n\'est pas sur l\'iPad. Réessaie avec du réseau.');
+    const { doc, ops, fermer } = await ouvrirPdf(pdf.octets.slice());
+    try {
+      for (const [i, z] of zones.entries()) {
+        if (r[i]) continue;
+        const canvas = await dessinerZone(doc, z, f.sans, ops as CodesAnnales, LARGEUR);
+        const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/png'));
+        canvas.width = 0; canvas.height = 0; // rend tout de suite la mémoire à Safari
+        if (!blob) throw new Error('Image impossible à dessiner.');
+        r[i] = new Uint8Array(await blob.arrayBuffer());
+        const cle = cleZone(f, z);
+        if (!base.lectureSeule) await base.ecrire([{ store: 'cache-images', put: { id: `annales:${f.f}:${cle}`, cle, octets: r[i]! } satisfies ImageZone as unknown as Record<string, unknown> }]).catch((e) => consigner('image d\'une question', e));
+      }
+    } finally {
+      await fermer().catch(() => undefined);
+    }
+    return r as Uint8Array[];
+  });
+  file = tache.catch(() => undefined);
+  return tache;
+}
