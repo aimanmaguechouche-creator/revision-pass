@@ -4,20 +4,22 @@ import { lieuDeLaSource, morceauxLatex, NOMS_PAQUETS, type Carte } from '../doma
 import { ficheDe, nomDuChapitre, trouverChapitre } from '../domain/chapitres';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { COURTS_MAITRISE, joursAvantRetour, MAITRISES, NOMS_MAITRISE, texteRetour, type Maitrise } from '../domain/revision';
-import { ancreCours, ancreSeance, type RouteSeance } from '../domain/routes';
-import { aRelire, chronoMs, CIBLE_ANATOMIE, entamee, nbTours, toutVu, type Cible, type Place, type Seance } from '../domain/seance';
+import { ancreCours, ancreSeance, ancreSeanceQcm, type RouteSeance } from '../domain/routes';
+import { aRelire, attendQcm, chronoMs, CIBLE_ANATOMIE, entamee, nbTours, toutVu, type Cible, type Place, type Seance } from '../domain/seance';
 import { corrigerMinutes, lireIdJ, TEMPS_MIN, texteFraicheur } from '../domain/faireJ';
 import { dernierFait, idJ, idRenfort, RESSENTIS, type JourJ, type Ligne } from '../domain/methodeJ';
 import { textePages } from '../domain/pagesLigne';
 import { nomEntree, texteDuree } from '../domain/tableau';
 import { dateLisible, niveauDe } from '../domain/revision';
+import { note20, pointsDe, texteNote } from '../domain/reponses';
 import { ErreurBase } from '../services/base';
 import { brouillons } from '../services/brouillons';
 import { dort, etatCours, lesDeuxVersions, surChangementCours } from '../services/cours';
 import { base, sauvegarde } from '../services/donnees';
 import { type EnCours } from '../services/revision';
-import { etatFlashcards, generationDe, lesReglagesTableau, restaurerCarte, revision, supprimerCarte, surChangementFlashcards, tableau, validerCarte } from '../services/flashcards';
+import { etatFlashcards, generationDe, questionsReglees, lesReglagesTableau, restaurerCarte, revision, supprimerCarte, surChangementFlashcards, tableau, validerCarte } from '../services/flashcards';
 import { consigner } from '../services/journal';
+import { annales, qcmDuJ, reponses, surChangementQcm } from '../services/qcm';
 import { bloquerMiseAJour } from '../services/miseAJour';
 import { bouton } from './bouton';
 import { h } from './dom';
@@ -28,6 +30,7 @@ import { ligneProgression, pleinEcran } from './pleinEcran';
 import { redessinPrudent } from './redessin';
 import { partirLire, venuDeAgenda } from './retourLecture';
 import { texteCarte } from './texteCarte';
+import { tachesOuvertes } from './tachesJ';
 import { tuileMatiere, tuileOutil } from './tuile';
 
 const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`;
@@ -48,6 +51,7 @@ export async function lancerSeance(r: RouteSeance): Promise<void> {
   if (lancement) return;
   lancement = true;
   try {
+    if (r.g === 'j') await questionsReglees; // app à peine ouverte : le jeu du J est fixé au départ, les questions doivent être lues
     const cible = cibleDe(r);
     if (base.lectureSeule) throw new Error(base.lectureSeule);
     if (!cible || (!revision.enCours(cible) && !(await revision.commencer(cible)))) throw new Error(r.g === 'j' ? 'Ce J n\'est plus à faire aujourd\'hui.' : 'Rien à réviser ici pour l\'instant.');
@@ -180,6 +184,9 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
 
   // Un J : « Terminer » quand toutes ses cartes ont été vues ; avant, je peux seulement partir, et il reste commencé.
   const boutonTerminer = (s: Seance): HTMLElement => (s.g === 'j' ? terminerJ(s) : s.g === 'anatomie' ? plusTard() : terminerLibre(s)); // l'anatomie finit au bout du temps, ou toutes cartes réussies
+  // J avec des questions : toutes les cartes ont été vues, je peux passer aux QCM sans refaire les ratées.
+  const versQcm = (s: Seance): HTMLElement | null => (s.g === 'j' && s.qs?.length && !attendQcm(s) && toutVu(s, revision.voir(s.id)?.reste ?? [])
+    ? bouton('Passer aux QCM', () => { if (!trop()) void agir((ms) => revision.passerAuxQcm(s.id, ms), () => { message = null; }); }, '', { 'data-passer-qcm': '', ...verrou() }) : null);
   const plusTard = (): HTMLElement => h('a', { class: 'bouton', href: quitter, 'data-plus-tard-j': '' }, 'Continuer plus tard');
   const terminerJ = (s: Seance): HTMLElement => (toutVu(s, revision.voir(s.id)?.reste ?? [])
     ? bouton('Terminer', () => { if (trop()) return; aConfirmer = true; changeeA = performance.now(); avant = ''; maj(); }, '', { 'data-terminer': '', disabled: base.lectureSeule !== null })
@@ -297,7 +304,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
       base.lectureSeule ? h('p', { class: 'message alerte-texte', 'data-lecture-seule': '' }, base.lectureSeule) : null,
       h('div', { class: 'actions' },
         bouton(refaire, () => { if (!trop()) void agir((ms) => { vue = s.id; return revision.refaire(s.id, p.tour, ms); }, () => { retournee = montree = null; message = null; }); }, 'principal grand', { 'data-tour-suivant': '', disabled: base.lectureSeule !== null }),
-        boutonTerminer(s))));
+        versQcm(s), boutonTerminer(s))));
   }
 
   // ---- bilan, ou séance à commencer ------------------------------------------------------------------------------------------------
@@ -326,11 +333,27 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   const texteErreur = (): HTMLElement | null => (erreur ? h('p', { class: 'message alerte-texte', role: 'alert', 'data-erreur-seance': '' }, erreur) : null);
   const texteLecture = (): HTMLElement | null => (base.lectureSeule ? h('p', { class: 'message alerte-texte', 'data-lecture-seule': '' }, base.lectureSeule) : null);
   const verrou = (): { disabled: boolean } => ({ disabled: base.lectureSeule !== null });
+  const texteQuestions = (s: Seance): string => {
+    const { jeu, commencees } = attendQcm(s) ? qcmDuJ.etat(s) : { jeu: s.qs ?? [], commencees: 0 }, n = jeu.length - commencees;
+    return !commencees ? 'Aucune question faite\u00a0: le J est noté sans questions, elles reviendront au J suivant.' : n > 0 ? `${pluriel(n, 'question')} sans réponse\u00a0: ${n > 1 ? 'elles ne comptent pas et reviendront' : 'elle ne compte pas et reviendra'} au J suivant.` : 'Toutes les questions ont une réponse.';
+  };
+  // Les cartes sont finies, il reste les questions. Le J n'est pas encore fait : c'est « Terminer » les QCM qui le finit.
+  function vueJQcm(s: Seance): void {
+    const { jeu, qcm } = qcmDuJ.etat(s), l = tableau.ligne(s.l!), fini = !!qcm && qcm.fin !== null;
+    const ouvrir = bouton(qcm ? 'Reprendre' : 'Commencer', () => {
+      if (!trop()) void agir(async () => { const x = await qcmDuJ.commencer(s.id, `${nomJ(s.j!)} · ${titreLigne(l)}`); if (!x) throw new Error('ces questions ne sont plus dans le site.'); location.hash = ancreSeanceQcm(x.id); }, () => undefined);
+    }, 'principal grand', { 'data-qcm-j': qcm ? 'reprendre' : 'commencer', ...verrou() });
+    ecran.append(entete(s, annulation(s)));
+    if (message) ecran.append(avis());
+    ecran.append(h('div', { class: 'seance-fin', 'data-j-qcm': '' }, jeu.length ? tachesOuvertes(s, fini ? null : ouvrir) : h('p', { class: 'fin-resume' }, 'Les questions de ce J ne sont plus dans le site.'), texteErreur(), texteLecture(),
+      h('div', { class: 'actions' }, plusTard(), bouton('Terminer', () => { if (trop()) return; aConfirmer = true; changeeA = performance.now(); avant = ''; maj(); }, fini || !jeu.length ? 'principal' : '', { 'data-terminer': '', ...verrou() }))));
+  }
   function vueConfirmer(s: Seance, n: number): void {
     const fermer = (): void => { aConfirmer = false; };
     ecran.append(entete(s), h('div', { class: 'seance-fin', role: 'alertdialog', 'data-confirmer-j': '' }, h('h2', {}, `Compter ${ceJ()} comme fait\u00a0?`),
-      n ? h('p', { class: 'detail' }, `${pluriel(n, 'carte')} pas encore réussie${n > 1 ? 's' : ''} : ${n > 1 ? 'elles reviendront' : 'elle reviendra'} dans les jours qui suivent.`) : null, texteErreur(),
-      h('div', { class: 'actions' }, bouton('Oui', () => { if (!trop()) void agir((ms) => revision.terminerJ(s.id, ms), fermer); }, 'principal grand', { 'data-confirmer-oui': '', ...verrou() }),
+      n ? h('p', { class: 'detail' }, `${pluriel(n, 'carte')} pas encore réussie${n > 1 ? 's' : ''} : ${n > 1 ? 'elles reviendront' : 'elle reviendra'} dans les jours qui suivent.`) : null,
+      s.qs?.length ? h('p', { class: 'detail', 'data-sans-case': '' }, texteQuestions(s)) : null, texteErreur(),
+      h('div', { class: 'actions' }, bouton('Oui', () => { if (!trop()) void agir((ms) => (attendQcm(s) ? qcmDuJ.terminer(s.id) : revision.terminerJ(s.id, ms)), fermer); }, 'principal grand', { 'data-confirmer-oui': '', ...verrou() }),
         bouton('Non', () => { fermer(); avant = ''; maj(); }, '', { 'data-confirmer-non': '' }))));
   }
   // Les pages à relire : celles des cartes ratées pour un renfort, sinon celles du cours.
@@ -365,10 +388,17 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     ecran.append(entete(s, annulation(s)));
     if (message) ecran.append(avis());
     ecran.append(h('div', { class: 'seance-fin', 'data-j-vide': '' }, h('h2', {}, 'Plus de carte à voir'), h('p', {}, `Les cartes qui restaient ont été refaites ou supprimées. ${pluriel(s.faits, 'carte')} vue${s.faits > 1 ? 's' : ''}.`), texteErreur(), texteLecture(),
-      h('div', { class: 'actions' }, bouton(`Compter ${ceJ()} comme fait`, () => { if (!trop()) void agir((ms) => revision.terminerJ(s.id, ms), () => { message = null; }); }, 'principal', { 'data-compter-j': '', ...verrou() }),
+      h('div', { class: 'actions' }, versQcm(s), bouton(`Compter ${ceJ()} comme fait`, () => { if (!trop()) void agir((ms) => revision.terminerJ(s.id, ms), () => { message = null; }); }, 'principal', { 'data-compter-j': '', ...verrou() }),
         bouton('Recommencer avec les cartes actuelles', () => { if (!trop()) void agir(() => revision.commencer(cible()!), () => { message = null; }); }, '', { 'data-recommencer-j': '', ...verrou() }))));
   }
   const jourFait = (): JourJ | null => (route.g === 'j' && tableau.joursDe(lireIdJ(route.j)?.ligne ?? '').find((j) => j.id === route.j && j.etat === 'fait')) || null;
+  // Mes QCM de ce J : la note sur 20, et la correction à revoir.
+  function noteQcm(j: JourJ): HTMLElement | null {
+    const q = j.q ? reponses.finies().filter((x) => x.j === j.id && x.qs.length).sort((a, b) => b.fin! - a.fin!)[0] : undefined;
+    if (!q) return null;
+    const note = note20(q.qs.flatMap((id) => { const r = reponses.reponse(q.id, id); return r ? [pointsDe(annales.question(id), r)] : []; }));
+    return h('p', { 'data-j-note': '' }, `QCM\u00a0: ${note === null ? '' : `${texteNote(note)}, `}${pluriel(q.qs.length, 'question')} `, h('a', { class: 'bouton petit', href: ancreSeanceQcm(q.id) }, 'Revoir la correction'));
+  }
   // Le J est déjà enregistré : ici, seulement mon ressenti et le temps, chacun écrit dès l'appui.
   function vueJFait(j: JourJ, l: Ligne): void {
     const renfort = j.id === idRenfort(l.id, j.r);
@@ -381,6 +411,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     const temps = (sens: 1 | -1, texte: string, nom: string): HTMLElement => bouton(texte, () => agir(() => tableau.corrigerTemps(j.id, corrigerMinutes(min!, sens)), () => { changeeA = -Infinity; }), 'pas', { 'aria-label': nom, disabled: base.lectureSeule !== null || (sens < 0 && min! <= TEMPS_MIN) });
     ecran.append(entete(cible(), annulable), h('div', { class: 'seance-fin', 'data-j-fait': j.id }, h('h2', {}, `${nomJ(j.id)} fait`),
       j.f ? h('p', { 'data-j-cartes': '' }, `${j.f[0]} ${j.f[0] > 1 ? 'cartes maîtrisées' : 'carte maîtrisée'} sur ${j.f[1]}${j.t ? ` · ${pluriel(j.t, 'tour')}` : ''}`) : null,
+      noteQcm(j),
       min !== null ? h('div', { class: 'champ-ligne', 'data-temps-reel': String(min) }, h('span', { class: 'champ-nom' }, 'Temps réel'), h('span', { class: 'champ-valeur' }, temps(-1, '−', 'Moins de temps'), h('strong', {}, min < 1 ? 'moins d\'une minute' : texteDuree(min)), temps(1, '+', 'Plus de temps'), j.prev ? h('span', { class: 'detail' }, `durée de départ : ${texteDuree(j.prev)}`) : null)) : null,
       j.sr ? h('p', { class: 'detail', 'data-sans-relecture': '' }, 'Relecture non comptée : ce temps ne servira pas à prévoir tes prochains J, sauf si tu le corriges avec « + ».') : null,
       !renfort && dernierFait(tableau.joursDe(l.id))?.id === j.id ? h('div', { 'data-ressenti-j': String(j.s ?? '') }, h('p', {}, 'Comment tu maîtrises ce cours ?'), h('div', { class: 'niveaux', role: 'group', 'aria-label': 'Ressenti' }, ...RESSENTIS.map((x, i) => {
@@ -428,7 +459,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     if (dormante()) return 'sommeil';
     const s = trouver();
     const c = courant(s);
-    if (route.g === 'j') { const l = tableau.ligne(lireIdJ(route.j)?.ligne ?? ''); const f = jourFait(); return JSON.stringify([s, c?.x.reste, c?.x.revoir, c?.x.jour, c?.carte && [c.carte, revision.historique(c.carte.id)], revision.annulable()?.carte, revision.regles(), retournee, enEdition, message, erreur, aConfirmer, base.lectureSeule, l, f, l && (s ? tableau.pages(l).pages : [tableau.vue(l).etat, tableau.liste().aujourdhui[0], tableau.aujourdhui()])]); }
+    if (route.g === 'j') { const l = tableau.ligne(lireIdJ(route.j)?.ligne ?? ''); const f = jourFait(); return JSON.stringify([s, s && attendQcm(s) && [qcmDuJ.etat(s).jeu.length, qcmDuJ.etat(s).commencees, qcmDuJ.etat(s).qcm?.fin], c?.x.reste, c?.x.revoir, c?.x.jour, c?.carte && [c.carte, revision.historique(c.carte.id)], revision.annulable()?.carte, revision.regles(), retournee, enEdition, message, erreur, aConfirmer, base.lectureSeule, l, f, l && (s ? tableau.pages(l).pages : [tableau.vue(l).etat, tableau.liste().aujourdhui[0], tableau.aujourdhui()])]); }
     return JSON.stringify([s, c?.x.reste, c?.x.revoir, c?.x.jour, c?.carte && [c.carte, revision.historique(c.carte.id), titreChapitre(c.carte.matiere, c.carte.chapitre)], revision.annulable()?.carte, revision.regles(), retournee, enEdition, message, erreur, s ? 0 : cible(), base.lectureSeule]);
   }
   function dessinerJ(s: Seance | null, c: ReturnType<typeof courant>): void {
@@ -437,6 +468,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     if (!s) aConfirmer = false;
     if (s && l && aRelire(s)) vueRelecture(s, l);
     else if (s && aConfirmer) vueConfirmer(s, c ? c.x.reste.length + c.x.revoir.length : 0);
+    else if (s && attendQcm(s)) vueJQcm(s);
     else if (c) { if (c.carte) vueCarte(c.x, c.carte); else vueFinTour(c.x); }
     else if (s) vueJVide(s);
     else if (f && l) vueJFait(f, l);
@@ -478,7 +510,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   changeeA = performance.now();
   maj();
   const prudent = redessinPrudent(ecran, maj);
-  const arrets = [surChangementFlashcards(prudent.redessiner), surChangementCours(prudent.redessiner), prudent.nettoyer];
+  const arrets = [surChangementFlashcards(prudent.redessiner), surChangementQcm(prudent.redessiner), surChangementCours(prudent.redessiner), prudent.nettoyer];
   return {
     element: ecran,
     nettoyer: () => {

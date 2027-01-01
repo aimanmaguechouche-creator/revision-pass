@@ -9,9 +9,10 @@ import { Annales } from './annales';
 import { chapitres, etatCours, gemini, surChangementCours } from './cours';
 import { base, enregistrer, relireBientot, sauvegarde, surRestauration } from './donnees';
 import { EDITION } from './espace';
-import { emploi, generateur, pretAGenerer, surChangementFlashcards, tableau } from './flashcards';
+import { emploi, generateur, pretAGenerer, qcmRegles, redessinerPlan, revision, surChangementFlashcards, tableau } from './flashcards';
+import { QcmDuJ } from './qcmDuJ';
 import { Reponses } from './reponses';
-import { ErreurBase } from './base';
+import { ErreurBase, type Op } from './base';
 import { enBase64, ErreurGemini } from './gemini';
 import { nomModele } from '../domain/modeles';
 import { jetonActuel, lireEtatGoogle, surChangementGoogle } from './google';
@@ -74,18 +75,26 @@ export const annales = new Annales({
 });
 
 // Mes réponses et mes séances de QCM (étape 7). Lues avant les annales : elles ne dépendent d'aucune lecture de PDF.
+const ecrireReponses = async (ops: Op[]): Promise<void> => { if (base.lectureSeule) throw new ErreurBase('lecture-seule', base.lectureSeule); await enregistrer(ops); };
 export const reponses: Reponses = new Reponses({
   lire: () => base.lireTout('reponses'),
-  ecrire: async (ops) => { if (base.lectureSeule) throw new ErreurBase('lecture-seule', base.lectureSeule); await enregistrer(ops); },
+  ecrire: ecrireReponses,
   question: (id) => annales.question(id),
   horloge: () => Date.now(),
   notifier: () => ecouteurs.forEach((f) => f()),
 });
 
+// Les QCM pendant un J.
+export const qcmDuJ = new QcmDuJ({ revision: () => revision, reponses: () => reponses, tableau: () => tableau, question: (id) => annales.question(id), ecrire: ecrireReponses, horloge: () => Date.now() });
+
 export async function demarrerQcm(): Promise<void> {
   const relireReponses = (): Promise<void> => reponses.recharger().catch((e) => { consigner('réponses aux QCM', e); relireBientot(e, () => void relireReponses()); });
   surRestauration(() => void relireReponses());
   await relireReponses();
+  // Les QCM d'un J qui n'est plus à faire se finissent seuls. Et les J attendent que les questions soient lues (ou qu'elles ne puissent pas l'être).
+  const rangerJ = (): void => { if (reponses.charge && annales.charge && !base.lectureSeule) void qcmDuJ.ranger().catch((e) => consigner('QCM d\'un J', e)); };
+  surChangementFlashcards(rangerJ);
+  setTimeout(qcmRegles, 15_000); // au plus tard : rien ne doit retenir le plan
   const relire = (): Promise<void> => annales.recharger().then(() => void annales.travailler()).catch((e) => { consigner('lecture des annales', e); relireBientot(e, () => void relire()); });
   const reprendre = (): void => { if (annales.charge) void annales.travailler(); };
   surRestauration(() => void relire());
@@ -99,6 +108,12 @@ export async function demarrerQcm(): Promise<void> {
   window.addEventListener('offline', () => ecouteurs.forEach((f) => f()));
   setInterval(reprendre, 15 * 60_000); // pages scannées en attente d'un quota, fichier en échec : domain/questions.ts dit si c'est l'heure
   await relire();
+  qcmRegles();
+  rangerJ();
+  // Une question lue, une réponse donnée : le nombre de questions des J et les scores sont à revoir.
+  const etat = (): string => `${annales.charge} ${annales.version} ${reponses.charge} ${reponses.toutes().length} ${reponses.finies().length}`; // pas à chaque case cochée
+  let vues = etat();
+  surChangementQcm(() => { const n = etat(); if (n !== vues) { vues = n; redessinerPlan(); } });
 }
 
 // ---- une zone de page en image (sujet ou corrigé), sans filigrane, gardée dans le cache des images (recréable, jamais sauvegardé) ---------------------------

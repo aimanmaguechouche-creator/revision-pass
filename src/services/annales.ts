@@ -55,6 +55,7 @@ export class Annales {
   charge = false;
   enCours: { cle: string; nom: string; page: number; total: number } | null = null;
   erreurs = new Map<string, { message: string; quand: number; attend?: true }>(); // attend : seulement Gemini qui ne répond pas pour l'instant
+  version = 0; // change avec les questions et les documents : ce qui en est calculé (services/choixQcm.ts) se refait
   private questions = new Map<string, Question>();
   private lesChapitres: ChapitreAnnales[] = [];
   private scans = new Map<string, PagesScannees>();
@@ -71,6 +72,7 @@ export class Annales {
     this.lesChapitres = l.filter(estChapitreAnnales);
     this.scans = new Map(l.filter(estPages).map((x) => [x.id, x]));
     this.charge = true;
+    this.version++;
     this.d.notifier();
   }
   toutes = (): Question[] => [...this.questions.values()];
@@ -168,7 +170,7 @@ export class Annales {
       const l = ids.flatMap((id) => { const q = this.questions.get(id), n = q && changer(q); return n && n !== q ? [n] : []; });
       if (!l.length) return;
       await this.d.ecrire(l.map((x): Op => ({ store: 'questions', put: brut(x) })));
-      for (const q of l) this.questions.set(q.id, q);
+      for (const q of l) this.questions.set(q.id, q); this.version++;
       this.d.notifier();
     });
     this.ecriture = p;
@@ -422,7 +424,7 @@ export class Annales {
       const qs = questions.map((q) => { const a = this.questions.get(q.id)?.chap; return a?.par === 'moi' ? { ...q, chap: a } : q; });
       if (!l.length && !qs.length) return;
       await this.d.ecrire([...qs, ...l].map((x): Op => ({ store: 'questions', put: brut(x) })));
-      for (const q of qs) this.questions.set(q.id, q);
+      for (const q of qs) this.questions.set(q.id, q); this.version++;
       this.lesChapitres = [...this.lesChapitres.filter((x) => !l.some((c) => c.id === x.id)), ...l];
       this.d.notifier();
     });

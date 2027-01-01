@@ -212,9 +212,9 @@ const suivantDe = (l: Ligne, r: Rang, v: Plage[]): number | null => { const n = 
 
 // ---- ce qui s'écrit ----------------------------------------------------------------------------------------------------------------------------------
 // Fait dans le site : `ct` et `prev` fixés au départ du J, `ms` et `t` mesurés. Fait ailleurs : le contenu du moment, et aucun temps.
-export interface Mesure { ct?: Contenu; prev?: number; ms?: number; t?: number; q?: boolean; sr?: true }
+export interface Mesure { ct?: Contenu; prev?: number; ms?: number; t?: number; q?: boolean; sr?: true; n?: number }
 export interface Resultat extends Mesure { s: Ressenti | null; f: Photo | null; cartes4?: number }
-const mesure = ({ ms, t, q, sr }: Mesure): Mesure => ({ ...(ms === undefined ? {} : { ms }), ...(t === undefined ? {} : { t }), ...(q === undefined ? {} : { q }), ...(sr ? { sr } : {}) });
+const mesure = ({ ms, t, q, sr, n }: Mesure): Mesure => ({ ...(ms === undefined ? {} : { ms }), ...(t === undefined ? {} : { t }), ...(q === undefined ? {} : { q }), ...(sr ? { sr } : {}), ...(n === undefined ? {} : { n }) });
 // Le J du jour de cette ligne est fait : lui, les J ratés qu'il regroupe, le renfort qu'il absorbe et celui qu'il laisse. Tout s'écrit en un seul bloc.
 export function finirJ(l: Ligne, jours: JourJ[], auj: number, v: Plage[], x: Resultat, regles: ReglesJ = DEPART, avance = 0): JourJ[] | null {
   const { seance, score } = etatLigne(l, jours, auj, v, regles, avance);

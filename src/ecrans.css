@@ -517,6 +517,7 @@ input[type='checkbox'].interrupteur { -webkit-appearance: none; appearance: none
 .fenetre-etat-racine .fenetre[data-fenetre='lancer-qcm'] { width: min(520px, calc(100% - var(--marge-gauche) - var(--marge-droite) - 24px)); } .fenetre-etat-racine .fenetre[data-fenetre='type-erreur'] { width: min(340px, calc(100% - var(--marge-gauche) - var(--marge-droite) - 24px)); } .fenetre-etat-racine .fenetre[data-fenetre='finir-qcm'] { width: min(460px, calc(100% - var(--marge-gauche) - var(--marge-droite) - 24px)); }
 .qcm-vu { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 48px; } .qcm-vu > span { display: grid; gap: 2px; min-width: 0; } .qcm-vu small { color: var(--secondaire); font-size: 14px; }
 .qcm-ouverte { display: grid; gap: 10px; justify-items: start; } .qcm-options-depart { display: grid; gap: 12px; justify-items: start; } .qcm-annees { display: flex; flex-wrap: wrap; gap: 8px; } .qcm-annees .bouton { min-width: 72px; }
+.qcm-tete-droite { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .qcm-pied, .qcm-bas { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; } .qcm-pied { margin-top: 4px; } .qcm-pied .principal, .qcm-bas .principal { margin-left: auto; }
 .qcm-menu { display: grid; gap: 10px; } .qcm-menu .on, .qcm-hesite.on { background: var(--n2-fond); border-color: var(--n2-bord); color: var(--n2); }
 .qcm-seance { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); } .qcm-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 44px; } .qcm-tete .detail { margin: 0; } .qcm-an { color: #e9c06a; } .qcm-tete .qcm-note { font-size: 18px; }
@@ -537,3 +538,8 @@ button.qcm-prop { cursor: pointer; } .qcm-case { flex: none; width: 30px; height
 .qcm-nums .plein { background: var(--juste-fond); border-color: var(--juste); color: var(--juste-texte); } .qcm-nums .zero { background: var(--faux-fond); border-color: var(--faux); color: var(--faux-texte); }
 .qcm-copie { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0; }
 @media (max-width: 520px) { .qcm-grande-note { font-size: 48px; } .qcm-prop { padding: 12px 10px; gap: 10px; } .qcm-type { max-width: 68px; } }
+/* Un J avec des QCM : ses flashcards, puis ses questions (aperçu validé de l'étape 7). */
+.taches { display: grid; gap: 12px; width: 100%; text-align: left; }
+.tache { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 16px; background: var(--element); border: 1px solid var(--bord-element); border-radius: 14px; }
+.tache-textes { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; } .tache-fait { display: inline-flex; gap: 6px; align-items: center; }
+.tache.fait { background: transparent; color: var(--texte-secondaire); }

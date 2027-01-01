@@ -29,7 +29,7 @@ export const nomEntree = (e: Pick<Entree, 'renfort' | 'r' | 'regroupes'>): strin
 export function texteContenu(e: Pick<Entree, 'renfort' | 'r' | 'contenu'>): string {
   if (e.renfort) return e.contenu === 'complet' ? 'relis les passages ratés, puis toutes les cartes' : e.contenu === 'normal' ? 'cartes de l\'essentiel et cartes pas encore maîtrisées' : 'cartes pas encore maîtrisées, puis cartes à étoiles';
   if (e.r === 0) return 'relis le cours, puis ses cartes';
-  return e.contenu === 'complet' ? 'J complet : relis les pages, toutes les cartes, moitié plus de questions' : e.contenu === 'court' ? 'J court : toutes les cartes, moitié moins de questions' : 'J normal : toutes les cartes, questions prévues';
+  return e.contenu === 'complet' ? 'J complet : relis les pages, toutes les cartes' : e.contenu === 'court' ? 'J court : toutes les cartes' : 'J normal : toutes les cartes';
 }
 // Détail d'un cours : la date de chaque J, prévue ou faite, et celle de ses renforts, à leur place. `ecrire` : la date en toutes lettres. `reporte` : son retard vient seulement d'un jour de repos.
 export function datesDesJ(e: EtatLigne, jours: JourJ[], auj: number, ecrire: (jour: number) => string, reporte = false): { nom: string; texte: string }[] {

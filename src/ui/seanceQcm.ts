@@ -5,13 +5,14 @@ import { nomDuChapitre } from '../domain/chapitres';
 import type { TypeQuestion } from '../domain/annales';
 import { corrigeEnImage, itemsMontres, type Question } from '../domain/questions';
 import { anneeDe, ERREURS, lettresDe, mauvaises, NOMS_ERREURS, note20, pointsDe, repDe, saisieDe, sansCase, texteDemande, texteLettre, texteNote, textePoints, type Reponse, type SeanceQcm } from '../domain/reponses';
-import { ancreSeanceQcm } from '../domain/routes';
+import { ancreSeance, ancreSeanceQcm } from '../domain/routes';
+import { estSeanceDuJ, idQcmDuJ } from '../domain/reponses';
 import { base, sauvegarde } from '../services/donnees';
 import { documentDe, ficheDeQuestion, fichierLu, lireLeCours } from '../services/faireQcm';
 import { chapitres, surChangementCours } from '../services/cours';
 import { consigner } from '../services/journal';
 import { bloquerMiseAJour } from '../services/miseAJour';
-import { annales, reponses, surChangementQcm } from '../services/qcm';
+import { annales, qcmDuJ, reponses, surChangementQcm } from '../services/qcm';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { fenetreEtat } from './fenetreEtat';
@@ -36,7 +37,10 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
   let fenetre: { quoi: 'finir'; fin: boolean } | { quoi: 'erreur'; l: string } | null = null;
   let erreur = '', erreurs = 0, gele = false, changeeA = -Infinity, vivant = true, quitteVersCours = false, copie = '';
   let debloquer: (() => void) | null = null;
-  const surVisibilite = (): void => { if (document.visibilityState === 'visible') reponses.reperer(); else reponses.suspendre(); };
+  // Un J : ses questions se terminent avec lui (services/qcmDuJ.ts), et le temps de la correction s'ajoute au sien.
+  const duJ = (): string | null => { const s = reponses.seance(id); return s && estSeanceDuJ(s) ? s.j! : null; };
+  const correction = (): void => { if (duJ() && reponses.seance(id)!.fin !== null) void qcmDuJ.compterCorrection(id).catch((e) => consigner('temps de correction', e)); };
+  const surVisibilite = (): void => { if (document.visibilityState === 'visible') reponses.reperer(); else { reponses.suspendre(); correction(); } };
   document.addEventListener('visibilitychange', surVisibilite);
 
   // Écrit d'abord, puis l'écran change. Échec : rien ne change, et l'écran dit pourquoi.
@@ -52,10 +56,11 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
   const trop = (): boolean => performance.now() - changeeA < DOUBLE_APPUI_MS;
   const enHaut = (): void => { changeeA = performance.now(); copie = ''; ecran.closest('.centre')?.scrollTo(0, 0); };
   // Une correction à l'autre : l'adresse suit (le retour de la fiche ramène exactement ici), sans tout refaire.
-  const voir = (i: number | null): void => { corrigee = i; fenetre = null; history.replaceState(null, '', ancreSeanceQcm(id, i === null ? null : i + 1)); maj(); enHaut(); };
+  const voir = (i: number | null): void => { correction(); corrigee = i; fenetre = null; history.replaceState(null, '', ancreSeanceQcm(id, i === null ? null : i + 1)); maj(); enHaut(); };
   const aller = (i: number): void => { if (!trop()) void agir(() => reponses.aller(id, i)).then((ok) => { if (ok) enHaut(); }); };
-  const finir = (fin: boolean): void => { fenetre = null; void agir(() => reponses.finir(id, fin)).then((ok) => { if (ok) enHaut(); }); };
-  const retourHref = (): string => '#/qcm';
+  const finir = (fin: boolean): void => { fenetre = null; void agir(() => (duJ() ? qcmDuJ.terminer(id.slice(idQcmDuJ('').length)) : reponses.finir(id, fin))).then((ok) => { if (ok) enHaut(); }); };
+  const retourHref = (): string => { const j = duJ(); return j ? ancreSeance({ g: 'j', j }) : '#/qcm'; };
+  const retourTexte = (): string => (duJ() ? 'Retour au J' : 'Retour aux QCM');
 
   // ---- la question, au-dessus des cases
   function preparerSujet(q: Question, avecCorrige: boolean): NonNullable<typeof sujet> {
@@ -88,6 +93,8 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
   const entete = (q: Question, droite: HTMLElement | null): HTMLElement => h('div', { class: 'qcm-tete' }, h('p', { class: 'detail' }, h('b', { class: 'qcm-an' }, q.s ? q.bandeau : anneeDe(q)), ` · Question ${q.n}${TYPES[q.type] ? ` · ${TYPES[q.type]}` : ''}`), droite);
 
   // ---- répondre
+  // Pendant un J : une notion du CM suivant. La question sort sans compter et attend la suite du cours.
+  const pasVu = (s: SeanceQcm, q: Question): HTMLElement | null => (s.j ? bouton('Pas encore vu', () => { if (!trop()) void agir(() => qcmDuJ.pasEncoreVu(id, q.id)).then((ok) => { if (ok) enHaut(); }); }, 'petit', { 'data-pas-vu': '' }) : null);
   function vueQuestion(s: SeanceQcm, q: Question): void {
     const x = saisieDe(s, q.id), seule = q.type !== 'multiple', derniere = s.i === s.qs.length - 1, direct = s.mode === 'direct';
     const item = (l: string): HTMLElement => {
@@ -100,7 +107,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
     };
     ecran.append(h('div', { class: 'seance-corps qcm-seance' },
       h('section', { class: 'grand-bloc', 'data-question': q.id },
-        entete(q, derniere ? null : bouton('Terminer', () => { fenetre = { quoi: 'finir', fin: false }; maj(); }, 'petit', { 'data-arreter': '' })),
+        entete(q, derniere ? pasVu(s, q) : h('span', { class: 'qcm-tete-droite' }, pasVu(s, q), bouton('Terminer', () => { fenetre = { quoi: 'finir', fin: false }; maj(); }, 'petit', { 'data-arreter': '' }))),
         preparerSujet(q, false).element, complements(q, false), h('ol', { class: `qcm-props${q.image ? ' lettres' : ''}`, 'aria-label': seule ? 'Une seule réponse' : 'Plusieurs réponses possibles' }, ...lettresDe(q).map(item))),
       h('div', { class: 'qcm-bas' },
         s.i ? bouton('Précédente', () => aller(s.i - 1), '', { 'data-precedente': '' }) : null,
@@ -109,7 +116,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
         direct ? bouton('Valider', () => void agir(() => reponses.valider(id, q.id)).then(() => enHaut()), 'principal', { 'data-valider': '' })
           : derniere ? bouton('Terminer', () => demanderFin(s), 'principal', { 'data-terminer': '' }) : bouton('Suivante', () => aller(s.i + 1), 'principal', { 'data-suivante': '' }))));
   }
-  function demanderFin(s: SeanceQcm): void { if (trop()) return; if (sansCase(s).length) { fenetre = { quoi: 'finir', fin: true }; maj(); } else finir(true); }
+  function demanderFin(s: SeanceQcm): void { if (trop()) return; if (sansCase(s).length || duJ()) { fenetre = { quoi: 'finir', fin: true }; maj(); } else finir(true); }
 
   // ---- la correction d'une question
   function vueCorrection(s: SeanceQcm, q: Question, r: Reponse, i: number): void {
@@ -151,7 +158,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
         b.addEventListener('click', () => voir(x.i));
         return b;
       }))) : null,
-      h('div', { class: 'qcm-bas' }, h('a', { class: 'bouton', href: retourHref(), 'data-retour-qcm': '' }, 'Retour aux QCM'))));
+      h('div', { class: 'qcm-bas' }, h('a', { class: `bouton${duJ() ? ' principal' : ''}`, href: retourHref(), 'data-retour-qcm': '' }, duJ() ? 'Continuer\u00a0: ton ressenti' : 'Retour aux QCM'))));
   }
 
   // ---- les petites fenêtres
@@ -159,8 +166,9 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
     const fermer = (): void => { fenetre = null; maj(); };
     if (fenetre?.quoi === 'finir' && s.fin === null) {
       const vides = sansCase(s).length, fin = fenetre.fin, une = vides === 1;
-      ecran.append(fenetreEtat(fin ? 'Terminer la séance ?' : 'T\'arrêter là ?', 'finir-qcm', [
-        h('p', {}, !vides ? 'Toutes les questions ont une réponse.' : `${une ? 'Une question n\'a' : `${vides} questions n'ont`} aucune case cochée\u00a0: ${fin ? `${une ? 'elle comptera' : 'elles compteront'} 0` : `${une ? 'elle ne comptera' : 'elles ne compteront'} pas`}.`),
+      const compte = fin && !duJ();
+      ecran.append(fenetreEtat(duJ() ? 'Compter ce J comme fait ?' : fin ? 'Terminer la séance ?' : 'T\'arrêter là ?', 'finir-qcm', [
+        h('p', {}, !vides ? 'Toutes les questions ont une réponse.' : `${une ? 'Une question n\'a' : `${vides} questions n'ont`} aucune case cochée\u00a0: ${compte ? `${une ? 'elle comptera' : 'elles compteront'} 0` : `${une ? 'elle ne comptera' : 'elles ne compteront'} pas${duJ() ? `, ${une ? 'elle reviendra' : 'elles reviendront'} au J suivant` : ''}`}.`),
         h('div', { class: 'qcm-pied' }, bouton('Continuer', fermer), bouton('Terminer', () => finir(fin), 'principal', { 'data-confirmer-fin': '' }))], fermer));
     }
     if (fenetre?.quoi === 'erreur' && q && r) {
@@ -185,7 +193,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
     sauvegarde.seance(ouverte); // un envoi par minute au plus ; fin de séance : tout de suite
     const i = ouverte ? s.i : corrigee, qid = i === null ? undefined : s.qs[i], q = qid === undefined ? undefined : annales.question(qid), r = qid === undefined ? undefined : reponses.reponse(id, qid);
     const faites = s.qs.filter((x) => reponses.reponse(id, x)).length;
-    const retour = h('a', { class: 'bouton icone', href: retourHref(), 'aria-label': 'Retour aux QCM', title: 'Retour aux QCM', 'data-retour': '' }, icone('ChevronLeft', 22));
+    const retour = h('a', { class: 'bouton icone', href: retourHref(), 'aria-label': retourTexte(), title: retourTexte(), 'data-retour': '' }, icone('ChevronLeft', 22));
     const c = q && ficheDeQuestion(q);
     if (q) ecran.append(plein.acces, ligneProgression(`${i! + 1} / ${s.qs.length}`, `Question ${i! + 1} sur ${s.qs.length}`, (i! + (r ? 1 : 0)) / s.qs.length));
     ecran.append(h('header', { class: 'entete-seance hors-plein-ecran' }, retour, h('div', { class: 'entete-textes' }, h('h1', {}, s.titre), h('p', { class: 'detail' }, q ? `Question ${i! + 1} sur ${s.qs.length}${c ? `, ${nomDuChapitre(chapitres(), c.matiere, c.numero)}` : ''}` : ouverte ? '' : 'Terminée')), h('div', { class: 'seance-droite' }, plein.bouton)));
@@ -210,6 +218,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
       plein.nettoyer();
       oublierLot(sujet?.lot);
       reponses.suspendre();
+      correction();
       document.removeEventListener('visibilitychange', surVisibilite);
       debloquer?.();
       // Ouverte sans rien cocher : aucune trace dans l'onglet.

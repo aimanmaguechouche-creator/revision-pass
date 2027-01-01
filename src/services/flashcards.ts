@@ -29,7 +29,7 @@ import { EnvoiAgenda, type DepsEnvoi } from './envoiAgenda';
 import { evenementsVoulus } from './planAgenda';
 import { EDITION } from './espace';
 import { Revision } from './revision';
-import { Tableau } from './tableau';
+import { type QuestionsJ, Tableau } from './tableau';
 import { Emploi } from './emploi';
 import { Avance } from './avance';
 import { Validation } from './validation';
@@ -126,6 +126,16 @@ async function ecrire(vuesOps: Op[]): Promise<void> {
 }
 
 // ---- révision (étape 10) : tout passe par `revision`, qui écrit la réponse, la place et l'annulation en un seul bloc ------------------------
+// Les questions des J (étape 7) : branchées par services/qcm.ts quand les questions et mes réponses sont lues. `regle` : lues, ou lecture ratée (les J se
+// font alors sans questions) ; avant, le plan n'écrit rien dans Google Agenda.
+interface BranchementQcm { choix: () => QuestionsJ | null; activite: (seance: string) => { dernier: number; ms: number } | null }
+let qcm: BranchementQcm | null = null;
+let regle = false;
+let direRegle: () => void = () => undefined;
+export const questionsReglees = new Promise<void>((ok) => { direRegle = ok; });
+export const brancherQcm = (x: BranchementQcm): void => { qcm = x; };
+export const redessinerPlan = (): void => notifier(); // une question lue, des QCM finis : les J et les scores sont à revoir
+export const qcmRegles = (): void => { if (!regle) { regle = true; direRegle(); notifier(); } };
 export const revision = new Revision({
   lire: (x) => base.lireTout(x),
   ecrire: enregistrer,
@@ -142,6 +152,7 @@ export const revision = new Revision({
   peutEcrire: () => charge && !base.lectureSeule,
   horloge: () => Date.now(),
   nouvelId: () => crypto.randomUUID(),
+  activite: (id) => qcm?.activite(id) ?? null,
   j: () => tableau.lien,
   ligneDe: (c) => tableau.ligneDe(c),
   lignesCommencees: () => tableau.commencees(),
@@ -151,7 +162,7 @@ export const revision = new Revision({
 // ---- tableau de suivi (étape 12) : tout passe par `tableau`, seul à écrire les lignes et les J ------------------------------------------------
 let reglagesTableau: ReglagesTableau = reglagesTableauParDefaut();
 // Séance ouverte d'un J : son contenu et sa durée, fixés au départ.
-const departDuJ = (id: string): { ct: Contenu; prev: number; ouvert: Ouvert } | null => { const s = revision.seanceJ(id)?.seance; return s ? { ct: s.ct!, prev: s.prev!, ouvert: ouverture(s, revision.aujourdhui()) } : null; };
+const departDuJ = (id: string): { ct: Contenu; prev: number; ouvert: Ouvert } | null => { const s = revision.seanceJ(id)?.seance; return s ? { ct: s.ct!, prev: s.prev!, ouvert: ouverture(revision.avecQcm(s), revision.aujourdhui()) } : null; };
 export const lesReglagesTableau = (): ReglagesTableau => reglagesTableau;
 export const modifierReglagesTableau = (f: (r: ReglagesTableau) => void): Promise<boolean> => reglagesBase.changer('tableau', lireReglagesTableau, f, (n) => { reglagesTableau = n; notifier(); });
 // Mes plages et ce que je dis d'une journée (étape 13). Tant que je n'ai rien changé, les plages sont les anciennes heures, converties à chaque lecture.
@@ -219,6 +230,8 @@ export const agenda = new LecteurAgenda({
   change: notifier,
 });
 export const tableau = new Tableau({
+  questions: () => qcm?.choix() ?? null,
+  questionsOuvertes: (id) => { const s = revision.seanceJ(id)?.seance; return s ? s.qs?.length ?? 0 : undefined; },
   lire: (x) => base.lireTout(x),
   lireReglage: async (id) => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur,
   ecrire,
@@ -244,7 +257,7 @@ export const tableau = new Tableau({
   // Dans ce magasin : le plan du jour (ceux des jours passés s'en vont) et ce qui a été envoyé à Google Agenda. Une panne n'empêche rien, il se recalcule.
   prevus: { version: () => emploi.version, lignes: (l, auj) => lignesPrevues(emploi.tous(), l, auj, (x) => tableau.chapitreDe(x)?.titre ?? x.titre), couvert: (jour) => emploi.couvert(jour) },
   garder: (p) => { const envoyes = [envoi.ligne(), envoiPerso?.ligne()].filter((l) => !!l); if (!base.lectureSeule) void base.ecrire([{ store: 'placements', vider: true }, ...[p as unknown as Record<string, unknown>, ...envoyes].map((put) => ({ store: 'placements' as const, put }))]).catch((e) => consigner('placement', e)); prevoirEnvois(); },
-  pret: () => charge && etatCours().charge,
+  pret: () => charge && regle && etatCours().charge,
   limite: () => reglagesTableau.limite,
   regles: () => reglagesTableau.j,
   commence: departDuJ,

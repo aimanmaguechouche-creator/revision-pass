@@ -126,6 +126,9 @@ export const idReponse = (seance: string, question: string): string => `${seance
 export const saisieDe = (s: SeanceQcm, q: string): Saisie => s.cas[q] ?? VIDE;
 export const restantes = (s: SeanceQcm): string[] => s.qs.filter((q) => !s.vues.includes(q));
 export const sansCase = (s: SeanceQcm): string[] => restantes(s).filter((q) => !saisieDe(s, q).c);
+export const avecUneCase = (s: SeanceQcm): number => s.qs.filter((q) => s.vues.includes(q) || !!saisieDe(s, q).c).length;
+export const idQcmDuJ = (seance: string): string => `qcm-j-${seance}`; // `seance` : celle des flashcards du J
+export const estSeanceDuJ = (s: SeanceQcm): boolean => !!s.j && s.id.startsWith(idQcmDuJ(''));
 export const enReponse = (s: SeanceQcm, q: Question, d: number): Reponse => ({ id: idReponse(s.id, q.id), k: 'r', question: q.id, m: q.m, se: s.id, d, ...saisieDe(s, q.id), rep: q.rep ?? '' });
 
 // ---- le texte pour Gemini ou Claude ----------------------------------------------------------------------------------------------------------------------
