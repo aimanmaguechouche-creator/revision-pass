@@ -31,6 +31,14 @@ Remettre ensuite en état : supprimer le cours ajouté pour l'essai.
 5. Toucher « Afficher les J » : les J disparaissent, les cours restent. Toucher de nouveau.
 6. Comparer trois rendez-vous avec l'app Google Agenda : mêmes heures.
 
+## Anatomie, le J0 attend la fiche ([détail](anatomie-fiche.md))
+
+1. « Ajouter un cours », une anatomie, « autre », un titre inventé, date d'aujourd'hui, ajouter : aucun J0 dans « Ma journée ».
+2. « Ma journée » montre « Relire le CM d'anatomie », 15 min, facultatif (ou dit qu'il n'y a pas de créneau).
+3. Toucher « Mes cours » : la ligne dit « En attente de la fiche ».
+4. Supprimer ce cours. En ajouter un autre, daté d'il y a 15 jours. « Mes cours », toucher la ligne, « Faire quand même » : son J0 est à faire aujourd'hui.
+5. Fermer l'app, la rouvrir : le J0 est toujours là. Supprimer le cours.
+
 ## Onglet QCM, annales ([détail](etape-6-annales.md))
 
 1. Toucher « QCM », une matière, puis un chapitre « Pas encore lu » : les questions arrivent, année par année.

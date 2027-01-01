@@ -27,7 +27,7 @@ export interface Ligne {
   prevu?: true; // CM importé, pas encore ajouté (domain/prevus.ts) : calculé, jamais enregistré
   conf?: Confirmation; // ajouté tout seul à la fin du CM : ce que je n'ai pas encore dit (facultatif)
   fin?: number; // heure de fin du CM, en minutes depuis minuit : son J0 n'est jamais placé avant (étape 13, facultatif)
-  dep?: number | null; // anatomie seulement : le jour d'où partent ses J (fiche rattachée, ou « Faire quand même ») ; absent : de `j0` ; null : en attente, et j'ai refusé la fiche proposée
+  dep?: number | number[]; // anatomie seulement : le jour d'où partent ses J (fiche rattachée, ou « Faire quand même ») ; absent : de `j0` ; une liste : en attente, avec les numéros des chapitres que j'ai refusés
 }
 export type Ressenti = 0 | 33 | 67 | 100;
 export const RESSENTIS: { valeur: Ressenti; nom: string }[] = [{ valeur: 0, nom: 'Pas du tout' }, { valeur: 33, nom: 'Partiellement' }, { valeur: 67, nom: 'Maîtrisé' }, { valeur: 100, nom: 'Tout à fait' }];
@@ -71,7 +71,8 @@ export function joursSansVacances(depuis: number, jusqua: number, v: Plage[]): n
 // ---- le J0 d'anatomie attend la fiche (décision du 01/01/2027) ----------------------------------------------------------------------------
 // La fiche de l'année arrive 3 à 12 jours après le CM. Sans elle : aucun J. Ses J partent du jour où elle est rattachée ; `j0` reste la date du CM, affichée.
 export const estAnatomie = (m: IdMatiere): boolean => !!matiere(m)?.anatomie;
-export const departJ = (l: Pick<Ligne, 'j0' | 'dep'>): number => Math.max(l.j0, l.dep ?? l.j0);
+export const departJ = (l: Pick<Ligne, 'j0' | 'dep'>): number => typeof l.dep === 'number' ? Math.max(l.j0, l.dep) : l.j0;
+export const refusees = (l: Pick<Ligne, 'dep'>): number[] => (Array.isArray(l.dep) ? l.dep : []);
 // Un J déjà fait : le cours a commencé, il garde ses J. Ligne d'avant cette règle, sans pages et sans J fait : elle attend aussi.
 export const attendFiche = (l: Pick<Ligne, 'm' | 'pages' | 'dep'>, jours: readonly JourJ[] = []): boolean => estAnatomie(l.m) && !l.pages.length && typeof l.dep !== 'number' && !jours.some((j) => j.etat === 'fait');
 export const QUAND_MEME = 14; // jours après le CM, sans fiche : « Faire quand même »

@@ -5,7 +5,7 @@ import type { Chapitre, FichierSuivi } from '../domain/chapitres';
 import type { Carte } from '../domain/flashcards';
 import { matiere, MATIERES, type IdMatiere } from '../domain/matieres';
 import {
-  annulerDernier, attendFiche, avecDepart, departJ, estAnatomie, peutQuandMeme, comparerEntrees, type Confirmation, estRenfort, CARTES_MAX, dateJ, DERNIER_TOUR, dernierFait, etatLigne, finirJ, finirRenfort, jourSemaine, listeDuJour, minuteDuJour, reponsesPassees, SECONDES_PAR_CARTE,
+  annulerDernier, attendFiche, avecDepart, departJ, estAnatomie, peutQuandMeme, refusees, comparerEntrees, type Confirmation, estRenfort, CARTES_MAX, dateJ, DERNIER_TOUR, dernierFait, etatLigne, finirJ, finirRenfort, jourSemaine, listeDuJour, minuteDuJour, reponsesPassees, SECONDES_PAR_CARTE,
   contenuPour, CONTENU_RENFORT, dureeJ, idJ, idRenfort, type ReglesJ, type Mesure, type Contenu,
   scoreLigne, type Difficulte, type Entree, type EtatLigne, type Horaire, type JourJ, type Ligne, type Longueur, type Ouvert, type PagesLigne, type Photo, type Rang, type Reponses, type Ressenti,
 } from '../domain/methodeJ';
@@ -621,12 +621,12 @@ export class Tableau {
     return { suite, situation: situerLignes(this.lignesDuChapitre(c).filter((l) => (typeof sauf === 'string' ? l.id !== sauf : !sauf?.includes(l.id))), suite, this.d.fichiers()) };
   }
   // Ligne sans chapitre (sa fiche n'était pas là) : celui qui porte ce titre, s'il est arrivé et s'il n'y a pas de doute entre deux.
-  // Fiche que j'ai refusée (`dep: null`) : plus jamais proposée pour un titre seulement proche.
+  // Une fiche que j'ai refusée pour ce cours n'est plus proposée ; les autres, si.
   chapitrePropose(l: Ligne): Chapitre | null {
     if (l.c !== null) return null;
-    const tous = this.d.chapitres().filter((c) => c.matiere === l.m);
+    const non = refusees(l), tous = this.d.chapitres().filter((c) => c.matiere === l.m && !non.includes(c.numero));
     const memes = tous.filter((c) => titreIdentique(c.titre, l.titre));
-    const proches = memes.length || l.dep === null ? memes : tous.filter((c) => ressemblance(c.titre, l.titre) >= 0.5);
+    const proches = memes.length ? memes : tous.filter((c) => ressemblance(c.titre, l.titre) >= 0.5);
     return proches.length === 1 ? proches[0]! : null;
   }
   // Ce que je dois regarder : la fiche a changé et les pages ne sont pas sûres, ou la fiche attendue est arrivée.
@@ -642,8 +642,8 @@ export class Tableau {
   // Anatomie : la fiche attendue est là et il n'y a aucun doute. Même titre (ou chapitre que j'ai choisi), un seul cours pour cette fiche, CM importés à venir
   // compris, et une fiche complète d'un seul morceau. Le moindre doute : `null`, et le site demande (« Pages à vérifier »).
   ficheSure(l: Ligne): { chapitre: Chapitre; titre: string; plage: Etendue; pagesVues: PagesLigne[] } | null {
-    if (!estAnatomie(l.m) || l.pages.length || l.dep === null) return null;
-    const c = this.chapitreDe(l) ?? (l.c === null ? this.d.chapitres().filter((x) => x.matiere === l.m && titreIdentique(x.titre, l.titre)) : []);
+    if (!this.sansFiche(l)) return null; // déjà commencé, ou « Faire quand même » : demandé
+    const c = this.chapitreDe(l) ?? (l.c === null ? this.d.chapitres().filter((x) => x.matiere === l.m && !refusees(l).includes(x.numero) && titreIdentique(x.titre, l.titre)) : []);
     const x = Array.isArray(c) ? (c.length === 1 ? c[0]! : null) : c;
     if (!x || this.d.aChoisir(x) || x.incomplete || x.aVerifier.length) return null;
     if (this.lignesDuPlan().some((y) => y.id !== l.id && y.m === l.m && (this.chapitreDe(y)?.cle === x.cle || (!y.pages.length && memeTitre(sansPartie(y.titre), x.titre))))) return null;
@@ -653,10 +653,10 @@ export class Tableau {
   // « Faire quand même », 14 jours après le CM : ses J partent d'aujourd'hui, sans la fiche.
   async faireQuandMeme(id: string): Promise<Ligne | null> { return this.quandMeme(this.exiger(id)) ? this.corriger(id, { dep: { valeur: this.aujourdhui() } }) : null; }
   // « Ce n'est pas sa fiche » : plus rien de cette fiche, le cours attend de nouveau. Jamais une fois un J fait.
-  async refuserFiche(id: string): Promise<Ligne | null> {
+  async refuserFiche(id: string, refusee: Chapitre | undefined = this.chapitreDe(this.exiger(id))): Promise<Ligne | null> {
     const l = this.exiger(id);
     if (!estAnatomie(l.m) || this.joursDe(id).some((j) => j.etat === 'fait')) return null;
-    return this.corriger(id, { ...(l.pages.length || l.c !== null ? { chapitre: null, plage: null } : {}), dep: { valeur: null } });
+    return this.corriger(id, { ...(l.pages.length || l.c !== null ? { chapitre: null, plage: null } : {}), dep: { valeur: [...new Set([...refusees(l), ...(refusee ? [refusee.numero] : [])])] } });
   }
   // Cours déjà passé dont j'ai révisé des cartes depuis le CM : son J0 est proposé « fait ».
   dejaRevise(c: Chapitre, plage: Etendue | null, j0: number): boolean {

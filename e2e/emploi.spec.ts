@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { pageFac, pageMineure, pdfEmploi, TIRETS, type CaseFac } from '../tests/aides/emploi';
-import { erreurs, FICHES, lireBase, preparer } from '../tests/aides/planning';
+import { ecrireBase, erreurs, FICHES, lireBase, preparer } from '../tests/aides/planning';
 import { verifierZones } from '../tests/aides/zones';
+import { jourDe } from '../src/domain/revision';
 
 // Étape 13 bis, partie 1 : importer mon emploi du temps, puis mes cours dans « Ma journée ». Tout est inventé ; les vrais PDF : tests-prives.
 test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
@@ -249,24 +250,26 @@ test('CM finis : ajoutés tout seuls, sans J fait ; « Jusqu\'à quelle page ? �
   await page.locator('[data-confirmer-page]').click();
   await expect(page.locator('[data-jusqua-page]')).toHaveCount(0);
   await expect.poll(async () => (await lignes()).find((l) => l.id.includes('T480'))).toMatchObject({ pages: [{ de: 2, a: 4 }] });
-  await expect(page.locator('[data-chapitre-a-dire]')).toBeVisible();
-  await page.screenshot({ path: info.outputPath('quel-chapitre.png'), fullPage: true });
+  await expect(page.locator('[data-a-confirmer]')).toHaveCount(0); // l'anatomie de 10 h attend sa fiche, sans question (01/01/2027)
+  // Un cours d'une autre matière sans chapitre connu : la question est toujours là.
+  await ecrireBase(page, { lignes: [{ id: 'inconnu', m: 'bca', c: null, titre: 'Sujet introuvable', j0: jourDe('2027-01-13')!, pages: [], ed: null, dif: 'moyen', long: 'moyenne', attente: true, cree: 1_800_000_000_000, conf: 'chapitre' }] });
   // Rouvert : rien en double. « Pas de cours » : le cours part, « Annuler » le remet.
   await page.reload();
   await expect(page.locator('[data-chapitre-a-dire]')).toBeVisible({ timeout: 40_000 });
-  expect(await lignes()).toHaveLength(3);
+  await page.screenshot({ path: info.outputPath('quel-chapitre.png'), fullPage: true });
+  expect(await lignes()).toHaveLength(4);
   await bloc(page, '2027-01-13T480').locator('[data-choisir]').click();
   await page.locator('[data-changer-cours]').click();
   await page.locator('[data-quoi="annule"]').click();
   await page.locator('[data-valider-change]').click();
   await expect(bloc(page, '2027-01-13T480')).toContainText('Pas de cours');
-  expect(await lignes()).toHaveLength(2);
+  expect(await lignes()).toHaveLength(3);
   await page.locator('[data-message-annulable]').getByRole('button').click();
-  await expect.poll(async () => (await lignes()).length).toBe(3);
+  await expect.poll(async () => (await lignes()).length).toBe(4);
   // La fiche n'est pas là : la question s'en va, les J restent.
   await page.locator('[data-fiche-pas-la]').click();
   await expect(page.locator('[data-a-confirmer]')).toHaveCount(0);
-  expect(await lignes()).toHaveLength(3);
+  expect(await lignes()).toHaveLength(4);
 });
 test('CM fini dont la matière est inconnue : elle est demandée, puis le cours est ajouté', async ({ page }, info) => {
   test.slow();
@@ -285,6 +288,6 @@ test('CM fini dont la matière est inconnue : elle est demandée, puis le cours 
   // Ajouté tout de suite ; sa question vient après celle du premier cours du jour.
   await expect.poll(async () => (await lireBase(page, 'lignes')).map((l) => l.titre), { timeout: 40_000 }).toContain('Lois fictives');
   await page.locator('[data-confirmer-page]').click(); // le cours de 8 h
-  await page.locator('[data-fiche-pas-la]').click(); // l'anatomie de 9 h
+  await expect(page.locator('[data-chapitre-a-dire]')).toHaveCount(0); // l'anatomie de 9 h attend sa fiche, sans question (01/01/2027)
   expect(await lireBase(page, 'jours')).toEqual([]);
 });

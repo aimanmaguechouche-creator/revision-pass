@@ -133,13 +133,16 @@ describe('2. la fiche arrive', () => {
     await m.arrivee(X1, X2);
     await m.suivre(LUNDI + 5);
     expect(m.l('y').pages).toHaveLength(1);
-    await m.tableau.refuserFiche('x');
+    await m.tableau.refuserFiche('x', m.chapitre(A, 1)!);
     await m.tableau.refuserFiche('y');
-    expect(m.tableau.aVerifier().map((q) => q.ligne.id)).toEqual(['y']); // même titre : encore proposée, jamais posée
+    expect(m.tableau.aVerifier().map((q) => q.ligne.id)).toEqual([]); // ne sont plus proposées
     await m.suivre(LUNDI + 6);
     const n = await ouvrir([], { idb: m.idb, t: m.e.t, fichiers: [X1, X2] });
     await n.suivre();
-    for (const id of ['x', 'y']) expect([n.l(id).pages, n.l(id).dep, n.dates(id)]).toEqual([[], null, TIRETS]);
+    for (const [id, c] of [['x', 1], ['y', 2]] as const) expect([n.l(id).pages, n.l(id).dep, n.dates(id)]).toEqual([[], [c], TIRETS]);
+    // Une autre fiche au titre proche est toujours proposée.
+    await n.arrivee(f('x3', 3, 'Paroi fictive antérieure et latérale'));
+    expect(n.tableau.aVerifier().map((q) => [q.ligne.id, q.chapitre.numero])).toEqual([['x', 3]]);
   });
   it('fiche déjà là quand j\'ajoute le cours après coup : J0 aujourd\'hui ; J0 dit « fait » : ses J restent comptés du CM', async () => {
     const m = await ouvrir([], { fichiers: [X1, X2] });
@@ -181,6 +184,8 @@ describe('3. « Faire quand même »', () => {
     await m.tableau.fait('y', 0, 67);
     await m.arrivee(X1, X2);
     await m.suivre(LUNDI + 16);
+    expect([m.l('x').pages, m.l('y').pages]).toEqual([[], []]); // jamais toute seule : une question
+    for (const q of m.tableau.aVerifier()) await m.tableau.corriger(q.ligne.id, { chapitre: q.chapitre, titre: q.ligne.titre, plage: q.proposition });
     expect([m.l('x').pages.length, m.dates('x'), m.l('y').pages.length, m.dates('y')]).toEqual([1, DEPUIS(16), 1, DEPUIS(14)]);
   });
 });
@@ -267,6 +272,39 @@ describe('4. « Relire le CM d\'anatomie »', () => {
     const l = m.tableau.liste().places.slice().sort((a, b) => a.debut - b.debut);
     expect([l.filter((p) => p.genre === 'relire').length, J0(m)]).toEqual([1, [[TITRE, 19]]]);
     for (let i = 1; i < l.length; i++) expect(l[i]!.debut).toBeGreaterThanOrEqual(l[i - 1]!.fin);
+  });
+});
+
+describe('défauts trouvés par la relecture', () => {
+  it('fiche refusée, puis « Faire quand même » : elle n\'est pas rattachée toute seule', async () => {
+    const m = await ouvrir([], { fichiers: [X1] });
+    await m.ajouterCours('x', LUNDI);
+    await m.tableau.refuserFiche('x', m.chapitre(A, 1)!);
+    m.aller(LUNDI + 14, 9);
+    await m.tableau.faireQuandMeme('x');
+    await m.suivre();
+    expect([m.l('x').pages, m.dates('x')]).toEqual([[], DEPUIS(14)]);
+  });
+  it('ancien cours sans pages mais déjà commencé : la fiche est demandée, jamais posée toute seule', async () => {
+    const m = await ouvrir([], { fichiers: [X1] });
+    await m.ajouterCours('x', LUNDI - 3, { reponses: { 0: 67 } });
+    const avant = structuredClone(m.l('x'));
+    await m.suivre(LUNDI, 9);
+    expect([m.l('x'), m.tableau.aVerifier().length]).toEqual([avant, 1]);
+  });
+  it('l\'heure de « Relire » passe : le reste du plan n\'est pas refait', async () => {
+    const m = await ouvrir([cm(LUNDI, 10)]);
+    m.e.anatomie = 15; m.aller(LUNDI, 13);
+    await m.ajouterCours('b', LUNDI, { m: 'bca', titre: 'Autre matière' });
+    m.tableau.liste();
+    const garde = JSON.stringify(m.e.garde);
+    m.aller(LUNDI, 13.1); m.tableau.liste();
+    expect(JSON.stringify(m.e.garde)).toBe(garde);
+    await m.tableau.fait('b', 0, 67);
+    m.aller(LUNDI, 17.9); m.tableau.liste();
+    const soir = JSON.stringify(m.e.garde);
+    m.aller(LUNDI, 18.5); m.tableau.liste();
+    expect(JSON.stringify(m.e.garde)).toBe(soir);
   });
 });
 

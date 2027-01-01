@@ -294,7 +294,7 @@ export const attendusDe = (o: OptionsPlan): Attendu[] => [
   ...(o.relire ? [{ id: 'relire', duree: RELIRE_MIN, dispo: o.relire.dispo, commence: false, debut: null }] : []),
 ];
 // Tout ce qui, en changeant, refait le plan. `limite` : la limite entière, pas ce qu'il en reste, sinon chaque J fait le referait.
-export const cleDuPlan = (o: OptionsPlan, limite: number | null): string => JSON.stringify([o.plages, o.soir, o.pris, limite, o.reserve, o.ceSoir, ...(o.relire?.soir ? [o.relire.soir] : [])]);
+export const cleDuPlan = (o: OptionsPlan, limite: number | null): string => JSON.stringify([o.plages, o.soir, o.pris, limite, o.reserve, o.ceSoir]);
 export function encoreJuste(p: PlanGarde, o: OptionsPlan, cle: string): boolean {
   if (p.cle !== cle) return false;
   const avant = new Map(p.attendus.map((x) => [x.id, x]));

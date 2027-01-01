@@ -52,6 +52,10 @@ Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; 
   - « Tout lire maintenant » (`toutLire`, `src/services/annales.ts`) : état en mémoire, jamais la clé payante ; 2 séries en version de test. « Arrêter » coupe aussi la lecture automatique.
   - Relire tous les chapitres : `REGLES_ANNALES`, jamais `REGLES`.
   - Réponse : le détail VRAI/FAUX s'il est complet, sinon la grille ; contradiction : rien à l'écran, les deux valeurs gardées. Propositions à l'écran : `itemsMontres` (`src/domain/questions.ts`).
+- **Le J0 d'anatomie attend la fiche** (01/01/2027, `claude/sweet-keller-jr1hrw`, à tester sur l'iPad). Avant d'y toucher : `docs/notice/anatomie-fiche.md`. Règles :
+  - `dep` (`Ligne`, facultatif, anatomie seulement) : le jour d'où partent les J ; une liste : en attente, chapitres refusés. Toujours `departJ(l)` pour « le jour du J0 », `l.j0` pour la date du CM. `attendFiche` / `tableau.sansFiche` : aucun J.
+  - Rattachée toute seule seulement par `ficheSure` (`src/services/tableau.ts`), appelée par `src/services/validation.ts`.
+  - « Relire le CM d'anatomie » : place de genre `relire` (`src/domain/placement.ts`), posée en dernier, jamais enregistrée ni envoyée à Google.
 - **Étape 14 (onglet Agenda) : testée sur l'iPad et validée** (01/01/2027, `claude/practical-planck-fdkz7x`, retouche « [Mineure] » comprise). Avant d'y toucher : `docs/notice/etape-14-agenda.md`. Règles :
   - La semaine ne recalcule rien et n'écrit rien : `src/domain/semaine.ts` assemble ce que rendent les services (calculs purs), `src/ui/agendaSemaine.ts` dessine. Seule nouvelle donnée : la vue choisie (`pass.agenda.vue`, jamais sauvegardée).
   - La fiche d'un J est partagée avec « Ma journée » (`src/ui/ficheJ.ts`) : la changer change les deux écrans.

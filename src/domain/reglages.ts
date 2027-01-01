@@ -114,7 +114,7 @@ export const REGLAGES: Reglage[] = [
     id: 'horaires',
     rubrique: 'planning',
     nom: 'Heures de révision',
-    explication: 'Tes plages de révision, pour chaque jour de la semaine : le site place tes J dedans, jamais ailleurs sans ton accord. Laisse un trou pour les repas. Chaque période vaut à partir de sa date, jusqu\'à la suivante. Les jours de CM d\'anatomie peuvent avoir d\'autres heures, avec le soir gardé pour le J0.',
+    explication: 'Tes plages de révision, pour chaque jour de la semaine : le site place tes J dedans, jamais ailleurs sans ton accord. Laisse un trou pour les repas. Chaque période vaut à partir de sa date, jusqu\'à la suivante. Les jours de J0 d\'anatomie (quand la fiche arrive) peuvent avoir d\'autres heures, avec le soir gardé pour lui.',
     mots: ['horaires', 'plages', 'début', 'fin', 'soir', 'semaine', 'week-end', 'temps', 'repas', 'anatomie'],
   },
   {

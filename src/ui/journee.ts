@@ -171,7 +171,7 @@ export function texteHeuresDetail(b: BlocJour, jour: number): string {
 export function vueAutrePlace(p: Place, rang = 0, m: IdMatiere | null = null, action: (() => HTMLElement | null) | null = null): BlocJour {
   const texte = { cartes: 'Cartes à revoir', eclair: 'J éclair', reserve: 'Gardé pour les J0 de tes cours du jour', anatomie: 'Anatomie, au chronomètre', relire: RELIRE, j: '' }[p.genre], duree = texteDuree(p.fin - p.debut);
   const ou = { cartes: 'Durée estimée, à 10 s par carte. Elles sont aussi dans l\'onglet Flashcards.', eclair: 'Il est aussi dans l\'onglet Flashcards.', reserve: 'Aucun autre J n\'est placé à ces heures-là.', anatomie: '', relire: 'Facultatif : relis ton cours du jour tant qu\'il est frais. Ce n\'est pas un J : rien à noter, et rien ne s\'accumule si tu le sautes. Ce jour-là, pas de cartes d\'anatomie.', j: '' }[p.genre];
-  const nom = m ? matiere(m)!.court : null;
+  const nom = m && p.genre !== 'relire' ? matiere(m)!.court : null; // un seul bloc pour tous les CM d'anatomie du jour : aucune n'est nommée
   return {
     cle: `${p.genre}:${rang}`, debut: p.debut, fin: p.fin, genre: p.genre === 'reserve' ? 'libre' : 'travail', attrs: { [`data-place-${p.genre}`]: `${p.debut}` },
     couleur: p.genre === 'reserve' ? 'couleur-libre' : m ? couleurDe(m) : p.genre === 'cartes' ? 'couleur-cartes' : 'couleur-eclair', icone: { cartes: 'Layers', eclair: 'Zap', reserve: 'Lock', anatomie: iconeDeMatiere(CIBLE_ANATOMIE.m), relire: 'BookOpen', j: '' }[p.genre],

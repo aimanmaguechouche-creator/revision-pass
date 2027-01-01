@@ -189,9 +189,9 @@ export function blocHoraires(): Bloc {
       let sansAnatomie: HTMLElement;
       return h('div', { 'data-jour-plages': nom }, ...lignes(saisie.plages, '', (j) => j.plages),
         paire({ class: 'gr fen-paire' }, ajouter(saisie.plages, (j) => j.plages, MINUIT, false), k > 3 ? null : bouton('Copier sur lun. à jeu.', async () => { await poser(SEMAINE, relue()); b.refaire(); }, '', { 'data-copier-semaine': '' })), note,
-        k > 4 ? null : groupe('Les jours de CM d\'anatomie', ...(a ? [...lignes(a.plages, 'jour d\'anatomie, ', (j) => j.anatomie!.plages), h('p', { class: 'plage-nom' }, 'Puis le soir, gardé pour le J0 d\'anatomie'), ligne(a.soir, 'soir du J0 d\'anatomie', null),
-          paire({ class: 'gr fen-paire' }, ajouter(a.plages, (j) => j.anatomie!.plages, a.soir.debut, true), sansAnatomie = bouton('Retirer ces heures', () => demander(sansAnatomie.parentElement, 'Retirer les heures des jours de CM d\'anatomie ?', 'Retirer', () => refaire((j) => { delete j.anatomie; })), '', { 'aria-label': `Retirer les heures d'anatomie : ${nom}, à partir du ${p.des}` }))]
-          : [bouton('Mettre d\'autres heures ces jours-là', () => refaire((j) => { j.anatomie = { plages: retirer(j.plages, [{ debut: SOIR.debut - 30, fin: 2 * MINUIT }]), soir: { ...SOIR } }; }), 'large', { 'aria-label': `Autres heures les jours de CM d'anatomie : ${nom}, à partir du ${p.des}` })])));
+        k > 4 ? null : groupe('Les jours de J0 d\'anatomie (quand sa fiche arrive)', ...(a ? [...lignes(a.plages, 'jour d\'anatomie, ', (j) => j.anatomie!.plages), h('p', { class: 'plage-nom' }, 'Puis le soir, gardé pour le J0 d\'anatomie'), ligne(a.soir, 'soir du J0 d\'anatomie', null),
+          paire({ class: 'gr fen-paire' }, ajouter(a.plages, (j) => j.anatomie!.plages, a.soir.debut, true), sansAnatomie = bouton('Retirer ces heures', () => demander(sansAnatomie.parentElement, 'Retirer les heures des jours de J0 d\'anatomie ?', 'Retirer', () => refaire((j) => { delete j.anatomie; })), '', { 'aria-label': `Retirer les heures d'anatomie : ${nom}, à partir du ${p.des}` }))]
+          : [bouton('Mettre d\'autres heures ces jours-là', () => refaire((j) => { j.anatomie = { plages: retirer(j.plages, [{ debut: SOIR.debut - 30, fin: 2 * MINUIT }]), soir: { ...SOIR } }; }), 'large', { 'aria-label': `Autres heures les jours de J0 d'anatomie : ${nom}, à partir du ${p.des}` })])));
     };
     const montrer = (x: string): void => { des = x; b.refaire(); };
     const date = champDateDe('Date de début des nouvelles heures', nouvelle, (v) => { nouvelle = v; });

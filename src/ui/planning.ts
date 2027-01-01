@@ -319,10 +319,10 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     const p = pages(c, corrections.get(ligne.id) ?? { morceau: null, fin: null }, proposition, (v) => corrections.set(ligne.id, v), ligne.id), lecture = { disabled: base.lectureSeule !== null }, attend = tableau.sansFiche(ligne);
     return h('section', { class: 'encadre', 'data-fiche-arrivee': ligne.id }, h('h2', { class: 'groupe' }, 'Est-ce la fiche de ce cours ?'),
       h('p', {}, 'Cours du ', `${court(ligne.j0)} : `, h('strong', {}, ligne.titre), '. Fiche arrivée : ', h('strong', {}, nomChap(c)), '.'),
-      attend ? h('p', { class: 'detail' }, 'Si oui, son J0 se place aujourd\'hui et ses autres J partent de là.') : null,
+      attend ? h('p', { class: 'detail' }, 'Si oui, son J0 se place aujourd\'hui et ses autres J partent de là.') : tableau.joursDe(ligne.id).some((j) => j.etat === 'fait') ? null : h('p', { class: 'detail' }, 'Si oui, ses J repartent d\'aujourd\'hui.'),
       h('div', { class: 'actions' }, p.element,
         p.plage ? bouton('Oui, c\'est sa fiche', async () => { if (await agir(() => tableau.corriger(ligne.id, { chapitre: c, titre: ligne.titre, plage: p.plage, pagesVues: p.vues }))) { corrections.delete(ligne.id); redessine(); messageDiscret('Fiche rattachée'); } }, 'principal grand', { 'data-confirmer-fiche': '', ...lecture }) : null,
-        attend && ligne.dep !== null ? bouton('Non', () => agir(() => tableau.refuserFiche(ligne.id)).then(() => undefined), '', { 'data-refuser-fiche': '', ...lecture }) : null));
+        attend ? bouton('Non', () => agir(() => tableau.refuserFiche(ligne.id, c)).then(() => undefined), '', { 'data-refuser-fiche': '', ...lecture }) : null));
   }
   function vueAVerifier(): HTMLElement[] {
     const tous = tableau.aVerifier(), arrivees = tous.filter((x) => estAnatomie(x.ligne.m) && !x.ligne.pages.length && !aCocher(x.chapitre)), l = tous.filter((x) => !arrivees.includes(x));
@@ -600,7 +600,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
           c ? lireCours(lienCours(l)!, 'bouton petit') : null,
           !lecture && !g && tableau.aGenerer(l) ? bouton('Générer ses flashcards', () => agir(() => tableau.generer(l.id)).then(() => undefined), 'petit', { 'data-generer-ligne': '' }) : null,
           der ? bouton(`Annuler le ${estRenfort(der) ? 'renfort du ' : ''}J${der.r}`, () => agir(() => tableau.annuler(l.id, der.id)).then(() => undefined), 'petit', { 'data-annuler-dernier': '', disabled: lecture }) : null,
-          estAnatomie(l.m) && l.pages.length && !faits ? bouton('Ce n\'est pas sa fiche', async () => { const { dep } = l, plage = v.pages.plage; if (await agir(() => tableau.refuserFiche(l.id))) messageAnnulable('Le cours attend de nouveau sa fiche', () => agir(() => tableau.corriger(l.id, { chapitre: c ?? null, titre: l.titre, plage, conf: l.conf ?? null, dep: { valeur: dep } }))); }, 'petit', { 'data-pas-sa-fiche': '', disabled: lecture }) : null,
+          estAnatomie(l.m) && v.pages.etat === 'ok' && !faits ? bouton('Ce n\'est pas sa fiche', async () => { const { dep } = l, plage = v.pages.plage; if (await agir(() => tableau.refuserFiche(l.id))) messageAnnulable('Le cours attend de nouveau sa fiche', () => agir(() => tableau.corriger(l.id, { chapitre: c ?? null, titre: l.titre, plage, conf: l.conf ?? null, dep: { valeur: dep } }))); }, 'petit', { 'data-pas-sa-fiche': '', disabled: lecture }) : null,
           bouton('Supprimer ce cours', () => { aSupprimer = l.id; redessine(); }, 'petit', { 'data-supprimer-ligne': '', disabled: lecture })));
   }
 
