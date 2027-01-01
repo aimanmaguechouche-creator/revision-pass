@@ -36,12 +36,15 @@ export class ChoixQcm implements QuestionsJ {
     this.memo = { cles, parChapitre: new Map(), docs, cache: new Map() };
     const fiches = new Map<string, Chapitre | undefined>();
     const remplaces = new Set([...qeRemplaces([...docs.values()].map((c) => ({ id: c.id, s: c.s, ed: c.ed ?? null, lu: true })))].map((x) => x.id));
+    // Une question peut être dans plusieurs documents (`aussi`) : elle est de chacun de leurs chapitres.
     for (const q of this.d.questions()) {
-      if (remplaces.has(q.ch)) continue;
-      const cle = seRange(q) ? `${q.m} ${q.chap?.n}` : q.ch;
-      if (!fiches.has(cle)) fiches.set(cle, this.ficheDeQuestion(q));
-      const c = fiches.get(cle);
-      if (c) this.memo.parChapitre.set(c.cle, [...(this.memo.parChapitre.get(c.cle) ?? []), q]);
+      const cles = new Set<string>();
+      for (const ch of seRange(q) ? [`${q.m} ${q.chap?.n}`] : [q.ch, ...(q.aussi ?? []).map((x) => x.ch)].filter((x) => !remplaces.has(x))) {
+        if (!fiches.has(ch)) fiches.set(ch, seRange(q) ? this.ficheDeQuestion(q) : ((d) => d && this.ficheDuDocument(d))(docs.get(ch)));
+        const c = fiches.get(ch);
+        if (c) cles.add(c.cle);
+      }
+      for (const cle of cles) { const l = this.memo.parChapitre.get(cle); if (l) l.push(q); else this.memo.parChapitre.set(cle, [q]); }
     }
     return this.memo;
   }
@@ -72,8 +75,13 @@ export class ChoixQcm implements QuestionsJ {
     const l = this.d.fichiers().flatMap((f) => (ids.has(f.id) && f.identification?.partie.total ? [f.identification.partie.total] : []));
     return l.length ? Math.max(...l) : null;
   }
+  // Son document dans ce chapitre : sa partie est écrite dessus.
+  private documentDans(q: Question, c: Chapitre): ChapitreAnnales | undefined {
+    const l = [q.ch, ...(q.aussi ?? []).map((x) => x.ch)].flatMap((id) => this.memoire().docs.get(id) ?? []);
+    return l.length > 1 ? l.find((x) => this.ficheDuDocument(x)?.cle === c.cle) ?? l[0] : l[0];
+  }
   // « Où est cette question. »
-  place = (q: Question, c: Chapitre): Place => placeDe(this.documentDe(q)?.partie, c, this.d.tableau().vueChapitre(c).suite, this.garde(`total ${c.cle}`, () => this.totalDeLaFiche(c)));
+  place = (q: Question, c: Chapitre): Place => placeDe(this.documentDans(q, c)?.partie, c, this.d.tableau().vueChapitre(c).suite, this.garde(`total ${c.cle}`, () => this.totalDeLaFiche(c)));
   // « Est-elle possible » : d'après ce que j'ai vu de son chapitre ; `avec` : la ligne dont je fais le J. « Pas encore vu » : elle attend un nouveau CM du
   // chapitre, ou qu'il n'y en ait plus.
   private vues(c: Chapitre, avec: Ligne | null): Vue[] {
@@ -87,8 +95,8 @@ export class ChoixQcm implements QuestionsJ {
     });
   }
   // Pour l'onglet. `null` : chapitre inconnu, ou pas commencé dans mon tableau de suivi.
-  possible(q: Question): boolean | null {
-    const c = this.ficheDeQuestion(q);
+  possible(q: Question, document?: ChapitreAnnales): boolean | null {
+    const c = document && !seRange(q) ? this.ficheDuDocument(document) : this.ficheDeQuestion(q);
     if (!c) return null;
     const l = this.selon(`possibles ${c.cle}`, () => (this.d.tableau().vuDuChapitre(c).commencees.length ? new Map(this.vues(c, null).map((x) => [x.question.id, x.possible])) : null));
     return l && (l.get(q.id) ?? null);

@@ -9,7 +9,7 @@ import { ANCRE_OPTIONS_QCM, ancreSeanceQcm, type FiltreChapitre } from '../domai
 import type { TypeSerie } from '../domain/series';
 import { chapitres, surChangementCours } from '../services/cours';
 import { base } from '../services/donnees';
-import { ficheDuDocument, possible } from '../services/faireQcm';
+import { choix, ficheDuDocument, possible } from '../services/faireQcm';
 import { surChangementFlashcards, tableau } from '../services/flashcards';
 import { annales, reponses, surChangementQcm } from '../services/qcm';
 import { bouton } from './bouton';
@@ -46,13 +46,21 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
   const titreDe = (e: Entree): string => `${e.titre}${e.c?.partie ? `, ${textePartie(e.c.partie)}` : ''}`;
   const annees = (qs: Question[]): string => { const l = [...new Set(qs.filter((q) => !q.s).map((q) => q.a))]; return !l.length ? '' : l.length > 1 ? `${Math.min(...l)} à ${Math.max(...l)}` : String(l[0]); };
 
+  // « 4 annales sans J pour les faire » : une fois par chapitre, même s'il a un document par partie.
+  let dits = new Set<string>();
+  function sansJ(e: Entree): HTMLElement | null {
+    const c = e.c && !e.s ? ficheDuDocument(e.c) : undefined, n = c && !dits.has(c.cle) ? choix.sansJ(c) : 0;
+    if (!c || !n) return null;
+    dits.add(c.cle);
+    return h('small', { class: 'etendu', 'data-sans-j': String(n) }, `${pluriel(n, 'annale')} sans J pour ${n > 1 ? 'les' : 'la'} faire`);
+  }
   // ---- un bloc par chapitre, ou par document
   function bloc(e: Entree, x: EtatDocument): HTMLElement {
     const s = etat(e), lu = !!e.c && x.total > 0;
     const b = h('button', { type: 'button', class: 'qcm-bloc', 'data-document': e.c?.id ?? e.cle },
       h('b', {}, titreDe(e)), h('span', { class: 'qcm-note' }, x.note === null ? '' : texteNote(x.note)),
       h('small', {}, e.s ? e.ed ?? '' : annees(questionsDoc(e))), h('small', { class: 'a-droite' }, lu ? `${x.faites} sur ${x.total} faite${x.total > 1 ? 's' : ''}` : ''),
-      s ? h('small', { class: `etendu${s.alerte ? ' alerte-texte' : ''}`, 'data-etat-lecture': '' }, s.texte) : e.c && !x.total ? h('small', { class: 'etendu' }, 'Aucune question avec sa réponse') : null,
+      s ? h('small', { class: `etendu${s.alerte ? ' alerte-texte' : ''}`, 'data-etat-lecture': '' }, s.texte) : e.c && !x.total ? h('small', { class: 'etendu' }, 'Aucune question avec sa réponse') : null, lu ? sansJ(e) : null,
       lu ? (() => { const t = h('i', {}); t.style.width = `${(x.faites / x.total) * 100}%`; return h('span', { class: `qcm-barre${e.s ? '' : ' annales'}`, 'aria-hidden': 'true' }, t); })() : null);
     b.addEventListener('click', () => ouvrir(e));
     return b;
@@ -111,6 +119,7 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
     const puces = ecran.querySelector<HTMLElement>('.puces-matieres');
     if (puces) glisse = puces.scrollLeft;
     ecran.replaceChildren();
+    dits = new Set();
     const options = h('a', { class: 'bouton', href: ANCRE_OPTIONS_QCM, 'data-options-qcm': '' }, 'Options');
     const retour = filtre ? (() => { const a = h('a', { class: 'bouton retour-qcm', href: '#/qcm', 'data-tous-les-qcm': '' }, 'Tous les QCM'); a.prepend(icone('ChevronLeft', 18)); return a; })() : null;
     ecran.append(h('header', { class: 'entete' }, h('div', { class: 'entete-titre' }, retour, h('h1', {}, fiche ? nomDuChapitre(chapitres(), fiche.matiere, fiche.numero) : 'QCM')), options));

@@ -115,7 +115,7 @@ export function ficheJ(d: CtxFiche) {
       cle: `j:${id}`, debut: place?.debut ?? null, fin: place?.fin ?? null, genre: 'travail', attrs: { 'data-entree': `${l.id}:${e.renfort ? 'R' : ''}${e.r}`, 'data-groupe': String(e.groupe) }, couleur: couleurDe(l.m), icone: iconeDeMatiere(l.m), titre,
       sous: [matiere(l.m)!.court, texteDuree(e.duree), nbQuestions(e), ...mentions()], aFaire: !!place, actif: true, ...(place ? {} : { sansHeures: facultatif ? 'Si tu veux avancer' : ailleurs.replace(/^./, (c) => c.toUpperCase()) }),
       detail: () => [titreDetail(titre, e.score),
-        h('p', {}, ...parPoints([h('span', { 'data-duree': String(e.duree) }, e.reel ? `environ ${texteDuree(e.duree)} (ton temps réel)` : `${texteDuree(e.duree)} (${e.renfort && e.contenu !== 'complet' ? 'au chronomètre' : 'durée de départ'})`), texteContenu(e), nbQuestions(e)])),
+        h('p', {}, ...parPoints([h('span', { 'data-duree': String(e.duree) }, e.reel ? `environ ${texteDuree(e.duree)} (ton temps réel)` : `${texteDuree(e.duree)} (${e.renfort && e.contenu !== 'complet' ? 'au chronomètre' : 'durée de départ'})`), texteContenu(e)])),
         h('p', { class: 'detail' }, ...parPoints([matiere(l.m)!.court, `cours du ${court(l.j0)}`, pagesTexte(l)])),
         mentions().length ? h('p', { class: 'dj-mentions' }, ...mentions()) : null, pourquoi ? h('p', { class: 'detail' }, pourquoi) : null, tachesDuJ(e), actionsJ(e, x, place, `j:${id}`)],
     };

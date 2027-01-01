@@ -91,7 +91,7 @@ describe('un J avec des QCM', () => {
     s.e.panneJ = () => { throw new Error('plein'); };
     await expect(s.qcmDuJ.terminer(x.id)).rejects.toThrow('plein');
     expect([await jourJ(s, 'l1:3'), s.reponses.toutes(), s.revision.seanceJ('l1:3')!.seance.fin]).toEqual([undefined, [], null]);
-    delete s.e.panneJ;
+    s.e.panneJ = () => undefined;
     await s.qcmDuJ.terminer(x.id);
     expect([(await jourJ(s, 'l1:3')).n, s.reponses.toutes().length]).toEqual([100, 5]);
   });

@@ -541,5 +541,5 @@ button.qcm-prop { cursor: pointer; } .qcm-case { flex: none; width: 30px; height
 /* Un J avec des QCM : ses flashcards, puis ses questions (aperçu validé de l'étape 7). */
 .taches { display: grid; gap: 12px; width: 100%; text-align: left; }
 .tache { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 16px; background: var(--element); border: 1px solid var(--bord-element); border-radius: 14px; }
-.tache-textes { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; } .tache-fait { display: inline-flex; gap: 6px; align-items: center; }
+.tache-textes { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; } .tache .detail { margin: 0; } .tache-fait { display: inline-flex; gap: 6px; align-items: center; }
 .tache.fait { background: transparent; color: var(--texte-secondaire); }

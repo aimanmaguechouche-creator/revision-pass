@@ -15,6 +15,7 @@ import { RELIRE } from '../domain/semaine';
 import type { JourAVenir, ListeJour, Manque } from '../services/tableau';
 import { bouton } from './bouton';
 import { h } from './dom';
+import { nbQuestions } from './tachesJ';
 import { enregistrement, messageAnnulable } from './enregistre';
 import { champDate, champHeure } from './heure';
 import { icone } from './icones';
@@ -259,7 +260,7 @@ export function vueSuite(jour: number, vue: { demain: ListeJour } | { aVenir: Jo
   const prevu = (e: Entree, place: { debut: number; fin: number }, attrs: Record<string, string>): BlocJour => {
     const { ligne } = e, [court, groupe] = nomEntree(e).split(/, (.*)/s), titre = `${court} · ${dire.titre(ligne)}`;
     return {
-      cle: `j:${e.id}`, debut: place.debut, fin: place.fin, genre: 'travail', attrs, couleur: `${couleurDe(ligne.m)}${ligne.prevu ? CLASSE_PREVU : ''}`, icone: iconeDeMatiere(ligne.m), titre, sous: [ligne.prevu ? mentionPrevu() : null, matiere(ligne.m)!.court, texteDuree(e.duree), groupe ?? null, mentionDeplace(e)], aFaire: true, actif: true,
+      cle: `j:${e.id}`, debut: place.debut, fin: place.fin, genre: 'travail', attrs, couleur: `${couleurDe(ligne.m)}${ligne.prevu ? CLASSE_PREVU : ''}`, icone: iconeDeMatiere(ligne.m), titre, sous: [ligne.prevu ? mentionPrevu() : null, matiere(ligne.m)!.court, texteDuree(e.duree), nbQuestions(e), groupe ?? null, mentionDeplace(e)], aFaire: true, actif: true,
       detail: () => [titreDetail(titre), h('p', {}, ...parPoints([matiere(ligne.m)!.court, texteDuree(e.duree), mentionDeplace(e)])), h('p', { class: 'detail' }, ...parPoints([groupe ?? null, `cours du ${dateLisible(ligne.j0)}`, ligne.prevu ? null : dire.pages(ligne)])), ligne.prevu ? h('p', { class: 'detail', 'data-detail-prevu': '' }, phrasePrevu(ligne.j0)) : null, ...dire.actions(e, `j:${e.id}`)],
     };
   };
