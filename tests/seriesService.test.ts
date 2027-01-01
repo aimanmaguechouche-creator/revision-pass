@@ -97,10 +97,12 @@ describe('A : lecture', () => {
     expect(sans.annales.toutes().map((q) => q.rep)).toEqual(['A', 'B']);
   });
   it('QE scanné, quota épuisé pendant la recherche de son corrigé : dit, puis cherché de nouveau', async () => {
-    const m = await monde({ fichiers: [f('s', 'QE 7 sujet Animaux'), f('c', 'QE 9 correc Zoo')], pdf: { s: suj(QE(7, 'Animaux'), ['girafe', 'tortue']), c: [scan(), ...cor(QE(7, 'Animaux'), ['A', 'B']).slice(1)] } });
+    const m = await monde({ fichiers: [f('s', 'QE 7 sujet Animaux'), f('c', 'QE 9 correc Zoo')], pdf: { s: suj(QE(7, 'Animaux'), ['girafe', 'tortue']), c: [scan(), scan()] } });
     await m.annales.travailler();
     expect(m.annales.erreurs.get('s')?.message).toBe('Quota épuisé');
-    m.e.gemini = () => ({ couverture: { titre: 'QE 7 Animaux', partie: null, role: 'corrige', edition: null }, grille: [], questions: [] }); m.e.t += 2 * 3_600_000;
+    m.e.gemini = (id) => (id === 'c:1' ? { couverture: { titre: 'QE 7 Animaux', partie: null, role: 'corrige', edition: null }, grille: [], questions: [] }
+      : { couverture: null, grille: [], questions: ['A', 'B'].map((rep, i) => ({ annee: null, numero: i + 1, commun: null, enonce: '', items: [...'ABCDE'].map((l) => ({ l, t: '', v: l === rep, j: null })), figure: false, haut: 100, bas: 300 })) });
+    m.e.t += 2 * 3_600_000;
     await m.annales.travailler();
     expect(m.annales.toutes().map((q) => q.rep)).toEqual(['A', 'B']);
   });
