@@ -1,5 +1,7 @@
 # Annales, QCM sup, colles et EBC SupMédical, onglet QCM provisoire (étape 6)
 
+**Depuis l'étape 7**, les écrans décrits ici sont derrière « Options » de l'onglet QCM (`#/qcm/options`) ; faire des QCM : [etape-7-qcm.md](etape-7-qcm.md).
+
 Écrit le 1ᵉʳ janvier 2027 (livraison 1 : annales ; livraison 2 : QE, Séances, colles, EBC). Branche `claude/clever-rubin-c9ain8`. Cahier : sections 6.1 à 6.3, 8.2 à 8.4, 8.9 (la décision du 01/01/2027, en tête de 8.3 bis, l'emporte).
 
 ## Ce que ça fait

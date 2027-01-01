@@ -216,6 +216,19 @@ describe('placer les questions', () => {
     await n.placer();
     expect([n.e.demandes.length, n.placeur.reste()]).toMatchObject([0, { questions: 0, sansTexte: 1 }]);
   });
+  it('version de test, deux chapitres en échec : les suivants passent devant au toucher d’après', async () => {
+    const T4 = ['Girafes', 'Tortues', 'Zèbres', 'Lamas'], F = T4.map((t, i) => une(`f${i}`, SIX.map((x) => `${x}${i}`), t, i + 1));
+    const m = await monde(T4.flatMap((t, i) => qs(1, { ch: `chapitre:bca:${t}` }, `z${i}`)), { limite: 2, fichiers: F, documents: T4.map((t) => doc({ id: `chapitre:bca:${t}`, titre: t })) });
+    m.e.brut = () => ({});
+    await m.placer(); await m.placer();
+    expect(m.e.demandes.map((d) => d.titre)).toEqual(['Girafes', 'Tortues', 'Zèbres', 'Lamas']);
+  });
+  it('question classée dans deux chapitres : possible dans les J des deux', async () => {
+    const F = [une(), une('v2', SIX.map((x) => `${x}2`), 'Ondes inventées', 4)];
+    const m = await monde(qs(1, { aussi: [{ ch: 'chapitre:bca:ondes', rep: 'AC' }] }), { fichiers: F, documents: [doc(), doc({ id: 'chapitre:bca:ondes', titre: 'Ondes inventées' })] });
+    await m.s.tableau.ajouter({ id: 'l4', m: 'bca', chapitre: m.s.chapitre('bca', 4)!, titre: '', j0: AUJ - 3, plage: [0, 5], dif: 'moyenne', long: 'moyenne', reponses: { 0: 67, 1: 67 } } as never);
+    expect(m.s.choix.choisir(m.s.tableau.ligne('l4')!, 3, { prev: 60, cartes: 0, relecture: false }).map((q) => q.id)).toEqual(['bca:2024:a1']);
+  });
   it('restauration pendant un envoi : la réponse périmée n’est pas écrite', async () => {
     const m = await monde(qs(1));
     m.e.gemini = () => ({ page: 0, fin: 0 });

@@ -15,4 +15,7 @@ Les règles générales sont dans `CLAUDE.md` (à la racine), le style dans `../
 | Onglet QCM, annales : question absente, en double, mauvaise réponse, image coupée ou grise, chapitre jamais lu ou relié à la mauvaise fiche | [etape-6-annales.md](etape-6-annales.md) |
 | Onglet QCM, QE, Séances, colles, EBC : « Sujet sans son corrigé », mauvais corrigé, question « Sans chapitre » ou dans le mauvais chapitre | [etape-6-annales.md](etape-6-annales.md), partie « QE, Séances, colles, EBC » |
 | Onglet QCM : vert sur les mauvais items d'une question « inexacte », consignes ou « Nom, Prénom » dans un énoncé, formule illisible, « Tout lire maintenant » qui s'arrête | [etape-6-annales.md](etape-6-annales.md), parties « Règles à ne pas casser », « Tout lire maintenant » et « Corrections de la livraison 2 » |
+| Faire des QCM : mauvaise note, séance perdue, « À refaire » vide, type d'erreur, « Demander à Gemini ou Claude » | [etape-7-qcm.md](etape-7-qcm.md) |
+| QCM dans un J : pas de questions, trop ou trop peu, question pas encore vue, J qui ne se termine pas, note absente du score, « annales sans J pour les faire » | [etape-7-qcm.md](etape-7-qcm.md), partie « Dans les J » |
+| « Tout placer dans le cours » s'arrête, mauvaise page d'une question, « pas de place » | [etape-7-qcm.md](etape-7-qcm.md), partie « Place dans le cours » |
 | Revérifier sur l'iPad après une grosse refonte | [verifier.md](verifier.md) |

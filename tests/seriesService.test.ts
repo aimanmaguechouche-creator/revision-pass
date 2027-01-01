@@ -247,6 +247,12 @@ describe('« Tout lire maintenant »', () => {
     m.annales.toutLire(); await m.annales.travailler();
     expect(m.e.ouverts).toHaveLength(8);
   });
+  it('« Tout lire », puis « Tout placer » touchés ensemble : tous les PDF d’abord, jamais les deux en même temps', async () => {
+    const m = await quatre(), ordre: string[] = []; let reste = 2;
+    m.annales.placement = { enCours: null, suivant: () => (reste ? ({} as never) : null), traiter: async () => { ordre.push(`place ${m.annales.restantes().length}`); reste--; return false; } };
+    m.annales.toutLire(); await m.annales.travailler();
+    expect([m.annales.restantes().length, ordre, m.annales.etatTout()!.etat]).toEqual([0, ['place 0', 'place 0'], 'fini']);
+  });
   it('version de test : deux séries, puis deux autres au toucher suivant', async () => {
     const m = await quatre({ limite: 2 });
     m.annales.toutLire(); await m.annales.travailler(); await m.annales.travailler();
