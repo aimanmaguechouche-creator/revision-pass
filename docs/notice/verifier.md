@@ -15,7 +15,7 @@ Il faut au moins un J aujourd'hui (hors vacances) : sinon « Ajouter un cours »
 8. Flashcards : commencer une séance, retourner la carte, « Voir dans le cours », « ‹ Séance » : côté réponse.
 9. Flashcards : « J éclair » est aligné avec les blocs de matières.
 10. « Gérer les cartes », un chapitre, « voir dans le cours » : le retour dit « ‹ Flashcards ».
-11. Réglages > « Planning et horaires » : dans « Mes heures de révision » et « Vacances et pause », aucun champ ne dépasse ; une date vide dit « Choisir une date ».
+11. Réglages > « Planning et horaires » : dans « Mes heures de révision » (bouton « Modifier ») et « Vacances et pause » (« Ajouter une période »), aucun champ ne dépasse ; une date vide dit « Choisir une date ».
 12. « Ajouter un cours » : le champ date (« Autre ») ne dépasse pas. Fermer sans ajouter.
 13. Après des cartes lancées du Planning, avec deux matières à revoir : « Ensuite : … ».
 14. Cours > une matière : le grand bloc dit « J… à faire » et « … cartes à revoir ».

@@ -24,7 +24,7 @@ Tout est dans `src/ui/` et deux feuilles de style. Rien dans `src/domain/` ni `s
 | « Sans place », ligne « J passés » | `planning.ts` (`sansJour`, `vueJour`) ; `journee.ts` (`phraseTousPartis`) |
 | Bande des jours | `planning.ts` (`bande`, `vueJournee`) |
 | « Ensuite » | `journee.ts` (`cartesParMatiere`, partagé avec les boutons du Planning) ; `seance.ts` (`vueFin`) |
-| Champs date | `heure.ts` (`champDate`) ; `styles.css` (`input[type='date']`, `[data-vide]`) |
+| Champs date | `heure.ts` (`champDate`), utilisé par `planning.ts`, `journee.ts`, `repos.ts`, `reglagesRevision.ts` ; `styles.css` (`input[type='date']`, `[data-vide]`) |
 | J éclair, grand bloc | `flashcards.ts` (`blocEclair`) ; `ecrans.css` (`.fc-eclair`, `.eclair-bloc`) ; `infosChapitre.ts` (`texteAFaire`) |
 
 ### Règles à ne pas casser
@@ -71,7 +71,7 @@ Tout est dans `src/ui/` et deux feuilles de style. Rien dans `src/domain/` ni `s
 ## Défauts laissés exprès
 
 - Un J **avancé** resté sans heure n'est plus listé : il n'est pas encore dû, et la section a été supprimée. Il se note dans « Saisie du soir ». Rare (équilibrage coupé par défaut ; veille d'un repos).
-- La mention « reporté (jour de repos) » n'apparaît pas sur la page d'un autre jour : seuls les gestes y ont été ajoutés.
+- Les mentions « reporté (jour de repos) » et « repoussé », avec leur explication, n'apparaissent pas sur la page d'un autre jour : seuls les gestes y ont été ajoutés. Le test qui lisait « repoussé » dans l'ancienne section vérifie maintenant les boutons du J sur la page de demain.
 - Retour par un autre chemin que le lien (ou app rouverte) : ni bloc rouvert, ni carte retournée (rien n'est enregistré).
 - La bande avance par tranches de 7 jours depuis aujourd'hui, pas par semaines du lundi.
 - « Choisir une date » est une image de fond : VoiceOver lit le nom du champ, pas cette phrase.
