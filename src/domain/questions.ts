@@ -42,11 +42,18 @@ export const estChapitreAnnales = (x: unknown): x is ChapitreAnnales => objet(x)
 export const estPages = (x: unknown): x is PagesScannees => objet(x) && x.k === 'f' && typeof x.id === 'string' && objet(x.pages);
 
 // ---- signalements d'une question, à l'écran --------------------------------------------------------------------------------------------------
-export const SCAN = 'lue par Gemini sur une page scannée : à vérifier';
+// Pages scannées : une seule mention, en haut du document (décision de l'utilisateur, 01/01/2027) ; le « ! » d'une question ne reste que pour une vraie anomalie.
+export function mentionGemini(l: readonly Question[]): string | null {
+  const lues = l.filter((q) => q.par === 'gemini');
+  if (!lues.length) return null;
+  return `${lues.length === l.length ? 'Ce document a été lu' : `${lues.length} question${lues.length > 1 ? 's' : ''} sur ${l.length} ${lues.length > 1 ? 'ont été lues' : 'a été lue'}`} par Gemini sur des pages scannées : en cas de doute, compare à l'image de la page.`;
+}
+const MOT_ILLISIBLE = 'un mot que Gemini n\'a pas pu lire : regarde la page';
 export const DISPARUE = 'pas retrouvée dans la dernière version du PDF : son texte et ses réponses sont gardés, pas ses images';
 export function signalements(q: Question): string[] {
   const avis = q.detail ? q.avis.filter((x) => !x.startsWith(TRES_DIFFERENT)) : q.avis; // enregistré avant le 01/01/2027 : le détail l'emporte, plus rien à signaler
-  return [...(q.par === 'gemini' ? [SCAN] : []), ...avis, ...(q.aussi ?? []).filter((x) => x.rep && q.rep && x.rep !== q.rep).map((x) => `le même numéro est classé dans un autre chapitre, avec une autre réponse : ${x.rep}`)];
+  const illisible = q.par === 'gemini' && [q.enonce, q.commun ?? '', ...q.items.map((i) => i.t)].some((t) => /\[illisible\]/i.test(t));
+  return [...(illisible ? [MOT_ILLISIBLE] : []), ...avis, ...(q.aussi ?? []).filter((x) => x.rep && q.rep && x.rep !== q.rep).map((x) => `le même numéro est classé dans un autre chapitre, avec une autre réponse : ${x.rep}`)];
 }
 
 // ---- les propositions d'une question, à l'écran ------------------------------------------------------------------------------------------------------

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { PageAnnale } from '../src/domain/annales';
 import { choisirModele, type ModeleClasse } from '../src/domain/gemini';
 import type { Chapitre, FichierSuivi } from '../src/domain/chapitres';
-import { corrigeEnImage, grouper, itemsMontres, lienFiche, ordonner, signalements, titreDuNom, type FichierAnnales, type Question, type Voulus } from '../src/domain/questions';
+import { corrigeEnImage, grouper, itemsMontres, lienFiche, mentionGemini, ordonner, signalements, titreDuNom, type FichierAnnales, type Question, type Voulus } from '../src/domain/questions';
 import { classer, RAISON_ANNALES, RAISON_SERIES, reglagesMatieresParDefaut } from '../src/domain/rangement';
 import { choixDuModele, pageDepuisGemini, type PageGemini } from '../src/domain/scanAnnales';
 import { controleIntegrite, texteComptes, compterParMagasin } from '../src/domain/sauvegarde';
@@ -95,6 +95,16 @@ describe('signalements à l’écran', () => {
     const q = { par: 'texte', rep: 'AC', grille: 'AB', detail: 'AC', avis: ['La grille et le corrigé détaillé ne disent pas la même chose : AB dans la grille, AC dans le détail (le détail est gardé)', '4 items lus au lieu de 5'] } as unknown as Question;
     expect(signalements(q)).toEqual(['4 items lus au lieu de 5']);
     expect(signalements({ ...q, detail: '', rep: 'AB' })).toHaveLength(2);
+  });
+});
+describe('examen lu par Gemini', () => {
+  it('une seule mention pour le document ; le « ! » d’une question seulement pour une vraie anomalie', () => {
+    const q = (x: Partial<Question> = {}): Question => ({ par: 'gemini', rep: 'A', detail: 'A', grille: null, avis: [], enonce: 'Un cas inventé', commun: null, items: [{ l: 'A', t: 'a' }], ...x }) as Question;
+    const l = [q(), q(), q({ avis: ['4 items lus au lieu de 5'] }), q({ items: [{ l: 'A', t: 'Une [illisible] inventée' }] })];
+    expect(l.map((x) => signalements(x).length)).toEqual([0, 0, 1, 1]);
+    expect(mentionGemini(l)).toMatch(/^Ce document a été lu par Gemini/);
+    expect(mentionGemini([...l, q({ par: 'texte' })])).toMatch(/^4 questions sur 5 ont été lues par Gemini/);
+    expect(mentionGemini([q({ par: 'texte' })])).toBeNull();
   });
 });
 describe('propositions à l’écran', () => {
@@ -198,7 +208,7 @@ describe('lecture interrompue', () => {
     await (await m.rouvrir()).travailler();
     expect(m.e.jpeg).toEqual(['s1:1', 's1:2', 's1:3', 's1:4', 'c1:1', 'c1:2', 's1:4']); // seule la page 4, qui avait échoué, est refaite ; la page 5 (après 2020) n'est jamais envoyée
     expect(m.annales.toutes().map((q) => [q.id, q.rep, q.par, q.items.length]).sort()).toEqual([['bca:2021:6', 'AB', 'gemini', 5], ['bca:2022:4', 'BD', 'gemini', 5]]);
-    expect(signalements(m.annales.question('bca:2021:6')!)).toEqual([expect.stringMatching(/à vérifier/)]);
+    expect([signalements(m.annales.question('bca:2021:6')!), mentionGemini(m.annales.toutes())]).toEqual([[], expect.stringMatching(/par Gemini sur des pages scannées/)]);
     expect(m.annales.chapitres()[0]!.attente).toBe(0);
   });
   it('page tapée : jamais envoyée à Gemini ; une lecture par Gemini n’écrase pas une lecture du texte', async () => {
@@ -222,7 +232,7 @@ describe('lecture interrompue', () => {
     await m.annales.travailler();
     const q = m.annales.question('bca:2025:5')!;
     expect(q).toMatchObject({ rep: 'CD', par: 'gemini', mod: expect.arrayContaining(['réponses']) });
-    expect(signalements(q)).toEqual(expect.arrayContaining([expect.stringMatching(/à vérifier/)]));
+    expect(mentionGemini([q])).toMatch(/^Ce document a été lu par Gemini/);
     expect(m.annales.question('bca:2024:8')).toMatchObject({ rep: 'B', par: 'texte' }); // rien de changé : la lecture du texte reste
   });
   it('corrigé scanné lu après le sujet tapé : les réponses arrivent, sans « changé dans la dernière édition »', async () => {

@@ -5,7 +5,7 @@ import type { TypeQuestion, Zone } from '../domain/annales';
 import { seRange } from '../domain/chapitreQuestion';
 import { nomDuChapitre, type Chapitre } from '../domain/chapitres';
 import { EDITIONS, type IdMatiere } from '../domain/matieres';
-import { corrigeEnImage, itemsMontres, lienFiche, qeRemplaces, questionsDe, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type ItemMontre, type Question } from '../domain/questions';
+import { corrigeEnImage, itemsMontres, lienFiche, mentionGemini, qeRemplaces, questionsDe, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type ItemMontre, type Question } from '../domain/questions';
 import type { FiltreChapitre } from '../domain/routes';
 import type { Serie, TypeSerie } from '../domain/series';
 import { chapitreMontre, chapitres, surChangementCours } from '../services/cours';
@@ -130,7 +130,7 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
           h('ol', { class: 'qcm-items' }, ...itemsMontres(q).map(item))),
         h('section', { class: 'grand-bloc', 'data-question-reponse': '' },
           h('p', { class: 'qcm-reponse', 'data-reponses': q.rep ?? '' }, q.rep ? `Réponse${q.rep.length > 1 ? 's' : ''}\u00a0: ${[...q.rep].join(', ')}` : 'Réponse pas trouvée'),
-          h('p', { class: 'detail' }, TYPES[q.type]),
+          h('p', { class: 'detail' }, `${TYPES[q.type]}${q.par === 'gemini' ? ', lue par Gemini' : ''}`),
           ...avis.map((t) => h('p', { class: 'message alerte-texte', 'data-signalement': '' }, `À vérifier\u00a0: ${t}`)),
           q.mod?.length ? h('p', { class: 'detail', 'data-modifiee': '' }, `Changé dans la dernière édition\u00a0: ${q.mod.join(', ')}`) : null),
         q.zones.length ? volet(q.image ? `Sujet, ${pages(q.zones)}` : `Voir la question dans le sujet, ${pages(q.zones)}`, { 'data-voir-sujet': '' }, fichier(q.sujet), [...q.zonesCommun, ...q.zones]) : '',
@@ -174,6 +174,8 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
     if (s?.alerte && e.g.some((g) => g.sujet && !annales.aJour(g))) ecran.append(h('div', { class: 'actions' }, bouton('Réessayer', () => e.g.forEach((g) => annales.ouvrir(g)), '', { 'data-relire': '' })));
     if (!e.c) return;
     if (!e.s || e.s.t === 'qe') ecran.append(blocLien(e, e.c));
+    const gemini = mentionGemini(l);
+    if (gemini) ecran.append(h('p', { class: 'message', 'data-lu-par-gemini': '' }, gemini));
     for (const t of e.c.avis) ecran.append(h('p', { class: 'message alerte-texte', 'data-avis-chapitre': '' }, `À vérifier\u00a0: ${t}`));
     if (annales.illisibles(e.c) && !s) ecran.append(h('div', { class: 'actions' }, bouton('Renvoyer ces pages à Gemini', () => annales.reessayerPages(e.c!.id), '', { 'data-renvoyer-pages': '' })));
     const relue = annales.relues.get(e.c.sujet.f);

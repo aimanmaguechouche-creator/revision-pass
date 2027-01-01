@@ -242,10 +242,11 @@ test('QCM sup, colles et EBC : listes séparées, rien de lu avant que j’ouvre
   await page.locator('[data-retour]').click();
   await onglet('ebc');
   await page.locator('[data-annales]').click();
-  await expect(page.locator('[data-question]')).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator('[data-question]')).toHaveText(['Q1'], { timeout: 30_000 }); // pas de « ! » : une seule mention, en haut
+  await expect(page.locator('[data-lu-par-gemini]')).toContainText('lu par Gemini sur des pages scannées');
   await page.locator('[data-question]').click();
   await expect(page.locator('[data-reponses]')).toHaveText('Réponse : B');
-  await expect(page.locator('[data-signalement]').first()).toContainText('À vérifier');
+  await expect(page.locator('[data-signalement]')).toHaveCount(0);
   await expect(page.locator('[data-enonce]')).toContainText(PIEGE);
   await expect(page.locator('[data-chapitre-question="sans"]')).toBeVisible({ timeout: 15_000 });
   expect([g.pages, g.ranges.length]).toEqual([2, 3]);
