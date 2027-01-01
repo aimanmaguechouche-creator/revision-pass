@@ -345,7 +345,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     }, 'principal grand', { 'data-qcm-j': qcm ? 'reprendre' : 'commencer', ...verrou() });
     ecran.append(entete(s, annulation(s)));
     if (message) ecran.append(avis());
-    ecran.append(h('div', { class: 'seance-fin', 'data-j-qcm': '' }, jeu.length ? tachesOuvertes(s, fini ? null : ouvrir) : h('p', { class: 'fin-resume' }, 'Les questions de ce J ne sont plus dans le site.'), texteErreur(), texteLecture(),
+    ecran.append(h('div', { class: 'seance-fin', 'data-j-qcm': '' }, jeu.length ? tachesOuvertes(s, fini ? null : ouvrir) : h('p', { class: 'fin-resume' }, qcm?.pv?.length ? 'Plus de question pour ce J\u00a0: tu as mis les autres en «\u00a0Pas encore vu\u00a0».' : 'Les questions de ce J ne sont plus dans le site.'), texteErreur(), texteLecture(),
       h('div', { class: 'actions' }, plusTard(), bouton('Terminer', () => { if (trop()) return; aConfirmer = true; changeeA = performance.now(); avant = ''; maj(); }, fini || !jeu.length ? 'principal' : '', { 'data-terminer': '', ...verrou() }))));
   }
   function vueConfirmer(s: Seance, n: number): void {

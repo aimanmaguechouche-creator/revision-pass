@@ -14,6 +14,7 @@ export interface DepsReponses {
 export interface Depart { m: Question['m']; titre: string; doc: string | null; questions: readonly Question[]; mode: Mode; j?: string }
 const put = (x: object): Op => ({ store: 'reponses', put: x as Record<string, unknown> });
 
+export const PAS_LUES = 'tes réponses aux QCM ne sont pas encore lues. Réessaie dans quelques secondes.';
 export class Reponses {
   private reponses = new Map<string, Reponse>();
   private seances = new Map<string, SeanceQcm>();
@@ -54,6 +55,9 @@ export class Reponses {
   pasVue = (question: string): PasVue | undefined => this.attendent.get(question);
 
   // ---- le temps : seulement app ouverte, 5 minutes au plus par action ------------------------------------------------------------------------------
+  // Le temps en réserve n'appartient qu'à une séance : en ouvrir une autre l'oublie.
+  private aQui: string | null = null;
+  entrer(id: string): void { if (this.aQui !== id) { this.cumul = 0; this.repere = null; } this.aQui = id; }
   reperer(): void { this.repere ??= this.d.horloge(); }
   suspendre(): void { this.cumul += this.passe(); this.repere = null; }
   private passe = (): number => (this.repere === null ? 0 : Math.max(0, Math.min(MAX_ACTION_MS, this.d.horloge() - this.repere)));
@@ -88,13 +92,14 @@ export class Reponses {
   // `id` : donné par un J (toujours le même pour lui) ; une séance déjà là est rendue telle quelle.
   commencer(x: Depart, id = `qcm-${this.d.horloge().toString(36)}-${Math.random().toString(36).slice(2, 8)}`): Promise<SeanceQcm | null> {
     return this.seul(async () => {
+      if (!this.charge) throw new Error(PAS_LUES); // une séance déjà ouverte serait écrasée
       const deja = this.seances.get(id);
       if (deja) return deja;
       if (!x.questions.length) return null;
       const t = this.d.horloge();
       const s: SeanceQcm = { id, k: 's', m: x.m, titre: x.titre, doc: x.doc, qs: x.questions.map((q) => q.id), i: 0, mode: x.mode, cas: {}, vues: [], debut: t, dernier: t, ms: 0, fin: null, ...(x.j ? { j: x.j } : {}) };
       await this.d.ecrire([put(s)]);
-      this.cumul = 0; this.repere = null;
+      this.cumul = 0; this.repere = null; this.aQui = id;
       this.seances.set(id, s);
       this.change();
       return s;

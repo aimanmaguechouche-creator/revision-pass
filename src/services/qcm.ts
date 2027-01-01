@@ -9,7 +9,7 @@ import { Annales, type Obstacle } from './annales';
 import { chapitres, etatCours, gemini, surChangementCours } from './cours';
 import { base, enregistrer, relireBientot, sauvegarde, surRestauration } from './donnees';
 import { EDITION } from './espace';
-import { emploi, generateur, pretAGenerer, qcmRegles, redessinerPlan, revision, surChangementFlashcards, tableau } from './flashcards';
+import { emploi, etatFlashcards, generateur, pretAGenerer, qcmRegles, redessinerPlan, revision, surChangementFlashcards, tableau } from './flashcards';
 import { QcmDuJ } from './qcmDuJ';
 import { Reponses } from './reponses';
 import { ErreurBase, type Op } from './base';
@@ -96,7 +96,7 @@ export async function demarrerQcm(): Promise<void> {
   surRestauration(() => void relireReponses());
   await relireReponses();
   // Les QCM d'un J qui n'est plus à faire se finissent seuls. Et les J attendent que les questions soient lues (ou qu'elles ne puissent pas l'être).
-  const rangerJ = (): void => { if (reponses.charge && annales.charge && !base.lectureSeule) void qcmDuJ.ranger().catch((e) => consigner('QCM d\'un J', e)); };
+  const rangerJ = (): void => { if (etatFlashcards().charge && annales.charge && !base.lectureSeule) void qcmDuJ.ranger().catch((e) => consigner('QCM d\'un J', e)); };
   surChangementFlashcards(rangerJ);
   setTimeout(qcmRegles, 15_000); // au plus tard : rien ne doit retenir le plan
   const relire = (): Promise<void> => annales.recharger().then(() => void annales.travailler()).catch((e) => { consigner('lecture des annales', e); relireBientot(e, () => void relire()); });

@@ -51,6 +51,10 @@ Tests : `tests/{reponses,seanceQcm,choixJ,qcmDuJ,placeQcm}.test.ts`, `e2e/{repon
 |---|---|---|
 | Question classée dans deux chapitres : proposée dans un seul | `aussi` n'était pas lu par `ChoixQcm` | `tests/placeQcm.test.ts` |
 | Version de test : deux chapitres en échec revenaient à chaque toucher | ils passaient toujours devant ; maintenant après les autres (`apres`) | `tests/placeQcm.test.ts` |
+| QCM d'un J fermés tout seuls, questions perdues pour ce J | démarrage coupé par iPadOS : les séances pas encore lues semblaient ne plus exister ; `ranger` attend tout | `tests/qcmDuJ.test.ts` |
+| Séance de QCM écrasée par une neuve | « Commencer » avant que les réponses soient lues ; refusé et dit à l'écran (`PAS_LUES`) | `tests/seanceQcm.test.ts` |
+| Temps d'une séance compté dans la suivante | réserve commune à toutes ; `entrer` la vide en changeant de séance | `tests/seanceQcm.test.ts` |
+| Ma page corrigée perdue si une relecture de PDF finissait au même instant | `enregistrer` ne reprenait que mon chapitre | `tests/placeQcm.test.ts` |
 | Test `e2e/qcm.spec.ts` parfois en échec, machine chargée | le panneau de sauvegarde se redessine pendant le toucher sur « Fermer » ; l'aide de test touche encore | le même |
 
 ## Laissé exprès

@@ -85,6 +85,21 @@ describe('séance de QCM', () => {
     await e.rep.finir(s.id, true);
     expect(e.rep.seance(s.id)!.ms).toBe(60_000 + 30_000 + 300_000);
   });
+  it('temps resté en réserve en quittant une séance : il ne passe pas dans une autre', async () => {
+    const e = await monde(), s = (await e.rep.commencer(depart))!, z = (await e.rep.commencer(depart))!;
+    e.rep.entrer(s.id); e.rep.reperer(); e.t += 60_000; e.rep.suspendre();
+    e.rep.entrer(z.id); e.rep.reperer(); e.t += 10_000; await e.rep.cocher(z.id, 'q1', 'A');
+    expect(e.rep.seance(z.id)!.ms).toBe(10_000);
+  });
+  it('réponses pas encore lues : commencer est refusé, la séance déjà ouverte n\'est pas écrasée', async () => {
+    const e = await monde(), s = (await e.rep.commencer(depart, 'fixe'))!;
+    await e.rep.cocher(s.id, 'q1', 'A');
+    const b = await monde(e.idb);
+    b.rep.charge = false;
+    await expect(b.rep.commencer(depart, 'fixe')).rejects.toThrow('pas encore lues');
+    await b.rep.recharger();
+    expect(b.rep.seance('fixe')!.cas.q1!.c).toBe('A');
+  });
   it('une séance sans question ne commence pas ; un même identifiant rend la même séance', async () => {
     const e = await monde();
     expect(await e.rep.commencer({ ...depart, questions: [] })).toBeNull();

@@ -127,6 +127,14 @@ describe('un J avec des QCM', () => {
     await s.qcmDuJ.ranger();
     expect([s.reponses.ouvertes(), s.reponses.toutes().length]).toEqual([[], 2]);
   });
+  it('démarrage coupé, séances ou tableau pas encore lus : les QCM du J restent ouverts, avec toutes leurs questions', async () => {
+    const s = await ouvrir(annales(6));
+    await ajouter(s, 'l1', 3, [0, 3]);
+    const x = await commencer(s, 'l1:3').then(() => lesCartes(s, 'l1:3')), q = (await s.qcmDuJ.commencer(x.id, 'J3'))!;
+    (s.revision as unknown as { seances: Map<string, unknown> }).seances = new Map(); s.revision.charge = false;
+    await s.qcmDuJ.ranger();
+    expect([s.reponses.seance(q.id)!.fin, s.reponses.seance(q.id)!.qs.length]).toEqual([null, 6]);
+  });
   it('sauvegarde puis restauration au milieu d\'un J : la séance, le jeu et mes cases reviennent', async () => {
     const s = await ouvrir(annales(6));
     await ajouter(s, 'l1', 3, [0, 3]);

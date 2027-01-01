@@ -4,7 +4,7 @@ import { avecUneCase, estSeanceDuJ, idQcmDuJ, MIN_NOTE, noteScore, scoreDe, fais
 import type { Question } from '../domain/questions';
 import { attendQcm, type Seance } from '../domain/seance';
 import type { Op } from './base';
-import type { Reponses } from './reponses';
+import { PAS_LUES, type Reponses } from './reponses';
 import type { NoteQcm, Revision } from './revision';
 import type { Tableau } from './tableau';
 
@@ -35,6 +35,7 @@ export class QcmDuJ {
   // est noté sans questions. `null` : ce J n'était plus à faire, mes réponses sont gardées quand même.
   async terminer(id: string): Promise<Seance | null> {
     const r = this.d.reponses(), q = r.seance(idQcmDuJ(id));
+    if (!r.charge) throw new Error(PAS_LUES);
     if (!q) return this.d.revision().terminerJ(id);
     const finir = q.fin === null
       ? (faire: (n: NoteQcm | null, ms: number) => Op[]) => r.finir(q.id, false, (_, siennes, ms) => faire(this.note(siennes), ms))
@@ -63,7 +64,8 @@ export class QcmDuJ {
   // QCM ouverts d'un J qui n'est plus à faire (noté « Déjà fait », remplacé par le suivant, séance recommencée) : finis seuls, mes réponses gardées.
   private enCours = false;
   async ranger(): Promise<void> {
-    if (this.enCours) return;
+    // Séances, tableau ou réponses pas encore lus (lecture coupée au démarrage) : un J à faire aurait l'air de ne plus exister.
+    if (this.enCours || !this.d.revision().charge || !this.d.tableau().charge || !this.d.reponses().charge) return;
     this.enCours = true;
     try {
       for (const s of this.d.reponses().ouvertes()) {

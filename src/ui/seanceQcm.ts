@@ -42,6 +42,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
   const correction = (): void => { if (duJ() && reponses.seance(id)!.fin !== null) void qcmDuJ.compterCorrection(id).catch((e) => consigner('temps de correction', e)); };
   const surVisibilite = (): void => { if (document.visibilityState === 'visible') reponses.reperer(); else { reponses.suspendre(); correction(); } };
   document.addEventListener('visibilitychange', surVisibilite);
+  reponses.entrer(id);
 
   // Écrit d'abord, puis l'écran change. Échec : rien ne change, et l'écran dit pourquoi.
   async function agir(f: () => Promise<unknown>): Promise<boolean> {

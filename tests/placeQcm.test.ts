@@ -166,6 +166,9 @@ describe('placer les questions', () => {
     m.e.pendant = () => m.annales.placer('bca:2024:a1', (q) => ({ ...q, pl: placeMoi(suite, { page: 4, fin: 5 }) }));
     await m.placer();
     expect(m.trouvee('bca:2024:a1')).toEqual({ page: 4, fin: 5 });
+    // Une relecture de PDF qui finit juste après : elle part d'une question d'avant ma correction.
+    await (m.annales as unknown as { enregistrer: (c: [], q: Question[], t: number) => Promise<void>; tour: number }).enregistrer([], qs(1), (m.annales as unknown as { tour: number }).tour);
+    expect(m.trouvee('bca:2024:a1')).toEqual({ page: 4, fin: 5 });
     await m.placer();
     await m.s.arrivee({ ...une('v1', ['x1', 'x2', 'x3']), md5: 'md5-9' });
     m.e.version++;

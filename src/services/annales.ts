@@ -427,8 +427,8 @@ export class Annales {
       // Mon choix de chapitre, fait pendant la lecture, n'est jamais perdu.
       const l = chapitres.map((c) => { const a = this.lesChapitres.find((x) => x.id === c.id); return a && c.lien === undefined && a.lien !== undefined ? { ...c, lien: a.lien } : c; })
         .filter((c) => JSON.stringify(this.lesChapitres.find((x) => x.id === c.id)) !== JSON.stringify(c));
-      // De même pour le chapitre que j'ai choisi pour une question.
-      const qs = questions.map((q) => { const a = this.questions.get(q.id)?.chap; return a?.par === 'moi' ? { ...q, chap: a } : q; });
+      // De même pour le chapitre ou la page que j'ai choisis pour une question.
+      const qs = questions.map((q) => { const a = this.questions.get(q.id); return { ...q, ...(a?.chap?.par === 'moi' ? { chap: a.chap } : {}), ...(a?.pl?.par === 'moi' ? { pl: a.pl } : {}) }; });
       if (!l.length && !qs.length) return;
       await this.d.ecrire([...qs, ...l].map((x): Op => ({ store: 'questions', put: brut(x) })));
       for (const q of qs) this.questions.set(q.id, q); this.version++;
