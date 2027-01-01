@@ -5,9 +5,13 @@ import { resolve } from 'node:path';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { assembler, estCalcul, lireCorrige, lireSujet, preparer, type CorrigeLu, type PageAnnale, type PageLue, type QuestionLue, type SujetLu } from '../src/domain/annales';
+import { LOT } from '../src/domain/chapitreQuestion';
 import type { IdMatiere } from '../src/domain/matieres';
 import { bandeauSerie, desaccord, grouperSeries, lireCouvertureSerie, nomSerie, serieDuNom, type FichierSerie } from '../src/domain/series';
+import { RAISON_SERIES } from '../src/domain/rangement';
+import type { PageGemini } from '../src/domain/scanAnnales';
 import { lirePageAnnale } from '../src/services/pdf';
+import { fichier, monde } from '../tests/aides/mondeAnnales';
 
 const ICI = resolve(import.meta.dirname, '../../revision-pass-tests');
 interface Paire { m: IdMatiere; sujet: string; corrige: string; nom: string; questions: Record<string, string>; figures: string[] }
@@ -63,3 +67,38 @@ it('tous les fichiers du dossier : chaque sujet avec son corrigé, les listes de
   expect(g.filter((x) => x.sujet && x.corrige).map((x) => [x.sujet!.nom, x.corrige!.nom]).sort()).toEqual([...a.paires, a.ebc].map((x) => [x.sujet, x.corrige]).sort());
   expect(noms.filter((n) => !serieDuNom(n)).sort()).toEqual([...a.ignores].sort());
 });
+
+// Le même chemin que dans le site, avec les vrais PDF ; seules les réponses de Gemini sont simulées (B : le chapitre ; C : la lecture des images).
+const suivi = (nom: string, m: IdMatiere) => fichier(nom, nom, { matiere: m, chemin: '', raison: RAISON_SERIES, genre: 'qcm' });
+it('B : les questions des Séances et des colles, rangées une par une, jamais celles des QE ; rien de redemandé', async () => {
+  const l = a.paires, connus = [{ n: 1, titre: 'Chapitre un' }, { n: 2, titre: 'Chapitre deux' }], pdf: Record<string, PageAnnale[]> = {};
+  for (const x of l) { pdf[x.sujet] = (await lire(x.sujet)).brutes; pdf[x.corrige] = (await lire(x.corrige)).brutes; }
+  const w = await monde({ fichiers: l.flatMap((x) => [suivi(x.sujet, x.m), suivi(x.corrige, x.m)]), pdf, connus });
+  w.e.ranger = (q) => (q.n % 3 ? 1 + (q.n % 2) : null);
+  await w.annales.travailler();
+  const nb = (x: Paire): number => Object.keys(x.questions).length, rangees = l.filter((x) => serieDuNom(x.sujet)!.t !== 'qe');
+  expect(w.annales.toutes()).toHaveLength(l.reduce((n, x) => n + nb(x), 0));
+  expect(w.e.lots.flat().sort()).toEqual(w.annales.toutes().filter((q) => q.s !== 'qe').map((q) => q.id).sort());
+  expect(w.e.lots.flat()).toHaveLength(rangees.reduce((n, x) => n + nb(x), 0));
+  expect(w.e.lots.length).toBe([...new Set(rangees.map((x) => x.m))].reduce((n, m) => n + Math.ceil(rangees.filter((x) => x.m === m).reduce((k, x) => k + nb(x), 0) / LOT), 0)); // par lots de 25, une matière à la fois
+  expect(w.annales.toutes().every((q) => (q.s === 'qe' ? !q.chap : q.chap?.n === (q.n % 3 ? 1 + (q.n % 2) : null)))).toBe(true);
+  const avant = w.e.lots.length;
+  await (await w.rouvrir()).travailler();
+  expect([w.e.lots.length, w.e.jpeg]).toEqual([avant, []]);
+}, 60_000);
+it('C : examen blanc tout en images, chaque page envoyée une fois, schéma sans question, bonnes réponses, « à vérifier »', async () => {
+  const x = a.ebc, s = (await lire(x.sujet)).brutes, c = (await lire(x.corrige)).brutes;
+  const w = await monde({ fichiers: [suivi(x.sujet, 'anat-tronc'), suivi(x.corrige, 'anat-tronc')], pdf: { [x.sujet]: s, [x.corrige]: c } });
+  const question = (n: number, rep: string | null) => ({ annee: null, numero: n, commun: null, enonce: `Question lue ${n}`, items: [...'ABCDE'].map((l) => ({ l, t: rep === null ? `item ${l}` : '', v: rep === null ? null : rep.includes(l), j: null })), figure: false, haut: 100, bas: 300 });
+  w.e.gemini = (id): PageGemini => {
+    const p = Number(id.split(':').pop()), vide = { couverture: null, grille: [], questions: [] };
+    if (id.startsWith(x.corrige)) return p === 2 ? { ...vide, questions: Object.entries(x.questions).map(([n, r]) => question(Number(n), r)) } : vide;
+    const [de, a] = x.pages[String(p)] ?? [1, 0];
+    return { ...vide, questions: Array.from({ length: a - de + 1 }, (_, i) => question(de + i, null)) };
+  };
+  await w.annales.travailler();
+  expect(w.e.jpeg).toEqual([...s.map((_, i) => `${x.sujet}:${i + 1}`), ...c.map((_, i) => `${x.corrige}:${i + 1}`)]);
+  expect(Object.fromEntries(w.annales.toutes().map((q) => [q.n, q.rep]))).toEqual(x.questions);
+  expect(new Set(w.annales.toutes().map((q) => q.par))).toEqual(new Set(['gemini']));
+  expect(w.annales.chapitres().map((y) => [y.titre, y.avis, y.attente])).toEqual([[x.nom, [], 0]]);
+}, 60_000);
