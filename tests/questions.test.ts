@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { PageAnnale } from '../src/domain/annales';
 import { choisirModele, type ModeleClasse } from '../src/domain/gemini';
 import type { Chapitre, FichierSuivi } from '../src/domain/chapitres';
-import { grouper, itemsMontres, lienFiche, ordonner, signalements, titreDuNom, type FichierAnnales, type Question, type Voulus } from '../src/domain/questions';
+import { corrigeEnImage, grouper, itemsMontres, lienFiche, ordonner, signalements, titreDuNom, type FichierAnnales, type Question, type Voulus } from '../src/domain/questions';
 import { classer, RAISON_ANNALES, RAISON_SERIES, reglagesMatieresParDefaut } from '../src/domain/rangement';
 import { choixDuModele, pageDepuisGemini, type PageGemini } from '../src/domain/scanAnnales';
 import { controleIntegrite, texteComptes, compterParMagasin } from '../src/domain/sauvegarde';
@@ -118,6 +118,15 @@ describe('propositions à l’écran', () => {
   });
 });
 
+describe('corrigé avec des formules', () => {
+  const q = (j: string, m: Question['m'] = 'biostat', zones = 1) => ({ m, items: [{ l: 'A', t: 'a', v: true, j: 'Simple phrase' }, { l: 'B', t: 'b', v: false, j }], zonesCorrige: Array.from({ length: zones }, () => ({ p: 2, x0: 0, y0: 0, x1: 9, y1: 9 })) });
+  it('fraction ou formule illisible dans le texte : l’image du corrigé à la place ; une phrase reste du texte ; sans page du corrigé, le texte', () => {
+    for (const j of ['On applique : e−λλk P(X = k) = k !', 'ad 12 OR̂ = = bc 7', 'Rapport 1/2 inventé', '5 ! façons', 'Une moyenne \ue0f1 inventée']) expect(corrigeEnImage(q(j)), j).toBe(true);
+    for (const j of ['Cette étude inventée est prospective', 'Suivi pendant 10 ans, 40% des sujets']) expect(corrigeEnImage(q(j)), j).toBe(false);
+    expect(corrigeEnImage(q('P(X = 1) = 0,5', 'biostat', 0))).toBe(false);
+    expect([corrigeEnImage(q('La fréquence vaut 1/40', 'bca')), corrigeEnImage(q('soit 𝑥 ∑ inventé', 'bca'))]).toEqual([false, true]);
+  });
+});
 describe('règles de lecture améliorées (REGLES_ANNALES)', () => {
   // Comme si une version d'avant du site avait tout lu : anciennes règles, explications perdues.
   const vieillir = async (m: Awaited<ReturnType<typeof monde>>): Promise<Annales> => {

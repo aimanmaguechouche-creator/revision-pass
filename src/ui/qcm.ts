@@ -5,7 +5,7 @@ import type { TypeQuestion, Zone } from '../domain/annales';
 import { seRange } from '../domain/chapitreQuestion';
 import { nomDuChapitre, type Chapitre } from '../domain/chapitres';
 import { EDITIONS, type IdMatiere } from '../domain/matieres';
-import { itemsMontres, lienFiche, qeRemplaces, questionsDe, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type ItemMontre, type Question } from '../domain/questions';
+import { corrigeEnImage, itemsMontres, lienFiche, qeRemplaces, questionsDe, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type ItemMontre, type Question } from '../domain/questions';
 import type { FiltreChapitre } from '../domain/routes';
 import type { Serie, TypeSerie } from '../domain/series';
 import { chapitreMontre, chapitres, surChangementCours } from '../services/cours';
@@ -107,7 +107,7 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
     if (images?.cle !== cle) {
       oublierImages();
       images = { cle, element: h('div', { class: 'qcm-question' }), urls: [] };
-      const avis = signalements(q);
+      const avis = signalements(q), enImage = corrigeEnImage(q) && !!fichier(q.corrige);
       const pages = (z: Zone[]): string => { const p = [...new Set(z.map((x) => x.p))]; return `page${p.length > 1 ? 's' : ''} ${p.join(' et ')}`; };
       // Images à l'intérieur d'un volet : dessinées seulement quand je l'ouvre.
       const volet = (titre: string, attrs: Record<string, string>, source: FichierLu | undefined, zones: Zone[]): HTMLElement => {
@@ -119,7 +119,7 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
       const item = (x: ItemMontre): HTMLElement => {
         const dit = x.vrai === undefined ? (q.image && x.juste ? 'Bonne réponse' : null) : q.image || x.v !== undefined || x.j ? (x.vrai ? 'VRAI' : 'FAUX') : null;
         return h('li', { 'data-item': x.l, class: x.juste ? 'juste' : '' }, h('span', { class: 'qcm-lettre' }, x.l), h('div', {}, q.image ? null : h('p', {}, x.t),
-          dit ? h('p', { class: 'detail', 'data-justification': x.l }, `${dit}${x.j ? `\u00a0: ${x.j}` : ''}`) : null));
+          dit ? h('p', { class: 'detail', 'data-justification': x.l }, `${dit}${x.j && !enImage ? `\u00a0: ${x.j}` : ''}`) : null));
       };
       images.element.append(
         h('section', { class: 'grand-bloc', 'data-question-sujet': '' },
@@ -134,7 +134,7 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
           ...avis.map((t) => h('p', { class: 'message alerte-texte', 'data-signalement': '' }, `À vérifier\u00a0: ${t}`)),
           q.mod?.length ? h('p', { class: 'detail', 'data-modifiee': '' }, `Changé dans la dernière édition\u00a0: ${q.mod.join(', ')}`) : null),
         q.zones.length ? volet(q.image ? `Sujet, ${pages(q.zones)}` : `Voir la question dans le sujet, ${pages(q.zones)}`, { 'data-voir-sujet': '' }, fichier(q.sujet), [...q.zonesCommun, ...q.zones]) : '',
-        q.zonesCorrige.length ? volet(`Voir le corrigé, ${pages(q.zonesCorrige)}`, { 'data-voir-corrige': '' }, fichier(q.corrige), q.zonesCorrige) : h('p', { class: 'detail' }, q.corrige ? 'Pas de corrigé détaillé pour cette question\u00a0: la grille seulement.' : 'Pas de corrigé.'),
+        enImage ? h('section', { class: 'grand-bloc', 'data-corrige-image': '' }, h('p', { class: 'detail' }, `Ce corrigé contient des formules\u00a0: le voici en image, ${pages(q.zonesCorrige)}.`), zonesEnImages(fichier(q.corrige), q.zonesCorrige, 'Corrigé')) : q.zonesCorrige.length ? volet(`Voir le corrigé, ${pages(q.zonesCorrige)}`, { 'data-voir-corrige': '' }, fichier(q.corrige), q.zonesCorrige) : h('p', { class: 'detail' }, q.corrige ? 'Pas de corrigé détaillé pour cette question\u00a0: la grille seulement.' : 'Pas de corrigé.'),
       );
     }
     ecran.append(images.element, seRange(q) ? blocChapitre(q) : '', h('div', { class: 'actions' }, voisin(-1, 'Question précédente'), voisin(1, 'Question suivante')));

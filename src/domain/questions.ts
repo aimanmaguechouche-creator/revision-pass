@@ -1,7 +1,7 @@
 // Les questions d'annales gardées dans le site (étape 6) : une ligne par question, une par chapitre d'annales, une par fichier scanné, toutes dans le magasin
 // « questions » (sauvegardé). Calculs purs : quoi écrire quand un fichier est lu ou relu, à quel chapitre de mes fiches il correspond, quoi lire d'abord.
 // Une question n'est JAMAIS supprimée : mes réponses (étape 7) la désignent par son identifiant.
-import { chercheLeFaux, idQuestion, patronDeLaLettre, SANS_CORRIGE, TRES_DIFFERENT, type Boite, type QuestionLue, type TypeQuestion, type Zone } from './annales';
+import { chercheLeFaux, estCalcul, idQuestion, MAL_LU, patronDeLaLettre, SANS_CORRIGE, TRES_DIFFERENT, type Boite, type QuestionLue, type TypeQuestion, type Zone } from './annales';
 import type { Chapitre } from './chapitres';
 import { estMatiere, type Annee, type IdMatiere } from './matieres';
 import { sansAccents } from './reglages';
@@ -63,6 +63,11 @@ export function itemsMontres(q: Pick<Question, 'type' | 'items' | 'image' | 'rep
     return { ...i, vrai, juste: patron ? vrai === !faux : !!cochee };
   });
 }
+
+// Une explication avec une fraction ou une formule perd sa mise en page dans le texte d'un PDF (« e−λλk P(X = k) = k ! ») : l'image du corrigé est montrée à la place.
+// En biostatistique et en biophysique, tout calcul écrit ; ailleurs, seulement les signes d'un éditeur de formules. Le texte reste enregistré.
+const SIGNES = /[\u{1d400}-\u{1d7ff}\u2211\u222b\u222c\u0302\u0304\u0305]/u, CALCUL = /[=≈≠≤≥×÷√∝]|\d\s?!|\d\s*\/\s*\d/;
+export const corrigeEnImage = (q: Pick<Question, 'm' | 'items' | 'zonesCorrige'>): boolean => q.zonesCorrige.length > 0 && q.items.some((i) => !!i.j && (SIGNES.test(i.j) || MAL_LU.test(i.j) || (estCalcul(q.m) && CALCUL.test(i.j))));
 
 // ---- une lecture arrive : ce qui change -------------------------------------------------------------------------------------------------------------
 const lettres = (t: string): string => sansAccents(t).replace(/[^\p{L}\p{N}]+/gu, '');

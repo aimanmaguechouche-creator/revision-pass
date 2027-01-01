@@ -31,7 +31,7 @@ function annalesFictives(drive: FauxDrive) {
   poser(accB, 'ACC Chapitre fictif corrigé.pdf', pdf([couverture('Chapitre fictif', 'CORRIGE'), grille(['2025', 'Q4 : AC'], ['2024', 'Q7 : B'], ['2019', 'Q1 : A']), feuille(['2025', 'Question 4.', ...vraiFaux('AC'), '2024', 'Question 7.', ...vraiFaux('BD')])]));
   const stat = dossier('ACC', dossier('Biostatistiques', s2));
   poser(stat, 'ACC Loi inventee sujet.pdf', pdf([couverture('Loi inventée', 'SUJET', 'Biostatistique'), feuille(['2012', `2. ${ENONCE}`, ...cinq('une loi'), null, `3. ${ENONCE}`, ...['1', '2', '3', '4', '5'].map((n) => `${n}. Complément ${n} inventé`)])]));
-  poser(stat, 'ACC Loi inventee corrigé.pdf', pdf([couverture('Loi inventée', 'CORRIGE', 'Biostatistique'), grille(['2012', 'Q2 : E'], ['2012', 'Q3 : B'])]));
+  poser(stat, 'ACC Loi inventee corrigé.pdf', pdf([couverture('Loi inventée', 'CORRIGE', 'Biostatistique'), grille(['2012', 'Q2 : E'], ['2012', 'Q3 : B']), feuille(['2012', 'Question 2', ...['A', 'B', 'C', 'D'].map((l) => `${l}. FAUX : e-xx k P(X = k) = k !`), 'E. VRAI'])]));
 }
 // Livraison 2 : Séances (et une seule avec corrigé), QE des deux années, colle, EBC tout en images ; rangés comme sur le Drive.
 const SCAN: PageAnnale = feuille([], { nue: true, images: [{ px: '8x8', x0: 0, y0: 0, x1: 595, y1: 842 }] });
@@ -183,6 +183,10 @@ test('biostatistique : depuis 2011, question en image ; chapitre sans fiche : je
   const verts = (): Promise<string[]> => page.locator('[data-item]').evaluateAll((l) => l.filter((x) => getComputedStyle(x).backgroundColor === 'rgb(18, 55, 42)').map((x) => (x as HTMLElement).dataset.item!));
   await expect(page.locator('[data-item]')).toHaveText(['AFAUX', 'BFAUX', 'CFAUX', 'DFAUX', 'EVRAI']);
   expect(await verts()).toEqual(['E']);
+  // Le corrigé contient une formule, illisible en texte : son image, tout de suite, et aucun volet en double.
+  await expect(page.locator('[data-corrige-image] img')).toBeVisible({ timeout: 15_000 });
+  await verifierImage(page, '[data-corrige-image] img');
+  await expect(page.locator('[data-voir-corrige]')).toHaveCount(0);
   await page.locator('[data-question-suivante]').click();
   await expect(page.locator('[data-reponses]')).toHaveText('Réponse : B');
   await expect(page.locator('[data-item]')).toHaveText(['1VRAI', '2FAUX', '3VRAI', '4FAUX', '5FAUX']);
