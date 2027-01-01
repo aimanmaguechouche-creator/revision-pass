@@ -262,7 +262,7 @@ export function ecranAgenda(): { element: HTMLElement; nettoyer: () => void } {
     const o = ouverte, poser = (titre: string, id: string, corps: (Node | null)[]): HTMLElement => {
       const f = fenetreEtat(titre, id, corps.filter((x): x is Node => x !== null), () => { toutFermer(); redessine(); });
       // Juste après l'ouverture, rien ne prend l'appui : le 2ᵉ appui d'un double appui tomberait sur « Commencer ».
-      f.addEventListener('click', (ev) => { if (performance.now() - ouverteA < DOUBLE_APPUI_MS) { ev.preventDefault(); ev.stopPropagation(); } }, true);
+      f.addEventListener('click', (ev) => { if (performance.now() - ouverteA < DOUBLE_APPUI_MS && !(ev.target as Element).closest('[data-fermer-fenetre]')) { ev.preventDefault(); ev.stopPropagation(); } }, true);
       return f;
     };
     if (o?.t === 'bloc') {
@@ -316,7 +316,7 @@ export function ecranAgenda(): { element: HTMLElement; nettoyer: () => void } {
     if (!pret) { ecran.append(h('p', { class: 'vide', 'data-chargement': '' }, 'Chargement…')); return; }
     const brut = semaine(lundiVu(), sources()), s = afficherJ ? brut : sansJ(brut);
     blocs = new Map(s.jours.flatMap((c) => [...c.blocs, ...c.journee]).map((b) => [b.cle, b]));
-    const apres = s.lundi >= DERNIER_TOUR;
+    const apres = s.lundi >= DERNIER_TOUR && !brut.jours.some((c) => c.blocs.some((b) => b.ref.t === 'j')); // un J0 d'avant le 19 avril reste dû
     const corps = vue === 'liste' ? liste(s) : grille(s);
     ecran.append(legende(), apres ? h('p', { class: 'detail ag-message', 'data-apres-concours': '' }, 'Depuis le 19 avril, plus aucun J.') : '', h('div', { class: 'ag-table', 'data-vue-agenda': vue, 'data-semaine-montree': isoDe(s.lundi) }, ...tete(s), corps), pied());
     const f = fenetres(s);
