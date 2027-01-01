@@ -93,6 +93,16 @@ describe('les cours, le tutorat, Google, Occupé', () => {
     expect(s.jours.map((c) => c.journee.map((x) => x.titre))).toEqual([['Stage'], ['Stage'], ['Stage'], [], ['Anniversaire'], [], []]);
     expect(s.jours[1]!.blocs.map((x) => [x.titre, x.discret])).toEqual([['Libre', true]]);
   });
+  it('journée entière « [Mineure]… » : pas montrée ; avec une heure, ou « [Mineure] » ailleurs qu\'au début : montrée', () => {
+    const jours = (de: number, a: number) => ({ start: { date: isoDe(de) }, end: { date: isoDe(a) } });
+    const s = semaine(LUNDI, sources({ google: google(
+      evenement('[Mineure] Langue inventée', jours(LUNDI, LUNDI + 3)),
+      evenement('Partiel de mineure', jours(LUNDI + 3, LUNDI + 4)),
+      evenement('[Mineure] Oral inventé', { start: le(LUNDI + 4, '10:00'), end: le(LUNDI + 4, '11:00') }),
+    ) }));
+    expect(s.jours.map((c) => c.journee.map((x) => x.titre))).toEqual([[], [], [], ['Partiel de mineure'], [], [], []]);
+    expect(du(s, LUNDI + 4).map((x) => x.titre)).toEqual(['[Mineure] Oral inventé']);
+  });
   it('chevauchements : tout est là, dans l\'ordre des débuts ; tutorat avec son étiquette ; Occupé', () => {
     const s = semaine(LUNDI, sources({
       cours: (j) => (j === LUNDI ? [cours] : []), tutorat: (j) => (j === LUNDI ? [{ id: 't', genre: 'seance', m: 'biophysique', jour: LUNDI, debut: 540, duree: 90, chapitres: null }] : []),

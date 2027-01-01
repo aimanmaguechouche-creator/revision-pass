@@ -134,6 +134,8 @@ function colonne(jour: number, s: Sources): Colonne {
     // Créés par le site (ils viennent déjà d'ailleurs), lieu de travail, invitation refusée, sans durée : jamais dessinés.
     if (p.etat === 'site' || p.etat === 'lieu' || p.etat === 'refuse' || p.etat === 'vide') continue;
     const entier = !!p.evenement.jours;
+    // Décision de l'utilisateur (01/01/2027) : les journées entières « [Mineure]… » ne sont pas montrées dans l'Agenda (affichage seulement).
+    if (entier && p.evenement.titre.startsWith('[Mineure]')) continue;
     tous.push({ ...vierge, cle: p.id, debut: entier ? null : p.debut, fin: entier ? null : p.fin, titre: p.evenement.titre || 'Sans titre', m: null, style: 'libre', discret: p.etat !== 'bloque', ref: { t: 'google', passage: p } });
   }
   for (const b of s.occupes(jour)) tous.push({ ...vierge, cle: `occupe:${b.id}`, debut: b.debut, fin: b.fin, titre: 'Occupé', m: null, style: 'libre', ref: { t: 'occupe', bloc: b } });

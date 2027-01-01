@@ -12,6 +12,8 @@ On y voit les J (faits en gris, en retard avec un contour, prévus en pointillé
 
 Toucher un bloc ouvre sa fiche, avec les mêmes boutons que dans « Ma journée ». En haut : ‹ ›, « Cette semaine », « Liste / Grille », « Occupé », « Importer », « Afficher les J ».
 
+**Pas montrés** (demande du 1ᵉʳ janvier 2027, après les tests iPad) : les événements Google en **journée entière** dont le titre commence par « [Mineure] » (`src/domain/semaine.ts`, test « journée entière « [Mineure]… » »). Avec une heure, ils restent montrés et bloquent les J. C'est de l'affichage seulement : rien n'est changé dans Google Agenda ni dans les données. La liste « Mon agenda, les 7 prochains jours » du Planning les montre toujours.
+
 ## Format des données et retour en arrière
 
 **Le format des données n'a pas changé** : on peut revenir à la version d'avant sans risque. La seule nouveauté est la vue choisie (`pass.agenda.vue`), gardée sur l'appareil seulement. L'onglet n'écrit rien dans la base ni dans Google Agenda ; seuls les boutons des fiches écrivent, par les mêmes chemins que « Ma journée ».
