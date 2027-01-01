@@ -6,7 +6,7 @@ import { aLieu, vuDe, type Cours } from './emploi';
 import { matiere, type IdMatiere } from './matieres';
 import { estRenfort, type Entree, type JourJ, type Ligne } from './methodeJ';
 import type { Bloc } from './plages';
-import { NOM_GENRE, titreTutorat, type Creneau } from './tutorat';
+import { titreTutorat, type Creneau } from './tutorat';
 import type { Heures } from './seance';
 import type { Place } from './placement';
 import type { JourAVenir, ListeJour } from '../services/tableau';
@@ -119,7 +119,7 @@ function colonne(jour: number, s: Sources): Colonne {
     const v = vuDe(c), annule = !aLieu(c);
     tous.push({ ...vierge, cle: `cours:${c.id}`, debut: c.debut, fin: c.fin, titre: annule ? `Pas de cours · ${v.titre}` : `${NOMS_COURS[c.genre]} · ${v.titre}`, m: v.m, style: annule ? 'libre' : 'contour', discret: annule, ref: { t: 'cours', cours: c } });
   }
-  for (const c of s.tutorat(jour)) tous.push({ ...vierge, cle: `tutorat:${c.id}`, debut: c.debut, fin: c.debut + c.duree, titre: c.genre === 'seance' ? matiere(c.m)!.court : titreTutorat(c).replace(NOM_GENRE.colle, 'Colle'), m: c.m, style: 'contour', tutorat: true, ref: { t: 'tutorat', creneau: c } });
+  for (const c of s.tutorat(jour)) tous.push({ ...vierge, cle: `tutorat:${c.id}`, debut: c.debut, fin: c.debut + c.duree, titre: c.genre === 'seance' ? matiere(c.m)!.court : titreTutorat(c), m: c.m, style: 'contour', tutorat: true, ref: { t: 'tutorat', creneau: c } });
   for (const p of s.google(jour)) {
     // Créés par le site (ils viennent déjà d'ailleurs), lieu de travail, invitation refusée, sans durée : jamais dessinés.
     if (p.etat === 'site' || p.etat === 'lieu' || p.etat === 'refuse' || p.etat === 'vide') continue;

@@ -26,7 +26,7 @@ import { icone } from './icones';
 import { cartesParMatiere } from './journee';
 import { ligneProgression, pleinEcran } from './pleinEcran';
 import { redessinPrudent } from './redessin';
-import { partirLire } from './retourLecture';
+import { partirLire, venuDeAgenda } from './retourLecture';
 import { texteCarte } from './texteCarte';
 import { tuileMatiere, tuileOutil } from './tuile';
 
@@ -162,9 +162,10 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   // Quitter ou terminer ramène là d'où la séance a été lancée : la page du chapitre, l'onglet Flashcards ou le Planning.
   const versChapitre = route.g === 'chapitre' && !route.onglet ? `#/cours/${route.m}/${route.c}` : null;
   const planning = route.g === 'j' || route.g === 'anatomie' || ('planning' in route && route.planning === true);
-  const quitter = planning ? '#/planning' : versChapitre ?? '#/flashcards';
-  const lienRetour = (): HTMLElement => h('a', { class: 'bouton icone', href: quitter, 'data-quitter': '', title: 'Quitter la séance' }, icone('ChevronLeft', 24), cache(planning ? 'Planning' : versChapitre ? 'Page du chapitre' : 'Flashcards'));
-  const lienFin = (classe: string): HTMLElement => h('a', { class: classe, href: quitter, 'data-fini': '' }, planning ? 'Retour au Planning' : versChapitre ? 'Page du chapitre' : 'Retour aux flashcards');
+  const agenda = planning && venuDeAgenda();
+  const quitter = agenda ? '#/agenda' : planning ? '#/planning' : versChapitre ?? '#/flashcards';
+  const lienRetour = (): HTMLElement => h('a', { class: 'bouton icone', href: quitter, 'data-quitter': '', title: 'Quitter la séance' }, icone('ChevronLeft', 24), cache(agenda ? 'Agenda' : planning ? 'Planning' : versChapitre ? 'Page du chapitre' : 'Flashcards'));
+  const lienFin = (classe: string): HTMLElement => h('a', { class: classe, href: quitter, 'data-fini': '' }, agenda ? 'Retour à l\'Agenda' : planning ? 'Retour au Planning' : versChapitre ? 'Page du chapitre' : 'Retour aux flashcards');
   const nomJ = (j: string): string => { const x = lireIdJ(j); return x ? nomEntree({ renfort: x.renfort, r: x.r, regroupes: [] }) : 'J'; };
   const ceJ = (): string => (route.g === 'j' && lireIdJ(route.j)?.renfort ? 'ce renfort' : 'ce J');
   const titreLigne = (l: Ligne | undefined): string => (l ? tableau.nomDe(l) : 'Cours supprimé');
@@ -179,7 +180,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
 
   // Un J : « Terminer » quand toutes ses cartes ont été vues ; avant, je peux seulement partir, et il reste commencé.
   const boutonTerminer = (s: Seance): HTMLElement => (s.g === 'j' ? terminerJ(s) : s.g === 'anatomie' ? plusTard() : terminerLibre(s)); // l'anatomie finit au bout du temps, ou toutes cartes réussies
-  const plusTard = (): HTMLElement => h('a', { class: 'bouton', href: '#/planning', 'data-plus-tard-j': '' }, 'Continuer plus tard');
+  const plusTard = (): HTMLElement => h('a', { class: 'bouton', href: quitter, 'data-plus-tard-j': '' }, 'Continuer plus tard');
   const terminerJ = (s: Seance): HTMLElement => (toutVu(s, revision.voir(s.id)?.reste ?? [])
     ? bouton('Terminer', () => { if (trop()) return; aConfirmer = true; changeeA = performance.now(); avant = ''; maj(); }, '', { 'data-terminer': '', disabled: base.lectureSeule !== null })
     : plusTard());
@@ -349,7 +350,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     const lien = (x: typeof pages[number], texte: string): HTMLElement => { const a = h('a', { class: 'bouton', href: ancre(x), 'data-ouvrir-fiche': '' }, texte); a.addEventListener('click', () => partirVers(ancre(x))); return a; };
     const depuisA = s.rl!.d;
     const cartes = s.tous?.length ?? 0;
-    ecran.append(entete(s, h('a', { class: 'bouton', href: '#/planning', 'data-plus-tard-j': '' }, 'Continuer plus tard')));
+    ecran.append(entete(s, h('a', { class: 'bouton', href: quitter, 'data-plus-tard-j': '' }, 'Continuer plus tard')));
     ecran.append(h('div', { class: 'seance-fin', 'data-relecture': depuisA === null ? 'a-faire' : 'en-cours' }, h('h2', {}, cartes ? 'D\'abord, relis ta fiche' : 'Relis ton cours'),
       h('p', { 'data-pages-relire': '' }, pages.length ? `${pages.map((x) => x.texte).join(', ')}.` : 'Ce cours n\'a pas encore de fiche dans le site : relis-le sur papier ou dans une autre app.'),
       h('p', { class: 'detail' }, `${cartes ? `Ensuite : ${pluriel(cartes, 'carte')}.` : 'Pas encore de flashcards pour ce cours : la relecture suffit pour faire ce J.'} ${depuisA === null ? 'Le temps compte de « Relire la fiche » à « Fait », même si tu quittes l\'app.' : `Commencée à ${new Date(depuisA).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.`}`),
