@@ -1,6 +1,7 @@
 // La fiche d'un J (étape 14) : son détail et ses boutons, les mêmes dans « Ma journée » et dans l'Agenda. Chaque écran dit ce qui lui est propre
 // (redessiner, montrer une erreur, ouvrir le cours). Code sorti de ui/planning.ts sans changer ce qu'il fait.
 import { matiere } from '../domain/matieres';
+import { CIBLE_ANATOMIE } from '../domain/seance';
 import { idDe } from '../domain/faireJ';
 import { estRenfort, RESSENTIS, type Entree, type JourJ, type Ligne, type Ressenti } from '../domain/methodeJ';
 import type { Place } from '../domain/placement';
@@ -14,6 +15,7 @@ import type { Cours } from '../domain/emploi';
 import { base } from '../services/donnees';
 import { emploi, modifierJournee, revision, tableau } from '../services/flashcards';
 import type { EntreePlacee, ListeJour } from '../services/tableau';
+import type { Anatomie } from '../services/revision';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { enregistrement, messageAnnulable } from './enregistre';
@@ -22,6 +24,7 @@ import { lancerSeance } from './seance';
 import { couleurDe, iconeDeMatiere } from './tuile';
 
 export const court = (jour: number): string => dateLisible(jour, { weekday: 'short', day: 'numeric', month: 'short' });
+const pluriel = (n: number, un: string): string => `${n} ${un}${n > 1 ? 's' : ''}`;
 const titreDe = (l: Ligne): string => tableau.nomDe(l); // affichage seulement : avec la lettre de deux CM au même titre
 export const lienCours = (l: Ligne): string | null => {
   const c = tableau.chapitreDe(l);
@@ -122,5 +125,15 @@ export function ficheJ(d: CtxFiche) {
     if (ok && der) messageAnnulable(`${e.renfort ? `Renfort du J${e.r}` : `J${e.r}`} fait`, () => agir(() => tableau.annuler(e.ligne.id, der.id)));
   }
 
-  return { vueEntree, vueFait, vuePrevu, actionsJ, actionsAilleurs, boutonJ };
+  const texteAnatomie = (x: Anatomie): string => `${pluriel(x.cartes.length, 'carte')} ${x.etat === 'encours' ? (x.cartes.length > 1 ? 'restantes' : 'restante') : 'à revoir'}, au chronomètre`;
+  const boutonAnatomie = (x: Anatomie, classe: string): HTMLElement => { const reprendre = x.etat === 'encours'; return bouton(reprendre ? 'Reprendre' : 'Commencer', () => lancerSeance({ g: 'anatomie' }), classe, { [reprendre ? 'data-reprendre-anatomie' : 'data-commencer-anatomie']: '', 'aria-label': `${reprendre ? 'Reprendre' : 'Commencer'} : ${texteDuree(x.min)} d'anatomie`, disabled: base.lectureSeule !== null }); };
+  function vueAnatomie(x: Anatomie, place?: Place): BlocJour {
+    const nom = `${texteDuree(x.min)} d'anatomie`, fait = x.etat === 'fait';
+    return {
+      cle: 'anatomie', debut: place?.debut ?? null, fin: place?.fin ?? null, genre: fait ? 'fait' : 'travail', attrs: { 'data-anatomie': x.etat }, couleur: couleurDe(CIBLE_ANATOMIE.m), icone: fait ? 'Check' : iconeDeMatiere(CIBLE_ANATOMIE.m),
+      titre: nom, sous: [fait ? 'fait' : h('span', { 'data-anatomie-cartes': String(x.cartes.length) }, texteAnatomie(x))], aFaire: !fait && !!place, actif: !fait, ...(place ? {} : { sansHeures: fait ? 'Fait aujourd\'hui' : 'Sans heure aujourd\'hui' }),
+      detail: () => [titreDetail(nom), h('p', {}, fait ? 'Fait pour aujourd\'hui.' : texteAnatomie(x)), h('p', { class: 'detail' }, 'Ce n\'est pas un J : elles ne cochent rien.'), fait ? null : h('div', { class: 'dj-actions' }, boutonAnatomie(x, 'principal grand'))],
+    };
+  }
+  return { vueEntree, vueFait, vuePrevu, actionsJ, actionsAilleurs, boutonJ, vueAnatomie, boutonAnatomie, texteAnatomie };
 }

@@ -4,12 +4,10 @@ import { rangDe, trouverChapitre, type Chapitre } from '../domain/chapitres';
 import { matiere, MATIERES, type IdMatiere } from '../domain/matieres';
 import { idDe, texteFraicheur, type Fraicheur } from '../domain/faireJ';
 import { dernierFait, estRenfort, idJ, idRenfort, passes, RESSENTIS, type Case, type Difficulte, type Ligne, type Longueur, type Rang, type Reponses, type Ressenti } from '../domain/methodeJ';
-import type { Place } from '../domain/placement';
 import { texteHeure } from '../domain/plages';
 import { borneMax, morceauPropose, nbPages, pagesDe, textePages, type Etendue } from '../domain/pagesLigne';
 import { dateLisible, isoDe, jourDe, vacancesLe } from '../domain/revision';
 import { ANCRE_TUTORAT, type VuePlanning } from '../domain/routes';
-import { CIBLE_ANATOMIE } from '../domain/seance';
 import { datesDesJ, nomEntree, texteDuree } from '../domain/tableau';
 import { base } from '../services/donnees';
 import { chapitreMontre, chapitres, surChangementCours } from '../services/cours';
@@ -29,12 +27,11 @@ import { enregistrement, erreursDans, messageAnnulable, messageDiscret } from '.
 import { champDate, champHeure } from './heure';
 import { icone } from './icones';
 import { agendaEnErreur, suivreEnvoi, vueAgenda } from './agenda';
-import { cartesCommencees, eclairFacultatif, phraseFin, phraseManque, phrasePartis, phraseTousPartis, texteAilleurs, autresPlaces, blocDuMoment, boutonFini, boutonOccupe, dansLOrdre, fermerOccupe, ligneBloc, lignePause, mentionFini, pauseMidi, texteHeuresDetail, titreDetail, vueMatin, vueOccupe, vueRetard, vuesOccupees, vueSuite, type BlocJour, type VueSuite } from './journee';
+import { cartesCommencees, eclairFacultatif, phraseFin, phraseManque, phrasePartis, phraseTousPartis, texteAilleurs, autresPlaces, blocDuMoment, boutonFini, boutonOccupe, dansLOrdre, fermerOccupe, ligneBloc, lignePause, mentionFini, pauseMidi, texteHeuresDetail, vueMatin, vueOccupe, vueRetard, vuesOccupees, vueSuite, type BlocJour, type VueSuite } from './journee';
 import { nomChap } from './nomChapitre';
 import { redessinPrudent } from './redessin';
 import { boutonRepos, fermerChoixRepos, titreChoixRepos, vueChoixRepos, vueRepos } from './repos';
 import { partirLire } from './retourLecture';
-import { lancerSeance } from './seance';
 import { cocherFiche } from './versionCours';
 import { fenetreEtat } from './fenetreEtat';
 import { erreursFenetre } from './erreurFenetre';
@@ -105,7 +102,7 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
   const listeDuJour = (): ListeJour => ensemble().liste;
   const listeDemain = (): ListeJour => ensemble().demain;
   const aVenir = (jour: number): JourAVenir => ensemble().aVenir(jour);
-  const { vueEntree, vueFait, vuePrevu, actionsAilleurs, boutonJ } = ficheJ({
+  const { vueEntree, vueFait, vuePrevu, actionsAilleurs, boutonJ, vueAnatomie, boutonAnatomie, texteAnatomie } = ficheJ({
     listeDuJour: () => listeDuJour(), redessine: () => redessine(), agir: (f) => agir(f), lireCours, aNoter: () => aNoter, ajouter: (c) => gestes.ajouter(c),
     noter: (cle, bloc) => { if (bloc !== undefined) choisi = bloc; aNoter = cle; },
     apresSoir: (bloc) => { if (jourChoisi !== null) { jourChoisi = null; choisi = bloc; } },
@@ -356,17 +353,6 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
   }
 
   // ---- les 15 min d'anatomie : ce n'est pas un J, elles ne cochent rien ----------------------------------------------------------------------------------
-  type Anatomie = NonNullable<ListeJour['anatomie']>;
-  const texteAnatomie = (x: Anatomie): string => `${pluriel(x.cartes.length, 'carte')} ${x.etat === 'encours' ? (x.cartes.length > 1 ? 'restantes' : 'restante') : 'à revoir'}, au chronomètre`;
-  const boutonAnatomie = (x: Anatomie, classe: string): HTMLElement => { const reprendre = x.etat === 'encours'; return bouton(reprendre ? 'Reprendre' : 'Commencer', () => lancerSeance({ g: 'anatomie' }), classe, { [reprendre ? 'data-reprendre-anatomie' : 'data-commencer-anatomie']: '', 'aria-label': `${reprendre ? 'Reprendre' : 'Commencer'} : ${texteDuree(x.min)} d'anatomie`, disabled: base.lectureSeule !== null }); };
-  function vueAnatomie(x: Anatomie, place?: Place): BlocJour {
-    const nom = `${texteDuree(x.min)} d'anatomie`, fait = x.etat === 'fait';
-    return {
-      cle: 'anatomie', debut: place?.debut ?? null, fin: place?.fin ?? null, genre: fait ? 'fait' : 'travail', attrs: { 'data-anatomie': x.etat }, couleur: couleurDe(CIBLE_ANATOMIE.m), icone: fait ? 'Check' : iconeDeMatiere(CIBLE_ANATOMIE.m),
-      titre: nom, sous: [fait ? 'fait' : h('span', { 'data-anatomie-cartes': String(x.cartes.length) }, texteAnatomie(x))], aFaire: !fait && !!place, actif: !fait, ...(place ? {} : { sansHeures: fait ? 'Fait aujourd\'hui' : 'Sans heure aujourd\'hui' }),
-      detail: () => [titreDetail(nom), h('p', {}, fait ? 'Fait pour aujourd\'hui.' : texteAnatomie(x)), h('p', { class: 'detail' }, 'Ce n\'est pas un J : elles ne cochent rien.'), fait ? null : h('div', { class: 'dj-actions' }, boutonAnatomie(x, 'principal grand'))],
-    };
-  }
   // Aucun cours suivi : pas de journée à dessiner, seulement cette séance.
   function anatomieSeule(): HTMLElement[] {
     const x = tableau.anatomie();
