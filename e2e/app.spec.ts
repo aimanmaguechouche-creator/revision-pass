@@ -66,6 +66,7 @@ test.describe('navigation', () => {
       for (const ancre of ['#/accueil', '#/cours', '#/reglages/diagnostic']) {
         await page.goto('/' + ancre);
         await page.waitForSelector('.nav');
+        await expect(page.locator('[data-nuage]')).toBeVisible(); // caché exprès tant que la sauvegarde n'a pas fini de démarrer : mesuré avant, le test échouait parfois
         const mesures = await page.evaluate(() => {
           const r = (s: string) => document.querySelector(s)!.getBoundingClientRect();
           const nav = r('.nav');
