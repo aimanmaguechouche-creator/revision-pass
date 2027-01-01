@@ -142,3 +142,57 @@ export function heuresBloc(b: Pick<BlocSemaine, 'debut' | 'fin' | 'vers' | 'ref'
   const deBout = b.ref.t === 'cours' || b.ref.t === 'tutorat' || b.ref.t === 'google' || b.ref.t === 'occupe';
   return deBout && b.fin !== null ? `${heure(b.debut)} – ${heure(b.fin)}` : `${b.vers ? 'vers ' : ''}${heure(b.debut)}`;
 }
+
+// ---- la Grille : à l'échelle des heures -----------------------------------------------------------------------------------------------------------------
+export const PX_HEURE = 96, HAUTEUR_MIN = 44;
+export const DEBUT_GRILLE = 8 * 60, FIN_GRILLE = 22 * 60;
+export interface Posee { b: BlocSemaine; haut: number; hauteur: number; col: number; cols: number }
+export interface Plus { haut: number; blocs: BlocSemaine[] } // à partir de trois à la fois : « +N » ouvre la liste de tous
+export interface Disposition { posees: Posee[]; plus: Plus[] }
+// L'heure de départ et de fin de la Grille : 8 h à 22 h, plus large si un bloc de la semaine en sort.
+export function bornes(s: Semaine): { de: number; a: number } {
+  const l = s.jours.flatMap((c) => c.blocs);
+  return { de: Math.floor(Math.min(DEBUT_GRILLE, ...l.map((b) => b.debut!)) / 60) * 60, a: Math.ceil(Math.max(FIN_GRILLE, ...l.map((b) => b.fin ?? b.debut!)) / 60) * 60 };
+}
+export const hautDe = (minute: number, de: number): number => ((minute - de) * PX_HEURE) / 60;
+// Deux choses à la même heure : côte à côte, deux au plus ; au-delà, « +N ». 44 px au minimum : le bloc suivant descend alors d'autant, sans jamais le recouvrir.
+export function disposer(blocs: BlocSemaine[], de: number): Disposition {
+  const r: Disposition = { posees: [], plus: [] };
+  const fin = (b: BlocSemaine): number => Math.max(b.fin ?? b.debut!, b.debut! + 1);
+  const tries = [...blocs].sort(ordreBlocs);
+  let bas = -Infinity; // le bas, en px, de ce qui est déjà posé
+  for (let i = 0; i < tries.length;) {
+    // Un groupe : tout ce qui se touche dans le temps.
+    let j = i, limite = fin(tries[i]!);
+    while (j + 1 < tries.length && tries[j + 1]!.debut! < limite) limite = Math.max(limite, fin(tries[++j]!));
+    const groupe = tries.slice(i, j + 1);
+    i = j + 1;
+    const colonnes: BlocSemaine[][] = [];
+    for (const b of groupe) { const c = colonnes.find((x) => fin(x.at(-1)!) <= b.debut!); if (c) c.push(b); else colonnes.push([b]); }
+    const cols = Math.min(2, colonnes.length), depart = Math.max(hautDe(groupe[0]!.debut!, de), bas);
+    const decalage = depart - hautDe(groupe[0]!.debut!, de);
+    let dernier = depart;
+    for (const [col, c] of colonnes.slice(0, 2).entries()) {
+      let sous = -Infinity;
+      for (const b of c) {
+        const haut = Math.max(hautDe(b.debut!, de) + decalage, sous), hauteur = Math.max(HAUTEUR_MIN, hautDe(fin(b), b.debut!));
+        r.posees.push({ b, haut, hauteur, col, cols });
+        sous = haut + hauteur;
+        dernier = Math.max(dernier, sous);
+      }
+    }
+    if (colonnes.length > 2) r.plus.push({ haut: depart, blocs: groupe });
+    bas = dernier;
+  }
+  return r;
+}
+// Ce que la Grille met en haut quand elle s'ouvre : 30 min avant maintenant, ou avant la première chose pas faite d'aujourd'hui ; entre 12 h et 15 h,
+// juste après les cours du matin, la bande « Midi » en haut. Un bloc à cheval fait remonter à son début. Autre semaine (`maintenant` absent) : 8 h.
+export function ouvertureGrille(aujourdhui: BlocSemaine[], maintenant: number | null): number {
+  if (maintenant === null) return 8 * 60;
+  const aFaire = aujourdhui.filter((b) => b.style !== 'fait' && (b.fin ?? b.debut!) > maintenant);
+  let t = maintenant >= 12 * 60 && maintenant < 15 * 60 ? 12 * 60 : Math.min(maintenant, ...aFaire.map((b) => b.debut!)) - 30;
+  const achevalDebuts = aujourdhui.filter((b) => b.debut! < t && (b.fin ?? b.debut!) > t).map((b) => b.debut!);
+  if (achevalDebuts.length) t = Math.min(...achevalDebuts);
+  return Math.max(0, t);
+}

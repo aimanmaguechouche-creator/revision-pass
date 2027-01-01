@@ -5,7 +5,7 @@ import type { Cours } from '../src/domain/emploi';
 import type { Entree, JourJ, Ligne } from '../src/domain/methodeJ';
 import type { Place } from '../src/domain/placement';
 import { jourDe, isoDe } from '../src/domain/revision';
-import { heuresBloc, sansAucunJour, sansJ, semaine, type BlocSemaine, type Semaine, type Sources } from '../src/domain/semaine';
+import { disposer, HAUTEUR_MIN, heuresBloc, ouvertureGrille, sansAucunJour, sansJ, semaine, type BlocSemaine, type Semaine, type Sources } from '../src/domain/semaine';
 import type { Tableau } from '../src/services/tableau';
 import { semestre } from './aides/semestre';
 import { lundiDe } from '../src/domain/emploiDuTemps';
@@ -180,4 +180,40 @@ describe('semestres au hasard', () => {
     expect(vues).toBeGreaterThan(40);
     expect(js).toBeGreaterThan(500);
   }, 120_000);
+});
+
+describe('la Grille', () => {
+  const b = (cle: string, debut: number, fin: number): BlocSemaine => ({ cle, jour: LUNDI, debut, fin, titre: cle, m: null, style: 'libre', retard: false, vers: false, tutorat: false, discret: false, ref: { t: 'occupe', bloc: { id: cle, debut, fin, type: 'autre' } } });
+  const posees = (l: BlocSemaine[]) => disposer(l, 480).posees.map((x) => [x.b.cle, x.haut, x.hauteur, x.col, x.cols]);
+  it('1 h = 96 px, 44 px au minimum, jamais l\'un sur l\'autre : le suivant descend', () => {
+    expect(posees([b('a', 480, 540), b('b', 540, 550), b('c', 550, 610), b('d', 720, 750)])).toEqual([['a', 0, 96, 0, 1], ['b', 96, 44, 0, 1], ['c', 140, 96, 0, 1], ['d', 384, 48, 0, 1]]);
+  });
+  it('deux à la fois : côte à côte ; à partir de trois : « +N » les montre tous, aucun n\'est perdu', () => {
+    expect(posees([b('a', 600, 660), b('b', 630, 690)])).toEqual([['a', 192, 96, 0, 2], ['b', 240, 96, 1, 2]]);
+    const d = disposer([b('a', 600, 660), b('b', 600, 660), b('c', 600, 660), b('e', 720, 750)], 480);
+    expect(d.posees.map((x) => [x.b.cle, x.cols])).toEqual([['a', 2], ['b', 2], ['e', 1]]);
+    expect(d.plus.map((x) => x.blocs.map((y) => y.cle))).toEqual([['a', 'b', 'c']]);
+  });
+  it('au hasard : hauteurs proportionnelles à partir de 28 min, jamais sous 44, aucun recouvrement dans une colonne, aucun bloc perdu', () => {
+    let x = 7;
+    const tire = (n: number): number => (x = (x * 16807) % 2147483647) % n;
+    for (let essai = 0; essai < 300; essai++) {
+      const l = Array.from({ length: 2 + tire(9) }, (_, i) => { const debut = 480 + tire(700); return b(`x${i}`, debut, debut + 5 + tire(150)); });
+      const d = disposer(l, 480);
+      const montres = new Set([...d.posees.map((p) => p.b.cle), ...d.plus.flatMap((p) => p.blocs.map((y) => y.cle))]);
+      expect(montres.size).toBe(l.length);
+      for (const p of d.posees) { expect(p.hauteur).toBeGreaterThanOrEqual(HAUTEUR_MIN); if (p.b.fin! - p.b.debut! >= 28) expect(p.hauteur).toBeCloseTo(((p.b.fin! - p.b.debut!) * 96) / 60); }
+      for (const p of d.posees) for (const q of d.posees) if (p !== q && (p.col === q.col || p.cols === 1 || q.cols === 1) && p.haut <= q.haut) expect(p.haut + p.hauteur, `${p.b.cle}/${q.b.cle} essai ${essai}`).toBeLessThanOrEqual(q.haut + 0.001);
+    }
+  });
+  it('à l\'ouverture : l\'heure utile', () => {
+    const jour = [b('cm', 480, 600), b('j', 870, 915)];
+    expect(ouvertureGrille(jour, null)).toBe(480);
+    expect(ouvertureGrille(jour, 14 * 60 + 10)).toBe(12 * 60); // entre 12 h et 15 h : « Midi » en haut
+    expect(ouvertureGrille(jour, 17 * 60)).toBe(16 * 60 + 30);
+    expect(ouvertureGrille(jour, 7 * 60)).toBe(390);
+    expect(ouvertureGrille([b('long', 900, 1100)], 960)).toBe(870); // commencé, pas fini : 30 min avant son début
+    expect(ouvertureGrille([{ ...b('fait', 840, 950), style: 'fait' }], 990)).toBe(960);
+    expect(ouvertureGrille([{ ...b('fait', 900, 980), style: 'fait' }], 990)).toBe(900); // à cheval sur le haut : son début
+  });
 });
