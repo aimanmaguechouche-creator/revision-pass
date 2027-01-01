@@ -62,6 +62,37 @@ describe('lire une série', () => {
     expect(r.questions.map((q) => [q.n, q.rep, q.enonce, q.avis])).toEqual([[1, 'AD', ENONCE, []], [2, 'E', ENONCE, []]]);
     expect(r.avis).toEqual([]);
   });
+  const q = (n: number, mot = `q${n}`, e = ENONCE) => [`${n}. ${e}`, ...cinq(mot)];
+  const corrigeDe = (...n: number[]) => page(n.flatMap((x) => [`Question ${x}`, `Réponse : ${'ABCDE'[x % 5]}`]));
+  it('page de consignes : « votre cahier comporte 25 pages » n’est pas la question 25, et la question 1 reste la 1', () => {
+    const consignes: LignePage[] = [['INSTRUCTIONS GÉNÉRALES', 200], 'Durée de l’épreuve : 1 heure', 'Avant de commencer, vérifiez que votre cahier comporte bien', '25 Pages numérotées de 1 à 25', '1. Éteignez votre téléphone', '2. Une seule feuille de réponses par étudiant', '3. Aucune sortie avant la fin'];
+    const fin = (r: ReturnType<typeof lire>) => [r.questions.map((x) => [x.n, x.rep, x.enonce, x.items.length, x.avis.length]), r.avis];
+    const attendu = [[1, 2, 25].map((n) => [n, 'ABCDE'[n % 5], ENONCE, 5, 0]), []];
+    const suite = page([...q(2), ...q(25)]), c = [CORRIGE, corrigeDe(1, 2, 25)];
+    expect(fin(lire([SUJET, page(consignes), page(q(1)), suite], c)), 'sur sa page').toEqual(attendu);
+    expect(fin(lire([SUJET, page([...consignes, ...q(1)]), suite], c)), 'au-dessus de la question 1').toEqual(attendu);
+    expect(fin(lire([SUJET, page(['25 QCM en tout, une heure', ...q(1)]), suite], c)), 'sans titre').toEqual(attendu);
+    // Une liste dans l'énoncé de la question 1, ou un sujet qui commence plus loin : rien n'est coupé.
+    expect(lire([SUJET, page([...consignes, `1. ${ENONCE}`, '1. Un fait inventé', '2. Un autre fait', ...cinq('un')])], [CORRIGE, corrigeDe(1)]).questions.map((x) => [x.n, x.enonce.length > ENONCE.length + 20, x.rep])).toEqual([[1, true, 'B']]);
+    expect(lire([SUJET, page([`12. Un cas inventé : laquelle de ces propositions est exacte ?`, '1 Tube a été pris', ...cinq('a')])], [CORRIGE, corrigeDe(12)]).questions.map((x) => [x.n, x.rep])).toEqual([[12, 'C']]);
+    // Données communes et « une seule réponse », écrites entre les consignes et la question 1 : gardées.
+    expect(lire([SUJET, page([...consignes, 'Toutes les questions sont à complément simple', 'Questions 1 et 2 : données communes', 'Un cas inventé pour les deux', ...q(1, 'un', 'Quelle est la valeur inventée ?'), ...q(2)])], [CORRIGE, corrigeDe(1, 2)]).questions.map((x) => [x.n, x.commun, x.type])).toEqual([[1, 'Un cas inventé pour les deux', 'unique'], [2, 'Un cas inventé pour les deux', 'multiple']]);
+    // Un deuxième cahier au milieu : ses consignes n'entrent ni dans la question d'avant, ni dans celle d'après.
+    const milieu = lire([SUJET, page(q(1)), page(consignes), page(q(2))], [CORRIGE, corrigeDe(1, 2)]);
+    expect([milieu.questions.map((x) => [x.n, x.rep, x.enonce, x.items.at(-1)!.t, x.zones.map((z) => z.p)]), milieu.avis]).toEqual([[[1, 'B', ENONCE, 'Proposition E inventée sur q1', [2]], [2, 'C', ENONCE, 'Proposition E inventée sur q2', [4]]], []]);
+  });
+  it('numéro en double ou pas à sa place : jamais un corrigé au hasard ; recopiée à l’identique : une seule, sans message', () => {
+    const fait = (s: LignePage[], ...c: number[]) => { const r = lire([SUJET, page(s)], [CORRIGE, corrigeDe(...c)]); return [r.questions.map((x) => `${x.n} ${x.items[0]!.t.split(' ').at(-1)} ${x.rep} ${x.avis.length}`), r.avis]; };
+    expect(fait([...q(1), ...q(2), ...q(2), ...q(3)], 1, 2, 3)).toEqual([['1 q1 B 0', '2 q2 C 0', '3 q3 D 0'], []]);
+    // Deux questions différentes, rien ne dit laquelle est la vraie.
+    expect(fait([...q(1), ...q(2, 'loutre'), ...q(2, 'castor'), ...q(3)], 1, 2, 3)).toEqual([['1 q1 B 0', '2 loutre null 1', '3 q3 D 0'], [expect.stringMatching(/question 2 : écrite deux fois dans le sujet, la seconde/)]]);
+    // La première porte un numéro qui n'est pas le sien : la vraie 4 garde son corrigé, la 1 est dite manquante.
+    expect(fait([...q(4, 'loutre'), ...q(2), ...q(3), ...q(4)], 1, 2, 3, 4)).toEqual([['2 q2 C 0', '3 q3 D 0', '4 q4 E 0'], [expect.stringMatching(/question 4 : .*pas à sa place/), expect.stringMatching(/question 1 : dans le corrigé, pas dans le sujet/)]]);
+    expect(fait([...q(4, 'loutre'), ...q(2), ...q(3)], 1, 2, 3, 4)[0]).toEqual(['4 loutre null 1', '2 q2 C 0', '3 q3 D 0']);
+    // Deux réponses différentes sous le même numéro du corrigé : aucune n'est prise.
+    const deux = lire([SUJET, page([...q(1), ...q(2)])], [CORRIGE, page(['Question 1', 'Réponse : A', 'Question 1', 'Réponse : D', 'Question 2', 'Réponse : B'])]);
+    expect(deux.questions.map((x) => [x.rep, x.avis.length])).toEqual([[null, 1], ['B', 0]]);
+  });
   it('titres en haut de chaque page du corrigé (« Q5 », « 7. ») : pas pris pour un en-tête', () => {
     const q = (n: number) => page([`${n}. ${ENONCE}`, ...cinq(`q${n}`)]);
     const haut = (t: string, justes: string): PageAnnale => { const p = page([null, ...vraiFaux(justes)]); p.textes.push({ t, x: 64, y: 760, l: 14, h: 11 }); return p; };

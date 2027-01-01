@@ -1,7 +1,7 @@
 // Les questions d'annales gardées dans le site (étape 6) : une ligne par question, une par chapitre d'annales, une par fichier scanné, toutes dans le magasin
 // « questions » (sauvegardé). Calculs purs : quoi écrire quand un fichier est lu ou relu, à quel chapitre de mes fiches il correspond, quoi lire d'abord.
 // Une question n'est JAMAIS supprimée : mes réponses (étape 7) la désignent par son identifiant.
-import { chercheLeFaux, idQuestion, patronDeLaLettre, TRES_DIFFERENT, type Boite, type QuestionLue, type TypeQuestion, type Zone } from './annales';
+import { chercheLeFaux, idQuestion, patronDeLaLettre, SANS_CORRIGE, TRES_DIFFERENT, type Boite, type QuestionLue, type TypeQuestion, type Zone } from './annales';
 import type { Chapitre } from './chapitres';
 import { estMatiere, type Annee, type IdMatiere } from './matieres';
 import { sansAccents } from './reglages';
@@ -110,7 +110,7 @@ function relue(a: Question, n: Question, remplace: boolean): Question | null {
   if (!garder) {
     // Une lecture plus pauvre (corrigé absent) n'efface pas ce que le site savait.
     const memes = lettres(a.enonce) === lettres(n.enonce) && a.items.length === n.items.length && a.items.every((i, k) => i.l === n.items[k]!.l && lettres(i.t) === lettres(n.items[k]!.t));
-    if (!n.rep && a.rep && memes) Object.assign(q, { rep: a.rep, grille: a.grille, detail: a.detail, items: a.items, corrige: a.corrige, zonesCorrige: a.corrige === n.corrige ? n.zonesCorrige : a.zonesCorrige, avis: a.avis.filter((x) => x !== DISPARUE) });
+    if (!n.rep && a.rep && memes && !n.avis.some((x) => x.includes(SANS_CORRIGE))) Object.assign(q, { rep: a.rep, grille: a.grille, detail: a.detail, items: a.items, corrige: a.corrige, zonesCorrige: a.corrige === n.corrige ? n.zonesCorrige : a.zonesCorrige, avis: a.avis.filter((x) => x !== DISPARUE) });
     const mod = nouvelle || remplace || a.sujet !== n.sujet ? changements(a, q) : [];
     if (mod.length) q.mod = mod; else if (a.mod) q.mod = a.mod;
   }
@@ -131,7 +131,8 @@ export function fusionner(anciennes: ReadonlyMap<string, Question>, l: Lecture):
       if (!identique(aussi, a.aussi)) r.ecrire.push({ ...a, aussi });
       continue;
     }
-    if (!proches(a, n) && !plusAncienne(n.ed, a.ed)) r.avis.push(`${n.bandeau}, question ${n.n} : son énoncé a beaucoup changé depuis la lecture d'avant`);
+    // Même PDF, mieux lu par une version plus récente du site : ce n'est pas la question qui a changé.
+    if (!proches(a, n) && !plusAncienne(n.ed, a.ed) && (remplaces.length || a.sujet !== n.sujet)) r.avis.push(`${n.bandeau}, question ${n.n} : son énoncé a beaucoup changé depuis la lecture d'avant`);
     const q = relue(a, n, remplaces.length > 0);
     if (q) { r.ecrire.push(q); r.modifiees++; }
   }

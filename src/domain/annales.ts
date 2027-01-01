@@ -258,6 +258,55 @@ function apresCouverture(g: PageLue): Ligne[] {
   const fin = t.map((x) => /^(?:sujets?|enonces?|corriges?|corrections?)(?:\s.{0,12})?$|^(?:nom|groupe)\s*:|^(?:seance|colle|epreuve blanche|examen blanc|ebc)\s*(?:n\s*[°º]?\s*)?\d/.test(x)).lastIndexOf(true);
   return g.lignes.slice(fin + 1);
 }
+// Consignes d'un examen (« Instructions générales », « vérifiez que votre cahier comporte bien 25 pages »), sur une page à elles ou juste au-dessus de la question 1 :
+// « 25 pages » ou « 1. Éteignez vos téléphones » y passaient pour des questions, et la vraie question 1 devenait la 25. Elles vont du premier signe sûr jusqu'à la
+// question attendue : la 1 au début, sinon celle qui suit la dernière. Rend les lignes à ignorer ; série seulement.
+const CONSIGNE_SURE = /^(?:instructions?|consignes?)(?:\s+(?:generales?|importantes?|particulieres?|de reponses?|pour l['’]epreuve|de l['’]epreuve|(?:a lire|aux?) .{0,30}))*\s*:?$|(?:verifi|assur)\p{L}*\b.*\b(?:cahier|livret|fascicule|votre\s+(?:sujet|epreuve))\b|\b(?:cahier|livret|fascicule|sujet)\b.*\b(?:comporte|contient|comprend|compte)\b.*\bpages?\b|\b(?:cahier|livret|fascicule)\b.*\bcomporte(?:\s+bien)?$|\bpages?\b.*numerotees?\s+de\s+\d/u;
+const CONSIGNE_POSSIBLE = /telephone|calculatrice|montres? connectee|stylo|feutre|crayon|feuille|grille|brouillon|surveillant|anonymat|cahier|livret|fascicule|bareme|points? negatif|duree de l|composition|copie|salle|document/;
+const numeroDe = (l: Ligne): number | null => { const q = QUESTION.exec(l.t), m = q ?? NUMERO.exec(l.t); return m && (q || m[2] || LARGE(m[3]!)) ? Number(m[1]) : null; };
+export function lignesDeConsignes(lignes: readonly Ligne[], auMilieu: boolean): Set<Ligne> {
+  const ignorees = new Set<Ligne>();
+  const lettre = (l: Ligne | undefined): string | null => (l && (LETTRE.exec(l.t)?.[1] ?? null)) ?? null;
+  // Le premier item A suivi d'un item B : une vraie question, pas une consigne.
+  const itemA = (de: number): number => { for (let i = de; i < lignes.length; i++) if (lettre(lignes[i]) === 'A' && (/\bB\s*[.):]/.test(lignes[i]!.t) || lignes.slice(i + 1, i + 12).find((l) => lettre(l)) && lettre(lignes.slice(i + 1, i + 12).find((l) => lettre(l))) === 'B')) return i; return -1; };
+  // La question `n` avant l'item A. Une liste « 1. 2. 3. » commence aussi par 1 : si un « 2. » vient avant le « 1. » suivant, c'était elle, pas la question.
+  const question = (n: number, de: number, a: number): number => {
+    let c = -1, suite = false;
+    for (let i = Math.max(0, de); i < a; i++) {
+      const k = numeroDe(lignes[i]!), s = sansAccents(lignes[i]!.t);
+      if (k === n + 1) suite = true;
+      if (k !== n || CONSIGNE_SURE.test(s) || (CONSIGNE_POSSIBLE.test(s) && !/\?|proposition|suivant/.test(s))) continue;
+      if (c < 0 || suite) { c = i; suite = false; }
+    }
+    // Les données communes écrites au-dessus d'elle sont à elle.
+    for (let i = de; i < c; i++) { const m = COMMUNES.exec(sansAccents(lignes[i]!.t)); if (m && Number(m[1] ?? m[3]) === n) return i; }
+    return c;
+  };
+  const oter = (de: number, a: number): void => { for (let i = de; i < a; i++) ignorees.add(lignes[i]!); };
+  const premier = itemA(0);
+  if (premier < 0) return ignorees;
+  let sure = -1;
+  for (let i = 0; i < premier; i++) if (CONSIGNE_SURE.test(sansAccents(lignes[i]!.t))) sure = i;
+  const une = question(1, sure + 1, premier);
+  // Sans signe sûr, la question 1 suffit (« 25 QCM » au-dessus d'elle), sauf si ce « 1. » est une liste, ou si une vraie question est au-dessus.
+  const avant = lignes.slice(0, Math.max(0, une)), liste = lignes.slice(Math.max(0, une) + 1, premier).some((l) => numeroDe(l) === 2);
+  if (sure >= 0 || !(liste || avant.some((l) => QUESTION.test(l.t) || /\?|proposition/.test(l.t)))) oter(0, une >= 0 ? une : sure + 1);
+  if (!auMilieu) return ignorees;
+  for (let i = premier + 1; i < lignes.length; i++) {
+    if (!CONSIGNE_SURE.test(sansAccents(lignes[i]!.t))) continue;
+    // Seulement entre deux questions : rien n'a commencé depuis le dernier item.
+    let j = i - 1;
+    while (j > 0 && !lettre(lignes[j])) j--;
+    const memePage = lignes.findIndex((l) => l.p === lignes[i]!.p), debut = Math.max(j + 1, memePage), a = itemA(i);
+    if (lettre(lignes[j]) !== 'E' || lignes.slice(j + 1, i).some((l) => QUESTION.test(l.t))) continue;
+    let n = 0;
+    for (let k = j; k >= 0 && !n; k--) if (!ignorees.has(lignes[k]!)) n = numeroDe(lignes[k]!) ?? 0;
+    const fin = a < 0 ? lignes.length : question(n + 1, i + 1, a);
+    oter(debut, fin < 0 ? i + 1 : fin);
+    if (fin > i) i = fin;
+  }
+  return ignorees;
+}
 // Pages en image d'une série à faire lire : toutes si aucune question n'est tapée ; sinon seulement là où il manque des numéros. Un formulaire, une table ou une
 // page d'instructions au milieu de questions qui se suivent n'est pas une question.
 // `max` : le dernier numéro de l'autre document (sujet ou corrigé). S'il va plus loin, les images de la fin portent peut-être la suite.
@@ -279,6 +328,7 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
   let consignes: number | null = null, formulaire: number | null = null, sansAnnee = 0;
   const finies: Encours[] = [], communs: Commun[] = [];
   const scannees: { b: Bandeau; x: QuestionScannee & { numero: number }; zones: Zone[] }[] = [];
+  const consignesIgnorees = fixe ? lignesDeConsignes(pages.filter((g) => !o.scans?.has(g.p)).flatMap(apresCouverture), true) : new Set<Ligne>();
   const attendues = (): boolean => !b || b.annee >= (o.min ?? 0); // après la dernière année utile, une page scannée n'est pas lue, et ce n'est pas un défaut
 
   const haut = (g: PageLue, l: Ligne): number => Math.max(l.haut, ...g.traits.filter((t) => t.y0 <= l.y + 2 && t.y1 >= l.haut - 2 && t.y1 - t.y0 < 40 && t.y1 - t.y0 > 5 && t.x0 <= l.x && t.x1 >= l.x1).map((t) => t.y1)) + 2;
@@ -298,6 +348,7 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
   // Cinq réponses sur une seule ligne : « A) 3   B) 6   C) 12 ».
   const plusieurs = (l: Ligne): Ligne[] => (l.cellules.length > 1 && l.cellules.every((c, i) => i === 0 || LETTRE.test(c.t)) && LETTRE.test(l.cellules[0]!.t) ? l.cellules.map((c) => ({ ...l, x: c.x, x1: c.x1, t: c.t, cellules: [c] })) : [l]);
 
+  const annonceDe = (s: string): TypeQuestion | null => /patron/.test(s) && /question/.test(s) && s.length < 90 ? 'patron' : /cause\s+a\s+effet/.test(s) && s.length < 90 ? 'cause' : /questions?\s+a\s+(?:reponse|choix)\s+unique/.test(s) || (fixe && /complement\s+simple|une\s+seule\s+reponse\s+(?:est\s+)?(?:possible|exacte)/.test(s)) ? 'unique' : /questions?\s+a\s+choix\s+multiples?/.test(s) ? 'multiple' : null;
   const traiter = (g: PageLue, l: Ligne): void => {
     const s = sansAccents(l.t);
     const f = fixe ? null : lireFiliere(l.t);
@@ -306,7 +357,7 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
     const nb = fixe || (enCause && q!.enonce.length && l.x > q!.x + 2 && !/[?:.]$/.test(q!.enonce.at(-1)!.t)) ? null : lireBandeau(l.t, filiere);
     if (nb) { fermer({ p: l.p, haut: haut(g, l) }); preambule = []; b = nb; section = null; commun = null; dansConsignes = false; return; }
     // Consignes (« Questions à patron de réponses ») : en tête du sujet, ou en tête d'une section.
-    const t = /patron/.test(s) && /question/.test(s) && s.length < 90 ? 'patron' : /cause\s+a\s+effet/.test(s) && s.length < 90 ? 'cause' : /questions?\s+a\s+(?:reponse|choix)\s+unique/.test(s) || (fixe && /complement\s+simple|une\s+seule\s+reponse\s+(?:est\s+)?(?:possible|exacte)/.test(s)) ? 'unique' : /questions?\s+a\s+choix\s+multiples?/.test(s) ? 'multiple' : null;
+    const t = annonceDe(s);
     if (t) {
       if (t !== 'multiple') annonces[t] = true;
       if (b && !(fixe && !q && !finies.length && g.p === 1)) { fermer({ p: l.p, haut: haut(g, l) }); section = t; } else consignes ??= l.p;
@@ -371,12 +422,16 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
       for (const x of scan) {
         b = (x.annee ? lireBandeau(x.annee, filiere) : null) ?? b;
         const zone: Zone = { p: g.p, ...(x.zone ?? { x0: 0, y0: 0, x1: g.largeur, y1: g.hauteur }) }, avant = scannees.at(-1);
+        if (fixe && !x.items.length && CONSIGNE_SURE.test(sansAccents(x.enonce))) continue; // des consignes prises pour une question
         if (x.numero === null) { if (avant) Object.assign(avant, { x: { ...avant.x, enonce: [avant.x.enonce, x.enonce].filter(Boolean).join(' '), items: [...avant.x.items, ...x.items.filter((i) => !avant.x.items.some((y) => y.l === i.l))], figure: avant.x.figure || x.figure }, zones: [...avant.zones, zone] }); continue; }
         if (b) scannees.push({ b, x: { ...x, numero: x.numero }, zones: [zone] }); else sansAnnee++;
       }
       continue;
     }
-    for (const l of (fixe ? apresCouverture(g) : g.lignes).flatMap(plusieurs)) traiter(g, l);
+    for (const brute of fixe ? apresCouverture(g) : g.lignes) {
+      if (consignesIgnorees.has(brute)) { fermer({ p: brute.p, haut: haut(g, brute) }); preambule = []; const a = annonceDe(sansAccents(brute.t)); if (a === 'unique' || a === 'patron' || a === 'cause') annonces[a] = true; continue; }
+      for (const l of plusieurs(brute)) traiter(g, l);
+    }
   }
   const dernierePage = pages.at(-1);
   if (dernierePage) fermer({ p: dernierePage.p, haut: dernierePage.cadre.bas });
@@ -495,6 +550,7 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }
   let filiere: Filiere | null = null, b: Bandeau | null = fixe, d: EnDetail | null = null;
   const fermer = (r: Repere): void => { if (d) { d.fin = r; faits.push(d); } d = null; };
   const haut = (g: PageLue, l: Ligne): number => Math.max(l.haut, ...g.traits.filter((t) => t.y0 <= l.y + 2 && t.y1 >= l.haut - 2 && t.y1 - t.y0 < 40 && t.y1 - t.y0 > 5 && t.x0 <= l.x && t.x1 >= l.x1).map((t) => t.y1)) + 2;
+  const consignesIgnorees = fixe ? lignesDeConsignes(pages.filter((g) => !scans.has(g.p)).flatMap(apresCouverture), false) : new Set<Ligne>();
   const ici = (n: number): boolean => !connues || !b || connues.some((c) => c.n === n && c.b.annee === b!.annee);
   for (const g of pages) {
     if (g0.pages.has(g.p)) continue;
@@ -515,6 +571,7 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }
     if (g.type === 'scan') { if (!b || b.annee >= min) avis.push(`corrigé, page ${g.p} : image pas encore lue`); continue; }
     const marge = Math.min(...g.lignes.map((l) => l.x));
     for (const brute of fixe ? apresCouverture(g) : g.lignes) {
+      if (consignesIgnorees.has(brute)) { fermer({ p: brute.p, haut: haut(g, brute) }); continue; }
       let l = brute;
       const ensemble = fixe && TITRE_ET_REPONSE.exec(l.t);
       if (ensemble && ici(Number(ensemble[1]))) { fermer({ p: l.p, haut: haut(g, l) }); d = { b: fixe, n: Number(ensemble[1]), debut: { p: l.p, haut: haut(g, l) }, vf: {}, just: {}, dernier: null }; l = { ...l, t: l.t.slice(ensemble[0].length) }; }
@@ -588,11 +645,43 @@ export const TRES_DIFFERENT = 'La grille et le corrigé détaillé ne disent pas
 export interface QuestionLue extends QuestionSujet { rep: string | null; grille: string | null; detail: string | null; vf: Record<string, boolean>; just: Record<string, string>; zonesCorrige: Zone[]; annulee: boolean }
 const meme = (a: Bandeau, b: Bandeau): boolean => a.annee === b.annee && a.variante === b.variante;
 
+// Un corrigé n'est jamais rattaché au hasard. `perdues` : questions dont le numéro n'est pas sûr (écrit deux fois, ou pas à sa place), sans réponse, et dites.
+export const SANS_CORRIGE = 'aucun corrigé rattaché';
+const empreinte = (q: QuestionSujet): string => sansAccents([q.enonce, ...q.items.map((i) => i.l + i.t)].join(' ')).replace(/[^\p{L}\p{N}]+/gu, '');
+function sansDoublons(l: QuestionSujet[], serie: boolean, avis: string[]): { gardees: QuestionSujet[]; perdues: Map<QuestionSujet, string> } {
+  // Recopiée à l'identique : gardée une fois, sans message.
+  const uniques = l.filter((q, i) => !l.slice(0, i).some((x) => x.n === q.n && meme(x.b, q.b) && empreinte(x) === empreinte(q)));
+  const perdues = new Map<QuestionSujet, string>();
+  // À sa place : dans une des plus longues suites de numéros qui montent (année par année).
+  const aSaPlace = (q: QuestionSujet): boolean => {
+    const s = uniques.filter((x) => meme(x.b, q.b));
+    const avant: number[] = [], apres: number[] = [];
+    s.forEach((x, i) => { avant[i] = 1 + Math.max(0, ...s.slice(0, i).map((y, k) => (y.n < x.n ? avant[k]! : 0))); });
+    for (let i = s.length - 1; i >= 0; i--) apres[i] = 1 + Math.max(0, ...s.slice(i + 1).map((y, k) => (y.n > s[i]!.n ? apres[i + 1 + k]! : 0)));
+    const i = s.indexOf(q);
+    return avant[i]! + apres[i]! - 1 === Math.max(...avant);
+  };
+  const gardees = uniques.filter((q) => {
+    const memes = uniques.filter((x) => x.n === q.n && meme(x.b, q.b));
+    if (memes.length === 1) { if (serie && !aSaPlace(q)) perdues.set(q, `numéro ${q.n} pas à sa place dans le sujet : ${SANS_CORRIGE}`); return true; }
+    const places = memes.filter(aSaPlace), sure = places.length === 1 ? places[0]! : null;
+    if (q !== (sure ?? memes[0])) return false;
+    avis.push(`${q.b.libelle}, question ${q.n} : écrite deux fois dans le sujet, ${sure ? 'celle qui n\'est pas à sa place' : 'la seconde'} est laissée de côté`);
+    if (!sure) perdues.set(q, `numéro ${q.n} écrit deux fois dans le sujet, pour deux questions différentes : ${SANS_CORRIGE}`);
+    return true;
+  });
+  return { gardees, perdues };
+}
+// Un numéro donné deux fois dans le corrigé : la réponse vide ne compte pas ; deux réponses différentes, aucune n'est prise.
+function une<T extends { b: Bandeau; n: number }>(l: readonly T[], dit: (x: T) => string): T[] {
+  return l.filter((x) => {
+    const memes = l.filter((y) => y.n === x.n && meme(y.b, x.b)), dits = memes.filter((y) => dit(y));
+    return dits.length ? x === dits[0] && dits.every((y) => dit(y) === dit(x)) : x === memes[0];
+  });
+}
 export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { questions: QuestionLue[]; avis: string[] } {
   const avis = [...s.avis, ...(c?.avis ?? [])];
-  const utiles = s.questions.filter((q) => q.b.annee >= anneeMin);
-  const vus = new Map<string, number>();
-  for (const q of utiles) { const k = `${q.b.annee}-${q.b.variante} ${q.n}`; vus.set(k, (vus.get(k) ?? 0) + 1); }
+  const { gardees: utiles, perdues } = sansDoublons(s.questions.filter((q) => q.b.annee >= anneeMin), !!s.serie, avis);
   // Même année et même numéro ; le libellé de l'année peut varier entre le sujet et le corrigé (« 2024 », « Juin 2024 ») tant qu'une seule question convient.
   const trouver = <T extends { b: Bandeau; n: number }>(l: T[], q: { b: Bandeau; n: number }): T | undefined => {
     const exacte = l.find((x) => x.n === q.n && meme(x.b, q.b));
@@ -600,17 +689,10 @@ export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { 
     const proches = l.filter((x) => x.n === q.n && x.b.annee === q.b.annee && !utiles.some((y) => y.n === x.n && meme(y.b, x.b)));
     return proches.length === 1 && utiles.filter((y) => y.n === q.n && y.b.annee === q.b.annee && !l.some((x) => x.n === y.n && meme(x.b, y.b))).length === 1 ? proches[0] : undefined;
   };
-  const questions = utiles.filter((q) => {
-    const k = `${q.b.annee}-${q.b.variante} ${q.n}`;
-    const fois = vus.get(k)!;
-    if (fois === 1) return true;
-    if (fois === Infinity) return false;
-    vus.set(k, Infinity);
-    avis.push(`${q.b.libelle}, question ${q.n} : écrite deux fois dans le sujet, la seconde est laissée de côté`);
-    return true;
-  }).map((q): QuestionLue => {
-    const g = c && trouver(c.grille, q), d = c && trouver(c.details, q);
-    const signaux = [...q.avis];
+  const questions = utiles.map((q): QuestionLue => {
+    const perdue = perdues.get(q);
+    const g = c && !perdue ? trouver(une(c.grille, (x) => x.rep), q) : null, d = c && !perdue ? trouver(une(c.details, (x) => Object.keys(x.vf).sort().map((l) => l + String(x.vf[l])).join('')), q) : null;
+    const signaux = [...q.avis, ...(c && perdue ? [perdue] : [])];
     const vf = d?.vf ?? {};
     const juges = Object.keys(vf).filter((l) => q.items.some((i) => i.l === l) || !q.items.length);
     // Un corrigé de série n'écrit parfois que la bonne réponse (« D. VRAI ») : c'est une réponse donnée, pas un corrigé incomplet.
@@ -625,7 +707,7 @@ export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { 
     // donne aucune réponse : la grille, et c'est dit.
     if (grille && detail === '') signaux.push(`${TRES_DIFFERENT} : ${grille} dans la grille, aucune bonne réponse dans le détail (la grille est gardée)`);
     const rep = detail || grille;
-    if (c && !rep) signaux.push('pas de réponse trouvée dans le corrigé');
+    if (c && !rep && !perdue) signaux.push('pas de réponse trouvée dans le corrigé');
     const type = q.type === 'unique' && rep && rep.length > 1 ? 'multiple' : q.type;
     if (q.type !== 'multiple' && type === 'multiple') signaux.push('annoncée à réponse unique, mais plusieurs bonnes réponses');
     return { ...q, type, rep, grille, detail, vf, just: d?.just ?? {}, zonesCorrige: d?.zones ?? [], annulee: q.b.annulee || !!g?.annulee || !!g?.b.annulee, gemini: q.gemini || !!d?.gemini || !!g?.gemini, avis: signaux };
