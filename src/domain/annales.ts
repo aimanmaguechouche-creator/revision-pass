@@ -460,7 +460,7 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }
   const g0 = lireGrille(pages);
   const avis = [...g0.avis];
   const grille = [...g0.grille];
-  interface EnDetail { b: Bandeau; n: number; debut: Repere; fin?: Repere; vf: Record<string, boolean>; just: Record<string, Ligne[]>; dernier: string | null }
+  interface EnDetail { b: Bandeau; n: number; debut: Repere; fin?: Repere; vf: Record<string, boolean>; just: Record<string, Ligne[]>; dernier: Ligne[] | null }
   const faits: EnDetail[] = [];
   const scannes: DetailCorrige[] = [];
   let filiere: Filiere | null = null, b: Bandeau | null = null, d: EnDetail | null = null;
@@ -493,8 +493,10 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }
       if (vf.length && d) {
         // Une réponse déjà donnée revient : le titre de la question suivante n'a pas été reconnu. Mieux vaut le dire que mélanger deux questions.
         if (vf.some((x) => d!.vf[x.l] !== undefined)) { avis.push(`${d.b.libelle}, question ${d.n} : une réponse écrite deux fois dans le corrigé détaillé`); fermer({ p: l.p, haut: haut(g, l) }); continue; }
-        for (const x of vf) { d.vf[x.l] = x.v; d.just[x.l] = vf.reste ? [{ ...l, t: vf.reste }] : []; }
-        d.dernier = vf.at(-1)!.l;
+        // Une ligne peut grouper des items : ils partagent la même explication, sa suite comprise.
+        const partagee: Ligne[] = vf.reste ? [{ ...l, t: vf.reste }] : [];
+        for (const x of vf) { d.vf[x.l] = x.v; d.just[x.l] = partagee; }
+        d.dernier = partagee;
         continue;
       }
       // Un nombre seul sans point n'est un titre qu'à gauche de la page : au milieu, c'est un morceau de formule (le bas d'une fraction).
@@ -504,7 +506,7 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }
         d = { b, n: Number(mq[1]), debut: { p: l.p, haut: haut(g, l) }, vf: {}, just: {}, dernier: null };
         continue;
       }
-      if (d?.dernier) d.just[d.dernier]!.push(l);
+      d?.dernier?.push(l);
     }
   }
   const fin = pages.at(-1);
@@ -515,9 +517,11 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }
 
 // ---- sujet + corrigé = questions avec leurs réponses ------------------------------------------------------------------------------------------------------
 // Patron de réponses : les compléments 1 à 4 justes donnent une seule lettre (section 8.4).
+const COMBINAISONS: Record<string, string> = { A: '123', B: '13', C: '24', D: '4' };
+export const patronDeLaLettre = (lettre: string | null): string | null => COMBINAISONS[lettre ?? ''] ?? null; // E : « autre combinaison », pas dite
 export function lettreDuPatron(vf: Record<string, boolean>): string {
   const v = Object.keys(vf).filter((k) => vf[k] && /\d/.test(k)).sort().join('');
-  return ({ 123: 'A', 13: 'B', 24: 'C', 4: 'D' } as Record<string, string>)[v] ?? 'E';
+  return Object.keys(COMBINAISONS).find((l) => COMBINAISONS[l] === v) ?? 'E';
 }
 // « … laquelle est inexacte ? » : la bonne réponse est l'item FAUX.
 export const chercheLeFaux = (enonce: string): boolean => /(?:est|sont|\))\s+(?:inexacte|fausse|incorrecte|erronee)/.test(sansAccents(enonce));
@@ -561,9 +565,10 @@ export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { 
     let detail = d ? reponsesDuDetail(q.type, q.items, q.enonce, vf) : null;
     // Question « inexacte » dont le corrigé écrit VRAI devant la réponse à cocher : les deux lectures existent, la grille tranche.
     if (detail && grille && detail !== grille && chercheLeFaux(q.enonce) && reponsesDuDetail(q.type, q.items, '', vf) === grille) detail = grille;
-    if (c && juges.length && !detail) signaux.push(`corrigé détaillé incomplet : ${q.items.map((i) => i.l).filter((l) => vf[l] === undefined).join(', ')} sans VRAI ni FAUX`);
-    if (grille && detail && grille !== detail) signaux.push(`${TRES_DIFFERENT} : ${grille} dans la grille, ${detail} dans le détail`);
-    const rep = grille ?? detail;
+    if (c && juges.length && detail === null) signaux.push(`corrigé détaillé incomplet : ${q.items.map((i) => i.l).filter((l) => vf[l] === undefined).join(', ')} sans VRAI ni FAUX`);
+    if (grille && detail !== null && grille !== detail) signaux.push(`${TRES_DIFFERENT} : ${grille} dans la grille, ${detail || 'aucune bonne réponse'} dans le détail (${detail ? 'le détail est gardé' : 'la grille est gardée'})`);
+    // Le détail fait foi quand il est complet (décision du 01/01/2027) ; tout FAUX, il ne donne aucune réponse : la grille.
+    const rep = detail || grille;
     if (c && !rep) signaux.push('pas de réponse trouvée dans le corrigé');
     const type = q.type === 'unique' && rep && rep.length > 1 ? 'multiple' : q.type;
     if (q.type !== 'multiple' && type === 'multiple') signaux.push('annoncée à réponse unique, mais plusieurs bonnes réponses');

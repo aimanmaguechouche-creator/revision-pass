@@ -4,7 +4,7 @@
 import type { TypeQuestion, Zone } from '../domain/annales';
 import { nomDuChapitre, type Chapitre } from '../domain/chapitres';
 import type { IdMatiere } from '../domain/matieres';
-import { lienFiche, questionsDe, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type Question } from '../domain/questions';
+import { itemsMontres, lienFiche, questionsDe, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type ItemMontre, type Question } from '../domain/questions';
 import type { FiltreChapitre } from '../domain/routes';
 import { chapitreMontre, chapitres, surChangementCours } from '../services/cours';
 import { EDITION } from '../services/espace';
@@ -40,7 +40,7 @@ function etat(e: Entree): { texte: string; alerte?: boolean } | null {
   if (!e.c) return e.g.every((g) => !g.sujet) ? { texte: 'Corrigé sans son sujet : rien à lire.', alerte: true } : { texte: EDITION === 'stable' ? 'Pas encore lu' : 'Pas encore lu : touche pour le lire' };
   const attente = e.c.attente + (e.c.avant ?? []).reduce((n, x) => n + (x.attente ?? 0), 0);
   if (attente) return { texte: `${pluriel(attente, 'page')} scannée${attente > 1 ? 's' : ''} à lire avec Gemini`, alerte: true };
-  return e.g.some((g) => !annales.aJour(g)) ? { texte: 'Nouvelle version à lire' } : null;
+  return e.g.some((g) => !annales.aJour(g)) ? { texte: e.g.some((g) => annales.ancienneLecture(g)) ? 'Va être relu : la lecture a été améliorée' : 'Nouvelle version à lire' } : null;
 }
 
 // Ce qui est ouvert, gardé d'un onglet à l'autre (pas après une fermeture de l'app : écran provisoire).
@@ -93,7 +93,6 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
     if (images?.cle !== cle) {
       oublierImages();
       images = { cle, element: h('div', { class: 'qcm-question' }), urls: [] };
-      const justes = new Set(q.type === 'multiple' || q.type === 'unique' ? q.rep ?? '' : '');
       const avis = signalements(q);
       const pages = (z: Zone[]): string => { const p = [...new Set(z.map((x) => x.p))]; return `page${p.length > 1 ? 's' : ''} ${p.join(' et ')}`; };
       // Images à l'intérieur d'un volet : dessinées seulement quand je l'ouvre.
@@ -102,10 +101,11 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
         d.addEventListener('toggle', () => { if (d.open && d.children.length === 1) d.append(zonesEnImages(source, zones, titre)); });
         return d;
       };
-      const item = (x: Question['items'][number]): HTMLElement => {
-        const vrai = x.v ?? (justes.size ? justes.has(x.l) : undefined);
-        return h('li', { 'data-item': x.l, class: justes.has(x.l) ? 'juste' : '' }, h('span', { class: 'qcm-lettre' }, x.l), h('div', {}, q.image ? null : h('p', {}, x.t),
-          x.v !== undefined || x.j ? h('p', { class: 'detail', 'data-justification': x.l }, `${vrai ? 'VRAI' : 'FAUX'}${x.j ? `\u00a0: ${x.j}` : ''}`) : null));
+      // En image, le texte des propositions est dans l'image : ici leur lettre, et VRAI ou FAUX même sans explication.
+      const item = (x: ItemMontre): HTMLElement => {
+        const dit = x.vrai === undefined ? (q.image && x.juste ? 'Bonne réponse' : null) : q.image || x.v !== undefined || x.j ? (x.vrai ? 'VRAI' : 'FAUX') : null;
+        return h('li', { 'data-item': x.l, class: x.juste ? 'juste' : '' }, h('span', { class: 'qcm-lettre' }, x.l), h('div', {}, q.image ? null : h('p', {}, x.t),
+          dit ? h('p', { class: 'detail', 'data-justification': x.l }, `${dit}${x.j ? `\u00a0: ${x.j}` : ''}`) : null));
       };
       images.element.append(
         h('section', { class: 'grand-bloc', 'data-question-sujet': '' },
@@ -113,7 +113,7 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
           ...(q.image
             ? [q.zonesCommun.length ? zonesEnImages(fichier(q.sujet), q.zonesCommun, 'Données communes') : null, zonesEnImages(fichier(q.sujet), q.zones, 'Question')]
             : [q.commun ? h('p', { class: 'qcm-commun', 'data-commun': '' }, q.commun) : null, h('p', { class: 'qcm-enonce', 'data-enonce': '' }, q.enonce), q.figures.length ? zonesEnImages(fichier(q.sujet), q.figures, 'Figure', true) : null]),
-          !q.image || q.items.some((x) => x.v !== undefined || x.j) ? h('ol', { class: 'qcm-items' }, ...(q.image ? q.items.filter((x) => x.v !== undefined || x.j) : q.items).map(item)) : null),
+          h('ol', { class: 'qcm-items' }, ...itemsMontres(q).map(item))),
         h('section', { class: 'grand-bloc', 'data-question-reponse': '' },
           h('p', { class: 'qcm-reponse', 'data-reponses': q.rep ?? '' }, q.rep ? `Réponse${q.rep.length > 1 ? 's' : ''}\u00a0: ${[...q.rep].join(', ')}` : 'Réponse pas trouvée'),
           h('p', { class: 'detail' }, TYPES[q.type]),

@@ -40,6 +40,7 @@ export const annales = new Annales({
     };
   },
   auto: () => EDITION === 'stable' && !!jetonActuel() && navigator.onLine !== false && !generateur.enCours,
+  relire: () => !!jetonActuel() && navigator.onLine !== false && !generateur.enCours,
   peutLire: () => pretAGenerer() && document.visibilityState === 'visible',
   arret: (e) => e instanceof ErreurLecture && e.code !== 'introuvable' && e.code !== 'incomplet',
   pause: () => attendre(1500),

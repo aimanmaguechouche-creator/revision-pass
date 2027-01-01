@@ -1,7 +1,7 @@
 // Les questions d'annales gardées dans le site (étape 6) : une ligne par question, une par chapitre d'annales, une par fichier scanné, toutes dans le magasin
 // « questions » (sauvegardé). Calculs purs : quoi écrire quand un fichier est lu ou relu, à quel chapitre de mes fiches il correspond, quoi lire d'abord.
 // Une question n'est JAMAIS supprimée : mes réponses (étape 7) la désignent par son identifiant.
-import { idQuestion, type Boite, type QuestionLue, type TypeQuestion, type Zone } from './annales';
+import { chercheLeFaux, idQuestion, patronDeLaLettre, type Boite, type QuestionLue, type TypeQuestion, type Zone } from './annales';
 import type { Chapitre } from './chapitres';
 import { estMatiere, type Annee, type IdMatiere } from './matieres';
 import { sansAccents } from './reglages';
@@ -17,7 +17,7 @@ export interface Question {
   aussi?: { ch: string; rep: string | null }[]; // la même question, classée aussi dans un autre chapitre
 }
 export interface FichierLu { f: string; v: string; sans: Boite[] } // v : version du fichier lue ; sans : filigrane et logo, à ne pas dessiner
-export interface PaireLue { sujet: FichierLu; corrige: FichierLu | null; refuse?: FichierLu; attente?: number } // refuse : le corrigé trouvé portait un autre titre ; attente : pages scannées pas encore lues
+export interface PaireLue { sujet: FichierLu; corrige: FichierLu | null; refuse?: FichierLu; attente?: number; regles?: number } // refuse : le corrigé trouvé portait un autre titre ; attente : pages scannées pas encore lues ; regles : REGLES_ANNALES de cette lecture
 export interface ChapitreAnnales extends PaireLue {
   id: string; k: 'c'; m: IdMatiere; titre: string; partie: string | null; ed: string | null; regles: number;
   avis: string[]; attente: number;
@@ -39,6 +39,20 @@ export const SCAN = 'lue par Gemini sur une page scannée : à vérifier';
 export const DISPARUE = 'pas retrouvée dans la dernière version du PDF : son texte et ses réponses sont gardés, pas ses images';
 export function signalements(q: Question): string[] {
   return [...(q.par === 'gemini' ? [SCAN] : []), ...q.avis, ...(q.aussi ?? []).filter((x) => x.rep && q.rep && x.rep !== q.rep).map((x) => `le même numéro est classé dans un autre chapitre, avec une autre réponse : ${x.rep}`)];
+}
+
+// ---- les propositions d'une question, à l'écran ------------------------------------------------------------------------------------------------------
+// vrai : ce que dit le corrigé, sinon ce que la réponse permet d'affirmer ; juste : fond vert. Rien d'enregistré.
+export interface ItemMontre extends ItemQuestion { vrai: boolean | undefined; juste: boolean }
+export function itemsMontres(q: Pick<Question, 'type' | 'items' | 'image' | 'rep' | 'enonce'>): ItemMontre[] {
+  const patron = q.type === 'patron', combinaison = patron ? patronDeLaLettre(q.rep) : null, faux = chercheLeFaux(q.enonce);
+  // Question en image : les cinq, même celles que la lecture du texte n'a pas trouvées (l'image les montre). Un patron peut n'en avoir que quatre.
+  const complets = !q.image || (patron && q.items.length === 4) ? q.items : [...(patron ? '12345' : 'ABCDE')].map((l) => q.items.find((i) => i.l === l) ?? { l, t: '' });
+  return complets.map((i) => {
+    const cochee = !patron && !!q.rep?.includes(i.l);
+    const vrai = i.v ?? (patron ? (combinaison ? combinaison.includes(i.l) : undefined) : q.rep && q.type !== 'cause' ? cochee !== faux : undefined);
+    return { ...i, vrai, juste: patron ? vrai === true : cochee };
+  });
 }
 
 // ---- une lecture arrive : ce qui change -------------------------------------------------------------------------------------------------------------
@@ -173,12 +187,15 @@ export function grouper(fichiers: readonly FichierAnnales[], liens: ReadonlyMap<
 }
 // Le chapitre déjà lu de ce groupe, et s'il est encore à jour (mêmes fichiers, même version, mêmes règles de lecture, aucune page en attente).
 export const chapitreDuGroupe = (g: Groupe, l: readonly ChapitreAnnales[]): ChapitreAnnales | undefined => l.find((c) => c.sujet.f === g.sujet?.id || c.avant?.some((x) => x.sujet.f === g.sujet?.id));
+// Sa lecture à lui : celle du chapitre, ou celle d'une édition d'avant, relue elle aussi quand les règles changent.
+export function paireDuGroupe(g: Groupe, l: readonly ChapitreAnnales[]): PaireLue | undefined {
+  const c = chapitreDuGroupe(g, l);
+  return c?.sujet.f === g.sujet?.id ? c : c?.avant?.find((x) => x.sujet.f === g.sujet?.id);
+}
 export function aJour(g: Groupe, l: readonly ChapitreAnnales[], regles: number): boolean {
   if (!g.sujet) return true; // un corrigé seul : rien à lire, c'est dit à l'écran
-  const c = chapitreDuGroupe(g, l);
-  if (!c || c.regles !== regles) return false;
-  const e = c.sujet.f === g.sujet.id ? c : c.avant!.find((x) => x.sujet.f === g.sujet!.id)!;
-  return e.sujet.v === g.sujet.version && !e.attente && (!g.corrige || [e.corrige, e.refuse].some((x) => x?.f === g.corrige!.id && x.v === g.corrige!.version));
+  const e = paireDuGroupe(g, l);
+  return !!e && e.regles === regles && e.sujet.v === g.sujet.version && !e.attente && (!g.corrige || [e.corrige, e.refuse].some((x) => x?.f === g.corrige!.id && x.v === g.corrige!.version));
 }
 
 // ---- dans quel ordre lire ---------------------------------------------------------------------------------------------------------------------------------

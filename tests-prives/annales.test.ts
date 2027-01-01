@@ -14,7 +14,7 @@ import { BaseLocale } from '../src/services/base';
 import { dessinerZone, lirePageAnnale } from '../src/services/pdf';
 
 const ICI = resolve(import.meta.dirname, '../../revision-pass-tests');
-interface Attendu { m: IdMatiere; sujet: string; corrige: string; titre: string; partie: string | null; grille: boolean; consignes?: number; formulaire?: number; questions: Record<string, string>; figures?: Record<string, number[]> }
+interface Attendu { m: IdMatiere; sujet: string; corrige: string; titre: string; partie: string | null; grille: boolean; consignes?: number; formulaire?: number; questions: Record<string, string>; figures?: Record<string, number[]>; avis?: Record<string, string>; partages?: [string, string, string, string][] } // avis : signalements voulus ; partages : question, items groupés, début et fin de leur explication
 const attendus = existsSync(resolve(ICI, 'annales.json')) ? JSON.parse(readFileSync(resolve(ICI, 'annales.json'), 'utf8')) as Attendu[] : [];
 
 async function lire(nom: string): Promise<PageAnnale[]> {
@@ -43,7 +43,13 @@ describe.each(attendus.map((a, i) => ({ nom: `chapitre ${i + 1} (${a.m})`, a }))
     expect(Object.fromEntries(lu.questions.map((q) => [cle(q), q.rep]))).toEqual(a.questions);
     if (a.grille) expect(lu.questions.filter((q) => !q.grille).map(cle)).toEqual([]);
     expect(lu.avis).toEqual([]);
-    expect(lu.questions.filter((q) => q.avis.length).map((q) => [cle(q), q.avis])).toEqual([]);
+    expect(Object.fromEntries(lu.questions.filter((q) => q.avis.length).map((q) => [cle(q), q.avis.join(' ; ')]))).toEqual(a.avis ?? {});
+  });
+  it('items groupés sur une ligne : la même explication entière pour chacun', () => {
+    for (const [k, lettres, debut, fin] of a.partages ?? []) for (const l of lettres) {
+      const j = lu.questions.find((q) => cle(q) === k)!.just[l] ?? '';
+      expect([j.startsWith(debut), j.endsWith(fin)], `${k} ${l}`).toEqual([true, true]);
+    }
   });
   it('aucune question avant la limite', () => {
     expect(Math.min(...lu.questions.map((q) => q.b.annee))).toBeGreaterThanOrEqual(a.m === 'biostat' || a.m === 'biophysique' ? 2011 : 2021);
@@ -88,7 +94,7 @@ it('lecture complète, coupée puis reprise : rien n’est refait, tout est là,
   const neuf = (): Annales => new Annales({
     lire: () => base.lireTout('questions'), ecrire: async (ops) => { await base.ecrire(ops); }, fichiers: () => fichiers,
     ouvrir: async (f) => { ouverts.push(f.id); if (ouverts.length === 4) { ouvert = false; throw new Error('app fermée'); } const p = await lire(f.nom); return { nb: p.length, page: async (n) => p[n - 1]!, jpeg: async () => new Uint8Array(1), fermer: async () => undefined }; },
-    gemini: async () => { gemini++; throw new Error('jamais'); }, voulus: () => ({ suivi: [], aVenir: [] }), auto: () => true, peutLire: () => ouvert, arret: () => false, pause: async () => undefined, horloge: () => 1, journal: () => undefined, notifier: () => undefined });
+    gemini: async () => { gemini++; throw new Error('jamais'); }, voulus: () => ({ suivi: [], aVenir: [] }), auto: () => true, relire: () => true, peutLire: () => ouvert, arret: () => false, pause: async () => undefined, horloge: () => 1, journal: () => undefined, notifier: () => undefined });
   let annales = neuf();
   await annales.recharger();
   await annales.travailler();

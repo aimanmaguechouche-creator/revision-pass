@@ -14,7 +14,7 @@ Le site lit les annales classées du dossier « ACC » de chaque matière (un su
 
 ## Format des données et retour en arrière
 
-**Aucun changement de version de la base** : on peut revenir à la version d'avant sans risque. Le magasin « questions » existait déjà, vide. Il reçoit trois sortes de lignes, reconnues par `k` :
+**Aucun changement de version de la base** : on peut revenir à la version d'avant sans risque (elle relirait simplement les chapitres avec ses propres règles). Le magasin « questions » existait déjà, vide. Il reçoit trois sortes de lignes, reconnues par `k` :
 
 | `k` | Identifiant | Contenu |
 |---|---|---|
@@ -45,9 +45,10 @@ Une version d'avant les garde et les sauvegarde sans les lire. Les images sont d
 - Page que Gemini lit mal deux fois : laissée (`illisible`), dite à l'écran, renvoyée seulement par « Renvoyer ces pages à Gemini ».
 - Un chapitre est écrit en un seul bloc, à la fin. App fermée avant : il est relu en entier ; après : jamais.
 - Une réponse de Gemini est enregistrée dès qu'elle arrive : une page n'est jamais payée deux fois.
-- La grille l'emporte sur le détail ; s'ils se contredisent, la question est signalée, jamais corrigée en silence.
+- Le détail (VRAI/FAUX) l'emporte sur la grille quand il est complet, sinon la grille ; s'ils se contredisent, la question est signalée, jamais corrigée en silence (`assembler`, décision du 01/01/2027, à l'inverse de la première version). Détail complet où tout est FAUX : aucune réponse à en tirer, la grille est gardée, signalé aussi.
+- Les propositions à l'écran viennent de `itemsMontres` (`questions.ts`), calcul pur : question en image, toujours cinq ; fond vert sur les bonnes, jamais de rouge. Sans corrigé détaillé, VRAI et FAUX sont déduits de la réponse ; pour un patron (propositions 1 à 5), la lettre A à D dit lesquelles sont justes, « E » (autre combinaison) ne le dit pas : rien n'est alors affirmé.
 - Le lien avec une fiche est calculé (un seul titre identique), jamais écrit ; seul mon choix l'est.
-- Pour relire tous les chapitres après une amélioration : augmenter `REGLES_ANNALES`. `REGLES` (`src/services/rangement.ts`) ne sert qu'au classement des fichiers.
+- Pour relire tous les chapitres après une amélioration : augmenter `REGLES_ANNALES` (2 depuis les corrections du 01/01/2027). Les chapitres déjà lus sont alors relus tout seuls, une fois, même en version de test (`relire`, avec une session Google), éditions d'avant comprises : chacune garde son propre numéro de règles (`PaireLue.regles`). `REGLES` (`src/services/rangement.ts`) ne sert qu'au classement des fichiers.
 - Tout texte passe par `h()`, jamais en HTML.
 
 ### Pièges
@@ -80,6 +81,16 @@ Une version d'avant les garde et les sauvegarde sans les lire. Les images sont d
 | Une page scannée illisible renvoyée à Gemini chaque heure, et les suivantes jamais lues | échec gardé en mémoire seulement | « page que Gemini n'arrive pas à lire » |
 | Grille scannée refusée en entier pour une question annulée | seules des lettres étaient acceptées | « case « annulée » ou vide » |
 | Pages en attente d'une édition d'avant jamais reprises | attente notée seulement pour la dernière édition | « édition d'avant avec des pages scannées en attente » |
+
+### Après les tests sur l'iPad (01/01/2027)
+
+| Défaut | Cause | Test |
+|---|---|---|
+| Ligne « B. VRAI, A. FAUX et E. FAUX : … » : explication coupée pour tous sauf le dernier | chaque item avait sa copie de la première ligne, la suite n'allait qu'au dernier | « ligne qui groupe des items » ; vrai PDF : `partages` dans `annales.json` |
+| Réponse de la grille gardée alors que le détail, complet, dit autre chose | règle d'origine, changée | « le détail complet fait foi », « détail incomplet » |
+| Question en image sans ses propositions | montrées seulement s'il y avait une explication | « question en image : toujours cinq » |
+| Pas de fond vert pour les propositions 1 à 5 | la réponse est une lettre, comparée aux chiffres | « propositions 1 à 5 : vert sur les VRAI » |
+| Une édition d'avant n'aurait pas été relue après la nouvelle | un seul numéro de règles pour tout le chapitre | « édition d'avant : relue aussi » |
 
 ## Laissé exprès
 

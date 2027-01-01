@@ -30,8 +30,8 @@ function annalesFictives(drive: FauxDrive) {
     feuille(['2024', `7. Selon ${PIEGE}, ${ENONCE}`, ...cinq('un texte')]), feuille(['2019', `1. ${ENONCE}`, ...cinq('trop vieux')])]));
   poser(accB, 'ACC Chapitre fictif corrigé.pdf', pdf([couverture('Chapitre fictif', 'CORRIGE'), grille(['2025', 'Q4 : AC'], ['2024', 'Q7 : B'], ['2019', 'Q1 : A']), feuille(['2025', 'Question 4.', ...vraiFaux('AC'), '2024', 'Question 7.', ...vraiFaux('BD')])]));
   const stat = dossier('ACC', dossier('Biostatistiques', s2));
-  poser(stat, 'ACC Loi inventee sujet.pdf', pdf([couverture('Loi inventée', 'SUJET', 'Biostatistique'), feuille(['2012', `2. ${ENONCE}`, ...cinq('une loi')])]));
-  poser(stat, 'ACC Loi inventee corrigé.pdf', pdf([couverture('Loi inventée', 'CORRIGE', 'Biostatistique'), grille(['2012', 'Q2 : E'])]));
+  poser(stat, 'ACC Loi inventee sujet.pdf', pdf([couverture('Loi inventée', 'SUJET', 'Biostatistique'), feuille(['2012', `2. ${ENONCE}`, ...cinq('une loi'), null, `3. ${ENONCE}`, ...['1', '2', '3', '4', '5'].map((n) => `${n}. Complément ${n} inventé`)])]));
+  poser(stat, 'ACC Loi inventee corrigé.pdf', pdf([couverture('Loi inventée', 'CORRIGE', 'Biostatistique'), grille(['2012', 'Q2 : E'], ['2012', 'Q3 : B'])]));
 }
 async function preparer(page: Page): Promise<{ erreurs: string[]; lus: string[]; drive: FauxDrive }> {
   const drive = new FauxDrive(), erreurs: string[] = [], lus: string[] = [];
@@ -116,6 +116,7 @@ test('annales : rien n’est lu avant que j’ouvre, puis questions, réponses, 
   await expect(page.locator('h1')).toHaveText('2024, question 7');
   await expect(page.locator('[data-enonce]')).toContainText(PIEGE);
   await expect(page.locator('[data-signalement]')).toHaveCount(1);
+  await expect(page.locator('[data-reponses]')).toHaveText('Réponses : B, D'); // le détail, complet, fait foi
   await expect(page.locator('[data-question-suivante]')).toBeDisabled();
   expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
 
@@ -137,11 +138,20 @@ test('biostatistique : depuis 2011, question en image ; chapitre sans fiche : je
   await page.locator('[data-changer-lien] summary').click();
   await page.locator('[data-lier="aucun"]').click();
   await expect(page.locator('[data-lien-fiche="aucun"]')).toBeVisible();
-  await page.locator('[data-question]').click();
+  await page.locator('[data-question="biostat:2012:2"]').click();
   await expect(page.locator('[data-images="Question"] img')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('[data-enonce]')).toHaveCount(0);
   await expect(page.locator('[data-reponses]')).toHaveText('Réponse : E');
   await verifierImage(page, '[data-images="Question"] img');
+  // Les cinq propositions, même sans explication ; vert sur les bonnes, aussi pour les propositions 1 à 5.
+  const verts = (): Promise<string[]> => page.locator('[data-item]').evaluateAll((l) => l.filter((x) => getComputedStyle(x).backgroundColor === 'rgb(18, 55, 42)').map((x) => (x as HTMLElement).dataset.item!));
+  await expect(page.locator('[data-item]')).toHaveText(['AFAUX', 'BFAUX', 'CFAUX', 'DFAUX', 'EVRAI']);
+  expect(await verts()).toEqual(['E']);
+  await page.locator('[data-question-suivante]').click();
+  await expect(page.locator('[data-reponses]')).toHaveText('Réponse : B');
+  await expect(page.locator('[data-item]')).toHaveText(['1VRAI', '2FAUX', '3VRAI', '4FAUX', '5FAUX']);
+  expect(await verts()).toEqual(['1', '3']);
+  await verifierZones(page, 'QCM question en image');
   await page.reload();
   await page.locator('[data-puce-matiere="biostat"]').click();
   await page.locator('[data-annales]').click();

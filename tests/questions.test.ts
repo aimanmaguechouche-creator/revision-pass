@@ -3,11 +3,11 @@ import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
 import type { PageAnnale } from '../src/domain/annales';
 import type { Chapitre, FichierSuivi } from '../src/domain/chapitres';
-import { grouper, lienFiche, ordonner, signalements, titreDuNom, type FichierAnnales, type Voulus } from '../src/domain/questions';
+import { grouper, itemsMontres, lienFiche, ordonner, signalements, titreDuNom, type FichierAnnales, type Question, type Voulus } from '../src/domain/questions';
 import { classer, RAISON_ANNALES, reglagesMatieresParDefaut } from '../src/domain/rangement';
 import { pageDepuisGemini, type PageGemini } from '../src/domain/scanAnnales';
 import { controleIntegrite, texteComptes, compterParMagasin } from '../src/domain/sauvegarde';
-import { Annales } from '../src/services/annales';
+import { Annales, REGLES_ANNALES } from '../src/services/annales';
 import { BaseLocale } from '../src/services/base';
 import { ErreurGemini } from '../src/services/gemini';
 import { cinq, couverture, ENONCE, page, vraiFaux } from './aides/pagesAnnales';
@@ -23,13 +23,13 @@ const scan = (): PageAnnale => page([], { nue: true, images: [{ px: '1700x2400',
 async function monde(o: { fichiers: FichierSuivi[]; pdf: Record<string, PageAnnale[]>; auto?: boolean; idb?: IDBFactory; voulus?: Omit<Voulus, 'ouverts'> }) {
   const idb = o.idb ?? new IDBFactory();
   const base = new BaseLocale('b', idb);
-  const e = { fichiers: o.fichiers, pdf: o.pdf, ouverts: [] as string[], jpeg: [] as string[], t: 1_000_000, auto: o.auto ?? true, ecritures: 0, voulus: o.voulus ?? { suivi: [], aVenir: [] }, peut: true, gemini: null as null | ((id: string) => PageGemini), avantPage: null as null | ((id: string, n: number) => void) };
+  const e = { fichiers: o.fichiers, pdf: o.pdf, ouverts: [] as string[], jpeg: [] as string[], t: 1_000_000, auto: o.auto ?? true, relire: true, ecritures: 0, voulus: o.voulus ?? { suivi: [], aVenir: [] }, peut: true, gemini: null as null | ((id: string) => PageGemini), avantPage: null as null | ((id: string, n: number) => void) };
   let courant = '';
   const neuf = (): Annales => new Annales({
     lire: () => base.lireTout('questions'), ecrire: async (ops) => { await base.ecrire(ops); e.ecritures++; }, fichiers: () => e.fichiers,
     ouvrir: async (f) => { e.ouverts.push(f.id); const p = e.pdf[f.id]; if (!p) throw new Error('PDF illisible'); return { nb: p.length, page: async (n) => { e.avantPage?.(f.id, n); return p[n - 1]!; }, jpeg: async (n) => { courant = `${f.id}:${n}`; return new Uint8Array(1); }, fermer: async () => undefined }; },
     gemini: async () => { const id = courant; e.jpeg.push(id); if (!e.gemini) throw new ErreurGemini('attente', 'Quota épuisé'); return e.gemini(id); },
-    voulus: () => e.voulus, auto: () => e.auto, peutLire: () => e.peut, arret: () => false, pause: async () => undefined, horloge: () => e.t, journal: () => undefined, notifier: () => undefined });
+    voulus: () => e.voulus, auto: () => e.auto, relire: () => e.relire, peutLire: () => e.peut, arret: () => false, pause: async () => undefined, horloge: () => e.t, journal: () => undefined, notifier: () => undefined });
   let annales = neuf();
   await annales.recharger();
   return { base, e, idb, get annales() { return annales; }, rouvrir: async () => { annales = neuf(); await annales.recharger(); return annales; } };
@@ -96,6 +96,63 @@ describe('nouvelle édition (mêmes chapitres, questions 2026 en plus)', () => {
   });
 });
 
+describe('propositions à l’écran', () => {
+  const q = (x: Partial<Question>): Question => ({ image: true, type: 'unique', enonce: 'Quelle est la valeur ?', rep: 'C', items: [...'ABCDE'].map((l) => ({ l, t: l })), ...x }) as Question;
+  const vu = (x: Partial<Question>): string => itemsMontres(q(x)).map((i) => `${i.l}${i.vrai === undefined ? '?' : i.vrai ? 'V' : 'F'}${i.juste ? '*' : ''}`).join(' ');
+  const chiffres = (v?: string) => [...'12345'].map((l) => ({ l, t: l, ...(v === undefined ? {} : { v: v.includes(l) }) }));
+  it('question en image : toujours cinq, même sans explication ou si elles sont mal lues', () => {
+    expect(vu({})).toBe('AF BF CV* DF EF');
+    expect(vu({ items: [{ l: 'B', t: 'b' }] })).toBe('AF BF CV* DF EF');
+    expect(vu({ items: [], type: 'cause' })).toBe('A? B? C?* D? E?');
+    expect(vu({ rep: null })).toBe('A? B? C? D? E?');
+    expect(vu({ enonce: 'Parmi les propositions, laquelle est inexacte ?' })).toBe('AV BV CF* DV EV'); // la réponse à cocher est l'item FAUX
+    expect(vu({ image: false, items: [] , type: 'cause' })).toBe('');
+  });
+  it('propositions 1 à 5 : vert sur les VRAI ; sans corrigé détaillé, d’après la lettre', () => {
+    expect(vu({ type: 'patron', rep: 'B', items: chiffres('13') })).toBe('1V* 2F 3V* 4F 5F');
+    expect(vu({ type: 'patron', rep: 'C', items: chiffres() })).toBe('1F 2V* 3F 4V* 5F');
+    expect(vu({ type: 'patron', rep: 'E', items: chiffres() })).toBe('1? 2? 3? 4? 5?'); // « autre combinaison » : laquelle n'est pas dite
+    expect(vu({ type: 'patron', rep: 'D', items: chiffres().slice(0, 4) })).toBe('1F 2F 3F 4V*');
+  });
+});
+
+describe('règles de lecture améliorées (REGLES_ANNALES)', () => {
+  // Comme si une version d'avant du site avait tout lu : anciennes règles, explications perdues.
+  const vieillir = async (m: Awaited<ReturnType<typeof monde>>): Promise<Annales> => {
+    for (const x of await m.base.lireTout('questions')) await m.base.ecrire([{ store: 'questions', put: (x.k === 'c' ? { ...x, regles: 1, ...(x.avant ? { avant: (x.avant as Record<string, unknown>[]).map(({ regles: _, ...p }) => p) } : {}) } : { ...x, rep: 'E' }) as Record<string, unknown> }]);
+    m.e.ouverts = [];
+    return m.rouvrir();
+  };
+  it('version de test : un chapitre déjà lu est relu tout seul, une fois ; un chapitre jamais ouvert ne l’est pas', async () => {
+    const m = await monde({ auto: false, fichiers: [...deux(), ...deux({}, 's2', 'c2', 'Forêt')], pdf: { ...paire(v1), ...paire([{ a: '2023', n: 1, mot: 'chêne', rep: 'A' }], { s: 's2', c: 'c2', titre: 'Forêt' }) } });
+    m.annales.ouvrir(m.annales.groupes().find((g) => g.cle === 's1')!);
+    await m.annales.travailler();
+    const a = await vieillir(m);
+    m.e.relire = false; // pas de session Google : on attend
+    await a.travailler();
+    expect(m.e.ouverts).toEqual([]);
+    m.e.relire = true;
+    await a.travailler();
+    expect(m.e.ouverts).toEqual(['s1', 'c1']);
+    expect(a.toutes().map((q) => [q.id, q.rep, q.mod]).sort()).toEqual([['bca:2024:8', 'B', undefined], ['bca:2025:5', 'AC', undefined]]);
+    expect(a.chapitres()[0]!.regles).toBe(REGLES_ANNALES);
+    await a.travailler();
+    expect(m.e.ouverts).toHaveLength(2);
+  });
+  it('édition d’avant : relue aussi, pour ses questions que la nouvelle n’a pas reprises', async () => {
+    const m = await monde({ fichiers: deux(), pdf: paire(v1) });
+    await m.annales.travailler();
+    m.e.fichiers = [...m.e.fichiers, ...deux({ annee: 'courante', racine: 'r2' }, 's2', 'c2')];
+    Object.assign(m.e.pdf, Object.fromEntries(Object.entries(paire([v1[0]!], { s: 's2', c: 'c2' })).map(([k, p]) => [k, p.map((x) => ({ ...x, textes: x.textes.map((t) => (t.t === '2025-2026' ? { ...t, t: '2026-2027' } : t)) }))])));
+    await m.annales.travailler();
+    const a = await vieillir(m);
+    await a.travailler();
+    expect(m.e.ouverts.sort()).toEqual(['c1', 'c2', 's1', 's2']);
+    expect(a.toutes().map((q) => [q.id, q.rep, q.ed]).sort()).toEqual([['bca:2024:8', 'B', '2025-2026'], ['bca:2025:5', 'AC', '2026-2027']]);
+    expect(a.aLire()).toEqual([]);
+  });
+});
+
 describe('lecture interrompue', () => {
   it('app fermée pendant la lecture : au retour, seuls les chapitres pas finis sont lus', async () => {
     const l = ['Un', 'Deux', 'Trois'];
@@ -129,7 +186,7 @@ describe('lecture interrompue', () => {
     m.e.t += 2 * 3_600_000;
     await (await m.rouvrir()).travailler();
     expect(m.e.jpeg).toEqual(['s1:1', 's1:2', 's1:3', 's1:4', 'c1:1', 'c1:2', 's1:4']); // seule la page 4, qui avait échoué, est refaite ; la page 5 (après 2020) n'est jamais envoyée
-    expect(m.annales.toutes().map((q) => [q.id, q.rep, q.par, q.items.length]).sort()).toEqual([['bca:2021:6', 'A', 'gemini', 5], ['bca:2022:4', 'BD', 'gemini', 5]]);
+    expect(m.annales.toutes().map((q) => [q.id, q.rep, q.par, q.items.length]).sort()).toEqual([['bca:2021:6', 'AB', 'gemini', 5], ['bca:2022:4', 'BD', 'gemini', 5]]);
     expect(signalements(m.annales.question('bca:2021:6')!)).toEqual([expect.stringMatching(/à vérifier/), expect.stringMatching(/A dans la grille, AB dans le détail/)]);
     expect(m.annales.chapitres()[0]!.attente).toBe(0);
   });

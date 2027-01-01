@@ -32,10 +32,20 @@ describe('sujet et corrigé', () => {
     expect(r.questions[0]!.items[4]).toEqual({ l: 'E', t: 'Proposition E inventée sur la lune' });
     expect(r.avis).toEqual([]);
   });
-  it('grille et corrigé détaillé se contredisent : signalé, les deux gardés', () => {
+  it('ligne qui groupe des items : chacun a l’explication entière, pas seulement sa première ligne', () => {
+    const r = lire([page(['2025', `1. ${ENONCE}`, ...cinq('a')])], [page(['2025', 'Question 1', ['B. VRAI, A. FAUX et E. FAUX : début inventé', 70], ['suite inventée', 70], ['fin inventée', 70], ['C. FAUX et D. FAUX : autre raison', 70], ['et sa suite', 70]])]);
+    const entiere = 'début inventé suite inventée fin inventée', autre = 'autre raison et sa suite';
+    expect(r.questions[0]).toMatchObject({ rep: 'B', just: { A: entiere, B: entiere, E: entiere, C: autre, D: autre } });
+  });
+  it('grille et corrigé détaillé se contredisent : le détail complet fait foi, signalé, les deux gardés', () => {
     const r = lire([page(['2025', `1. ${ENONCE}`, ...cinq('a')])], [page([['TABLEAU DE REPONSES', 220], ['2025', 200], ['Q1 : AB', 200]]), page(['2025', 'Question 1', ...vraiFaux('AC')])]);
-    expect(r.questions[0]).toMatchObject({ rep: 'AB', grille: 'AB', detail: 'AC' });
-    expect(r.questions[0]!.avis).toEqual(['La grille et le corrigé détaillé ne disent pas la même chose : AB dans la grille, AC dans le détail']);
+    expect(r.questions[0]).toMatchObject({ rep: 'AC', grille: 'AB', detail: 'AC' });
+    expect(r.questions[0]!.avis).toEqual(['La grille et le corrigé détaillé ne disent pas la même chose : AB dans la grille, AC dans le détail (le détail est gardé)']);
+  });
+  it('détail incomplet, ou sans aucune bonne réponse : la grille, et c’est signalé', () => {
+    const avec = (...detail: string[]) => lire([page(['2025', `1. ${ENONCE}`, ...cinq('a')])], [page([['TABLEAU DE REPONSES', 220], ['2025', 200], ['Q1 : AB', 200]]), page(['2025', 'Question 1', ...detail])]).questions[0]!;
+    expect(avec(...vraiFaux('AC', 'ABCD'))).toMatchObject({ rep: 'AB', detail: null, avis: ['corrigé détaillé incomplet : E sans VRAI ni FAUX'] });
+    expect(avec(...vraiFaux(''))).toMatchObject({ rep: 'AB', avis: [expect.stringMatching(/AB dans la grille, aucune bonne réponse dans le détail \(la grille est gardée\)/)] });
   });
   it('item sans VRAI ni FAUX, question absente d’un côté ou de l’autre : signalé, jamais deviné', () => {
     const r = lire([page(['2025', `1. ${ENONCE}`, ...cinq('a'), `2. ${ENONCE}`, ...cinq('b')])], [page(['2025', 'Question 1', ...vraiFaux('AC', 'ABCD'), 'Question 7', ...vraiFaux('A')])]);
@@ -75,7 +85,7 @@ describe('sujet et corrigé', () => {
     expect([{ 1: true, 2: true, 3: true, 4: false }, { 1: true, 2: false, 3: true, 4: false }, { 1: false, 2: true, 3: false, 4: true }, { 1: false, 2: false, 3: false, 4: true }, { 1: true, 2: true, 3: true, 4: true }].map(lettreDuPatron)).toEqual(['A', 'B', 'C', 'D', 'E']);
     const items = [1, 2, 3, 4, 5].map((n) => `${n}. Complément inventé ${n}`);
     const r = lire([page(['2025', `7. ${ENONCE}`, ...items, `8. ${ENONCE}`, ...items])], [page([['TABLEAU DE REPONSES', 220], ['2025', 200], ['Q7 : B', 200], ['Q8 : A', 200]]), page(['2025', 'Question 7', ...vraiFaux('13', '12345'), 'Question 8', ...vraiFaux('13', '12345')])], { calcul: true });
-    expect(r.questions.map((q) => [q.type, q.rep, q.detail, q.avis.length])).toEqual([['patron', 'B', 'B', 0], ['patron', 'A', 'B', 1]]);
+    expect(r.questions.map((q) => [q.type, q.rep, q.detail, q.avis.length])).toEqual([['patron', 'B', 'B', 0], ['patron', 'B', 'B', 1]]);
   });
   it('« laquelle est inexacte » : la réponse est l’item FAUX', () => {
     const r = lire([page(['2025', '1. Parmi les propositions suivantes, laquelle est inexacte ?', ...cinq('a')])], [page([['TABLEAU DE REPONSES', 220], ['2025', 200], ['Q1 : B', 200]]), page(['2025', 'Question 1', ...vraiFaux('ACDE')])]);

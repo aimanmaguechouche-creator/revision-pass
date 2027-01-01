@@ -5,7 +5,7 @@ import { anneeMin, assembler, estCalcul, lireCorrige, lireCouvertureAnnale, lire
 import type { FichierSuivi } from '../domain/chapitres';
 import { EDITIONS, type IdMatiere } from '../domain/matieres';
 import {
-  aJour, chapitreDuGroupe, estChapitreAnnales, estPages, estQuestion, fusionner, grouper, idChapitreAnnales, idPages, memeChapitre, ordonner, titreDuNom,
+  aJour, chapitreDuGroupe, estChapitreAnnales, estPages, estQuestion, fusionner, grouper, idChapitreAnnales, idPages, memeChapitre, ordonner, paireDuGroupe, titreDuNom,
   type ChapitreAnnales, type FichierAnnales, type FichierLu, type Groupe, type PaireLue, type PagesScannees, type Question, type Voulus,
 } from '../domain/questions';
 import { RAISON_ANNALES } from '../domain/rangement';
@@ -14,7 +14,7 @@ import { memeTitre, ressemblance } from '../domain/versions';
 import type { Op } from './base';
 
 // À augmenter quand la lecture s'améliore : chaque chapitre est alors relu une fois (sans nouvel appel à Gemini).
-export const REGLES_ANNALES = 1;
+export const REGLES_ANNALES = 2; // 2 : explication partagée par les items groupés, détail complet avant la grille
 const ESSAI_MS = 60 * 60_000; // chapitre en échec, ou pages scannées en attente : réessayé au bout d'une heure, ou dès que je l'ouvre
 
 export interface PdfAnnales { nb: number; page: (n: number) => Promise<PageAnnale>; jpeg: (n: number) => Promise<Uint8Array>; fermer: () => Promise<void> }
@@ -26,6 +26,7 @@ export interface DepsAnnales {
   gemini: (jpeg: Uint8Array, contexte: string, demande: boolean) => Promise<PageGemini>; // demande : un chapitre que j'ai ouvert
   voulus: () => Omit<Voulus, 'ouverts'>;
   auto: () => boolean; // faux en version de test : seulement les chapitres que j'ouvre
+  relire: () => boolean; // un chapitre déjà lu avec d'anciennes règles peut être relu tout seul, même en version de test
   peutLire: () => boolean;
   arret: (e: unknown) => boolean; // réseau ou session : inutile d'essayer les autres fichiers
   pause: () => Promise<void>; // entre deux chapitres lus sans que je le demande
@@ -79,11 +80,12 @@ export class Annales {
   }
   aJour = (g: Groupe): boolean => aJour(g, this.lesChapitres, REGLES_ANNALES);
   chapitreDe = (g: Groupe): ChapitreAnnales | undefined => chapitreDuGroupe(g, this.lesChapitres);
+  ancienneLecture = (g: Groupe): boolean => { const e = paireDuGroupe(g, this.lesChapitres); return !!e && e.regles !== REGLES_ANNALES; };
   // Ce qui reste à lire, dans l'ordre.
   aLire(): Groupe[] {
-    if (!this.d.auto() && !this.ouverts.length) return [];
-    const t = this.d.horloge();
-    const l = this.groupes().filter((g) => !this.aJour(g) && !((this.erreurs.get(g.cle)?.quand ?? 0) > t) && (this.d.auto() || this.ouverts.includes(g.cle)));
+    const t = this.d.horloge(), auto = this.d.auto(), relire = auto || this.d.relire();
+    if (!relire && !this.ouverts.length) return [];
+    const l = this.groupes().filter((g) => !this.aJour(g) && !((this.erreurs.get(g.cle)?.quand ?? 0) > t) && (auto || this.ouverts.includes(g.cle) || (relire && this.ancienneLecture(g))));
     return l.length ? ordonner(l, { ...this.d.voulus(), ouverts: this.ouverts }, (g) => this.chapitreDe(g)?.titre) : [];
   }
   // Je viens d'ouvrir ce chapitre : il passe devant, et un échec d'avant est retenté.
@@ -225,7 +227,7 @@ export class Annales {
     if (tour !== this.tour) throw new Cede(); // les données ont été remplacées pendant la lecture
     const deja = this.chapitreDe(g) ?? memeChapitre(this.lesChapitres, this.questions, entete, lu.questions, (f) => present.has(f));
     const paire: PaireLue = { sujet: fl(s), corrige: c && fl(c), ...(refuse ? { refuse } : {}) };
-    const autres = deja ? [{ sujet: deja.sujet, corrige: deja.corrige, ...(deja.refuse ? { refuse: deja.refuse } : {}), ...(deja.attente ? { attente: deja.attente } : {}) }, ...(deja.avant ?? [])].filter((x) => x.sujet.f !== paire.sujet.f) : [];
+    const autres = deja ? [{ sujet: deja.sujet, corrige: deja.corrige, regles: deja.regles, ...(deja.refuse ? { refuse: deja.refuse } : {}), ...(deja.attente ? { attente: deja.attente } : {}) }, ...(deja.avant ?? [])].filter((x) => x.sujet.f !== paire.sujet.f) : [];
     // Ceux de ces fichiers dont une autre version avait été lue : les places relevées dedans ne valent plus.
     const lusAvant = deja ? [deja, ...(deja.avant ?? [])].flatMap((x) => [x.sujet, ...(x.corrige ? [x.corrige] : [])]) : [];
     const remplaces = [paire.sujet, ...(paire.corrige ? [paire.corrige] : [])].filter((f) => lusAvant.some((x) => x.f === f.f && x.v !== f.v)).map((f) => f.f);
@@ -234,7 +236,7 @@ export class Annales {
     const chapitre: ChapitreAnnales = recente
       ? { id: deja?.id ?? idChapitreAnnales(g.m, titre, s.couverture.partie), k: 'c', ...entete, regles: REGLES_ANNALES, ...paire, avis, attente: enAttente, consignes: sujet.consignes, formulaire: sujet.formulaire,
         ...(deja && deja.lien !== undefined ? { lien: deja.lien } : {}), ...(autres.length ? { avant: autres } : {}) }
-      : { ...deja, avant: [{ ...paire, ...(enAttente ? { attente: enAttente } : {}) }, ...(deja.avant ?? []).filter((x) => x.sujet.f !== paire.sujet.f)] };
+      : { ...deja, avant: [{ ...paire, regles: REGLES_ANNALES, ...(enAttente ? { attente: enAttente } : {}) }, ...(deja.avant ?? []).filter((x) => x.sujet.f !== paire.sujet.f)] };
     const f = fusionner(this.questions, { chapitre: { ...chapitre, ed }, questions: lu.questions, fichiers: { sujet: paire.sujet.f, corrige: paire.corrige?.f ?? null }, remplaces });
     if (recente) chapitre.avis.push(...f.avis);
     await this.enregistrer([chapitre], f.ecrire, tour);
