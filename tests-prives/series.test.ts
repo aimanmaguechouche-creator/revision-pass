@@ -15,7 +15,7 @@ import { lirePageAnnale } from '../src/services/pdf';
 import { fichier, monde } from '../tests/aides/mondeAnnales';
 
 const ICI = resolve(import.meta.dirname, '../../revision-pass-tests');
-interface Paire { m: IdMatiere; sujet: string; corrige: string; nom: string; questions: Record<string, string>; figures: string[] }
+interface Paire { m: IdMatiere; sujet: string; corrige: string; nom: string; questions: Record<string, string>; figures: string[]; sansRole?: true }
 interface Attendus { paires: Paire[]; seuls: { m: IdMatiere; sujet?: string; corrige?: string; nom: string; nb: number; formulaire?: number }[]; ebc: Omit<Paire, 'figures'> & { pages: Record<string, [number, number]> }; ignores: string[]; inexactes: { seul: Record<string, string>; paires: { sujet: string; corrige: string; n: number; rep: string; libre?: boolean }[] } }
 const a = JSON.parse(readFileSync(resolve(ICI, 'series.json'), 'utf8')) as Attendus;
 async function lire(nom: string): Promise<{ brutes: PageAnnale[]; pages: PageLue[] }> {
@@ -44,7 +44,7 @@ describe.each(a.paires.map((x, i) => ({ nom: `série ${i + 1} (${x.m})`, x })))(
   it('nom et première page disent la même chose', () => {
     expect(nomSerie(serieDuNom(x.sujet)!)).toBe(x.nom);
     const [cs, cc] = [lireCouvertureSerie(s.pages[0]!, s.brutes[0]!), lireCouvertureSerie(c.pages[0]!, c.brutes[0]!)];
-    expect([cs.role, cc.role]).toEqual([x.sujet.startsWith('Colle 5') ? null : 'sujet', 'corrige']);
+    expect([cs.role, cc.role]).toEqual([x.sansRole ? null : 'sujet', 'corrige']);
     expect([desaccord(cs.serie!, cc.serie!), desaccord(serieDuNom(x.sujet)!, cs.serie!)]).toEqual([null, null]);
   });
 });

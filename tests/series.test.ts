@@ -11,40 +11,40 @@ const lire = (s: PageAnnale[], c: PageAnnale[], calcul = false) => {
   return assembler(sujet, lireCorrige(preparer(c), sujet.questions, new Map(), 0, fixe), 0);
 };
 const titre = (...l: LignePage[]): PageAnnale => page([['Matière inventée', 200], null, ...l]);
-const SUJET = titre(['Séance n°1', 240], null, ['SUJET', 260]), CORRIGE = titre(['Séance n°1', 240], null, ['CORRIGE', 260]);
+const SUJET = titre(['Séance n°41', 240], null, ['SUJET', 260]), CORRIGE = titre(['Séance n°41', 240], null, ['CORRIGE', 260]);
 const avecDetail = (...l: LignePage[]) => lire([SUJET, page([`1. ${ENONCE}`, ...cinq('un')])], [CORRIGE, page(l)]).questions[0]!;
 const scan = (): PageAnnale => page([], { nue: true, images: [{ px: '1654x2339', x0: 0, y0: 0, x1: 595, y1: 842 }] });
 
 describe('reconnaître une série à son nom', () => {
   it('QE, Séances, Qsupp, colles, EBC, malgré les noms irréguliers', () => {
-    expect(['QE 6 sujet Theme un.pdf', 'QE FC3 correc Theme-deux (F).pdf', 'QE n 6 corrige Theme un Parties 3 and 4.pdf', 'QE_10_sujet_Thème-trois.pdf', 'Seance 5 Sujet.pdf', 'Séance-5-Qsupp-correc (F).pdf', 'Seance n°2 Video sujet.pdf', 'Colle 4 correc.pdf', 'Colle 5 SUJET EN LIGNE.pdf', 'EBC1 sujet en ligne.pdf', 'EBC-2-sujet-etudiant.pdf'].map(nom))
-      .toEqual(['QE 6 · Theme un', 'QE 3 · Theme deux', 'QE 6 · Theme un, partie 3 et 4', 'QE 10 · Thème trois', 'Séance 5', 'Séance 5 · QCM supplémentaires', 'Séance 2 · vidéo', 'Colle 4', 'Colle 5', 'EBC 1', 'EBC 2']);
-    expect(['Colle 3 Classement.pdf', 'Matiere - Colle _Resultats par ID(4).pdf', 'Colle _stat(2).pdf', 'FC actu 3 Theme.pdf', 'Consignes.pdf'].map(nom)).toEqual([null, null, null, null, null]);
-    expect(['QE 6 correc X.pdf', 'QE 6 corrigé X.pdf', 'Seance 5 Cor.pdf', 'Colle 1 Sujet.pdf', 'Colle 1.pdf'].map(roleSerie)).toEqual(['corrige', 'corrige', 'corrige', 'sujet', null]);
+    expect(['QE 46 sujet Theme un.pdf', 'QE FC3 correc Theme-deux (F).pdf', 'QE n 46 corrige Theme un Parties 3 and 4.pdf', 'QE_40_sujet_Thème-trois.pdf', 'Seance 45 Sujet.pdf', 'Séance-45-Qsupp-correc (F).pdf', 'Seance n°42 Video sujet.pdf', 'Colle 54 correc.pdf', 'Colle 55 SUJET VERSION FICTIVE.pdf', 'EBC91 sujet version fictive.pdf', 'EBC-92-sujet-etudiant.pdf'].map(nom))
+      .toEqual(['QE 46 · Theme un', 'QE 3 · Theme deux', 'QE 46 · Theme un, partie 3 et 4', 'QE 40 · Thème trois', 'Séance 45', 'Séance 45 · QCM supplémentaires', 'Séance 42 · vidéo', 'Colle 54', 'Colle 55', 'EBC 91', 'EBC 92']);
+    expect(['Colle 53 Classement.pdf', 'Matiere - Colle _Resultats par ID(4).pdf', 'Colle _stat(2).pdf', 'FC actu 3 Theme.pdf', 'Consignes.pdf'].map(nom)).toEqual([null, null, null, null, null]);
+    expect(['QE 46 correc X.pdf', 'QE 46 corrigé X.pdf', 'Seance 45 Cor.pdf', 'Colle 51 Sujet.pdf', 'Colle 51.pdf'].map(roleSerie)).toEqual(['corrige', 'corrige', 'corrige', 'sujet', null]);
   });
   it('identifiant : une autre édition ou une autre série est un autre document', () => {
     const id = (n: string, ed: string) => idSerie('bca', serieDuNom(n)!, ed);
-    expect(new Set([id('Seance 5 sujet.pdf', '2025-2026'), id('Seance 5 sujet.pdf', '2026-2027'), id('Seance 5 Qsupp sujet.pdf', '2025-2026'), id('Colle 5 sujet.pdf', '2025-2026')]).size).toBe(4);
-    expect(id('Seance 5 sujet.pdf', '2025-2026')).toBe(id('Séance-5 corrigé (F).pdf', '2025-2026'));
+    expect(new Set([id('Seance 45 sujet.pdf', '2025-2026'), id('Seance 45 sujet.pdf', '2026-2027'), id('Seance 45 Qsupp sujet.pdf', '2025-2026'), id('Colle 55 sujet.pdf', '2025-2026')]).size).toBe(4);
+    expect(id('Seance 45 sujet.pdf', '2025-2026')).toBe(id('Séance-45 corrigé (F).pdf', '2025-2026'));
   });
 });
 
 describe('quel corrigé avec quel sujet', () => {
   const g = (...noms: string[]) => grouperSeries(noms.map((n): FichierSerie => ({ id: n, nom: `${n}.pdf`, m: 'bca', annee: 'precedente', version: '1', dossier: 'QE' }))).map((x) => `${x.sujet?.id ?? '-'} + ${x.corrige?.id ?? '-'}`).sort();
   it('Séance et Qsupp : chacun avec le corrigé de sa série, jamais l’autre', () => {
-    expect(g('Seance 5 Sujet', 'Seance 5 Qsupp', 'Seance 5 correc', 'Seance 5 Qsupp corrige')).toEqual(['Seance 5 Qsupp + Seance 5 Qsupp corrige', 'Seance 5 Sujet + Seance 5 correc']);
-    expect(g('Seance 6 Sujet', 'Seance 6 Qsupp correc')).toEqual(['- + Seance 6 Qsupp correc', 'Seance 6 Sujet + -']);
-    expect(g('Seance 1 sujet', 'Seance 2 correc', 'Colle 1 correc')).toEqual(['- + Colle 1 correc', '- + Seance 2 correc', 'Seance 1 sujet + -']);
+    expect(g('Seance 45 Sujet', 'Seance 45 Qsupp', 'Seance 45 correc', 'Seance 45 Qsupp corrige')).toEqual(['Seance 45 Qsupp + Seance 45 Qsupp corrige', 'Seance 45 Sujet + Seance 45 correc']);
+    expect(g('Seance 46 Sujet', 'Seance 46 Qsupp correc')).toEqual(['- + Seance 46 Qsupp correc', 'Seance 46 Sujet + -']);
+    expect(g('Seance 41 sujet', 'Seance 42 correc', 'Colle 51 correc')).toEqual(['- + Colle 51 correc', '- + Seance 42 correc', 'Seance 41 sujet + -']);
   });
   it('« Video » : une Séance comme les autres', () => {
-    expect(g('Seance 3 Video sujet', 'Seance 3 Video correc', 'Seance 3 sujet', 'Seance 3 correc')).toEqual(['Seance 3 Video sujet + Seance 3 Video correc', 'Seance 3 sujet + Seance 3 correc']);
-    expect(g('Seance 4 Video sujet', 'Seance 4 correc')).toEqual(['Seance 4 Video sujet + Seance 4 correc']);
+    expect(g('Seance 43 Video sujet', 'Seance 43 Video correc', 'Seance 43 sujet', 'Seance 43 correc')).toEqual(['Seance 43 Video sujet + Seance 43 Video correc', 'Seance 43 sujet + Seance 43 correc']);
+    expect(g('Seance 44 Video sujet', 'Seance 44 correc')).toEqual(['Seance 44 Video sujet + Seance 44 correc']);
   });
   it('QE : le titre autant que le numéro, plusieurs QE par chapitre', () => {
-    expect(g('QE 6 sujet Signaux inventes', 'QE n 6 corrige Signaux inventes', 'QE FC3 sujet Parois fictives', 'QE 4 correc Parois fictives')).toEqual(['QE 6 sujet Signaux inventes + QE n 6 corrige Signaux inventes', 'QE FC3 sujet Parois fictives + QE 4 correc Parois fictives']);
-    expect(g('QE 6 sujet Signaux inventes Parties 1 and 2', 'QE 6 sujet Signaux inventes Parties 3 and 4', 'QE 6 correc Signaux inventes Parties 3 and 4', 'QE 6 correc Signaux inventes Parties 1 and 2'))
-      .toEqual(['QE 6 sujet Signaux inventes Parties 1 and 2 + QE 6 correc Signaux inventes Parties 1 and 2', 'QE 6 sujet Signaux inventes Parties 3 and 4 + QE 6 correc Signaux inventes Parties 3 and 4']);
-    expect(g('QE 7 sujet', 'QE 7 correc Moteurs fictifs', 'QE 8 sujet Ondes fausses', 'QE 8 correc Optique')).toEqual(['- + QE 8 correc Optique', 'QE 7 sujet + QE 7 correc Moteurs fictifs', 'QE 8 sujet Ondes fausses + -']);
+    expect(g('QE 46 sujet Signaux inventes', 'QE n 46 corrige Signaux inventes', 'QE FC3 sujet Parois fictives', 'QE 4 correc Parois fictives')).toEqual(['QE 46 sujet Signaux inventes + QE n 46 corrige Signaux inventes', 'QE FC3 sujet Parois fictives + QE 4 correc Parois fictives']);
+    expect(g('QE 46 sujet Signaux inventes Parties 1 and 2', 'QE 46 sujet Signaux inventes Parties 3 and 4', 'QE 46 correc Signaux inventes Parties 3 and 4', 'QE 46 correc Signaux inventes Parties 1 and 2'))
+      .toEqual(['QE 46 sujet Signaux inventes Parties 1 and 2 + QE 46 correc Signaux inventes Parties 1 and 2', 'QE 46 sujet Signaux inventes Parties 3 and 4 + QE 46 correc Signaux inventes Parties 3 and 4']);
+    expect(g('QE 47 sujet', 'QE 47 correc Moteurs fictifs', 'QE 48 sujet Ondes fausses', 'QE 48 correc Optique')).toEqual(['- + QE 48 correc Optique', 'QE 47 sujet + QE 47 correc Moteurs fictifs', 'QE 48 sujet Ondes fausses + -']);
   });
   it('première page : elle dit quand les deux ne vont pas ensemble', () => {
     const c = (...l: LignePage[]): Serie => { const b = titre(...l); return lireCouvertureSerie(preparer([b])[0]!, b).serie!; };
@@ -58,7 +58,7 @@ describe('quel corrigé avec quel sujet', () => {
 
 describe('lire une série', () => {
   it('couverture, consignes, grille plus longue que les questions, pages blanches : aucune question en trop', () => {
-    const couv = titre(['Colle n° 5', 240], 'Consignes de réponses :', 'Vous devez exprimer votre réponse en cochant la ou les lettres.', 'NOM :   Prénom :', ['Grille de réponses :', 250], '1. A B C D E', '2. A B C D E', '3. A B C D E');
+    const couv = titre(['Colle n° 55', 240], 'Consignes de réponses :', 'Vous devez exprimer votre réponse en cochant la ou les lettres.', 'NOM :   Prénom :', ['Grille de réponses :', 250], '1. A B C D E', '2. A B C D E', '3. A B C D E');
     const r = lire([couv, page([]), page([`1. ${ENONCE}`, ...cinq('un'), null, `2. ${ENONCE}`, ...cinq('deux')])], [CORRIGE, page(['Question 1', 'Réponses : AD', ...vraiFaux('AD'), 'Question 2', 'Réponse : E', ...vraiFaux('E')])]);
     expect(r.questions.map((q) => [q.n, q.rep, q.enonce, q.avis])).toEqual([[1, 'AD', ENONCE, []], [2, 'E', ENONCE, []]]);
     expect(r.avis).toEqual([]);
@@ -98,8 +98,8 @@ describe('lire une série', () => {
   it('en-têtes dans une réponse de Gemini, même déjà gardée : retirés ; un énoncé qui parle d’un nom ou d’un examen ne perd rien', () => {
     expect(sansEntete('Un cas inventé Nom : ……… Prénom : ……… Numéro d’étudiant : ……… Examen blanc n°9 – 2025-2026 Page 3/12 continue ici')).toBe('Un cas inventé continue ici');
     expect(sansEntete('Un cas inventé\nNOM : Prénom :\nPage 3\ncontinue ici')).toBe('Un cas inventé\ncontinue ici');
-    expect(sansEntete('Un cas EBC 9 de Matière inventée continue', 'EBC 9 de Matière inventée')).toBe('Un cas continue');
-    for (const t of ['Le nom : il vient du grec. Quel examen demander ?', 'L’examen clinique de la page 3 montre', 'Quel est le prénom du patient ?', 'Une colle  à   deux composants']) expect(sansEntete(t, 'Colle 9')).toBe(t);
+    expect(sansEntete('Un cas EBC 99 de Matière inventée continue', 'EBC 99 de Matière inventée')).toBe('Un cas continue');
+    for (const t of ['Le nom : il vient du grec. Quel examen demander ?', 'L’examen clinique de la page 3 montre', 'Quel est le prénom du patient ?', 'Une colle  à   deux composants']) expect(sansEntete(t, 'Colle 59')).toBe(t);
     const g = preparer([scan()])[0]!, lue = { couverture: null, grille: [], questions: [{ annee: null, numero: 1, commun: 'Nom : Prénom :', enonce: 'Nom : Prénom : Laquelle est exacte ?', items: [{ l: 'A', t: 'Un item Page 3/12', v: true, j: 'Une raison Numéro d’étudiant : …' }], figure: false, haut: 0, bas: 500 }] };
     expect(pourSujet(lue, g)[0]).toMatchObject({ commun: null, enonce: 'Laquelle est exacte ?', items: [{ l: 'A', t: 'Un item' }] });
     expect(pourCorrige(lue, g).questions[0]!.just).toEqual({ A: 'Une raison' });
@@ -137,7 +137,7 @@ describe('lire une série', () => {
   });
   it('formulaire en image avant ou entre les questions : pas une question, pas envoyé ; page en image où il manque des numéros : si', () => {
     const q = (n: number) => page([`${n}. ${ENONCE}`, ...cinq(`q${n}`)]);
-    const s = lireSujet(preparer([SUJET, scan(), q(1), scan(), q(2), scan(), q(5)]), { calcul: false, fixe: bandeauSerie(serieDuNom('Seance 1')!, null) });
+    const s = lireSujet(preparer([SUJET, scan(), q(1), scan(), q(2), scan(), q(5)]), { calcul: false, fixe: bandeauSerie(serieDuNom('Seance 41')!, null) });
     expect([s.questions.map((x) => x.n), s.formulaire, s.avis]).toEqual([[1, 2, 5], 2, ['page 6 : image pas encore lue']]);
     expect(scansUtiles(preparer([scan(), scan()]), [])).toEqual([1, 2]);
   });

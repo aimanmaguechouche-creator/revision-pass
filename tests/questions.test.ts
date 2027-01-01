@@ -403,11 +403,11 @@ describe('quels fichiers', () => {
   });
   it('QE, Séances et colles du dossier « QE », EBC à la racine ; les deux années, sauf les QE décochés', () => {
     const ANAT = SUP.replace('Biostatistiques', 'Anatomie par module / Anatomie du thorax'), AN = SUP.replace('PREPA AVANT 2026-2027 / PREPA 2025-2026', 'PREPA 2026-2027');
-    for (const [n, d] of [['QE FC3 sujet X.pdf', ' / QE'], ['FC3 QE correc X.pdf', ' / QE'], ['Seance 5 Qsupp correc (F).pdf', ' / QE'], ['Colle 4 sujet.pdf', ' / QE / Colles'], ['Seance 2 Video sujet.pdf', ' / Séances'], ['EBC1 sujet en ligne.pdf', '']] as const)
+    for (const [n, d] of [['QE FC3 sujet X.pdf', ' / QE'], ['FC3 QE correc X.pdf', ' / QE'], ['Seance 45 Qsupp correc (F).pdf', ' / QE'], ['Colle 54 sujet.pdf', ' / QE / Colles'], ['Seance 42 Video sujet.pdf', ' / Séances'], ['EBC91 sujet version fictive.pdf', '']] as const)
       expect(cls(n, `${SUP}${d}`), n).toMatchObject({ annale: true, aLire: false, raison: RAISON_SERIES, matiere: 'biostat' });
-    for (const [n, d] of [['Colle 4 Classement.pdf', ' / QE'], ['Consignes.pdf', ' / QE'], ['Seance 5 sujet.pdf', ''], ['QE 3 sujet X.pdf', ' / Cours']] as const) expect(cls(n, `${SUP}${d}`).annale, n).toBeUndefined();
+    for (const [n, d] of [['Colle 54 Classement.pdf', ' / QE'], ['Consignes.pdf', ' / QE'], ['Seance 45 sujet.pdf', ''], ['QE 3 sujet X.pdf', ' / Cours']] as const) expect(cls(n, `${SUP}${d}`).annale, n).toBeUndefined();
     expect(cls('FC actu 3 X.pdf', `${SUP} / Cours`)).toMatchObject({ aLire: true });
-    expect([cls('QE 3 sujet X.pdf', `${ANAT} / QE`), cls('Seance 3 sujet.pdf', `${ANAT} / QE`), cls('EBC 1 sujet.pdf', ANAT), cls('QE 3 sujet X.pdf', `${ANAT.replace('PREPA AVANT 2026-2027 / PREPA 2025-2026', 'PREPA 2026-2027')} / QE`), cls('QE 3 sujet X.pdf', `${AN} / QE`)].map((x) => !!x.annale)).toEqual([false, true, true, true, true]);
-    expect(cls('EBC 1 sujet.pdf', SUP.replace('Supmed', 'Cappec 25-26'))).toMatchObject({ raison: expect.stringMatching(/CAPEC.*étape 8/) });
+    expect([cls('QE 3 sujet X.pdf', `${ANAT} / QE`), cls('Seance 43 sujet.pdf', `${ANAT} / QE`), cls('EBC 91 sujet.pdf', ANAT), cls('QE 3 sujet X.pdf', `${ANAT.replace('PREPA AVANT 2026-2027 / PREPA 2025-2026', 'PREPA 2026-2027')} / QE`), cls('QE 3 sujet X.pdf', `${AN} / QE`)].map((x) => !!x.annale)).toEqual([false, true, true, true, true]);
+    expect(cls('EBC 91 sujet.pdf', SUP.replace('Supmed', 'Cappec 25-26'))).toMatchObject({ raison: expect.stringMatching(/CAPEC.*étape 8/) });
   });
 });

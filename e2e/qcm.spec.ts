@@ -44,11 +44,11 @@ function seriesFictives(drive: FauxDrive) {
     poser(d, `${nom} sujet.pdf`, pdf([couv('SUJET', ...titre), ...sujets.map((t, i) => feuille([`${i + 1}. ${t} ${ENONCE}`, ...cinq('un item')]))]));
     if (reps.length) poser(d, `${nom} correc.pdf`, pdf([couv('CORRIGE', ...titre), ...reps.map((x, i) => feuille([`Q${i + 1}`, ...vraiFaux(x)]))]));
   };
-  serie(qe, 'Seance 5', ['Séance n°5'], [`Selon ${PIEGE},`, 'Autre sujet,'], ['AC', 'E']);
-  serie(qe, 'Seance 6', ['Séance n°6'], ['Un,'], []);
+  serie(qe, 'Seance 45', ['Séance n°45'], [`Selon ${PIEGE},`, 'Autre sujet,'], ['AC', 'E']);
+  serie(qe, 'Seance 46', ['Séance n°46'], ['Un,'], []);
   serie(qe, 'QE 3 Chapitre fictif', ['QCM d\'entraînement', 'Fiche de cours n°3', 'Chapitre fictif'], ['Un,'], ['B']);
-  serie(qe, 'Colle 2', ['Colle n°2'], ['Un,'], ['D']);
-  poser(bca, 'EBC 1 sujet.pdf', pdf([SCAN])); poser(bca, 'EBC 1 correc.pdf', pdf([SCAN]));
+  serie(qe, 'Colle 52', ['Colle n°52'], ['Un,'], ['D']);
+  poser(bca, 'EBC 91 sujet.pdf', pdf([SCAN])); poser(bca, 'EBC 91 correc.pdf', pdf([SCAN]));
 }
 interface FauxGemini { pages: number; ranges: string[] }
 function repondreGemini(g: FauxGemini, corps: { contents: { parts: { text?: string; inlineData?: unknown }[] }[] }): unknown {
@@ -206,9 +206,9 @@ test('QCM sup, colles et EBC : listes séparées, rien de lu avant que j’ouvre
   await page.locator('[data-puce-matiere="bca"]').click();
   const noms = page.locator('[data-annales] .chap-nom'), onglet = (id: string) => page.locator(`[data-segment="${id}"]`).click();
   await expect(noms).toHaveText(['Chapitre fictif']);
-  await onglet('ebc'); await expect(noms).toHaveText(['EBC 1']);
-  await onglet('colles'); await expect(noms).toHaveText(['Colle 2']);
-  await onglet('sup'); await expect(noms).toHaveText(['Séance 5', 'Séance 6', 'QE 3 · Chapitre fictif']);
+  await onglet('ebc'); await expect(noms).toHaveText(['EBC 91']);
+  await onglet('colles'); await expect(noms).toHaveText(['Colle 52']);
+  await onglet('sup'); await expect(noms).toHaveText(['Séance 45', 'Séance 46', 'QE 3 · Chapitre fictif']);
   await expect(page.locator('[data-annales]').nth(1)).toContainText('Sujet sans son corrigé : pas lu.');
   await verifierZones(page, 'QCM sup');
   expect([lus, g]).toEqual([[], { pages: 0, ranges: [] }]);
@@ -220,7 +220,7 @@ test('QCM sup, colles et EBC : listes séparées, rien de lu avant que j’ouvre
   await expect(page.locator('[data-annee]').first()).toContainText('Chapitre fictif');
   await expect(page.locator('[data-lien-fiche]')).toHaveCount(0);
   await page.locator('[data-annee="Sans chapitre"] [data-question]').click();
-  await expect(page.locator('h1')).toHaveText('Séance 5, question 2');
+  await expect(page.locator('h1')).toHaveText('Séance 45, question 2');
   await expect(page.locator('[data-reponses]')).toHaveText('Réponse : E');
   await expect(page.locator('[data-chapitre-question="sans"]')).toBeVisible();
   await page.locator('[data-changer-chapitre] summary').click();
