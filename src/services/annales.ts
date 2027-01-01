@@ -25,7 +25,8 @@ export interface DepsAnnales {
   ecrire: (ops: Op[]) => Promise<void>;
   fichiers: () => FichierSuivi[];
   ouvrir: (f: FichierSuivi) => Promise<PdfAnnales>;
-  gemini: (jpeg: Uint8Array, contexte: string, demande: boolean, serie: boolean) => Promise<PageGemini>; // demande : un chapitre que j'ai ouvert
+  // demande : un chapitre que j'ai ouvert ; fort : page que je renvoie moi-même, pour un modèle plus puissant, et avec qui elle a été lue (`habituel` : il n'y avait plus que lui).
+  gemini: (jpeg: Uint8Array, contexte: string, demande: boolean, serie: boolean, fort?: (modele: string, habituel: boolean) => void) => Promise<PageGemini>;
   chapitres: (m: IdMatiere) => ChapitreConnu[]; // ceux de mes fiches, pour ranger les questions des Séances, des colles et des EBC
   ranger: (m: IdMatiere, connus: readonly ChapitreConnu[], questions: readonly Question[], demande: boolean) => Promise<(number | null)[]>;
   voulus: () => Omit<Voulus, 'ouverts'>;
@@ -159,10 +160,15 @@ export class Annales {
   // Pages scannées que Gemini n'a pas réussi à lire : combien, et un nouvel essai, seulement quand je le demande.
   private pagesDe = (c: ChapitreAnnales): PagesScannees[] => [c.sujet, c.corrige].flatMap((f) => { const x = f && this.scans.get(idPages(f.f)); return x && x.v === f.v ? [x] : []; });
   illisibles = (c: ChapitreAnnales): number => this.pagesDe(c).reduce((n, x) => n + Object.values(x.pages as Record<number, PageGemini>).filter((p) => p.illisible).length, 0);
+  // Pages renvoyées par ce bouton (fichier, pages) : elles seules ont droit au modèle le plus puissant. En mémoire : app fermée avant leur tour, c'est le modèle habituel.
+  private renvoyees = new Map<string, Set<number>>();
+  relues = new Map<string, { modele: string; habituel: boolean }>(); // par sujet : le modèle qui les a relues, dit à l'écran
   async reessayerPages(id: string): Promise<void> {
     await this.boucleCourante();
     const c = this.lesChapitres.find((x) => x.id === id), n = c ? this.illisibles(c) : 0;
     if (!c || !n) return;
+    this.relues.delete(c.sujet.f);
+    for (const x of this.pagesDe(c)) this.renvoyees.set(x.id.replace(/^fichier:/, ''), new Set(Object.entries(x.pages as Record<number, PageGemini>).filter(([, p]) => p.illisible).map(([k]) => Number(k))));
     const lignes = this.pagesDe(c).map((x): PagesScannees => ({ ...x, pages: Object.fromEntries(Object.entries(x.pages as Record<number, PageGemini>).filter(([, p]) => !p.illisible)) }));
     await this.d.ecrire(lignes.map((x): Op => ({ store: 'questions', put: brut(x) })));
     for (const x of lignes) this.scans.set(x.id, x);
@@ -223,7 +229,9 @@ export class Annales {
         this.enCours = { cle: g.cle, nom: g.nom, page: n, total: pdf.nb };
         this.d.notifier();
         try {
-          lues[n] = await this.d.gemini(await pdf.jpeg(n), `${serie ? 'série' : 'annales'}, page ${n}`, demande, !!serie);
+          const renvoyee = this.renvoyees.get(f.id)?.has(n), cleRelue = g.sujet?.id ?? g.cle;
+          lues[n] = await this.d.gemini(await pdf.jpeg(n), `${serie ? 'série' : 'annales'}, page ${n}`, demande, !!serie, renvoyee ? (modele, habituel) => this.relues.set(cleRelue, { modele, habituel: habituel || !!this.relues.get(cleRelue)?.habituel }) : undefined);
+          this.renvoyees.get(f.id)?.delete(n);
         } catch (e) {
           // Deux réponses inutilisables : la renvoyer chaque heure userait le quota pour rien. Elle est laissée, dite à l'écran, et la suite est lue.
           if (!['invalide', 'tronquee'].includes((e as { code?: string }).code ?? '')) { erreur = e; break; }

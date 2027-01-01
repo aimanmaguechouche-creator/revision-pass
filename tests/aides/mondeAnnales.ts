@@ -16,14 +16,14 @@ export const fichier = (id: string, nom: string, x: Partial<FichierSuivi> = {}):
 export async function monde(o: { fichiers: FichierSuivi[]; pdf: Record<string, PageAnnale[]>; auto?: boolean; connus?: ChapitreConnu[]; idb?: IDBFactory; voulus?: Omit<Voulus, 'ouverts'> }) {
   const idb = o.idb ?? new IDBFactory();
   const base = new BaseLocale('b', idb);
-  const e = { fichiers: o.fichiers, pdf: o.pdf, ouverts: [] as string[], jpeg: [] as string[], t: 1_000_000, auto: o.auto ?? true, relire: true, ecritures: 0, voulus: o.voulus ?? { suivi: [], aVenir: [] }, peut: true, connus: o.connus ?? [], lots: [] as string[][], ranger: null as null | ((q: Question, connus: readonly ChapitreConnu[]) => number | null), gemini: null as null | ((id: string) => PageGemini), avantPage: null as null | ((id: string, n: number) => void) };
+  const e = { fichiers: o.fichiers, pdf: o.pdf, ouverts: [] as string[], jpeg: [] as string[], forts: [] as string[], fortEpuise: false, t: 1_000_000, auto: o.auto ?? true, relire: true, ecritures: 0, voulus: o.voulus ?? { suivi: [], aVenir: [] }, peut: true, connus: o.connus ?? [], lots: [] as string[][], ranger: null as null | ((q: Question, connus: readonly ChapitreConnu[]) => number | null), gemini: null as null | ((id: string) => PageGemini), avantPage: null as null | ((id: string, n: number) => void) };
   let courant = '';
   const neuf = (): Annales => new Annales({
     lire: () => base.lireTout('questions'), ecrire: async (ops) => { await base.ecrire(ops); e.ecritures++; }, fichiers: () => e.fichiers,
     ouvrir: async (f) => { e.ouverts.push(f.id); const p = e.pdf[f.id]; if (!p) throw new Error('PDF illisible'); return { nb: p.length, page: async (n) => { e.avantPage?.(f.id, n); return p[n - 1]!; }, jpeg: async (n) => { courant = `${f.id}:${n}`; return new Uint8Array(1); }, fermer: async () => undefined }; },
     chapitres: () => e.connus,
     ranger: async (_m, connus, l) => { e.lots.push(l.map((q) => q.id)); if (!e.ranger) throw new ErreurGemini('attente', 'Quota épuisé'); return l.map((q) => e.ranger!(q, connus)); },
-    gemini: async () => { const id = courant; e.jpeg.push(id); if (!e.gemini) throw new ErreurGemini('attente', 'Quota épuisé'); return e.gemini(id); },
+    gemini: async (_j, _c, _d, _s, fort) => { const id = courant; e.jpeg.push(id); if (fort) { e.forts.push(id); fort(e.fortEpuise ? 'Modèle rapide' : 'Modèle puissant', e.fortEpuise); } if (!e.gemini) throw new ErreurGemini('attente', 'Quota épuisé'); return e.gemini(id); },
     voulus: () => e.voulus, auto: () => e.auto, relire: () => e.relire, peutLire: () => e.peut, arret: () => false, pause: async () => undefined, horloge: () => e.t, journal: () => undefined, notifier: () => undefined });
   let annales = neuf();
   await annales.recharger();

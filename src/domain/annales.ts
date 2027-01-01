@@ -74,7 +74,7 @@ const PIED = /^supmedical\b.*\d{5}|tel\s*:\s*0\d/;
 const CHAMP = String.raw`(?:noms?(?:\s+de\s+(?:naissance|famille))?|pr[ée]noms?|(?:num[ée]ro|n\s*[°º])\s*(?:de\s+|d\s*['’]\s*)?(?:[ée]tudiante?|candidate?|anonymat|table|place))(?:\s*\([es]\))?(?!\p{L})`;
 const LIGNE_IDENTITE = new RegExp(String.raw`^(?=.*${CHAMP})(?:${CHAMP}|(?:et|groupe|classe|fili[èe]re|date|signature)(?!\p{L})|[\s:._…/,;&|\d–-])+$`, 'iu');
 const COMMENCE_PAR_NOM = /^(?:noms?|pr[ée]noms?)\s*:/i; // « Nom : Dupont », seul sur sa ligne dans un PDF ; un texte de Gemini peut continuer derrière
-const IDENTITE = new RegExp(String.raw`(?<!\p{L})(?:(?:${CHAMP}\s*[:._…][\s:._…]*){2,}|(?:num[ée]ro|n\s*[°º])\s*d\s*['’]\s*[ée]tudiant\s*[:._…]+)`, 'giu');
+const IDENTITE = new RegExp(String.raw`(?<!\p{L})(?:(?:${CHAMP}\s*[:._…][\s:._…]*){2,}|(?:num[ée]ro|n\s*[°º])\s*d\s*['’]\s*[ée]tudiant\s*[:._…][\s:._…]*)`, 'giu');
 const LIGNE_PAGE = /^[-–\s]*page\s*(?:n\s*[°º]\s*)?\d{1,3}(?:\s*(?:\/|sur|de)\s*\d{1,3})?[-–\s]*$/i;
 const TITRE_EXAMEN = /^(?:(?:sujet|corrige|correction)\s+(?:(?:de|du)\s+|de\s+l['’]|d['’])?)?(?:examen|epreuve|concours|ebc|colle|seance|partiel)\b(?!.*[?]).{0,80}$/;
 const ENTETE_DANS_TEXTE = /(?<!\p{L})(?:(?:examen|[ée]preuve|concours)\s+blanc(?:he)?\s*(?:n\s*[°º]?\s*\d+)?(?:\s*[-–]\s*20\d\d\s*[-–/]\s*20\d\d)?|page\s*\d{1,3}\s*(?:\/|sur)\s*\d{1,3})(?!\p{L})\s*[-–|]?/giu;

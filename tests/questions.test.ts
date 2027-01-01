@@ -1,10 +1,11 @@
 // Étape 6 : ce qui est écrit quand des annales arrivent ou sont rééditées, l'ordre de lecture, le lien avec mes fiches. Tout est inventé.
 import { describe, expect, it } from 'vitest';
 import type { PageAnnale } from '../src/domain/annales';
+import { choisirModele, type ModeleClasse } from '../src/domain/gemini';
 import type { Chapitre, FichierSuivi } from '../src/domain/chapitres';
 import { grouper, itemsMontres, lienFiche, ordonner, signalements, titreDuNom, type FichierAnnales, type Question, type Voulus } from '../src/domain/questions';
 import { classer, RAISON_ANNALES, RAISON_SERIES, reglagesMatieresParDefaut } from '../src/domain/rangement';
-import { pageDepuisGemini, type PageGemini } from '../src/domain/scanAnnales';
+import { choixDuModele, pageDepuisGemini, type PageGemini } from '../src/domain/scanAnnales';
 import { controleIntegrite, texteComptes, compterParMagasin } from '../src/domain/sauvegarde';
 import { Annales, REGLES_ANNALES } from '../src/services/annales';
 import { ErreurGemini } from '../src/services/gemini';
@@ -75,6 +76,17 @@ describe('nouvelle édition (mêmes chapitres, questions 2026 en plus)', () => {
     expect(q.aussi).toHaveLength(1);
     expect(signalements(q)).toEqual([expect.stringMatching(/autre chapitre, avec une autre réponse : AD/)]);
     expect(m.annales.chapitres().find((c) => c.titre === 'Forêt')!.avis).toEqual([expect.stringMatching(/2024, question 8 : un autre chapitre a déjà une question différente/)]);
+  });
+});
+
+describe('« Renvoyer ces pages à Gemini »', () => {
+  it('le meilleur modèle ; son quota épuisé ou réservé, le modèle habituel ; jamais la clé payante', () => {
+    const classement: ModeleClasse[] = [{ id: 'fort', niveau: 1 }, { id: 'rapide', niveau: 2 }, { id: 'leger', niveau: 3 }];
+    const choix = (fort: boolean, utilises: number, seuil = 0) => { const { priorite, depart } = choixDuModele(true, fort); return choisirModele({ classement, limites: Object.fromEntries([['fort', 20], ['rapide', 100], ['leger', 100]].map(([m, parJour]) => [m, { parMinute: null, jetonsMinute: null, parJour: parJour as number }])), quota: { utilises: { fort: utilises }, epuises: [] }, depart: depart ?? 3, tache: 'lecture-page', cout: 1, seuil, priorite, pauses: [], secours: { disponible: true, resteBudget: true } }); };
+    expect(choix(false, 0)).toMatchObject({ modele: 'leger' });
+    expect(choix(true, 0)).toMatchObject({ modele: 'fort', cle: 'normale' });
+    expect(choix(true, 20)).toMatchObject({ modele: 'rapide', cle: 'normale' });
+    expect(choix(true, 5, 18)).toMatchObject({ modele: 'rapide', cle: 'normale' });
   });
 });
 
@@ -250,6 +262,8 @@ describe('lecture interrompue', () => {
     expect(m.e.jpeg).toEqual(['s1:1', 's1:2', 's1:3', 's1:2']);
     expect(m.annales.toutes()).toHaveLength(2);
     expect(m.annales.illisibles(m.annales.chapitres()[0]!)).toBe(0);
+    // Ce bouton seulement : la page renvoyée, et elle seule, demande le modèle le plus puissant.
+    expect([m.e.forts, [...m.annales.relues]]).toEqual([['s1:2'], [['s1', { modele: 'Modèle puissant', habituel: false }]]]);
   });
   it('édition d’avant avec des pages scannées en attente : reprise plus tard, même après une réouverture', async () => {
     const m = await monde({ fichiers: deux({ annee: 'courante' }), pdf: paire(v1) });

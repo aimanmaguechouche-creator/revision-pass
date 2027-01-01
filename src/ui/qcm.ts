@@ -176,6 +176,8 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
     if (!e.s || e.s.t === 'qe') ecran.append(blocLien(e, e.c));
     for (const t of e.c.avis) ecran.append(h('p', { class: 'message alerte-texte', 'data-avis-chapitre': '' }, `À vérifier\u00a0: ${t}`));
     if (annales.illisibles(e.c) && !s) ecran.append(h('div', { class: 'actions' }, bouton('Renvoyer ces pages à Gemini', () => annales.reessayerPages(e.c!.id), '', { 'data-renvoyer-pages': '' })));
+    const relue = annales.relues.get(e.c.sujet.f);
+    if (relue) ecran.append(h('p', { class: 'message', 'data-relue-par': '' }, relue.habituel ? `Le meilleur modèle n'était pas disponible (quota épuisé, réservé à tes cours du jour, ou surcharge)\u00a0: pages relues avec le modèle habituel, ${relue.modele}.` : `Pages relues avec un modèle plus puissant, ${relue.modele}.`));
     const annees = new Map<string, Question[]>(), tous = chapitres();
     // Annales : par année. Séance, colle, EBC : par chapitre, « Sans chapitre » à la fin. QE : toutes ensemble.
     const groupe = (q: Question): string => (!q.s ? nomAnnee(q) : !seRange(q) ? 'Questions' : montreChap(q) !== null ? nomDuChapitre(tous, q.m, montreChap(q)!) : q.chap ? 'Sans chapitre' : 'Questions');

@@ -14,6 +14,9 @@ export const CONSIGNE_ANNALES = [
   '  - haut et bas : où commence et où finit la question dans la page, en millièmes de la hauteur (0 : tout en haut, 1000 : tout en bas).',
   '- Ignore le logo, l\'en-tête, le pied de page et le filigrane : « Nom », « Prénom », numéro d\'étudiant, titre de l\'examen répété, numéro de page. Ils n\'entrent jamais dans un énoncé ni dans un item, même entre deux morceaux d\'une question. Un mot illisible s\'écrit « [illisible] ».',
 ].join('\n');
+// Le modèle d'une page : le réglage habituel ; page que je renvoie moi-même (`fort`) : en partant du meilleur. Priorité 3 : les priorités 1 et 2 pourraient ouvrir la clé
+// payante. Son quota épuisé, ou ce qui en reste réservé aux cours du jour : `choisirModele` descend au modèle habituel, et l'écran le dit.
+export const choixDuModele = (demande: boolean, fort: boolean): { priorite: 1 | 3 | 4; depart?: 1 } => (fort ? { priorite: 3, depart: 1 } : { priorite: demande ? 1 : 4 });
 const nul = (type: string): object => ({ type, nullable: true });
 export const SCHEMA_ANNALES = {
   type: 'OBJECT',

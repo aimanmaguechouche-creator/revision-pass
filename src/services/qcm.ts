@@ -3,7 +3,7 @@ import type { Zone } from '../domain/annales';
 import { chapitresDepuisGemini, CONSIGNE_CHAPITRES, demandeChapitres, SCHEMA_CHAPITRES, type ChapitreConnu } from '../domain/chapitreQuestion';
 import { aLieu, vuDe } from '../domain/emploi';
 import { matiere, type IdMatiere } from '../domain/matieres';
-import { CONSIGNE_ANNALES, CONSIGNE_SERIES, pageDepuisGemini, pageSerieDepuisGemini, SCHEMA_ANNALES, SCHEMA_SERIES } from '../domain/scanAnnales';
+import { choixDuModele, CONSIGNE_ANNALES, CONSIGNE_SERIES, pageDepuisGemini, pageSerieDepuisGemini, SCHEMA_ANNALES, SCHEMA_SERIES } from '../domain/scanAnnales';
 import { JOURS_A_VENIR, type FichierLu } from '../domain/questions';
 import { Annales } from './annales';
 import { chapitres, etatCours, gemini, surChangementCours } from './cours';
@@ -11,6 +11,7 @@ import { base, enregistrer, relireBientot, sauvegarde, surRestauration } from '.
 import { EDITION } from './espace';
 import { emploi, generateur, pretAGenerer, surChangementFlashcards, tableau } from './flashcards';
 import { enBase64 } from './gemini';
+import { nomModele } from '../domain/modeles';
 import { jetonActuel, lireEtatGoogle, surChangementGoogle } from './google';
 import { consigner } from './journal';
 import { lecture } from './lectureCours';
@@ -36,10 +37,14 @@ export const annales = new Annales({
     const { doc, ops, fermer } = await ouvrirPdf((await lecture.obtenir(f)).octets.slice());
     return { nb: doc.numPages, page: (n) => lirePageAnnale(doc, n, ops as CodesAnnales), jpeg: async (n) => new Uint8Array(await (await pageEnJpeg(doc, n)).arrayBuffer()), fermer };
   },
-  gemini: async (jpeg, contexte, demande, serie) => (await gemini.generer({
-    tache: 'lecture-page', priorite: demande ? 1 : 4, consigne: serie ? CONSIGNE_SERIES : CONSIGNE_ANNALES, schema: serie ? SCHEMA_SERIES : SCHEMA_ANNALES, extraction: true, contexte,
-    parties: [{ inlineData: { mimeType: 'image/jpeg', data: enBase64(jpeg) } }], verifier: serie ? pageSerieDepuisGemini : pageDepuisGemini,
-  })).resultat,
+  gemini: async (jpeg, contexte, demande, serie, fort) => {
+    const r = await gemini.generer({
+      tache: 'lecture-page', ...choixDuModele(demande, !!fort), consigne: serie ? CONSIGNE_SERIES : CONSIGNE_ANNALES, schema: serie ? SCHEMA_SERIES : SCHEMA_ANNALES, extraction: true, contexte,
+      parties: [{ inlineData: { mimeType: 'image/jpeg', data: enBase64(jpeg) } }], verifier: serie ? pageSerieDepuisGemini : pageDepuisGemini,
+    });
+    fort?.(nomModele(r.modele, etatCours().modelesDispo), r.niveau > 1);
+    return r.resultat;
+  },
   chapitres: chapitresConnus,
   ranger: async (m, connus, questions, demande) => (await gemini.generer({
     tache: 'rattachement', priorite: demande ? 1 : 4, consigne: CONSIGNE_CHAPITRES, schema: SCHEMA_CHAPITRES, extraction: true, contexte: `chapitre de ${questions.length} questions`,
