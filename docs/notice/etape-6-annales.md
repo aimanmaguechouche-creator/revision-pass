@@ -1,28 +1,32 @@
-# Annales SupMédical et onglet QCM provisoire (étape 6, livraison 1)
+# Annales, QCM sup, colles et EBC SupMédical, onglet QCM provisoire (étape 6)
 
-Écrit le 1ᵉʳ janvier 2027. Branche `claude/clever-rubin-c9ain8`. Cahier : sections 6.1 bis, 8.2 à 8.4 (la décision du 01/01/2027, en tête de 8.3 bis, l'emporte).
+Écrit le 1ᵉʳ janvier 2027 (livraison 1 : annales ; livraison 2 : QE, Séances, colles, EBC). Branche `claude/clever-rubin-c9ain8`. Cahier : sections 6.1 à 6.3, 8.2 à 8.4, 8.9 (la décision du 01/01/2027, en tête de 8.3 bis, l'emporte).
 
 ## Ce que ça fait
+
+Le site lit quatre sortes de documents, montrés dans quatre listes : **Annales**, **QCM sup** (Séances et QE), **Colles**, **EBC**. Les annales d'abord ; les trois autres ont leur partie, « QE, Séances, colles, EBC », plus bas.
 
 Le site lit les annales classées du dossier « ACC » de chaque matière (un sujet et un corrigé par chapitre) et en tire les questions : année, numéro, énoncé, cinq propositions, réponses, justifications, figures. L'onglet QCM les montre, sans permettre d'y répondre : c'est un écran de contrôle, que l'étape 7 remplacera.
 
 - Rien avant 2021, sauf biostatistique et biophysique (jusqu'à 2011).
-- Une page tapée n'est jamais envoyée à Gemini. Une page scannée est lue par un modèle rapide, et ses questions sont « à vérifier ».
+- Une page tapée n'est jamais envoyée à Gemini. Une page scannée est lue par un modèle rapide, et le document le dit une seule fois, en haut (`mentionGemini`), pareil dans les quatre listes.
 - Biostatistique et biophysique : la question est montrée en image, découpée dans le PDF. Ailleurs : du texte, avec la figure en image ; en cas de doute, toute la question en image.
 - Version de test : seulement les chapitres que l'on ouvre. Version stable : tout, peu à peu, dans l'ordre chapitre ouvert, tableau de suivi, deux semaines à venir, le reste.
-- Pas lus ici : CAPEC (étape 8), QCM sup, Séances, examens blancs (EBC).
+- Pas lu ici : CAPEC (étape 8).
 
 ## Format des données et retour en arrière
 
-**Aucun changement de version de la base** : on peut revenir à la version d'avant sans risque (elle relirait simplement les chapitres avec ses propres règles). Le magasin « questions » existait déjà, vide. Il reçoit trois sortes de lignes, reconnues par `k` :
+**Aucun changement de version de la base** : on peut revenir à la version d'avant sans risque (elle relirait simplement les chapitres avec ses propres règles). Le magasin « questions » existait déjà, vide. Il reçoit trois sortes de lignes, reconnues par `k` (`q`, `c`, `f`) :
 
 | `k` | Identifiant | Contenu |
 |---|---|---|
 | `q` | `<matière>:<année>[-<variante>]:<numéro>` | une question |
 | `c` | `chapitre:<matière>:<titre>` | un chapitre : fichiers et versions lus, avis, mon choix de fiche (`lien`) |
+| `q` | `<matière>:<qe, seance, colle ou ebc>:<édition>:<nom>:<numéro>` | une question de série : `s` (la sorte), `chap` (son chapitre) en plus |
+| `c` | `serie:<matière>:<sorte>:<édition>:<nom>` | un QE, une Séance, une colle ou un EBC : `s` en plus |
 | `f` | `fichier:<id Drive>` | les réponses de Gemini pour les pages scannées, page par page |
 
-Une version d'avant les garde et les sauvegarde sans les lire. Les images sont dans `cache-images` (recréables, jamais sauvegardées).
+Une version d'avant l'étape 6 les garde et les sauvegarde sans les lire. La livraison 1 seule montrerait les séries parmi les annales, sans rien abîmer. Les images sont dans `cache-images` (recréables, jamais sauvegardées).
 
 ## Détail technique
 
@@ -45,11 +49,48 @@ Une version d'avant les garde et les sauvegarde sans les lire. Les images sont d
 - Page que Gemini lit mal deux fois : laissée (`illisible`), dite à l'écran, renvoyée seulement par « Renvoyer ces pages à Gemini ».
 - Un chapitre est écrit en un seul bloc, à la fin. App fermée avant : il est relu en entier ; après : jamais.
 - Une réponse de Gemini est enregistrée dès qu'elle arrive : une page n'est jamais payée deux fois.
-- Le détail (VRAI/FAUX) l'emporte sur la grille quand il est complet, sinon la grille ; s'ils se contredisent, la question est signalée, jamais corrigée en silence (`assembler`, décision du 01/01/2027, à l'inverse de la première version). Détail complet où tout est FAUX : aucune réponse à en tirer, la grille est gardée, signalé aussi.
+- Le détail (VRAI/FAUX) l'emporte sur la grille quand il est complet, sinon la grille ; s'ils se contredisent, rien n'est montré à l'écran, mais les deux valeurs restent enregistrées (`rep` et `grille`) (`assembler`, `signalements`, dernière décision du 01/01/2027). Seule exception, encore signalée : détail complet où tout est FAUX, aucune réponse à en tirer, la grille est gardée.
 - Les propositions à l'écran viennent de `itemsMontres` (`questions.ts`), calcul pur : question en image, toujours cinq ; fond vert sur les bonnes, jamais de rouge. Sans corrigé détaillé, VRAI et FAUX sont déduits de la réponse ; pour un patron (propositions 1 à 5), la lettre A à D dit lesquelles sont justes, « E » (autre combinaison) ne le dit pas : rien n'est alors affirmé.
 - Le lien avec une fiche est calculé (un seul titre identique), jamais écrit ; seul mon choix l'est.
-- Pour relire tous les chapitres après une amélioration : augmenter `REGLES_ANNALES` (2 depuis les corrections du 01/01/2027). Les chapitres déjà lus sont alors relus tout seuls, une fois, même en version de test (`relire`, avec une session Google), éditions d'avant comprises : chacune garde son propre numéro de règles (`PaireLue.regles`). `REGLES` (`src/services/rangement.ts`) ne sert qu'au classement des fichiers.
+- Pour relire tous les chapitres après une amélioration : augmenter `REGLES_ANNALES` (5 depuis les corrections de la livraison 2). Les chapitres déjà lus sont alors relus tout seuls, une fois, même en version de test (`relire`, avec une session Google), éditions d'avant comprises : chacune garde son propre numéro de règles (`PaireLue.regles`). `REGLES` (`src/services/rangement.ts`) ne sert qu'au classement des fichiers.
 - Tout texte passe par `h()`, jamais en HTML.
+- Énoncé qui demande l'inexacte ou la fausse (`chercheLeFaux`) : le vert montre les items à cocher, donc les FAUX du détail ; les mots VRAI et FAUX ne changent jamais. Une grille ou « Réponse : X » donne déjà la lettre à cocher : ne jamais l'inverser. Seul l'énoncé compte, jamais un item.
+- Un numéro en double ou manquant ne fait jamais deviner un corrigé : deux réponses différentes sous le même numéro, aucune n'est prise. Question répétée à l'identique : gardée une fois, sans message.
+- Consignes (`lignesDeConsignes`) et en-têtes (`sansEntete`, `preparer`) sont retirés avant de lire les questions, pages scannées comprises.
+- Corrigé avec une formule (`corrigeEnImage`) : l'image remplace le texte des explications, à l'affichage seulement. Le texte reste enregistré.
+- « Renvoyer ces pages à Gemini » : seul endroit qui prend le modèle le plus puissant (`choixDuModele(…, fort)`). Jamais la clé payante.
+- Le « ! » d'une question veut dire : vraie anomalie. « Lue par Gemini » n'en est pas une.
+
+### « Tout lire maintenant »
+
+- C'est la lecture habituelle (`travailler`), avec une raison de plus de lire une série (`parTout`). Elle passe après ce que j'ouvre, et prend la priorité basse de Gemini : jamais la clé payante, et le quota réservé aux cours du jour est respecté.
+- Rien de nouveau n'est enregistré : l'état (`tout`, `arrete`) est en mémoire. App fermée : toucher encore le bouton, seul ce qui manque est lu.
+- « Arrêter » coupe aussi la lecture automatique de la version stable, sauf ce que j'ouvre, jusqu'au bouton ou à la prochaine ouverture de l'app.
+- Ce qui bloque (`obstacle` : session Google, réseau, flashcards en cours, sauvegarde) met en pause ; la suite repart toute seule. Gemini indisponible (`attend`) : les séries tapées continuent, les autres attendent une heure.
+- Version de test : deux séries par toucher (`limite`, `src/services/qcm.ts`). Une ancienne lecture à refaire ne compte pas.
+- Écran allumé : `src/services/veille.ts`, partagé avec les flashcards. Une raison qui finit n'éteint pas l'écran de l'autre.
+
+## QE, Séances, colles, EBC (livraison 2)
+
+| Sujet | Fichier |
+|---|---|
+| Reconnaître une série à son nom ou à sa première page, son identifiant, quel corrigé avec quel sujet | `src/domain/series.ts` |
+| Lire le sujet et le corrigé : mêmes fonctions que les annales, avec un bandeau imposé (`fixe`) à la place des années | `src/domain/annales.ts` |
+| Le chapitre de chaque question : quoi demander à Gemini, quand ne rien demander | `src/domain/chapitreQuestion.ts` |
+| Consigne des pages en image d'une série | `src/domain/scanAnnales.ts` (`CONSIGNE_SERIES`) |
+| Lecture et écriture | `src/services/annales.ts` (`lireSerie`, `ranger`, `rangerMoi`) |
+| Classement dans le Drive | `src/domain/rangement.ts` (`RAISON_SERIES`, `luParQcm`) |
+
+Règles à ne pas casser :
+
+- « Séance N » et « Séance N Qsupp » : deux documents (`qs`), jamais appariés. Le nom apparie, puis les deux premières pages doivent dire la même chose (`desaccord`), sinon rien n'est lu et l'écran dit pourquoi.
+- Sujet sans corrigé : pas ouvert, signalé. Corrigé sans sujet : pas ouvert, signalé. Exception : un QE sans corrigé quand des corrigés de QE restent seuls dans la matière ; leurs premières pages sont comparées, une fois par ouverture de l'app (`orphelins`, `cherches`).
+- Identifiants : tirés du nom et de l'édition du dossier, jamais changés ensuite. Deux documents du même nom : le second ajoute le début de son identifiant Drive. Fichier supprimé puis remis : reconnu à ses questions (`memeSerie`).
+- `a` d'une question de série est l'année de fin de l'édition, **pas** une année de concours : tout calcul « par année d'annales » (étape 7) doit écarter les questions qui ont `s`.
+- Chapitre (`chap`) : `par: 'moi'` n'est jamais changé par le site. `par: 'gemini'` avec `n: null` : « Sans chapitre », redemandé seulement si un chapitre absent de `vus` arrive. Le choix est relu dans la base au moment d'écrire : un choix fait pendant l'appel l'emporte. À la relecture d'un PDF, `relue` garde `chap` ; celui de Gemini est oublié si la question est devenue une autre question.
+- Un QE n'est jamais envoyé pour ses chapitres : il en a un seul, par `lienFiche` (titre, le numéro départage ; le numéro seul ne fait que proposer).
+- QE de l'année précédente remplacés : calculé (`qeRemplaces`), rien n'est écrit ni effacé.
+- EBC : le schéma à compléter n'est pas une question (étape 10 ter).
 
 ### Pièges
 
@@ -63,8 +104,10 @@ Une version d'avant les garde et les sauvegarde sans les lire. Les images sont d
 ### Tests
 
 - `tests/annales.test.ts`, `tests/questions.test.ts` : pages inventées (`tests/aides/pagesAnnales.ts`).
+- `tests/series.test.ts` (noms, paires, lecture), `tests/seriesService.test.ts` (points A, B et C avec une vraie base) ; monde commun : `tests/aides/mondeAnnales.ts`.
+- `tests-prives/series.test.ts` : vrais QE, Séances, colles et EBC ; réponses attendues dans `series.json` du dépôt privé.
 - `tests-prives/annales.test.ts` : vrais PDF ; réponses attendues dans `annales.json` du dépôt privé. Comprend la lecture coupée puis reprise et les découpes sans filigrane.
-- `e2e/qcm.spec.ts` : l'écran, avec des annales inventées ; un appel à Gemini y fait échouer le test.
+- `e2e/qcm.spec.ts` : l'écran, avec des annales inventées ; un appel à Gemini y fait échouer le test des annales. Un test à part pour les quatre listes, avec un Gemini simulé.
 
 ## Bugs rencontrés pendant le code
 
@@ -92,9 +135,50 @@ Une version d'avant les garde et les sauvegarde sans les lire. Les images sont d
 | Pas de fond vert pour les propositions 1 à 5 | la réponse est une lettre, comparée aux chiffres | « propositions 1 à 5 : vert sur les VRAI » |
 | Une édition d'avant n'aurait pas été relue après la nouvelle | un seul numéro de règles pour tout le chapitre | « édition d'avant : relue aussi » |
 
+### Livraison 2
+
+| Défaut | Cause | Test |
+|---|---|---|
+| Question perdue quand « Q5 » ou « 7. » est tout en haut d'une page du corrigé | pris pour un en-tête répété et retiré | « titres en haut de chaque page du corrigé » (`tests/series.test.ts`) |
+| « D. VRAI » seul, ou « A, C. Faux » : réponse pas trouvée | seul « une ligne par proposition » était lu | « corrigé qui ne donne que la bonne réponse », « corrigé groupé » (`tests/series.test.ts`) |
+| La même Séance de deux années mélangée | l'édition était prise sur la première page, qui peut être restée à l'année d'avant ; c'est le dossier qui compte | « Séance et Qsupp : deux documents » (`tests/seriesService.test.ts`) |
+| QE qui prend le corrigé du chapitre voisin | la moitié du titre en commun suffisait, même avec un autre numéro | « deux chapitres voisins » |
+| QE relié par sa première page jamais relu, corrigé montré comme seul | le lien déjà trouvé était écarté à cause des noms | « QE reconnus par leur première page » |
+| Dernières questions d'un sujet, en images, perdues sans rien dire | une image n'était lue que si une question tapée la suivait ; maintenant aussi si le corrigé va plus loin (`max`) | « dernières questions du sujet en images » |
+| Quota épuisé pendant la recherche du corrigé d'un QE : plus d'essai | l'échec de la première page n'était pas regardé | « QE scanné, quota épuisé » |
+| Une demande de chapitres refusée repartait toutes les heures sans fin | attente fixe ; maintenant doublée à chaque échec, 32 h au plus | « essais de plus en plus espacés » |
+| Chapitre choisi à la main effacé, s'il était choisi à l'instant où une relecture s'enregistre | question calculée juste avant mon choix | « mon choix fait juste avant » |
+
+### Corrections de la livraison 2, après l'iPad (01/01/2027)
+
+Le format des données n'a pas changé : on peut revenir à la version d'avant. Elle garderait ce qui est lu, mais remontrerait ces défauts.
+
+| Défaut | Cause | Test |
+|---|---|---|
+| Question « inexacte » : vert sur les mauvais items | le détail donnait toujours les VRAI comme réponses | « tournures « inexacte » » et « inexactes » avec le détail seul » (`tests/annales.test.ts`) ; vrais corrigés : `inexactes` dans `series.json` |
+| Question 1 devenue 25, avec le corrigé de la 25 | la page de consignes était lue comme le début de la question 1, et un nombre de cette page comme son numéro | « page de consignes » et la suite (`tests/series.test.ts`) |
+| « Nom », « Prénom », titre de l'examen ou numéro de page dans un énoncé | un en-tête n'était retiré que s'il revenait exactement à la même place ; rien ne l'était dans une page lue par Gemini | « en-têtes et pieds de page », « en-têtes dans une réponse de Gemini » (`tests/series.test.ts`) |
+| Page mal lue, renvoyée au même modèle rapide | le bouton ne demandait pas un meilleur modèle | « page que Gemini n’arrive pas à lire » (`tests/questions.test.ts`) |
+| Explication illisible avec une fraction | un PDF range une fraction en morceaux, sans dire qu'ils vont ensemble | « corrigé avec des formules » (`tests/questions.test.ts`), `e2e/qcm.spec.ts` |
+| Un « ! » sur chaque question d'un examen scanné | « lue par Gemini » comptait comme une anomalie | « examen lu par Gemini » (`tests/questions.test.ts`) |
+| Questions d'une page scannée au milieu d'un sujet tapé : plus de réponse | placées après toutes les autres, elles passaient pour mal numérotées | « page scannée au milieu de pages tapées » (`tests/series.test.ts`) |
+| « Nom, Prénom » collé au dernier item de la première page | la première page était laissée telle quelle, à cause de la couverture | « pied de la première page » |
+| Deux réponses différentes au même numéro du corrigé : l'ancienne restait, sans message | l'absence de réponse était prise pour une lecture ratée | « deux réponses différentes sous le même numéro » |
+| « Probabilité de cocher une réponse fausse » prise pour une question « inexacte » | le mot « fausse » suffisait après « réponse » | « tournures « inexacte » » |
+
+« Tout lire maintenant » : fin de `tests/seriesService.test.ts` et de `e2e/qcm.spec.ts`.
+
 ## Laissé exprès
 
-- **Scan jamais essayé avec le vrai Gemini** : aucun des fichiers fournis n'est scanné. Prouvé seulement avec des réponses simulées.
+- **Annales CAPEC** : pas lues avant l'étape 8, donc leurs questions « inexactes » non plus.
+- **Pages renvoyées à Gemini, app fermée avant leur tour** : elles sont relues par le modèle habituel.
+- **Formule reconnue à ses signes** (=, ×, fraction, factorielle…) : en biostatistique et en biophysique, une explication simple qui contient un calcul est donc aussi montrée en image. Ailleurs, seulement les signes d'un éditeur de formules.
+
+- **Pages en images et choix du chapitre jamais essayés avec le vrai Gemini** ici (pas de clé) : prouvés seulement avec des réponses simulées. À voir sur l'iPad.
+- **« Video » dans le nom d'un seul des deux fichiers** : lus ensemble, avec un avis « À vérifier » (le corrigé peut être celui de l'autre Séance du même numéro).
+- **Schéma des EBC d'anatomie** : ignoré (étape 10 ter).
+- **Sujet sans corrigé** : pas lu (demande de l'utilisateur), même si ses questions seraient lisibles.
+- **QE sans corrigé, corrigés seuls à côté** : la comparaison des premières pages est refaite à chaque ouverture de l'app, sans appel à Gemini si les pages sont tapées.
 - **Écran provisoire** : chapitre et question ouverts ne sont pas dans l'adresse, donc oubliés quand l'app est fermée. Refait à l'étape 7.
 - **Consignes et formulaire** du sujet : leur page est notée (`consignes`, `formulaire`), pas encore montrée. Utile à l'étape 7.
 - **Ordre de lecture d'un chapitre jamais ouvert** : d'après le nom de son fichier, le vrai titre n'étant connu qu'après lecture.

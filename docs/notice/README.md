@@ -12,4 +12,6 @@ Les règles générales sont dans `CLAUDE.md` (à la racine), le style dans `../
 | « Ensuite : <matière> » après des cartes, le bloc « J éclair » de Flashcards, « J0 à faire » dans Cours | [planning-et-retours.md](planning-et-retours.md) |
 | Onglet Agenda : un bloc manque, en double ou à la mauvaise heure ; Liste ou Grille ; une fiche ouverte depuis la semaine ; le retour à l'Agenda | [etape-14-agenda.md](etape-14-agenda.md) |
 | Onglet QCM, annales : question absente, en double, mauvaise réponse, image coupée ou grise, chapitre jamais lu ou relié à la mauvaise fiche | [etape-6-annales.md](etape-6-annales.md) |
+| Onglet QCM, QE, Séances, colles, EBC : « Sujet sans son corrigé », mauvais corrigé, question « Sans chapitre » ou dans le mauvais chapitre | [etape-6-annales.md](etape-6-annales.md), partie « QE, Séances, colles, EBC » |
+| Onglet QCM : vert sur les mauvais items d'une question « inexacte », consignes ou « Nom, Prénom » dans un énoncé, formule illisible, « Tout lire maintenant » qui s'arrête | [etape-6-annales.md](etape-6-annales.md), parties « Règles à ne pas casser », « Tout lire maintenant » et « Corrections de la livraison 2 » |
 | Revérifier sur l'iPad après une grosse refonte | [verifier.md](verifier.md) |

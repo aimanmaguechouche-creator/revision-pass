@@ -66,17 +66,43 @@ export interface Cadre { haut: number; bas: number; recurrentes: ImageAnnale[] }
 export type TypePageAnnale = 'texte' | 'scan' | 'vide';
 export interface PageLue { p: number; type: TypePageAnnale; lignes: Ligne[]; images: ImageAnnale[]; traits: Boite[]; cadre: Cadre; largeur: number; hauteur: number }
 
+const TITRE_SEUL = /^(?:q(?:uestion)?\s*(?:n\s*[°º]\s*)?\d{1,2}\s*[.:)]?|\d{1,2}\s*[.)])$/i;
 const gabarit = (t: string): string => sansAccents(t).replace(/\d+/g, '#');
 const PIED = /^supmedical\b.*\d{5}|tel\s*:\s*0\d/;
+// En-tête ou pied d'examen : « Nom : … Prénom : … », « Numéro d'étudiant », « Page 3/12 », le titre de l'examen recopié sur les pages. Il n'est pas toujours au bord de la
+// page : une question coupée par un changement de page le recevait au milieu de son énoncé. Mêmes règles pour le texte et pour ce que Gemini a lu.
+const CHAMP = String.raw`(?:noms?(?:\s+de\s+(?:naissance|famille))?|pr[ée]noms?|(?:num[ée]ro|n\s*[°º])\s*(?:de\s+|d\s*['’]\s*)?(?:[ée]tudiante?|candidate?|anonymat|table|place))(?:\s*\([es]\))?(?!\p{L})`;
+const LIGNE_IDENTITE = new RegExp(String.raw`^(?=.*${CHAMP})(?:${CHAMP}|(?:et|groupe|classe|fili[èe]re|date|signature)(?!\p{L})|[\s:._…/,;&|\d–-])+$`, 'iu');
+const COMMENCE_PAR_NOM = /^(?:noms?|pr[ée]noms?)\s*:/i; // « Nom : Dupont », seul sur sa ligne dans un PDF ; un texte de Gemini peut continuer derrière
+const IDENTITE = new RegExp(String.raw`(?<!\p{L})(?:(?:${CHAMP}\s*[:._…][\s:._…]*){2,}|(?:num[ée]ro|n\s*[°º])\s*d\s*['’]\s*[ée]tudiant\s*[:._…][\s:._…]*)`, 'giu');
+const LIGNE_PAGE = /^[-–\s]*page\s*(?:n\s*[°º]\s*)?\d{1,3}(?:\s*(?:\/|sur|de)\s*\d{1,3})?[-–\s]*$/i;
+const TITRE_EXAMEN = /^(?:(?:sujet|corrige|correction)\s+(?:(?:de|du)\s+|de\s+l['’]|d['’])?)?(?:examen|epreuve|concours|ebc|colle|seance|partiel)\b(?!.*[?]).{0,80}$/;
+const ENTETE_DANS_TEXTE = /(?<!\p{L})(?:(?:examen|[ée]preuve|concours)\s+blanc(?:he)?\s*(?:n\s*[°º]?\s*\d+)?(?:\s*[-–]\s*20\d\d\s*[-–/]\s*20\d\d)?|page\s*\d{1,3}\s*(?:\/|sur)\s*\d{1,3})(?!\p{L})\s*[-–|]?/giu;
+// Le même ménage dans un texte rendu par Gemini, où tout peut être sur une seule ligne ; `titre` : celui de la première page.
+export function sansEntete(t: string, titre: string | null = null): string {
+  const lignes = t.split('\n').filter((l) => !LIGNE_IDENTITE.test(l.trim()) && !LIGNE_PAGE.test(l) && !(titre && l.trim() === titre));
+  let r = lignes.join('\n').replace(IDENTITE, ' ').replace(ENTETE_DANS_TEXTE, ' ');
+  if (titre && titre.length >= 8 && TITRE_EXAMEN.test(sansAccents(titre))) r = r.split(titre).join(' ');
+  return r === t ? t : r.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').trim();
+}
 // Les pages d'un fichier, nettoyées. Le filigrane et le logo sont des images à part, les mêmes au même endroit sur la plupart des pages qui ont du texte : sur une
 // page scannée, l'image pleine page est la page elle-même, elle n'est jamais écartée.
 export function preparer(pages: PageAnnale[]): PageLue[] {
   const brutes = pages.map((x, i) => lignesDe(x, i + 1));
-  const auBord = (l: Ligne, h: number): boolean => l.y > h * 0.88 || l.y < h * 0.1;
+  // « Q5 », « 7. », « A. VRAI » en haut de chaque page d'un corrigé se ressemblent d'une page à l'autre, mais ce n'est jamais un en-tête.
+  const auBord = (l: Ligne, h: number): boolean => (l.y > h * 0.88 || l.y < h * 0.1) && !TITRE_SEUL.test(l.t) && !lireVraiFaux(l.t).length;
   const compte = new Map<string, number>();
   brutes.forEach((ls, i) => { for (const g of new Set(ls.filter((l) => auBord(l, pages[i]!.hauteur)).map((l) => gabarit(l.t)))) compte.set(g, (compte.get(g) ?? 0) + 1); });
   const seuil = Math.max(2, Math.ceil(pages.length / 2));
-  const bord = (l: Ligne, h: number): boolean => /^20\d\d\s*[-–/]\s*20\d\d$/.test(l.t) || (l.y < h * 0.1 && /^\d{1,3}$/.test(l.t)) || PIED.test(sansAccents(l.t)) || (auBord(l, h) && !lireBandeau(l.t) && (compte.get(gabarit(l.t)) ?? 0) >= seuil);
+  // Plus loin du bord : la même ligne à la même hauteur sur la moitié des pages. Le titre de l'examen, lui, est reconnu où qu'il soit, s'il revient ; jamais sur la
+  // première page, où il dit ce qu'est le document.
+  const jamaisEntete = (t: string): boolean => /\?|proposition|^grille|^tableau/i.test(t) || TITRE_SEUL.test(t) || LETTRE.test(t) || !!lireBandeau(t) || !!lireFiliere(t) || /^(?:questions?\b|\d{1,2}\s*[.)]\s*\S)/i.test(t) || lireVraiFaux(t).length > 0;
+  const avec = brutes.filter((ls) => ls.length >= 2).length, ailleurs = (l: Ligne, oui: (x: Ligne) => boolean): number => brutes.filter((ls) => ls.some((x) => gabarit(x.t) === gabarit(l.t) && oui(x))).length;
+  // Sur la première page, seulement sous un item A : au-dessus, c'est la couverture.
+  const premierA = brutes[0]?.findIndex((l) => LETTRE.test(l.t)) ?? -1, sousA = new Set(premierA < 0 ? [] : brutes[0]!.slice(premierA + 1));
+  const entete = (l: Ligne, h: number): boolean => (l.p > 1 || sousA.has(l)) && (LIGNE_IDENTITE.test(l.t) || COMMENCE_PAR_NOM.test(l.t) || LIGNE_PAGE.test(l.t) || (!jamaisEntete(l.t) && (((l.y > h * 0.8 || l.y < h * 0.15) && ailleurs(l, (x) => Math.abs(x.y - l.y) < 4) >= Math.max(2, Math.ceil(avec / 2)))
+    || (TITRE_EXAMEN.test(sansAccents(l.t)) && ailleurs(l, () => true) >= 2))));
+  const bord = (l: Ligne, h: number): boolean => entete(l, h) || /^20\d\d\s*[-–/]\s*20\d\d$/.test(l.t) || (l.y < h * 0.1 && /^\d{1,3}$/.test(l.t)) || PIED.test(sansAccents(l.t)) || (auBord(l, h) && !/^\d{1,2}\s*[.)]\s+\S|^question\s*\d.*\?/i.test(l.t) && !lireBandeau(l.t) && (compte.get(gabarit(l.t)) ?? 0) >= seuil);
   const utiles = brutes.map((ls, i) => ls.filter((l) => !bord(l, pages[i]!.hauteur)));
   const tapee = utiles.map((ls) => ls.reduce((s, l) => s + mots(l.t), 0) >= MOTS_TAPEE);
   const avecTexte = pages.filter((_, i) => utiles[i]!.length >= 2); // une page scannée n'a aucun texte : elle ne compte pas
@@ -85,7 +111,7 @@ export function preparer(pages: PageAnnale[]): PageLue[] {
   for (const im of avecTexte.flatMap((x) => x.images)) if (!recurrentes.some((r) => memeBoite(r, im)) && avecTexte.filter((x) => x.images.some((y) => memeBoite(y, im))).length >= quota) recurrentes.push(im);
   return pages.map((x, i) => {
     const h = x.hauteur;
-    const bords = brutes[i]!.filter((l) => bord(l, h));
+    const bords = brutes[i]!.filter((l) => bord(l, h) && (l.y > h * 0.8 || l.y < h * 0.15)); // un en-tête au milieu de la page n'en réduit pas le cadre
     const logos = recurrentes.filter((r) => r.y0 > h * 0.85);
     const cadre: Cadre = {
       haut: Math.min(h * 0.96, ...bords.filter((l) => l.y > h / 2).map((l) => l.bas - 1), ...logos.map((r) => r.y0)),
@@ -162,7 +188,7 @@ export interface QuestionSujet {
   zones: Zone[]; zonesCommun: Zone[]; figures: Zone[]; image: boolean; gemini: boolean; avis: string[];
 }
 export interface Annonces { unique: boolean; patron: boolean; cause: boolean }
-export interface SujetLu { questions: QuestionSujet[]; avis: string[]; consignes: number | null; formulaire: number | null }
+export interface SujetLu { questions: QuestionSujet[]; avis: string[]; consignes: number | null; formulaire: number | null; serie?: true }
 
 interface Encours { b: Bandeau; n: number; x: number; enonce: Ligne[]; items: { l: string; lignes: Ligne[]; x: number }[]; debut: Ligne; preambule: Ligne[]; commun: Commun | null; section: TypeQuestion | null; fin?: Repere }
 interface Commun { de: number; a: number; lignes: Ligne[]; fin?: Repere }
@@ -246,17 +272,88 @@ function figureDe(pages: PageLue[], zones: Zone[], q: Encours): { figures: Zone[
 // Une page scannée, lue par Gemini (domain/lectureAnnales.ts) : ses questions prennent l'année en cours si le bandeau est sur une page d'avant.
 // `numero` null : la fin d'une question commencée sur la page d'avant.
 export interface QuestionScannee { annee: string | null; numero: number | null; commun: string | null; enonce: string; items: Item[]; figure: boolean; zone: Boite | null }
-export interface OptionsSujet { calcul: boolean; scans?: Map<number, QuestionScannee[]>; min?: number } // calcul : biostatistique et biophysique, questions en images (section 8.4)
+// calcul : biostatistique et biophysique, questions en images (section 8.4) ; fixe : QE, Séance, colle ou EBC (domain/series.ts), un fichier sans aucune année écrite.
+export interface OptionsSujet { calcul: boolean; scans?: Map<number, QuestionScannee[]>; min?: number; fixe?: Bandeau; max?: number }
+// Première page d'une série : ce qui vient après la couverture (titre, consignes, grille à remplir). Le plus souvent, rien.
+function apresCouverture(g: PageLue): Ligne[] {
+  if (g.p !== 1) return g.lignes;
+  const t = g.lignes.map((l) => sansAccents(l.t));
+  if (t.some((x) => /grille\s+de\s+reponses?/.test(x))) return [];
+  const a = g.lignes.findIndex((l) => LETTRE.test(l.t)); // « Nom : » ou « EBC 1 » en pied de la première page : la question au-dessus reste
+  const fin = (a < 0 ? t : t.slice(0, a)).map((x) => /^(?:sujets?|enonces?|corriges?|corrections?)(?:\s.{0,12})?$|^(?:nom|groupe)\s*:|^(?:seance|colle|epreuve blanche|examen blanc|ebc)\s*(?:n\s*[°º]?\s*)?\d/.test(x)).lastIndexOf(true);
+  return g.lignes.slice(fin + 1);
+}
+// Consignes d'un examen (« Instructions générales », « vérifiez que votre cahier comporte bien 25 pages »), sur une page à elles ou juste au-dessus de la question 1 :
+// « 25 pages » ou « 1. Éteignez vos téléphones » y passaient pour des questions, et la vraie question 1 devenait la 25. Elles vont du premier signe sûr jusqu'à la
+// question attendue : la 1 au début, sinon celle qui suit la dernière. Rend les lignes à ignorer ; série seulement.
+const CONSIGNE_SURE = /^(?:instructions?|consignes?)(?:\s+(?:generales?|importantes?|particulieres?|de reponses?|pour l['’]epreuve|de l['’]epreuve|(?:a lire|aux?) .{0,30}))*\s*:?$|(?:verifi|assur)\p{L}*\b.*\b(?:cahier|livret|fascicule|votre\s+(?:sujet|epreuve))\b|\b(?:cahier|livret|fascicule|sujet)\b.*\b(?:comporte|contient|comprend|compte)\b.*\bpages?\b|\b(?:cahier|livret|fascicule)\b.*\bcomporte(?:\s+bien)?$|\bpages?\b.*numerotees?\s+de\s+\d/u;
+const CONSIGNE_POSSIBLE = /telephone|calculatrice|montres? connectee|stylo|feutre|crayon|feuille|grille|brouillon|surveillant|anonymat|cahier|livret|fascicule|bareme|points? negatif|duree de l|composition|copie|salle|document/;
+const numeroDe = (l: Ligne): number | null => { const q = QUESTION.exec(l.t), m = q ?? NUMERO.exec(l.t); return m && (q || m[2] || LARGE(m[3]!)) ? Number(m[1]) : null; };
+export function lignesDeConsignes(lignes: readonly Ligne[], auMilieu: boolean): Set<Ligne> {
+  const ignorees = new Set<Ligne>();
+  const lettre = (l: Ligne | undefined): string | null => (l && (LETTRE.exec(l.t)?.[1] ?? null)) ?? null;
+  // Le premier item A suivi d'un item B : une vraie question, pas une consigne.
+  const itemA = (de: number): number => { for (let i = de; i < lignes.length; i++) if (lettre(lignes[i]) === 'A' && (/\bB\s*[.):]/.test(lignes[i]!.t) || lignes.slice(i + 1, i + 12).find((l) => lettre(l)) && lettre(lignes.slice(i + 1, i + 12).find((l) => lettre(l))) === 'B')) return i; return -1; };
+  // La question `n` avant l'item A. Une liste « 1. 2. 3. » commence aussi par 1 : si un « 2. » vient avant le « 1. » suivant, c'était elle, pas la question.
+  const question = (n: number, de: number, a: number): number => {
+    let c = -1, suite = false;
+    for (let i = Math.max(0, de); i < a; i++) {
+      const k = numeroDe(lignes[i]!), s = sansAccents(lignes[i]!.t);
+      if (k === n + 1) suite = true;
+      if (k !== n || CONSIGNE_SURE.test(s) || (CONSIGNE_POSSIBLE.test(s) && !/\?|proposition|suivant/.test(s))) continue;
+      if (c < 0 || suite) { c = i; suite = false; }
+    }
+    // Les données communes écrites au-dessus d'elle sont à elle.
+    for (let i = de; i < c; i++) { const m = COMMUNES.exec(sansAccents(lignes[i]!.t)); if (m && Number(m[1] ?? m[3]) === n) return i; }
+    return c;
+  };
+  const oter = (de: number, a: number): void => { for (let i = de; i < a; i++) ignorees.add(lignes[i]!); };
+  const premier = itemA(0);
+  if (premier < 0) return ignorees;
+  let sure = -1;
+  for (let i = 0; i < premier; i++) if (CONSIGNE_SURE.test(sansAccents(lignes[i]!.t))) sure = i;
+  const une = question(1, sure + 1, premier);
+  // Sans signe sûr, la question 1 suffit (« 25 QCM » au-dessus d'elle), sauf si ce « 1. » est une liste, ou si une vraie question est au-dessus.
+  const avant = lignes.slice(0, Math.max(0, une)), liste = lignes.slice(Math.max(0, une) + 1, premier).some((l) => numeroDe(l) === 2);
+  if (sure >= 0 || !(liste || avant.some((l) => QUESTION.test(l.t) || /\?|proposition/.test(l.t)))) oter(0, une >= 0 ? une : sure + 1);
+  if (!auMilieu) return ignorees;
+  for (let i = premier + 1; i < lignes.length; i++) {
+    if (!CONSIGNE_SURE.test(sansAccents(lignes[i]!.t))) continue;
+    // Seulement entre deux questions : rien n'a commencé depuis le dernier item.
+    let j = i - 1;
+    while (j > 0 && !lettre(lignes[j])) j--;
+    const memePage = lignes.findIndex((l) => l.p === lignes[i]!.p), debut = Math.max(j + 1, memePage), a = itemA(i);
+    if (lettre(lignes[j]) !== 'E' || lignes.slice(j + 1, i).some((l) => QUESTION.test(l.t))) continue;
+    let n = 0;
+    for (let k = j; k >= 0 && !n; k--) if (!ignorees.has(lignes[k]!)) n = numeroDe(lignes[k]!) ?? 0;
+    const fin = a < 0 ? lignes.length : question(n + 1, i + 1, a);
+    oter(debut, fin < 0 ? i + 1 : fin);
+    if (fin > i) i = fin;
+  }
+  return ignorees;
+}
+// Pages en image d'une série à faire lire : toutes si aucune question n'est tapée ; sinon seulement là où il manque des numéros. Un formulaire, une table ou une
+// page d'instructions au milieu de questions qui se suivent n'est pas une question.
+// `max` : le dernier numéro de l'autre document (sujet ou corrigé). S'il va plus loin, les images de la fin portent peut-être la suite.
+export function scansUtiles(pages: readonly PageLue[], tapees: readonly { p: number; n: number }[], max = 0): number[] {
+  const scans = pages.filter((g) => g.type === 'scan').map((g) => g.p);
+  return !tapees.length ? scans : scans.filter((p) => {
+    const avant = Math.max(0, ...tapees.filter((x) => x.p <= p).map((x) => x.n)), apres = tapees.filter((x) => x.p > p).map((x) => x.n);
+    return apres.length ? Math.min(...apres) > avant + 1 : max > avant;
+  });
+}
 
 export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
   const avis: string[] = [];
   const annonces: Annonces = { unique: false, patron: false, cause: false };
-  let filiere: Filiere | null = null, b: Bandeau | null = null, section: TypeQuestion | null = null;
+  const fixe = o.fixe ?? null;
+  let filiere: Filiere | null = null, b: Bandeau | null = fixe, section: TypeQuestion | null = null;
   let q: Encours | null = null, commun: Commun | null = null, dansCommun = false, dansConsignes = false;
   let preambule: Ligne[] = [];
   let consignes: number | null = null, formulaire: number | null = null, sansAnnee = 0;
   const finies: Encours[] = [], communs: Commun[] = [];
   const scannees: { b: Bandeau; x: QuestionScannee & { numero: number }; zones: Zone[] }[] = [];
+  const consignesIgnorees = fixe ? lignesDeConsignes(pages.filter((g) => !o.scans?.has(g.p)).flatMap(apresCouverture), true) : new Set<Ligne>();
   const attendues = (): boolean => !b || b.annee >= (o.min ?? 0); // après la dernière année utile, une page scannée n'est pas lue, et ce n'est pas un défaut
 
   const haut = (g: PageLue, l: Ligne): number => Math.max(l.haut, ...g.traits.filter((t) => t.y0 <= l.y + 2 && t.y1 >= l.haut - 2 && t.y1 - t.y0 < 40 && t.y1 - t.y0 > 5 && t.x0 <= l.x && t.x1 >= l.x1).map((t) => t.y1)) + 2;
@@ -276,18 +373,19 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
   // Cinq réponses sur une seule ligne : « A) 3   B) 6   C) 12 ».
   const plusieurs = (l: Ligne): Ligne[] => (l.cellules.length > 1 && l.cellules.every((c, i) => i === 0 || LETTRE.test(c.t)) && LETTRE.test(l.cellules[0]!.t) ? l.cellules.map((c) => ({ ...l, x: c.x, x1: c.x1, t: c.t, cellules: [c] })) : [l]);
 
+  const annonceDe = (s: string): TypeQuestion | null => /patron/.test(s) && /question/.test(s) && s.length < 90 ? 'patron' : /cause\s+a\s+effet/.test(s) && s.length < 90 ? 'cause' : /questions?\s+a\s+(?:reponse|choix)\s+unique/.test(s) || (fixe && /complement\s+simple|une\s+seule\s+reponse\s+(?:est\s+)?(?:possible|exacte)/.test(s)) ? 'unique' : /questions?\s+a\s+choix\s+multiples?/.test(s) ? 'multiple' : null;
   const traiter = (g: PageLue, l: Ligne): void => {
     const s = sansAccents(l.t);
-    const f = lireFiliere(l.t);
+    const f = fixe ? null : lireFiliere(l.t);
     const enCause = !!q && !q.items.length && !/\bcar\b/.test(sansAccents(joindre(q.enonce)));
     if (f) { fermer({ p: l.p, haut: haut(g, l) }); preambule = []; filiere = f; b = null; section = null; commun = null; return; }
-    const nb = enCause && q!.enonce.length && l.x > q!.x + 2 && !/[?:.]$/.test(q!.enonce.at(-1)!.t) ? null : lireBandeau(l.t, filiere);
+    const nb = fixe || (enCause && q!.enonce.length && l.x > q!.x + 2 && !/[?:.]$/.test(q!.enonce.at(-1)!.t)) ? null : lireBandeau(l.t, filiere);
     if (nb) { fermer({ p: l.p, haut: haut(g, l) }); preambule = []; b = nb; section = null; commun = null; dansConsignes = false; return; }
     // Consignes (« Questions à patron de réponses ») : en tête du sujet, ou en tête d'une section.
-    const t = /patron/.test(s) && /question/.test(s) && s.length < 90 ? 'patron' : /cause\s+a\s+effet/.test(s) && s.length < 90 ? 'cause' : /questions?\s+a\s+(?:reponse|choix)\s+unique/.test(s) ? 'unique' : /questions?\s+a\s+choix\s+multiples?/.test(s) ? 'multiple' : null;
+    const t = annonceDe(s);
     if (t) {
       if (t !== 'multiple') annonces[t] = true;
-      if (b) { fermer({ p: l.p, haut: haut(g, l) }); section = t; } else consignes ??= l.p;
+      if (b && !(fixe && !q && !finies.length && g.p === 1)) { fermer({ p: l.p, haut: haut(g, l) }); section = t; } else consignes ??= l.p;
       dansConsignes = true;
       return;
     }
@@ -337,23 +435,28 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
       return;
     }
     if (dansCommun) { commun!.lignes.push(l); return; }
-    if (!dansConsignes) preambule.push(l);
+    if (!dansConsignes && !(fixe && !finies.length)) preambule.push(l); // rien avant la première question d'une série : c'est encore la couverture
   };
 
   for (const g of pages) {
     const scan = o.scans?.get(g.p);
+    if (g.type === 'scan' && !scan && fixe) { if (!finies.length && !q) formulaire ??= g.p; continue; }
     if (g.type === 'scan' && !scan) { if (!b && !finies.length) formulaire ??= g.p; else if (attendues()) avis.push(`page ${g.p} : image pas encore lue`); continue; }
     if (scan) {
       fermer({ p: g.p, haut: g.hauteur });
       for (const x of scan) {
         b = (x.annee ? lireBandeau(x.annee, filiere) : null) ?? b;
         const zone: Zone = { p: g.p, ...(x.zone ?? { x0: 0, y0: 0, x1: g.largeur, y1: g.hauteur }) }, avant = scannees.at(-1);
+        if (fixe && !x.items.length && CONSIGNE_SURE.test(sansAccents(x.enonce))) continue; // des consignes prises pour une question
         if (x.numero === null) { if (avant) Object.assign(avant, { x: { ...avant.x, enonce: [avant.x.enonce, x.enonce].filter(Boolean).join(' '), items: [...avant.x.items, ...x.items.filter((i) => !avant.x.items.some((y) => y.l === i.l))], figure: avant.x.figure || x.figure }, zones: [...avant.zones, zone] }); continue; }
         if (b) scannees.push({ b, x: { ...x, numero: x.numero }, zones: [zone] }); else sansAnnee++;
       }
       continue;
     }
-    for (const l of g.lignes.flatMap(plusieurs)) traiter(g, l);
+    for (const brute of fixe ? apresCouverture(g) : g.lignes) {
+      if (consignesIgnorees.has(brute)) { fermer({ p: brute.p, haut: haut(g, brute) }); preambule = []; const a = annonceDe(sansAccents(brute.t)); if (a === 'unique' || a === 'patron' || a === 'cause') annonces[a] = true; continue; }
+      for (const l of plusieurs(brute)) traiter(g, l);
+    }
   }
   const dernierePage = pages.at(-1);
   if (dernierePage) fermer({ p: dernierePage.p, haut: dernierePage.cadre.bas });
@@ -382,7 +485,10 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
     questions.push({ b: bs, n: x.numero, type, enonce: x.enonce, items: x.items, commun: x.commun, zones, zonesCommun: [], figures: [], image: o.calcul || x.figure, gemini: true,
       avis: x.items.length !== 5 && type !== 'cause' && !(type === 'patron' && x.items.length === 4) ? [`${x.items.length} items lus au lieu de 5`] : [] });
   }
-  return { questions, avis, consignes, formulaire };
+  // Dans l'ordre du sujet : une page scannée au milieu de pages tapées garde sa place, sinon ses questions passeraient pour mal numérotées.
+  questions.sort((a, b) => (a.zones[0]?.p ?? 0) - (b.zones[0]?.p ?? 0));
+  if (fixe) for (const p of scansUtiles(pages, finies.map((e) => ({ p: e.debut.p, n: e.n })), o.max)) if (!o.scans?.has(p)) avis.push(`page ${p} : image pas encore lue`);
+  return { questions, avis, consignes, formulaire: finies.length ? formulaire : null, ...(fixe ? { serie: true as const } : {}) };
 }
 
 // ---- corrigé --------------------------------------------------------------------------------------------------------------------------------------
@@ -393,7 +499,7 @@ const CASE = /^(?:Q(?:uestion)?\s*(?:n\s*[°º]\s*)?)?(\d{1,2})\s*[:.]?\s*((?:[A
 const estCase = (t: string): boolean => /^Q/i.test(t) ? /^Q(?:uestion)?\s*(?:n\s*[°º]\s*)?\d/i.test(t) : /^\d{1,2}\s*:\s*[A-E]{1,5}$/.test(t);
 
 // La grille se lit par colonnes : chaque « Q5 : ACE » prend l'année écrite au-dessus d'elle. « PASS / PACES », « Juin / Mai », « 2nde édition » : sur leur propre ligne.
-export function lireGrille(pages: PageLue[]): { grille: ReponseGrille[]; pages: Set<number>; avis: string[] } {
+export function lireGrille(pages: PageLue[], fixe: Bandeau | null = null): { grille: ReponseGrille[]; pages: Set<number>; avis: string[] } {
   const grille: ReponseGrille[] = [], lues = new Set<number>(), avis: string[] = [];
   const centre = (c: Cellule): number => (c.x + c.x1) / 2;
   for (const g of pages) {
@@ -427,7 +533,7 @@ export function lireGrille(pages: PageLue[]): { grille: ReponseGrille[]; pages: 
         const m = CASE.exec(c.t);
         const annee = entetes.filter((e) => /20\d\d/.test(e.c.t)).sort((a, b) => Math.abs(centre(a.c) - centre(c)) - Math.abs(centre(b.c) - centre(c)))[0];
         const autres = entetes.filter((e) => e !== annee && !/20\d\d/.test(e.c.t) && (e.seule || Math.abs(centre(e.c) - centre(c)) < 28));
-        const b = annee && lireBandeau([annee.c.t, ...autres.map((e) => e.c.t)].join(' '));
+        const b = fixe ?? (annee && lireBandeau([annee.c.t, ...autres.map((e) => e.c.t)].join(' ')));
         if (!m || !b) { avis.push(`grille, page ${g.p} : « ${c.t} » pas comprise`); continue; }
         const annulee = /annul/i.test(`${m[2] ?? ''} ${m[3] ?? ''}`);
         const lettres = /annul/i.test(m[2] ?? '') ? '' : [...new Set((m[2] ?? '').toUpperCase().replace(/[^A-E]/g, ''))].sort().join('');
@@ -439,33 +545,39 @@ export function lireGrille(pages: PageLue[]): { grille: ReponseGrille[]; pages: 
   return { grille, pages: lues, avis };
 }
 
-// « A. VRAI », « B : FAUX : justification », « C. Vrai. », « A. FAUX, B. VRAI et E. FAUX : … », et les fautes de frappe courantes (« VRA »).
-const VF = /^([A-E1-5])\s*[.:)\-–]*\s*[.:)\-–\s]\s*(vrai?|faux?)(?![\p{L}])\s*[.:,–-]*\s*/iu;
+// « A. VRAI », « B : FAUX : justification », « C. Vrai. », « A. FAUX, B. VRAI et E. FAUX : … », « A, C. Faux », « B. Vrai / D. Faux », « A. FAUX*** », et les fautes de
+// frappe courantes (« VRA »).
+const VF = /^([A-E1-5](?:\s*(?:,|;|&|\/|et)\s*[A-E1-5])*)\s*[.:)\-–]*\s*[.:)\-–\s]\s*(vrai?|faux?)(?![\p{L}])\s*\**\s*[.:,–-]*\s*/iu;
 export function lireVraiFaux(t: string): { l: string; v: boolean }[] & { reste?: string } {
   const r: { l: string; v: boolean }[] & { reste?: string } = [];
   let s = t;
   for (;;) {
     const m = VF.exec(s);
     if (!m) break;
-    r.push({ l: m[1]!.toUpperCase(), v: /^v/i.test(m[2]!) });
-    s = s.slice(m[0].length).replace(/^(?:et|,|;)\s+(?=[A-E1-5]\s*[.:)])/i, '');
+    for (const l of new Set(m[1]!.toUpperCase().split(/\s*(?:,|;|&|\/|ET)\s*/))) r.push({ l, v: /^v/i.test(m[2]!) });
+    s = s.slice(m[0].length).replace(/^(?:et|,|;|\/)\s*(?=[A-E1-5](?:\s*(?:,|et)\s*[A-E1-5])*\s*[.:)])/i, '');
   }
   r.reste = s;
   return r;
 }
-export interface PageCorrigeScannee { grille: { annee: string; numero: number; reponses: string; annulee?: true }[]; questions: { annee: string | null; numero: number | null; vf: Record<string, boolean>; just: Record<string, string>; zone: Boite | null }[] }
+// « Réponses : AD », « Réponse D », « Réponse : E » : les lettres annoncées pour la question entière (séries seulement).
+const REPONSE = /^R[ée]ponses?\s*(?:exactes?|justes?|correctes?|attendues?)?\s*[:=]?\s*([A-E](?:\s*(?:[,;/&+-]|et)?\s*[A-E])*)\s*\.?$/i;
+export const lireReponse = (t: string): string | null => { const m = REPONSE.exec(t.normalize('NFC')); return m ? [...new Set(m[1]!.replace(/\bet\b/gi, ' ').toUpperCase().replace(/[^A-E]/g, ''))].sort().join('') : null; };
+const TITRE_ET_REPONSE = /^(?:q(?:uestion)?\s*)?(?:n\s*[°º]\s*)?(\d{1,2})\s*[.:)–-]*\s+(?=r[ée]ponses?\b)/i; // « 3. Réponse B » sur une seule ligne
+export interface PageCorrigeScannee { grille: { annee: string; numero: number; reponses: string; annulee?: true }[]; questions: { annee: string | null; numero: number | null; vf: Record<string, boolean>; just: Record<string, string>; zone: Boite | null; rep?: string }[] }
 
 // `connues` : les questions du sujet. Un nombre seul sur sa ligne n'est un titre que si le sujet a cette question cette année-là.
-export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }[] | null, scans: Map<number, PageCorrigeScannee> = new Map(), min = 0): CorrigeLu {
-  const g0 = lireGrille(pages);
+export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }[] | null, scans: Map<number, PageCorrigeScannee> = new Map(), min = 0, fixe: Bandeau | null = null): CorrigeLu {
+  const g0 = lireGrille(pages, fixe);
   const avis = [...g0.avis];
   const grille = [...g0.grille];
   interface EnDetail { b: Bandeau; n: number; debut: Repere; fin?: Repere; vf: Record<string, boolean>; just: Record<string, Ligne[]>; dernier: Ligne[] | null }
   const faits: EnDetail[] = [];
   const scannes: DetailCorrige[] = [];
-  let filiere: Filiere | null = null, b: Bandeau | null = null, d: EnDetail | null = null;
+  let filiere: Filiere | null = null, b: Bandeau | null = fixe, d: EnDetail | null = null;
   const fermer = (r: Repere): void => { if (d) { d.fin = r; faits.push(d); } d = null; };
   const haut = (g: PageLue, l: Ligne): number => Math.max(l.haut, ...g.traits.filter((t) => t.y0 <= l.y + 2 && t.y1 >= l.haut - 2 && t.y1 - t.y0 < 40 && t.y1 - t.y0 > 5 && t.x0 <= l.x && t.x1 >= l.x1).map((t) => t.y1)) + 2;
+  const consignesIgnorees = fixe ? lignesDeConsignes(pages.filter((g) => !scans.has(g.p)).flatMap(apresCouverture), false) : new Set<Ligne>();
   const ici = (n: number): boolean => !connues || !b || connues.some((c) => c.n === n && c.b.annee === b!.annee);
   for (const g of pages) {
     if (g0.pages.has(g.p)) continue;
@@ -477,16 +589,24 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }
         b = (x.annee ? lireBandeau(x.annee, filiere) : null) ?? b;
         const zone: Zone = { p: g.p, ...(x.zone ?? { x0: 0, y0: 0, x1: g.largeur, y1: g.hauteur }) }, avant = scannes.at(-1);
         if (x.numero === null) { if (avant) { avant.vf = { ...x.vf, ...avant.vf }; avant.just = { ...x.just, ...avant.just }; avant.zones.push(zone); } continue; }
+        if (b && x.rep) grille.push({ b, n: x.numero, rep: x.rep, annulee: false, gemini: true });
         if (b) scannes.push({ b, n: x.numero, vf: x.vf, just: x.just, zones: [zone], gemini: true });
       }
       continue;
     }
+    if (g.type === 'scan' && fixe) continue; // voir la fin : seules celles où il manque des numéros comptent
     if (g.type === 'scan') { if (!b || b.annee >= min) avis.push(`corrigé, page ${g.p} : image pas encore lue`); continue; }
     const marge = Math.min(...g.lignes.map((l) => l.x));
-    for (const l of g.lignes) {
-      const f = lireFiliere(l.t);
+    for (const brute of fixe ? apresCouverture(g) : g.lignes) {
+      if (consignesIgnorees.has(brute)) { fermer({ p: brute.p, haut: haut(g, brute) }); continue; }
+      let l = brute;
+      const ensemble = fixe && TITRE_ET_REPONSE.exec(l.t);
+      if (ensemble && ici(Number(ensemble[1]))) { fermer({ p: l.p, haut: haut(g, l) }); d = { b: fixe, n: Number(ensemble[1]), debut: { p: l.p, haut: haut(g, l) }, vf: {}, just: {}, dernier: null }; l = { ...l, t: l.t.slice(ensemble[0].length) }; }
+      const rep = fixe && d ? lireReponse(l.t) : null;
+      if (rep) { grille.push({ b: fixe!, n: d!.n, rep, annulee: false }); d!.dernier = null; continue; }
+      const f = fixe ? null : lireFiliere(l.t);
       if (f) { fermer({ p: l.p, haut: haut(g, l) }); filiere = f; b = null; continue; }
-      const nb = lireBandeau(l.t, filiere);
+      const nb = fixe ? null : lireBandeau(l.t, filiere);
       if (nb) { fermer({ p: l.p, haut: haut(g, l) }); b = nb; continue; }
       if (!b) continue;
       const vf = lireVraiFaux(l.t);
@@ -500,7 +620,7 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }
         continue;
       }
       // Un nombre seul sans point n'est un titre qu'à gauche de la page : au milieu, c'est un morceau de formule (le bas d'une fraction).
-      const titre = QUESTION.exec(l.t), mq = titre ?? /^(\d{1,2})\s*[.):]$/.exec(l.t) ?? (l.x < marge + 40 ? /^(\d{1,2})$/.exec(l.t) : null);
+      const titre = QUESTION.exec(l.t), mq = titre ?? (fixe ? /^Q\s*(\d{1,2})\s*[.:)]?$/i.exec(l.t) : null) ?? /^(\d{1,2})\s*[.):]$/.exec(l.t) ?? (l.x < marge + 40 ? /^(\d{1,2})$/.exec(l.t) : null);
       if (mq && !COMMUNES.test(sansAccents(l.t)) && ((titre && mots(titre[2]!) < 3) || ici(Number(mq[1])))) {
         fermer({ p: l.p, haut: haut(g, l) });
         d = { b, n: Number(mq[1]), debut: { p: l.p, haut: haut(g, l) }, vf: {}, just: {}, dernier: null };
@@ -512,6 +632,7 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }
   const fin = pages.at(-1);
   if (fin) fermer({ p: fin.p, haut: fin.cadre.bas });
   const details = faits.map((x) => ({ b: x.b, n: x.n, vf: x.vf, just: Object.fromEntries(Object.entries(x.just).map(([k, v]) => [k, joindre(v)]).filter(([, v]) => v)) as Record<string, string>, zones: zoneDe(pages, x.debut, x.fin), gemini: false }));
+  if (fixe) for (const p of scansUtiles(pages, faits.map((x) => ({ p: x.debut.p, n: x.n })), connues ? Math.max(0, ...connues.map((x) => x.n)) : 0)) if (!scans.has(p)) avis.push(`corrigé, page ${p} : image pas encore lue`);
   return { grille, details: [...details, ...scannes], avis };
 }
 
@@ -523,24 +644,79 @@ export function lettreDuPatron(vf: Record<string, boolean>): string {
   const v = Object.keys(vf).filter((k) => vf[k] && /\d/.test(k)).sort().join('');
   return Object.keys(COMBINAISONS).find((l) => COMBINAISONS[l] === v) ?? 'E';
 }
-// « … laquelle est inexacte ? » : la bonne réponse est l'item FAUX.
-export const chercheLeFaux = (enonce: string): boolean => /(?:est|sont|\))\s+(?:inexacte|fausse|incorrecte|erronee)/.test(sansAccents(enonce));
+// « … laquelle est inexacte ? », « cochez la (les) proposition(s) fausse(s) » : il faut cocher les items FAUX. L'énoncé seul compte, jamais les items, et l'adjectif
+// doit qualifier les propositions (« rejeter H0 alors qu'elle est fausse », « les faux positifs » ne disent rien). S'il y en a plusieurs, le dernier l'emporte.
+const ADJ = String.raw`(?:(in[- ]?exact|incorrect|erronee?|fausse|faux(?!\s+(?:positif|negatif)))|(?:exact|correct|vrai|juste))(?:e?s?\b|e?\()`;
+const NOMS = String.raw`(?:propositions?|reponses?|affirmations?|assertions?|items?|enonces?|phrases?|complements?|laquelle|lesquelles|lequel|lesquels)`;
+const LIENS = String.raw`((?:[\s(),:«»"'’/]|\b(?:s|la|le|les|l|une|des|ou|et|qui|que|est|sont|soit|soient|n|ne|pas|non|suivante?s?|ci-dessous|parmi|celles?|ceux|lesquelles|sauf|toutes?|tous)\b)*?)`;
+const JUGEES = new RegExp(String.raw`\b(?:${NOMS}|celles?|celui|ceux|quel(?:le)?s?|(?:indiqu|coch|selectionn|donn|trouv|choisi|entour|relev|design)\p{L}*)${LIENS}\b${ADJ}`, 'gu');
+const EN_FIN = new RegExp(String.raw`\b${NOMS}\b.*(?<!\b(?:elle|il|h0|h1|h₀|h₁|hypothese|nulle|alternative)\s)((?:\b(?:est|sont|n['’]est|ne)\b|\))[\s()]*(?:(?:sont|est|pas|non)[\s()]+)*)${ADJ}[\s():s,;»"]*$`, 'u');
+// « Quelle est la probabilité de cocher une réponse fausse ? » : un calcul sur des réponses, pas une consigne.
+const PROBABILITE = /\b(?:probabilites?|proportion|pourcentage|chances?|risque|nombre|esperance|frequence)\s+(?:que\b|qu['’]|de\b|d['’])[^,:]*$/, INTERROGE = /^(?:laquelle|lesquel|lequel|quel)/;
+const CONSIGNE = /\b(?:indiqu|coch|selectionn|donn|trouv|choisi|entour|relev|design)\p{L}*|\b(?:quel(?:le)?s?|laquelle|lesquel(?:le)?s|lequel|parmi)\b/u;
+export function chercheLeFaux(enonce: string): boolean {
+  let faux = false, demandee = false; // une fois la consigne trouvée, une simple affirmation (« Une proposition non démontrée est fausse ») n'y change rien
+  for (const phrase of sansAccents(enonce).split(/[.?!;]/)) {
+    const trouves = [...phrase.matchAll(JUGEES)], m = trouves.at(-1) ?? EN_FIN.exec(phrase);
+    if (!m || (!INTERROGE.test(m[0]) && PROBABILITE.test(phrase.slice(0, m.index)))) continue;
+    const consigne = CONSIGNE.test(phrase);
+    if (demandee && !consigne) continue;
+    demandee ||= consigne;
+    faux = !!m[2] !== /\b(?:pas|non)\b/.test(m[1]!);
+    if (/\b(?:sauf|excepte|a l['’]exception d)/.test(phrase.slice(m.index)) && !faux) faux = true; // « toutes exactes, sauf une »
+  }
+  return faux;
+}
 export function reponsesDuDetail(type: TypeQuestion, items: Item[], enonce: string, vf: Record<string, boolean>): string | null {
   const attendus = items.length ? items.map((i) => i.l) : 'ABCDE'.split('');
   if (attendus.some((l) => vf[l] === undefined)) return null;
-  if (type === 'patron') return lettreDuPatron(vf);
-  const faux = chercheLeFaux(enonce);
+  const faux = type !== 'cause' && chercheLeFaux(enonce);
+  if (type === 'patron') return lettreDuPatron(faux ? Object.fromEntries(Object.entries(vf).map(([l, v]) => [l, !v])) : vf);
   return attendus.filter((l) => vf[l] !== faux).join('');
 }
 export const TRES_DIFFERENT = 'La grille et le corrigé détaillé ne disent pas la même chose';
 export interface QuestionLue extends QuestionSujet { rep: string | null; grille: string | null; detail: string | null; vf: Record<string, boolean>; just: Record<string, string>; zonesCorrige: Zone[]; annulee: boolean }
 const meme = (a: Bandeau, b: Bandeau): boolean => a.annee === b.annee && a.variante === b.variante;
 
+// Un corrigé n'est jamais rattaché au hasard. `perdues` : questions dont le numéro n'est pas sûr (écrit deux fois, ou pas à sa place), sans réponse, et dites.
+export const SANS_CORRIGE = 'aucun corrigé rattaché';
+const empreinte = (q: QuestionSujet): string => sansAccents([q.enonce, ...q.items.map((i) => i.l + i.t)].join(' ')).replace(/[^\p{L}\p{N}]+/gu, '');
+function sansDoublons(l: QuestionSujet[], serie: boolean, avis: string[]): { gardees: QuestionSujet[]; perdues: Map<QuestionSujet, string> } {
+  // Recopiée à l'identique : gardée une fois, sans message.
+  const uniques = l.filter((q, i) => !l.slice(0, i).some((x) => x.n === q.n && meme(x.b, q.b) && empreinte(x) === empreinte(q)));
+  const perdues = new Map<QuestionSujet, string>();
+  // À sa place : dans une des plus longues suites de numéros qui montent (année par année).
+  const aSaPlace = (q: QuestionSujet): boolean => {
+    const s = uniques.filter((x) => meme(x.b, q.b));
+    const avant: number[] = [], apres: number[] = [];
+    s.forEach((x, i) => { avant[i] = 1 + Math.max(0, ...s.slice(0, i).map((y, k) => (y.n < x.n ? avant[k]! : 0))); });
+    for (let i = s.length - 1; i >= 0; i--) apres[i] = 1 + Math.max(0, ...s.slice(i + 1).map((y, k) => (y.n > s[i]!.n ? apres[i + 1 + k]! : 0)));
+    const i = s.indexOf(q);
+    return avant[i]! + apres[i]! - 1 === Math.max(...avant);
+  };
+  const gardees = uniques.filter((q) => {
+    const memes = uniques.filter((x) => x.n === q.n && meme(x.b, q.b));
+    if (memes.length === 1) { if (serie && !aSaPlace(q)) perdues.set(q, `numéro ${q.n} pas à sa place dans le sujet : ${SANS_CORRIGE}`); return true; }
+    const places = memes.filter(aSaPlace), sure = places.length === 1 ? places[0]! : null;
+    if (q !== (sure ?? memes[0])) return false;
+    avis.push(`${q.b.libelle}, question ${q.n} : écrite deux fois dans le sujet, ${sure ? 'celle qui n\'est pas à sa place' : 'la seconde'} est laissée de côté`);
+    if (!sure) perdues.set(q, `numéro ${q.n} écrit deux fois dans le sujet, pour deux questions différentes : ${SANS_CORRIGE}`);
+    return true;
+  });
+  return { gardees, perdues };
+}
+// Un numéro donné deux fois dans le corrigé : la réponse vide ne compte pas ; deux réponses différentes, aucune n'est prise.
+function une<T extends { b: Bandeau; n: number }>(l: readonly T[], dit: (x: T) => string): T[] {
+  return l.filter((x) => {
+    const memes = l.filter((y) => y.n === x.n && meme(y.b, x.b)), dits = memes.filter((y) => dit(y));
+    return dits.length ? x === dits[0] && dits.every((y) => dit(y) === dit(x)) : x === memes[0];
+  });
+}
+const ditVF = (x: { vf: Record<string, boolean> }): string => Object.keys(x.vf).sort().map((l) => l + String(x.vf[l])).join('');
+const contredit = <T extends { b: Bandeau; n: number }>(l: readonly T[], dit: (x: T) => string, q: { b: Bandeau; n: number }): boolean => new Set(l.filter((x) => x.n === q.n && meme(x.b, q.b)).map(dit).filter(Boolean)).size > 1;
 export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { questions: QuestionLue[]; avis: string[] } {
   const avis = [...s.avis, ...(c?.avis ?? [])];
-  const utiles = s.questions.filter((q) => q.b.annee >= anneeMin);
-  const vus = new Map<string, number>();
-  for (const q of utiles) { const k = `${q.b.annee}-${q.b.variante} ${q.n}`; vus.set(k, (vus.get(k) ?? 0) + 1); }
+  const { gardees: utiles, perdues } = sansDoublons(s.questions.filter((q) => q.b.annee >= anneeMin), !!s.serie, avis);
   // Même année et même numéro ; le libellé de l'année peut varier entre le sujet et le corrigé (« 2024 », « Juin 2024 ») tant qu'une seule question convient.
   const trouver = <T extends { b: Bandeau; n: number }>(l: T[], q: { b: Bandeau; n: number }): T | undefined => {
     const exacte = l.find((x) => x.n === q.n && meme(x.b, q.b));
@@ -548,28 +724,25 @@ export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { 
     const proches = l.filter((x) => x.n === q.n && x.b.annee === q.b.annee && !utiles.some((y) => y.n === x.n && meme(y.b, x.b)));
     return proches.length === 1 && utiles.filter((y) => y.n === q.n && y.b.annee === q.b.annee && !l.some((x) => x.n === y.n && meme(x.b, y.b))).length === 1 ? proches[0] : undefined;
   };
-  const questions = utiles.filter((q) => {
-    const k = `${q.b.annee}-${q.b.variante} ${q.n}`;
-    const fois = vus.get(k)!;
-    if (fois === 1) return true;
-    if (fois === Infinity) return false;
-    vus.set(k, Infinity);
-    avis.push(`${q.b.libelle}, question ${q.n} : écrite deux fois dans le sujet, la seconde est laissée de côté`);
-    return true;
-  }).map((q): QuestionLue => {
-    const g = c && trouver(c.grille, q), d = c && trouver(c.details, q);
-    const signaux = [...q.avis];
+  const questions = utiles.map((q): QuestionLue => {
+    const perdue = perdues.get(q);
+    const g = c && !perdue ? trouver(une(c.grille, (x) => x.rep), q) : null, d = c && !perdue ? trouver(une(c.details, ditVF), q) : null;
+    const signaux = [...q.avis, ...(c && perdue ? [perdue] : [])];
     const vf = d?.vf ?? {};
-    const grille = g?.rep || null;
     const juges = Object.keys(vf).filter((l) => q.items.some((i) => i.l === l) || !q.items.length);
+    // Un corrigé de série n'écrit parfois que la bonne réponse (« D. VRAI ») : c'est une réponse donnée, pas un corrigé incomplet.
+    const faux = q.type !== 'cause' && chercheLeFaux(q.enonce), cible = !faux, seules = s.serie && juges.length && juges.length < (q.items.length || 5) && juges.every((l) => vf[l] === cible) && !/\d/.test(juges[0]!) ? [...juges].sort().join('') : null;
+    const donnee = seules && (!g?.rep || g.rep === seules) && (q.type === 'unique' || q.type === 'cause' || g?.rep) ? seules : null;
+    const grille = g?.rep || donnee;
     let detail = d ? reponsesDuDetail(q.type, q.items, q.enonce, vf) : null;
     // Question « inexacte » dont le corrigé écrit VRAI devant la réponse à cocher : les deux lectures existent, la grille tranche.
-    if (detail && grille && detail !== grille && chercheLeFaux(q.enonce) && reponsesDuDetail(q.type, q.items, '', vf) === grille) detail = grille;
-    if (c && juges.length && detail === null) signaux.push(`corrigé détaillé incomplet : ${q.items.map((i) => i.l).filter((l) => vf[l] === undefined).join(', ')} sans VRAI ni FAUX`);
-    if (grille && detail !== null && grille !== detail) signaux.push(`${TRES_DIFFERENT} : ${grille} dans la grille, ${detail || 'aucune bonne réponse'} dans le détail (${detail ? 'le détail est gardé' : 'la grille est gardée'})`);
-    // Le détail fait foi quand il est complet (décision du 01/01/2027) ; tout FAUX, il ne donne aucune réponse : la grille.
+    if (detail && grille && detail !== grille && faux && reponsesDuDetail(q.type, q.items, '', vf) === grille) detail = grille;
+    if (c && juges.length && detail === null && !donnee) signaux.push(`corrigé détaillé incomplet : ${q.items.map((i) => i.l).filter((l) => vf[l] === undefined).join(', ')} sans VRAI ni FAUX`);
+    // Le détail fait foi quand il est complet, et rien n'est signalé (décision du 01/01/2027) : les deux valeurs restent enregistrées. Tout FAUX, il ne
+    // donne aucune réponse : la grille, et c'est dit.
+    if (grille && detail === '') signaux.push(`${TRES_DIFFERENT} : ${grille} dans la grille, aucune bonne réponse dans le détail (la grille est gardée)`);
     const rep = detail || grille;
-    if (c && !rep) signaux.push('pas de réponse trouvée dans le corrigé');
+    if (c && !rep && !perdue) signaux.push(contredit(c.grille, (x) => x.rep, q) || contredit(c.details, ditVF, q) ? `le corrigé donne deux réponses différentes à ce numéro : ${SANS_CORRIGE}` : 'pas de réponse trouvée dans le corrigé');
     const type = q.type === 'unique' && rep && rep.length > 1 ? 'multiple' : q.type;
     if (q.type !== 'multiple' && type === 'multiple') signaux.push('annoncée à réponse unique, mais plusieurs bonnes réponses');
     return { ...q, type, rep, grille, detail, vf, just: d?.just ?? {}, zonesCorrige: d?.zones ?? [], annulee: q.b.annulee || !!g?.annulee || !!g?.b.annulee, gemini: q.gemini || !!d?.gemini || !!g?.gemini, avis: signaux };

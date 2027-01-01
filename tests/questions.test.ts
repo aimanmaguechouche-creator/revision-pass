@@ -1,39 +1,22 @@
 // Étape 6 : ce qui est écrit quand des annales arrivent ou sont rééditées, l'ordre de lecture, le lien avec mes fiches. Tout est inventé.
-import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
 import type { PageAnnale } from '../src/domain/annales';
+import { choisirModele, type ModeleClasse } from '../src/domain/gemini';
 import type { Chapitre, FichierSuivi } from '../src/domain/chapitres';
-import { grouper, itemsMontres, lienFiche, ordonner, signalements, titreDuNom, type FichierAnnales, type Question, type Voulus } from '../src/domain/questions';
-import { classer, RAISON_ANNALES, reglagesMatieresParDefaut } from '../src/domain/rangement';
-import { pageDepuisGemini, type PageGemini } from '../src/domain/scanAnnales';
+import { corrigeEnImage, grouper, itemsMontres, lienFiche, mentionGemini, ordonner, signalements, titreDuNom, type FichierAnnales, type Question, type Voulus } from '../src/domain/questions';
+import { classer, RAISON_ANNALES, RAISON_SERIES, reglagesMatieresParDefaut } from '../src/domain/rangement';
+import { choixDuModele, pageDepuisGemini, type PageGemini } from '../src/domain/scanAnnales';
 import { controleIntegrite, texteComptes, compterParMagasin } from '../src/domain/sauvegarde';
 import { Annales, REGLES_ANNALES } from '../src/services/annales';
-import { BaseLocale } from '../src/services/base';
 import { ErreurGemini } from '../src/services/gemini';
+import { fichier, monde } from './aides/mondeAnnales';
 import { cinq, couverture, ENONCE, page, vraiFaux } from './aides/pagesAnnales';
 
-const fichier = (id: string, nom: string, x: Partial<FichierSuivi> = {}): FichierSuivi => ({
-  id, drive: id, canCopy: true, nom, chemin: 'ACC', racine: 'r', md5: 'v1', modifie: '2027-01-01', taille: 1, genre: 'annale', matiere: 'bca', annee: 'precedente', statut: 'autre', raison: RAISON_ANNALES,
-  identification: null, confirme: false, lecture: null, modele: null, pages: null, couverture: false, disparu: null, archive: null, anciennes: [], ajoute: 0, ...x });
 type Q = { a: string; n: number; mot: string; rep: string; change?: string };
 const suj = (titre: string, l: Q[]): PageAnnale[] => [couverture(`FC : ${titre}`, 'SUJET'), ...l.map((q) => page([q.a, `${q.n}. ${q.mot} inventé. ${ENONCE}`, ...cinq(q.mot).map((t, i) => (q.change && i === 1 ? `B. ${q.change}` : t))]))];
 const cor = (titre: string, l: Q[]): PageAnnale[] => [couverture(`FC : ${titre}`, 'CORRIGE'), ...l.map((q) => page([q.a, `Question ${q.n}`, ...vraiFaux(q.rep)]))];
 const scan = (): PageAnnale => page([], { nue: true, images: [{ px: '1700x2400', x0: 0, y0: 0, x1: 595, y1: 842 }] });
 
-async function monde(o: { fichiers: FichierSuivi[]; pdf: Record<string, PageAnnale[]>; auto?: boolean; idb?: IDBFactory; voulus?: Omit<Voulus, 'ouverts'> }) {
-  const idb = o.idb ?? new IDBFactory();
-  const base = new BaseLocale('b', idb);
-  const e = { fichiers: o.fichiers, pdf: o.pdf, ouverts: [] as string[], jpeg: [] as string[], t: 1_000_000, auto: o.auto ?? true, relire: true, ecritures: 0, voulus: o.voulus ?? { suivi: [], aVenir: [] }, peut: true, gemini: null as null | ((id: string) => PageGemini), avantPage: null as null | ((id: string, n: number) => void) };
-  let courant = '';
-  const neuf = (): Annales => new Annales({
-    lire: () => base.lireTout('questions'), ecrire: async (ops) => { await base.ecrire(ops); e.ecritures++; }, fichiers: () => e.fichiers,
-    ouvrir: async (f) => { e.ouverts.push(f.id); const p = e.pdf[f.id]; if (!p) throw new Error('PDF illisible'); return { nb: p.length, page: async (n) => { e.avantPage?.(f.id, n); return p[n - 1]!; }, jpeg: async (n) => { courant = `${f.id}:${n}`; return new Uint8Array(1); }, fermer: async () => undefined }; },
-    gemini: async () => { const id = courant; e.jpeg.push(id); if (!e.gemini) throw new ErreurGemini('attente', 'Quota épuisé'); return e.gemini(id); },
-    voulus: () => e.voulus, auto: () => e.auto, relire: () => e.relire, peutLire: () => e.peut, arret: () => false, pause: async () => undefined, horloge: () => e.t, journal: () => undefined, notifier: () => undefined });
-  let annales = neuf();
-  await annales.recharger();
-  return { base, e, idb, get annales() { return annales; }, rouvrir: async () => { annales = neuf(); await annales.recharger(); return annales; } };
-}
 const v1: Q[] = [{ a: '2025', n: 5, mot: 'girafe', rep: 'AC' }, { a: '2024', n: 8, mot: 'tortue', rep: 'B' }];
 const paire = (l: Q[], x: { s?: string; c?: string; titre?: string } = {}): Record<string, PageAnnale[]> => ({ [x.s ?? 's1']: suj(x.titre ?? 'Animaux', l), [x.c ?? 'c1']: cor(x.titre ?? 'Animaux', l) });
 const deux = (x: Partial<FichierSuivi> = {}, s = 's1', c = 'c1', nom = 'Animaux'): FichierSuivi[] => [fichier(s, `ACC sujet ${nom}.pdf`, x), fichier(c, `ACC correc ${nom}.pdf`, x)];
@@ -96,6 +79,40 @@ describe('nouvelle édition (mêmes chapitres, questions 2026 en plus)', () => {
   });
 });
 
+describe('« Renvoyer ces pages à Gemini »', () => {
+  it('le meilleur modèle ; son quota épuisé ou réservé, le modèle habituel ; jamais la clé payante', () => {
+    const classement: ModeleClasse[] = [{ id: 'fort', niveau: 1 }, { id: 'rapide', niveau: 2 }, { id: 'leger', niveau: 3 }];
+    const choix = (fort: boolean, utilises: number, seuil = 0) => { const { priorite, depart } = choixDuModele(true, fort); return choisirModele({ classement, limites: Object.fromEntries([['fort', 20], ['rapide', 100], ['leger', 100]].map(([m, parJour]) => [m, { parMinute: null, jetonsMinute: null, parJour: parJour as number }])), quota: { utilises: { fort: utilises }, epuises: [] }, depart: depart ?? 3, tache: 'lecture-page', cout: 1, seuil, priorite, pauses: [], secours: { disponible: true, resteBudget: true } }); };
+    expect(choix(false, 0)).toMatchObject({ modele: 'leger' });
+    expect(choix(true, 0)).toMatchObject({ modele: 'fort', cle: 'normale' });
+    expect(choix(true, 20)).toMatchObject({ modele: 'rapide', cle: 'normale' });
+    expect(choix(true, 5, 18)).toMatchObject({ modele: 'rapide', cle: 'normale' });
+  });
+});
+
+describe('signalements à l’écran', () => {
+  it('grille contredite par le détail, enregistrée avant le 01/01/2027 : plus rien à l’écran ; les autres « À vérifier » restent', () => {
+    const q = { par: 'texte', rep: 'AC', grille: 'AB', detail: 'AC', avis: ['La grille et le corrigé détaillé ne disent pas la même chose : AB dans la grille, AC dans le détail (le détail est gardé)', '4 items lus au lieu de 5'] } as unknown as Question;
+    expect(signalements(q)).toEqual(['4 items lus au lieu de 5']);
+    expect(signalements({ ...q, detail: '', rep: 'AB' })).toHaveLength(2);
+  });
+});
+describe('examen lu par Gemini', () => {
+  it('une seule mention pour le document ; le « ! » d’une question seulement pour une vraie anomalie', () => {
+    const q = (x: Partial<Question> = {}): Question => ({ par: 'gemini', rep: 'A', detail: 'A', grille: null, avis: [], enonce: 'Un cas inventé', commun: null, items: [{ l: 'A', t: 'a' }], ...x }) as Question;
+    const l = [q(), q(), q({ avis: ['4 items lus au lieu de 5'] }), q({ items: [{ l: 'A', t: 'Une [illisible] inventée' }] })];
+    expect(l.map((x) => signalements(x).length)).toEqual([0, 0, 1, 1]);
+    expect(mentionGemini(l)).toMatch(/^Ce document a été lu par Gemini/);
+    expect(mentionGemini([...l, q({ par: 'texte' })])).toMatch(/^4 questions sur 5 ont été lues par Gemini/);
+    expect(mentionGemini([q({ par: 'texte' })])).toBeNull();
+  });
+  it('pareil pour les annales, les QCM sup, les colles et les EBC', () => {
+    for (const s of [undefined, 'qe', 'seance', 'colle', 'ebc'] as const) {
+      const q = { par: 'gemini', rep: 'A', detail: 'A', grille: null, avis: [], enonce: 'Un cas inventé', commun: null, items: [{ l: 'A', t: 'a' }], ...(s ? { s } : {}) } as unknown as Question;
+      expect([signalements(q), mentionGemini([q, q]), signalements({ ...q, avis: ['4 items lus au lieu de 5'] })], String(s)).toEqual([[], expect.stringMatching(/^Ce document a été lu par Gemini/), ['4 items lus au lieu de 5']]);
+    }
+  });
+});
 describe('propositions à l’écran', () => {
   const q = (x: Partial<Question>): Question => ({ image: true, type: 'unique', enonce: 'Quelle est la valeur ?', rep: 'C', items: [...'ABCDE'].map((l) => ({ l, t: l })), ...x }) as Question;
   const vu = (x: Partial<Question>): string => itemsMontres(q(x)).map((i) => `${i.l}${i.vrai === undefined ? '?' : i.vrai ? 'V' : 'F'}${i.juste ? '*' : ''}`).join(' ');
@@ -111,11 +128,21 @@ describe('propositions à l’écran', () => {
   it('propositions 1 à 5 : vert sur les VRAI ; sans corrigé détaillé, d’après la lettre', () => {
     expect(vu({ type: 'patron', rep: 'B', items: chiffres('13') })).toBe('1V* 2F 3V* 4F 5F');
     expect(vu({ type: 'patron', rep: 'C', items: chiffres() })).toBe('1F 2V* 3F 4V* 5F');
+    expect(vu({ type: 'patron', rep: 'C', items: chiffres('135'), enonce: 'Quelles sont les propositions inexactes ?' })).toBe('1V 2F* 3V 4F* 5V'); // à cocher : les FAUX
     expect(vu({ type: 'patron', rep: 'E', items: chiffres() })).toBe('1? 2? 3? 4? 5?'); // « autre combinaison » : laquelle n'est pas dite
     expect(vu({ type: 'patron', rep: 'D', items: chiffres().slice(0, 4) })).toBe('1F 2F 3F 4V*');
   });
 });
 
+describe('corrigé avec des formules', () => {
+  const q = (j: string, m: Question['m'] = 'biostat', zones = 1) => ({ m, items: [{ l: 'A', t: 'a', v: true, j: 'Simple phrase' }, { l: 'B', t: 'b', v: false, j }], zonesCorrige: Array.from({ length: zones }, () => ({ p: 2, x0: 0, y0: 0, x1: 9, y1: 9 })) });
+  it('fraction ou formule illisible dans le texte : l’image du corrigé à la place ; une phrase reste du texte ; sans page du corrigé, le texte', () => {
+    for (const j of ['On applique : e−λλk P(X = k) = k !', 'ad 12 OR̂ = = bc 7', 'Rapport 1/2 inventé', '5 ! façons', 'Une moyenne \ue0f1 inventée']) expect(corrigeEnImage(q(j)), j).toBe(true);
+    for (const j of ['Cette étude inventée est prospective', 'Suivi pendant 10 ans, 40% des sujets']) expect(corrigeEnImage(q(j)), j).toBe(false);
+    expect(corrigeEnImage(q('P(X = 1) = 0,5', 'biostat', 0))).toBe(false);
+    expect([corrigeEnImage(q('La fréquence vaut 1/40', 'bca')), corrigeEnImage(q('soit 𝑥 ∑ inventé', 'bca'))]).toEqual([false, true]);
+  });
+});
 describe('règles de lecture améliorées (REGLES_ANNALES)', () => {
   // Comme si une version d'avant du site avait tout lu : anciennes règles, explications perdues.
   const vieillir = async (m: Awaited<ReturnType<typeof monde>>): Promise<Annales> => {
@@ -187,7 +214,7 @@ describe('lecture interrompue', () => {
     await (await m.rouvrir()).travailler();
     expect(m.e.jpeg).toEqual(['s1:1', 's1:2', 's1:3', 's1:4', 'c1:1', 'c1:2', 's1:4']); // seule la page 4, qui avait échoué, est refaite ; la page 5 (après 2020) n'est jamais envoyée
     expect(m.annales.toutes().map((q) => [q.id, q.rep, q.par, q.items.length]).sort()).toEqual([['bca:2021:6', 'AB', 'gemini', 5], ['bca:2022:4', 'BD', 'gemini', 5]]);
-    expect(signalements(m.annales.question('bca:2021:6')!)).toEqual([expect.stringMatching(/à vérifier/), expect.stringMatching(/A dans la grille, AB dans le détail/)]);
+    expect([signalements(m.annales.question('bca:2021:6')!), mentionGemini(m.annales.toutes())]).toEqual([[], expect.stringMatching(/par Gemini sur des pages scannées/)]);
     expect(m.annales.chapitres()[0]!.attente).toBe(0);
   });
   it('page tapée : jamais envoyée à Gemini ; une lecture par Gemini n’écrase pas une lecture du texte', async () => {
@@ -211,7 +238,7 @@ describe('lecture interrompue', () => {
     await m.annales.travailler();
     const q = m.annales.question('bca:2025:5')!;
     expect(q).toMatchObject({ rep: 'CD', par: 'gemini', mod: expect.arrayContaining(['réponses']) });
-    expect(signalements(q)).toEqual(expect.arrayContaining([expect.stringMatching(/à vérifier/)]));
+    expect(mentionGemini([q])).toMatch(/^Ce document a été lu par Gemini/);
     expect(m.annales.question('bca:2024:8')).toMatchObject({ rep: 'B', par: 'texte' }); // rien de changé : la lecture du texte reste
   });
   it('corrigé scanné lu après le sujet tapé : les réponses arrivent, sans « changé dans la dernière édition »', async () => {
@@ -260,6 +287,8 @@ describe('lecture interrompue', () => {
     expect(m.e.jpeg).toEqual(['s1:1', 's1:2', 's1:3', 's1:2']);
     expect(m.annales.toutes()).toHaveLength(2);
     expect(m.annales.illisibles(m.annales.chapitres()[0]!)).toBe(0);
+    // Ce bouton seulement : la page renvoyée, et elle seule, demande le modèle le plus puissant.
+    expect([m.e.forts, [...m.annales.relues]]).toEqual([['s1:2'], [['s1', { modele: 'Modèle puissant', habituel: false }]]]);
   });
   it('édition d’avant avec des pages scannées en attente : reprise plus tard, même après une réouverture', async () => {
     const m = await monde({ fichiers: deux({ annee: 'courante' }), pdf: paire(v1) });
@@ -375,7 +404,16 @@ describe('quels fichiers', () => {
     expect(cls('ACC sujet X.pdf', `${SUP} / ACC`)).toMatchObject({ annale: true, aLire: false, genre: 'annale', raison: RAISON_ANNALES });
     expect(cls('Corrigé X.pdf', `${SUP} / ACC`).annale).toBe(true);
     expect(cls('ACC sujet X.pdf', `${SUP.replace('Supmed', 'Cappec 25-26')} / ACC`)).toMatchObject({ raison: expect.stringMatching(/CAPEC.*étape 8/) });
-    for (const [n, d] of [['ACC sujet X.pdf', 'QE'], ['EBC 1.pdf', 'EBC']] as const) expect(cls(n, `${SUP} / ${d}`).annale, n).toBeUndefined();
+    expect(cls('ACC sujet X.pdf', `${SUP} / QE`).annale).toBeUndefined();
     expect(cls('ACC sujet X.pdf', `${SUP} / ACC`, { ...r, imports: { biostat: { cours: true, qcm: true, annales: false } } }).annale).toBeUndefined();
+  });
+  it('QE, Séances et colles du dossier « QE », EBC à la racine ; les deux années, sauf les QE décochés', () => {
+    const ANAT = SUP.replace('Biostatistiques', 'Anatomie par module / Anatomie du thorax'), AN = SUP.replace('PREPA AVANT 2026-2027 / PREPA 2025-2026', 'PREPA 2026-2027');
+    for (const [n, d] of [['QE FC3 sujet X.pdf', ' / QE'], ['FC3 QE correc X.pdf', ' / QE'], ['Seance 45 Qsupp correc (F).pdf', ' / QE'], ['Colle 54 sujet.pdf', ' / QE / Colles'], ['Seance 42 Video sujet.pdf', ' / Séances'], ['EBC91 sujet version fictive.pdf', '']] as const)
+      expect(cls(n, `${SUP}${d}`), n).toMatchObject({ annale: true, aLire: false, raison: RAISON_SERIES, matiere: 'biostat' });
+    for (const [n, d] of [['Colle 54 Classement.pdf', ' / QE'], ['Consignes.pdf', ' / QE'], ['Seance 45 sujet.pdf', ''], ['QE 3 sujet X.pdf', ' / Cours']] as const) expect(cls(n, `${SUP}${d}`).annale, n).toBeUndefined();
+    expect(cls('FC actu 3 X.pdf', `${SUP} / Cours`)).toMatchObject({ aLire: true });
+    expect([cls('QE 3 sujet X.pdf', `${ANAT} / QE`), cls('Seance 43 sujet.pdf', `${ANAT} / QE`), cls('EBC 91 sujet.pdf', ANAT), cls('QE 3 sujet X.pdf', `${ANAT.replace('PREPA AVANT 2026-2027 / PREPA 2025-2026', 'PREPA 2026-2027')} / QE`), cls('QE 3 sujet X.pdf', `${AN} / QE`)].map((x) => !!x.annale)).toEqual([false, true, true, true, true]);
+    expect(cls('EBC 91 sujet.pdf', SUP.replace('Supmed', 'Cappec 25-26'))).toMatchObject({ raison: expect.stringMatching(/CAPEC.*étape 8/) });
   });
 });

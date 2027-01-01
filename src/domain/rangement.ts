@@ -3,6 +3,7 @@
 import { indicesDuNom, type Genre } from './fiches';
 import { ANNEE_ANCIENNE, devinerMatiere, dossiersDe, importParDefaut, matiere as infoMatiere, situer, situerAncienne, type Annee, type IdMatiere, type ImportPrecedente } from './matieres';
 import { sansAccents } from './reglages';
+import { serieDuNom } from './series';
 
 export type Associations = Record<string, IdMatiere | null>; // clé du dossier de matière → matière, ou null : ignoré
 export interface ReglagesMatieres { associations: Associations; imports: Partial<Record<IdMatiere, ImportPrecedente>> }
@@ -12,9 +13,11 @@ export const importDe = (r: ReglagesMatieres, m: IdMatiere): ImportPrecedente =>
 export interface Classement { genre: Genre; matiere: IdMatiere | null; annee: Annee | null; aLire: boolean; raison: string | null; cleDossier: string | null;
   // Laissé dehors seulement à cause de son nom, dans un dossier « Cours » de SupMédical : sa première page est lue, et je décide (31/12/2026).
   ouvrir?: true;
-  annale?: true } // annales classées SupMédical (étape 6) : pas une fiche, lue par l'onglet QCM (services/annales.ts)
+  annale?: true } // annales classées, QE, Séances, colles et EBC de SupMédical (étape 6) : pas une fiche, lus par l'onglet QCM (services/annales.ts)
 export const MIME_PDF = 'application/pdf';
 export const RAISON_ANNALES = 'annales classées : lues dans l\'onglet QCM';
+export const RAISON_SERIES = 'QCM d\'entraînement, Séance, colle ou examen blanc : lu dans l\'onglet QCM';
+export const luParQcm = (raison: string | null): boolean => raison === RAISON_ANNALES || raison === RAISON_SERIES;
 export const RAISON_VIDEO = 'vidéo : listée dans la page de sa matière (onglet Cours)';
 
 // Matière d'un dossier : mon association si elle existe, sinon la proposition tirée du nom (que je peux changer).
@@ -80,9 +83,21 @@ export function classer(f: { nom: string; chemin: string; mime: string }, nomRac
     if (p.annee === 'precedente' && !importDe(r, m).annales) return { ...a, raison: 'import des annales de l\'année précédente décoché pour cette matière' };
     return { ...a, annale: true, raison: RAISON_ANNALES };
   }
+  // QE, Séances et colles : dans le dossier « QE » (ou un dossier à leur nom), reconnus par leur nom. EBC : aussi à la racine de la matière (section 6.1).
+  const serie = serieDuNom(f.nom), dossier = sansAccents(p.reste[0] ?? '').trim();
+  const dossierQcm = /^(?:qe|qcm|seances?|colles?|ebc|e(?:preuves?|xamens?)\s+blanc(?:he)?s?)(?![a-z])/.test(dossier);
+  if (ind.genre !== 'fond' && (serie ? dossierQcm || (serie.t === 'ebc' && !p.reste.length) : dossierQcm && ind.genre !== 'fiche')) {
+    const q: Classement = { ...c, genre: serie?.t === 'ebc' ? 'ebc' : serie?.t === 'seance' ? 'seance' : 'qcm' };
+    if (p.source === 'cappec') return { ...q, raison: 'QCM du CAPEC : lus à une étape suivante (étape 8)' };
+    if (p.annee === 'ancienne') return { ...q, raison: `année ${ANNEE_ANCIENNE} : seules les fiches de cours servent` };
+    if (!serie) return { ...q, raison: 'ni QE, ni Séance, ni colle, ni examen blanc d\'après son nom' };
+    // Case « QCM sup » de l'année précédente : les QE seulement. Séances, colles et EBC des deux années sont des sujets différents, tous gardés (section 6.2).
+    if (serie.t === 'qe' && p.annee === 'precedente' && !importDe(r, m).qcm) return { ...q, raison: anat ? 'anatomie : QCM de l\'année en cours seulement' : 'import des QCM de l\'année précédente décoché pour cette matière' };
+    return { ...q, annale: true, raison: RAISON_SERIES };
+  }
   if (ind.genre === 'fond' && anat) return { ...c, aLire: true };
   if (ind.genre === 'fond') return { ...c, ...ouvrir, raison: 'fond de schéma hors anatomie' };
-  if (ind.genre !== 'fiche') return { ...c, ...ouvrir, raison: ind.genre === 'annale' ? 'annales hors du dossier « ACC » de la matière' : 'lu à une étape suivante (QCM, examens blancs, Séances)' };
+  if (ind.genre !== 'fiche') return { ...c, ...ouvrir, raison: ind.genre === 'annale' ? 'annales hors du dossier « ACC » de la matière' : 'QCM, examen blanc ou Séance hors de son dossier (« QE », ou la racine de la matière pour un EBC)' };
   // CAPEC : seules ses annales servent (section 6.1) ; ses cours ne sont jamais importés.
   if (p.source === 'cappec') return { ...c, raison: 'cours du CAPEC : jamais importés (seules les annales du CAPEC servent)' };
   // SupMédical : seules les fiches « FC actu … », avec ou sans numéro au milieu (« FC 4 actu », « FC4 actu », « FC-4 actu » ; section 6.1).

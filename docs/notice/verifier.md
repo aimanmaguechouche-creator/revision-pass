@@ -38,3 +38,16 @@ Remettre ensuite en état : supprimer le cours ajouté pour l'essai.
 3. En biomarqueurs, ouvrir une question avec un arbre généalogique : l'arbre est entier, sans filigrane.
 4. En biostatistique, ouvrir une question : elle est en image, sur fond blanc, rien n'est coupé.
 5. Fermer l'app, la rouvrir, revenir au chapitre : tout s'affiche tout de suite.
+
+## Onglet QCM, QCM sup, colles et EBC ([détail](etape-6-annales.md))
+
+1. Toucher « QCM », puis « QCM sup » : les Séances, puis les QE, avec leur année.
+2. Ouvrir une Séance : ses questions arrivent, puis se rangent par chapitre ; les autres sont sous « Sans chapitre ».
+3. Ouvrir une question « Sans chapitre », toucher « Choisir le chapitre » et en choisir un : « Choisi par toi. » s'affiche.
+4. Fermer l'app, la rouvrir, revenir à cette question : ton choix est toujours là.
+5. Toucher « Colles », ouvrir une colle, comparer trois réponses au corrigé.
+6. Toucher « EBC », ouvrir un examen blanc : chaque QCM a ses réponses ; s'il est en images, une seule phrase « lu par Gemini » en haut, pas de « ! » partout.
+7. Ouvrir une question qui demande « la proposition inexacte » : le vert est sur les items FAUX.
+8. En biostatistique, ouvrir une question avec une formule dans le corrigé : le corrigé est en image, lisible.
+9. Revenir à la liste, toucher « Tout lire maintenant » : le nombre de séries descend, l'écran reste allumé. En version de test, arrêt après 2 séries.
+10. Le toucher encore, puis « Arrêter » : « Lecture arrêtée » s'affiche.

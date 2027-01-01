@@ -17,9 +17,9 @@ describe('indices tirés du nom du fichier', () => {
     expect(indicesDuNom('FC actu 5 Communication partie 2 Pages 1 a 6.pdf')).toMatchObject({ numero: 5, partie: { n: 2 }, pages: { debut: 1, fin: 6 }, titre: 'Communication' });
     expect(indicesDuNom('FC actu 5 Communication partie 2 FIN.pdf')).toMatchObject({ numero: 5, partie: { fin: true } });
     expect(indicesDuNom('F1 Membranes complet.pdf')).toMatchObject({ genre: 'fiche', numero: 1, titre: 'Membranes' });
-    expect(indicesDuNom('QE_10_sujet_Balance.pdf').genre).toBe('qcm');
+    expect(indicesDuNom('QE_40_sujet_Theme.pdf').genre).toBe('qcm');
     expect(indicesDuNom('ACC sujet Cytosquelette.pdf').genre).toBe('annale');
-    expect(indicesDuNom('EBC1 sujet en ligne.pdf').genre).toBe('ebc');
+    expect(indicesDuNom('EBC91 sujet version fictive.pdf').genre).toBe('ebc');
     expect(indicesDuNom('Fonds de schéma thorax.pdf').genre).toBe('fond');
   });
 });

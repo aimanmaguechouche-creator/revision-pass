@@ -1,25 +1,35 @@
 // Branchement de la lecture des annales (services/annales.ts) sur le reste du site, et images des questions pour l'onglet QCM.
 import type { Zone } from '../domain/annales';
+import { chapitresDepuisGemini, CONSIGNE_CHAPITRES, demandeChapitres, SCHEMA_CHAPITRES, type ChapitreConnu } from '../domain/chapitreQuestion';
 import { aLieu, vuDe } from '../domain/emploi';
-import { CONSIGNE_ANNALES, pageDepuisGemini, SCHEMA_ANNALES } from '../domain/scanAnnales';
+import { matiere, type IdMatiere } from '../domain/matieres';
+import { choixDuModele, CONSIGNE_ANNALES, CONSIGNE_SERIES, pageDepuisGemini, pageSerieDepuisGemini, SCHEMA_ANNALES, SCHEMA_SERIES } from '../domain/scanAnnales';
 import { JOURS_A_VENIR, type FichierLu } from '../domain/questions';
 import { Annales } from './annales';
-import { etatCours, gemini, surChangementCours } from './cours';
+import { chapitres, etatCours, gemini, surChangementCours } from './cours';
 import { base, enregistrer, relireBientot, sauvegarde, surRestauration } from './donnees';
 import { EDITION } from './espace';
 import { emploi, generateur, pretAGenerer, surChangementFlashcards, tableau } from './flashcards';
-import { enBase64 } from './gemini';
+import { enBase64, ErreurGemini } from './gemini';
+import { nomModele } from '../domain/modeles';
 import { jetonActuel, lireEtatGoogle, surChangementGoogle } from './google';
 import { consigner } from './journal';
 import { lecture } from './lectureCours';
 import { ErreurLecture } from './lecturePdf';
 import { dessinerZone, lirePageAnnale, pageEnJpeg, type CodesAnnales } from './pdf';
 import { ouvrirPdf } from './pdfjs';
+import { garderAllume } from './veille';
 
 const ecouteurs = new Set<() => void>();
 export const surChangementQcm = (f: () => void): (() => void) => { ecouteurs.add(f); return () => ecouteurs.delete(f); };
 const attendre = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms));
 
+// Les chapitres de mes fiches d'une matière ; en biostatistique, les versions d'un même cours ne comptent qu'une fois.
+export function chapitresConnus(m: IdMatiere): ChapitreConnu[] {
+  const r = new Map<number, ChapitreConnu>();
+  for (const c of chapitres()) if (c.matiere === m && c.titre) { const n = c.commun ?? c.numero; if (!r.has(n)) r.set(n, { n, titre: c.titre }); }
+  return [...r.values()];
+}
 export const annales = new Annales({
   lire: () => base.lireTout('questions'),
   ecrire: enregistrer,
@@ -28,9 +38,18 @@ export const annales = new Annales({
     const { doc, ops, fermer } = await ouvrirPdf((await lecture.obtenir(f)).octets.slice());
     return { nb: doc.numPages, page: (n) => lirePageAnnale(doc, n, ops as CodesAnnales), jpeg: async (n) => new Uint8Array(await (await pageEnJpeg(doc, n)).arrayBuffer()), fermer };
   },
-  gemini: async (jpeg, contexte, demande) => (await gemini.generer({
-    tache: 'lecture-page', priorite: demande ? 1 : 4, consigne: CONSIGNE_ANNALES, schema: SCHEMA_ANNALES, extraction: true, contexte,
-    parties: [{ inlineData: { mimeType: 'image/jpeg', data: enBase64(jpeg) } }], verifier: pageDepuisGemini,
+  gemini: async (jpeg, contexte, demande, serie, fort) => {
+    const r = await gemini.generer({
+      tache: 'lecture-page', ...choixDuModele(demande, !!fort), consigne: serie ? CONSIGNE_SERIES : CONSIGNE_ANNALES, schema: serie ? SCHEMA_SERIES : SCHEMA_ANNALES, extraction: true, contexte,
+      parties: [{ inlineData: { mimeType: 'image/jpeg', data: enBase64(jpeg) } }], verifier: serie ? pageSerieDepuisGemini : pageDepuisGemini,
+    });
+    fort?.(nomModele(r.modele, etatCours().modelesDispo), r.niveau > 1);
+    return r.resultat;
+  },
+  chapitres: chapitresConnus,
+  ranger: async (m, connus, questions, demande) => (await gemini.generer({
+    tache: 'rattachement', priorite: demande ? 1 : 4, consigne: CONSIGNE_CHAPITRES, schema: SCHEMA_CHAPITRES, extraction: true, contexte: `chapitre de ${questions.length} questions`,
+    parties: [{ text: demandeChapitres(matiere(m)!.nom, connus, questions) }], verifier: (j) => chapitresDepuisGemini(j, connus, questions.length),
   })).resultat,
   voulus: () => {
     const auj = tableau.aujourdhui();
@@ -42,11 +61,14 @@ export const annales = new Annales({
   auto: () => EDITION === 'stable' && !!jetonActuel() && navigator.onLine !== false && !generateur.enCours,
   relire: () => !!jetonActuel() && navigator.onLine !== false && !generateur.enCours,
   peutLire: () => pretAGenerer() && document.visibilityState === 'visible',
+  limite: EDITION === 'stable' ? null : 2,
+  obstacle: () => (navigator.onLine === false ? 'hors-ligne' : !jetonActuel() ? 'session' : generateur.enCours ? 'flashcards' : !pretAGenerer() ? 'sauvegarde' : null),
+  attend: (e) => e instanceof ErreurGemini && !['refus', 'invalide', 'tronquee'].includes(e.code),
   arret: (e) => e instanceof ErreurLecture && e.code !== 'introuvable' && e.code !== 'incomplet',
   pause: () => attendre(1500),
   horloge: () => Date.now(),
   journal: consigner,
-  notifier: () => ecouteurs.forEach((f) => f()),
+  notifier: () => { garderAllume('annales', annales.etatTout()?.etat === 'lecture'); ecouteurs.forEach((f) => f()); },
 });
 
 export async function demarrerQcm(): Promise<void> {
@@ -59,7 +81,8 @@ export async function demarrerQcm(): Promise<void> {
   surChangementFlashcards(() => { if (!generateur.enCours) reprendre(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (annales.charge) reprendre(); else void relire(); } });
   window.addEventListener('online', reprendre);
-  surChangementGoogle(() => { if (lireEtatGoogle().etat === 'connecte') reprendre(); });
+  surChangementGoogle(() => { if (lireEtatGoogle().etat === 'connecte') reprendre(); if (annales.etatTout()) ecouteurs.forEach((f) => f()); });
+  window.addEventListener('offline', () => ecouteurs.forEach((f) => f()));
   setInterval(reprendre, 15 * 60_000); // pages scannées en attente d'un quota, fichier en échec : domain/questions.ts dit si c'est l'heure
   await relire();
 }

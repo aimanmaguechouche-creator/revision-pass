@@ -491,7 +491,7 @@ input[type='checkbox'].interrupteur { -webkit-appearance: none; appearance: none
 .qcm-chapitres { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; list-style: none; margin: 14px 0 0; padding: 0; }
 .qcm-chapitres > li { display: flex; min-width: 0; }
 .qcm-chapitres .chap-bloc { background: var(--bloc); border: 1px solid var(--bordure); border-radius: 14px; flex: 1; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; min-height: 66px; text-align: left; }
-.retour-qcm { margin-bottom: 8px; }
+.retour-qcm { margin-bottom: 8px; } .qcm-sorte { margin: 18px 0 0; } [data-ecran="qcm"] .segments { margin: 12px 0; } details > .qcm-chapitres { margin-top: 6px; }
 [data-ecran="qcm"] > .grand-bloc, .qcm-question > * { margin-top: 14px; }
 .qcm-annee h2 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 12px; } .qcm-annee h2 small { font-size: 14px; font-weight: 500; color: #a9b3cc; }
 .qcm-numeros { display: flex; flex-wrap: wrap; gap: 10px; } .qcm-numeros .bouton { min-width: 64px; }
