@@ -6,7 +6,7 @@ import { identifier, indicesDuNom, lireCouverture, partieEnDesaccord, sansLegend
 import type { FichierDrive } from '../domain/google';
 import { devinerMatiere } from '../domain/matieres';
 import { analyserPages, compterMots, lecture, type PageBrute } from '../domain/pages';
-import { classer, type Classement, type ReglagesMatieres } from '../domain/rangement';
+import { RAISON_ANNALES, classer, type Classement, type ReglagesMatieres } from '../domain/rangement';
 import { sansAccents } from '../domain/reglages';
 import { comparerListes, messageDisparus, messageIllisibles, tropDeDisparus, type DossierIllisible, type Ecart, type FichierListe } from '../domain/verification';
 import type { Op } from './base';
@@ -26,7 +26,8 @@ import { ErreurGemini } from './gemini';
 // 6 (24/12/2026) : parties annoncées sans plage complète (« jusqu'à la page 4 incluse »), noms « FC actualisée - N°12 - Chapitre … », deuxième
 // modèle pour une première page illisible. Relus une fois : les fichiers signalés pour leur première page, et ceux à confirmer pour leur partie
 // ou parce que seul leur nom avait servi. Les fiches rangées et mes corrections ne sont pas relues.
-export const REGLES = 6;
+// 7 (01/01/2027) : annales classées SupMédical (étape 6). Aucune fiche n'est relue : seuls les fichiers des dossiers « ACC » changent de raison, une fois.
+export const REGLES = 7;
 const aTitreAvecLegende = (s: FichierSuivi): boolean => !!s.identification?.titre && sansLegende(s.identification.titre) !== s.identification.titre;
 const profiteDesRegles6 = (s: FichierSuivi): boolean => (s.statut === 'signale' && /^première page (?:illisible|déjà lue) par Gemini/.test(s.raison ?? ''))
   || (s.statut === 'a-confirmer' && /partie différente dans le nom|première page non reconnue/.test(s.raison ?? ''));
@@ -201,6 +202,7 @@ export class Rangement {
         const s = parDrive.get(f.id);
         // Reconnu par son contenu seulement : celui que j'ai accepté, puis celui déjà proposé ou refusé par moi, après tout exemplaire bien nommé.
         if (cls.ouvrir) return s?.confirme && s.statut === 'range' ? 0 : s?.confirme || s?.statut === 'a-confirmer' ? 2 : 3;
+        if (cls.annale) return s?.raison === RAISON_ANNALES ? 0 : 1; // le même PDF dans deux années : un seul est lu
         if (!cls.aLire) return 4; // jamais garder l'exemplaire d'un dossier ignoré
         return s && !s.raison?.startsWith('doublon') && s.statut !== 'autre' ? 0 : 1;
       };
@@ -209,7 +211,7 @@ export class Rangement {
     }
     const ouvrir = (f: FichierDrive): boolean => !!this.classer(f, nomRacine(f.racine)).ouvrir;
     // Classé « autre » par une ancienne lecture de son nom ou de son dossier, et maintenant à lire ou à ouvrir.
-    const aReclasser = (s: FichierSuivi, f: FichierDrive): boolean => { const c = this.classer(f, nomRacine(f.racine)); return c.aLire || (!!c.ouvrir && s.juge !== jugement(f, c.matiere)); };
+    const aReclasser = (s: FichierSuivi, f: FichierDrive): boolean => { const c = this.classer(f, nomRacine(f.racine)); return c.aLire || !!c.annale !== (s.raison === RAISON_ANNALES) || (!!c.ouvrir && s.juge !== jugement(f, c.matiere)); };
     const aRevoir = stockes.filter((s) => s.disparu === null && vus.has(s.drive) && (this.redemandes.has(s.id) || s.statut === 'attente-gemini' || s.statut === 'a-lire' || (s.statut === 'autre' && !s.confirme && (s.genre === 'fiche' || s.genre === 'fond' || aReclasser(s, vus.get(s.drive)!)))
       || (s.statut === 'autre' && s.raison === 'pas un PDF' && (s.regles ?? 1) < 5) // fichiers non-PDF vus avant les vidéos : reclassés une fois
       || (aRelire(s) && (!s.confirme || (s.genre === 'fiche' && s.statut === 'range')))));

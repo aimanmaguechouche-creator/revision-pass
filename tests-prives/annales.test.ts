@@ -3,9 +3,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { IDBFactory } from 'fake-indexeddb';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { anneeMin, assembler, estCalcul, idQuestion, lireCorrige, lireCouvertureAnnale, lireSujet, preparer, type PageAnnale, type PageLue, type QuestionLue, type SujetLu } from '../src/domain/annales';
+import type { FichierSuivi } from '../src/domain/chapitres';
 import type { IdMatiere } from '../src/domain/matieres';
+import { RAISON_ANNALES } from '../src/domain/rangement';
+import { Annales } from '../src/services/annales';
+import { BaseLocale } from '../src/services/base';
 import { lirePageAnnale } from '../src/services/pdf';
 
 const ICI = resolve(import.meta.dirname, '../../revision-pass-tests');
@@ -65,3 +70,32 @@ describe.each(attendus.map((a, i) => ({ nom: `chapitre ${i + 1} (${a.m})`, a }))
     }
   });
 });
+
+// Le même chemin que dans le site : vraie base, vrai ordre, tous les chapitres, sans Gemini. App fermée au milieu, puis rouverte.
+it('lecture complète, coupée puis reprise : rien n’est refait, tout est là, sans un appel à Gemini', async () => {
+  const fichiers = attendus.flatMap((a) => [a.sujet, a.corrige].map((nom) => ({ id: nom, drive: nom, canCopy: true, nom, chemin: 'ACC', racine: a.m, md5: 'v1', modifie: '', taille: 1, genre: 'annale', matiere: a.m, annee: 'precedente', statut: 'autre', raison: RAISON_ANNALES,
+    identification: null, confirme: false, lecture: null, modele: null, pages: null, couverture: false, disparu: null, archive: null, anciennes: [], ajoute: 0 }) satisfies FichierSuivi));
+  const base = new BaseLocale('annales', new IDBFactory());
+  const ouverts: string[] = [];
+  let gemini = 0, ouvert = true;
+  const neuf = (): Annales => new Annales({
+    lire: () => base.lireTout('questions'), ecrire: async (ops) => { await base.ecrire(ops); }, fichiers: () => fichiers,
+    ouvrir: async (f) => { ouverts.push(f.id); if (ouverts.length === 4) { ouvert = false; throw new Error('app fermée'); } const p = await lire(f.nom); return { nb: p.length, page: async (n) => p[n - 1]!, jpeg: async () => new Uint8Array(1), fermer: async () => undefined }; },
+    gemini: async () => { gemini++; throw new Error('jamais'); }, voulus: () => ({ suivi: [], aVenir: [] }), auto: () => true, peutLire: () => ouvert, arret: () => false, pause: async () => undefined, horloge: () => 1, journal: () => undefined, notifier: () => undefined });
+  let annales = neuf();
+  await annales.recharger();
+  await annales.travailler();
+  const finis = annales.chapitres().length;
+  expect(finis).toBe(1);
+  ouvert = true;
+  annales = neuf();
+  await annales.recharger();
+  await annales.travailler();
+  expect(ouverts).toHaveLength(2 + 2 + 2 * (attendus.length - 1)); // le chapitre fini n'est pas rouvert
+  expect(gemini).toBe(0);
+  const toutes = Object.fromEntries(annales.toutes().map((q) => [q.id, q.rep]));
+  expect(toutes).toEqual(Object.assign({}, ...attendus.map((a) => Object.fromEntries(Object.entries(a.questions).map(([k, v]) => [`${a.m}:${k}`, v])))));
+  expect(annales.toutes().filter((q) => q.a < (q.m === 'biostat' || q.m === 'biophysique' ? 2011 : 2021))).toEqual([]);
+  expect(annales.chapitres().flatMap((c) => c.avis)).toEqual([]);
+  console.log(`${annales.toutes().length} questions, ${Math.round(JSON.stringify(await base.lireTout('questions')).length / 1024)} Ko`);
+}, 60_000);

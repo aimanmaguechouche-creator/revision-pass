@@ -243,8 +243,9 @@ function figureDe(pages: PageLue[], zones: Zone[], q: Encours): { figures: Zone[
 }
 
 // Une page scannée, lue par Gemini (domain/lectureAnnales.ts) : ses questions prennent l'année en cours si le bandeau est sur une page d'avant.
-export interface QuestionScannee { annee: string | null; numero: number; commun: string | null; enonce: string; items: Item[]; figure: boolean; zone: Boite | null }
-export interface OptionsSujet { calcul: boolean; scans?: Map<number, QuestionScannee[]> } // calcul : biostatistique et biophysique, questions en images (section 8.4)
+// `numero` null : la fin d'une question commencée sur la page d'avant.
+export interface QuestionScannee { annee: string | null; numero: number | null; commun: string | null; enonce: string; items: Item[]; figure: boolean; zone: Boite | null }
+export interface OptionsSujet { calcul: boolean; scans?: Map<number, QuestionScannee[]>; min?: number } // calcul : biostatistique et biophysique, questions en images (section 8.4)
 
 export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
   const avis: string[] = [];
@@ -254,7 +255,8 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
   let preambule: Ligne[] = [];
   let consignes: number | null = null, formulaire: number | null = null, sansAnnee = 0;
   const finies: Encours[] = [], communs: Commun[] = [];
-  const scannees: { b: Bandeau; x: QuestionScannee; p: number }[] = [];
+  const scannees: { b: Bandeau; x: QuestionScannee & { numero: number }; zones: Zone[] }[] = [];
+  const attendues = (): boolean => !b || b.annee >= (o.min ?? 0); // après la dernière année utile, une page scannée n'est pas lue, et ce n'est pas un défaut
 
   const haut = (g: PageLue, l: Ligne): number => Math.max(l.haut, ...g.traits.filter((t) => t.y0 <= l.y + 2 && t.y1 >= l.haut - 2 && t.y1 - t.y0 < 40 && t.y1 - t.y0 > 5 && t.x0 <= l.x && t.x1 >= l.x1).map((t) => t.y1)) + 2;
   const fermer = (r: Repere): void => {
@@ -339,12 +341,14 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
 
   for (const g of pages) {
     const scan = o.scans?.get(g.p);
-    if (g.type === 'scan' && !scan) { if (!b && !finies.length) formulaire ??= g.p; else avis.push(`page ${g.p} : image pas encore lue`); continue; }
+    if (g.type === 'scan' && !scan) { if (!b && !finies.length) formulaire ??= g.p; else if (attendues()) avis.push(`page ${g.p} : image pas encore lue`); continue; }
     if (scan) {
       fermer({ p: g.p, haut: g.hauteur });
       for (const x of scan) {
         b = (x.annee ? lireBandeau(x.annee, filiere) : null) ?? b;
-        if (b) scannees.push({ b, x, p: g.p }); else sansAnnee++;
+        const zone: Zone = { p: g.p, ...(x.zone ?? { x0: 0, y0: 0, x1: g.largeur, y1: g.hauteur }) }, avant = scannees.at(-1);
+        if (x.numero === null) { if (avant) Object.assign(avant, { x: { ...avant.x, enonce: [avant.x.enonce, x.enonce].filter(Boolean).join(' '), items: [...avant.x.items, ...x.items.filter((i) => !avant.x.items.some((y) => y.l === i.l))], figure: avant.x.figure || x.figure }, zones: [...avant.zones, zone] }); continue; }
+        if (b) scannees.push({ b, x: { ...x, numero: x.numero }, zones: [zone] }); else sansAnnee++;
       }
       continue;
     }
@@ -372,9 +376,7 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
     return { b: e.b, n: e.n, type, enonce, items, commun: c ? joindre(c.lignes.slice(1), true) || joindre(c.lignes) : null, zones, zonesCommun, figures: f.figures, gemini: false,
       image: o.calcul || f.doute || figureAbsente || communAvecFigure || MAL_LU.test(texte) || signaux.length > 0 || items.some((i) => !i.t), avis: signaux };
   });
-  for (const { b: bs, x, p } of scannees) {
-    const g = pages.find((y) => y.p === p)!;
-    const zones: Zone[] = [x.zone ? { p, ...x.zone } : { p, x0: 0, y0: 0, x1: g.largeur, y1: g.hauteur }];
+  for (const { b: bs, x, zones } of scannees) {
     const type = typeDe(x.enonce, x.items, annonces, null, o.calcul);
     questions.push({ b: bs, n: x.numero, type, enonce: x.enonce, items: x.items, commun: x.commun, zones, zonesCommun: [], figures: [], image: o.calcul || x.figure, gemini: true,
       avis: x.items.length !== 5 && type !== 'cause' && !(type === 'patron' && x.items.length === 4) ? [`${x.items.length} items lus au lieu de 5`] : [] });
@@ -450,10 +452,10 @@ export function lireVraiFaux(t: string): { l: string; v: boolean }[] & { reste?:
   r.reste = s;
   return r;
 }
-export interface PageCorrigeScannee { grille: { annee: string; numero: number; reponses: string }[]; questions: { annee: string | null; numero: number; vf: Record<string, boolean>; zone: Boite | null }[] }
+export interface PageCorrigeScannee { grille: { annee: string; numero: number; reponses: string }[]; questions: { annee: string | null; numero: number | null; vf: Record<string, boolean>; just: Record<string, string>; zone: Boite | null }[] }
 
 // `connues` : les questions du sujet. Un nombre seul sur sa ligne n'est un titre que si le sujet a cette question cette année-là.
-export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }[] | null, scans: Map<number, PageCorrigeScannee> = new Map()): CorrigeLu {
+export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }[] | null, scans: Map<number, PageCorrigeScannee> = new Map(), min = 0): CorrigeLu {
   const g0 = lireGrille(pages);
   const avis = [...g0.avis];
   const grille = [...g0.grille];
@@ -472,11 +474,13 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number }
       for (const x of scan.grille) { const y = lireBandeau(x.annee); const l = [...new Set(x.reponses.toUpperCase().replace(/[^A-E]/g, ''))].sort().join(''); if (y && l) grille.push({ b: y, n: x.numero, rep: l, annulee: y.annulee }); }
       for (const x of scan.questions) {
         b = (x.annee ? lireBandeau(x.annee, filiere) : null) ?? b;
-        if (b) scannes.push({ b, n: x.numero, vf: x.vf, just: {}, zones: [x.zone ? { p: g.p, ...x.zone } : { p: g.p, x0: 0, y0: 0, x1: g.largeur, y1: g.hauteur }], gemini: true });
+        const zone: Zone = { p: g.p, ...(x.zone ?? { x0: 0, y0: 0, x1: g.largeur, y1: g.hauteur }) }, avant = scannes.at(-1);
+        if (x.numero === null) { if (avant) { avant.vf = { ...x.vf, ...avant.vf }; avant.just = { ...x.just, ...avant.just }; avant.zones.push(zone); } continue; }
+        if (b) scannes.push({ b, n: x.numero, vf: x.vf, just: x.just, zones: [zone], gemini: true });
       }
       continue;
     }
-    if (g.type === 'scan') { avis.push(`corrigé, page ${g.p} : image pas encore lue`); continue; }
+    if (g.type === 'scan') { if (!b || b.annee >= min) avis.push(`corrigé, page ${g.p} : image pas encore lue`); continue; }
     for (const l of g.lignes) {
       const f = lireFiliere(l.t);
       if (f) { fermer({ p: l.p, haut: haut(g, l) }); filiere = f; b = null; continue; }

@@ -11,6 +11,7 @@ import { demarrerListe } from './services/fichiers';
 import { demarrerDonnees } from './services/donnees';
 import { demarrerCours } from './services/cours';
 import { demarrerFlashcards } from './services/flashcards';
+import { demarrerQcm } from './services/qcm';
 import { consigner } from './services/journal';
 import { installerRenouvellement, traiterRetourRedirection } from './services/google';
 import { demarrerMiseAJour } from './services/miseAJour';
@@ -84,4 +85,4 @@ window.addEventListener('hashchange', afficher);
 afficher();
 void demarrerMiseAJour();
 // Données du navigateur et sauvegarde : jamais bloquant pour l'affichage ; tout échec est consigné, jamais un écran blanc.
-demarrerDonnees(async () => { await demarrerCours(); await demarrerFlashcards(); }).catch((e) => consigner('démarrage des données', e));
+demarrerDonnees(async () => { await demarrerCours(); await demarrerFlashcards(); await demarrerQcm(); }).catch((e) => consigner('démarrage des données', e));

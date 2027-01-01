@@ -11,8 +11,10 @@ export const importDe = (r: ReglagesMatieres, m: IdMatiere): ImportPrecedente =>
 
 export interface Classement { genre: Genre; matiere: IdMatiere | null; annee: Annee | null; aLire: boolean; raison: string | null; cleDossier: string | null;
   // Laissé dehors seulement à cause de son nom, dans un dossier « Cours » de SupMédical : sa première page est lue, et je décide (31/12/2026).
-  ouvrir?: true }
+  ouvrir?: true;
+  annale?: true } // annales classées SupMédical (étape 6) : pas une fiche, lue par l'onglet QCM (services/annales.ts)
 export const MIME_PDF = 'application/pdf';
+export const RAISON_ANNALES = 'annales classées : lues dans l\'onglet QCM';
 export const RAISON_VIDEO = 'vidéo : listée dans la page de sa matière (onglet Cours)';
 
 // Matière d'un dossier : mon association si elle existe, sinon la proposition tirée du nom (que je peux changer).
@@ -70,9 +72,17 @@ export function classer(f: { nom: string; chemin: string; mime: string }, nomRac
   const dansCours = p.reste.length === 1 && sansAccents(p.reste[0]!) === 'cours';
   const precedente = p.annee !== 'precedente' ? null : anat ? 'anatomie : jamais la fiche de l\'année précédente' : !importDe(r, m).cours ? 'import des cours de l\'année précédente décoché pour cette matière' : null;
   const ouvrir = dansCours && !precedente && p.source !== 'cappec' ? { ouvrir: true as const } : {};
+  // Dossier « ACC » d'une matière (section 6.1). Celles du CAPEC sont des sujets entiers, pas classés par chapitre : étape 8.
+  if (/^(?:acc\b|annales classees)/.test(sansAccents(p.reste[0] ?? '').trim()) && ind.genre !== 'fiche' && ind.genre !== 'fond') {
+    const a: Classement = { ...c, genre: 'annale' };
+    if (p.source === 'cappec') return { ...a, raison: 'annales du CAPEC : lues à une étape suivante (étape 8)' };
+    if (p.annee === 'ancienne') return { ...a, raison: `année ${ANNEE_ANCIENNE} : seules les fiches de cours servent` };
+    if (p.annee === 'precedente' && !importDe(r, m).annales) return { ...a, raison: 'import des annales de l\'année précédente décoché pour cette matière' };
+    return { ...a, annale: true, raison: RAISON_ANNALES };
+  }
   if (ind.genre === 'fond' && anat) return { ...c, aLire: true };
   if (ind.genre === 'fond') return { ...c, ...ouvrir, raison: 'fond de schéma hors anatomie' };
-  if (ind.genre !== 'fiche') return { ...c, ...ouvrir, raison: 'lu à une étape suivante (annales, QCM, examens blancs, Séances)' };
+  if (ind.genre !== 'fiche') return { ...c, ...ouvrir, raison: ind.genre === 'annale' ? 'annales hors du dossier « ACC » de la matière' : 'lu à une étape suivante (QCM, examens blancs, Séances)' };
   // CAPEC : seules ses annales servent (section 6.1) ; ses cours ne sont jamais importés.
   if (p.source === 'cappec') return { ...c, raison: 'cours du CAPEC : jamais importés (seules les annales du CAPEC servent)' };
   // SupMédical : seules les fiches « FC actu … », avec ou sans numéro au milieu (« FC 4 actu », « FC4 actu », « FC-4 actu » ; section 6.1).
