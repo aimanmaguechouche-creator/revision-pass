@@ -6,7 +6,7 @@ import type { Op } from './base';
 
 export interface DepsReponses {
   lire: () => Promise<Record<string, unknown>[]>;
-  ecrire: (ops: Op[], seance: boolean) => Promise<void>; // seance : pendant une séance, l'envoi vers le Drive est espacé
+  ecrire: (ops: Op[]) => Promise<void>;
   question: (id: string) => Question | undefined;
   horloge: () => number;
   notifier: () => void;
@@ -74,7 +74,7 @@ export class Reponses {
       const x = s && s.fin === null ? f(s) : null;
       if (!s || !x) return false;
       const ms = this.temps(), n: SeanceQcm = { ...x.s, dernier: this.d.horloge(), ms: s.ms + ms };
-      await this.d.ecrire([{ store: 'reponses', id, attendu: s as unknown as Record<string, unknown> }, put(n), ...(x.r ?? []).map(put), ...(x.v ? [put(x.v)] : []), ...(x.ops ?? [])], n.fin === null);
+      await this.d.ecrire([{ store: 'reponses', id, attendu: s as unknown as Record<string, unknown> }, put(n), ...(x.r ?? []).map(put), ...(x.v ? [put(x.v)] : []), ...(x.ops ?? [])]);
       this.oublierTemps();
       this.seances.set(id, n);
       for (const r of x.r ?? []) this.reponses.set(r.id, r);
@@ -93,7 +93,7 @@ export class Reponses {
       if (!x.questions.length) return null;
       const t = this.d.horloge();
       const s: SeanceQcm = { id, k: 's', m: x.m, titre: x.titre, doc: x.doc, qs: x.questions.map((q) => q.id), i: 0, mode: x.mode, cas: {}, vues: [], debut: t, dernier: t, ms: 0, fin: null, ...(x.j ? { j: x.j } : {}) };
-      await this.d.ecrire([put(s)], true);
+      await this.d.ecrire([put(s)]);
       this.cumul = 0; this.repere = null;
       this.seances.set(id, s);
       this.change();
@@ -131,7 +131,7 @@ export class Reponses {
       if (!r || (r.e?.[lettre] ?? null) === e) return false;
       const { [lettre]: _, ...reste } = r.e ?? {}, types = { ...reste, ...(e ? { [lettre]: e } : {}) };
       const { e: _e, ...sans } = r, n: Reponse = { ...sans, ...(Object.keys(types).length ? { e: types } : {}) };
-      await this.d.ecrire([{ store: 'reponses', id, attendu: r as unknown as Record<string, unknown> }, put(n)], true);
+      await this.d.ecrire([{ store: 'reponses', id, attendu: r as unknown as Record<string, unknown> }, put(n)]);
       this.reponses.set(id, n);
       this.change();
       return true;

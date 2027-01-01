@@ -10,6 +10,8 @@ import { chapitres, etatCours, gemini, surChangementCours } from './cours';
 import { base, enregistrer, relireBientot, sauvegarde, surRestauration } from './donnees';
 import { EDITION } from './espace';
 import { emploi, generateur, pretAGenerer, surChangementFlashcards, tableau } from './flashcards';
+import { Reponses } from './reponses';
+import { ErreurBase } from './base';
 import { enBase64, ErreurGemini } from './gemini';
 import { nomModele } from '../domain/modeles';
 import { jetonActuel, lireEtatGoogle, surChangementGoogle } from './google';
@@ -71,7 +73,19 @@ export const annales = new Annales({
   notifier: () => { garderAllume('annales', annales.etatTout()?.etat === 'lecture'); ecouteurs.forEach((f) => f()); },
 });
 
+// Mes réponses et mes séances de QCM (étape 7). Lues avant les annales : elles ne dépendent d'aucune lecture de PDF.
+export const reponses: Reponses = new Reponses({
+  lire: () => base.lireTout('reponses'),
+  ecrire: async (ops) => { if (base.lectureSeule) throw new ErreurBase('lecture-seule', base.lectureSeule); await enregistrer(ops); },
+  question: (id) => annales.question(id),
+  horloge: () => Date.now(),
+  notifier: () => ecouteurs.forEach((f) => f()),
+});
+
 export async function demarrerQcm(): Promise<void> {
+  const relireReponses = (): Promise<void> => reponses.recharger().catch((e) => { consigner('réponses aux QCM', e); relireBientot(e, () => void relireReponses()); });
+  surRestauration(() => void relireReponses());
+  await relireReponses();
   const relire = (): Promise<void> => annales.recharger().then(() => void annales.travailler()).catch((e) => { consigner('lecture des annales', e); relireBientot(e, () => void relire()); });
   const reprendre = (): void => { if (annales.charge) void annales.travailler(); };
   surRestauration(() => void relire());

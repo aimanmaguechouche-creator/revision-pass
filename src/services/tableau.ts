@@ -14,6 +14,7 @@ import { avancerAvantRepos } from '../domain/repos';
 import { fraicheur, lireIdJ, prevision, relecturePrevue, scoreChapitre, TEMPS_MAX, type Fraicheur, type JourMesure } from '../domain/faireJ';
 import { cartesDesLignes, pagesDe, recaler, situerLignes, suitePages, type Etendue, type PageSuite, type Situation, type VuePages } from '../domain/pagesLigne';
 import { attendusDe, choixDeCote, cleDuPlan, creneauDuSoir, enAttente, encoreJuste, entreePrevue, idPlan, joursAvecJ0Reporte, modeDuPlan, planDuJour, reserveJ0, resteDuPlan, retardDesDimanches, seancesApresRepos, seancesPrevues, suiteDuJ0, supposerFait, toutesPrevues, type Attente, type ModeChoix, type OptionsPlan, type Place, type Plan, type PlanGarde, type Relire } from '../domain/placement';
+import { rangsVus, type Vu } from '../domain/placeQuestion';
 import { repartir, type Ailleurs, type JourSource, type Repartition } from '../domain/repartition';
 import { estFerie, jourPlagesLe, occupation, plagesDuJour, tempsUtile, type Bloc, type Journee, type ReglagesPlages } from '../domain/plages';
 import { isoDe, jourRevision, vacancesLe, type Entree as Note, type Plage, type Suivi } from '../domain/revision';
@@ -192,6 +193,14 @@ export class Tableau {
   ligneDe = (c: Carte): string | null => this.vueDe(c)?.ligneDe.get(c.id) ?? null;
   commencees = (): Set<string> => new Set([...this.jours].filter(([, l]) => l.some((j) => j.r === 0 && j.etat === 'fait')).map(([id]) => id));
   pages = (l: Ligne): VuePages => { const c = this.chapitreDe(l); return (c && this.vueChapitre(c).situation.vues.get(l.id)) ?? (l.pages.length ? { ...SANS_PAGES, etat: 'ok', pages: l.pages } : SANS_PAGES); };
+  // Ce que j'ai déjà vu d'un chapitre (étape 7, domain/placeQuestion.ts) : les pages des cours dont le J0 est fait, et de ceux de `avec` (le J que je fais).
+  vuDuChapitre(c: Chapitre, avec: ReadonlySet<string> = new Set()): Vu & { suite: PageSuite[]; commencees: string[] } {
+    const auj = this.aujourdhui(), faites = this.commencees(), lignes = this.lignesDuChapitre(c), { suite, situation } = this.vueChapitre(c);
+    const vues = lignes.filter((l) => faites.has(l.id) || avec.has(l.id)), titre = (t: string): string => sansPartie(t);
+    // Un CM dont le J0 n'est pas encore fait, ou prévu dans l'emploi du temps importé : la suite du chapitre est à venir.
+    const prevu = lignes.some((l) => !vues.includes(l)) || this.lignesPrevues().some((l) => l.m === c.matiere && (memeTitre(titre(l.titre), c.titre) || ressemblance(titre(l.titre), c.titre) >= 0.5));
+    return { rangs: rangsVus(vues.map((l) => situation.vues.get(l.id)?.plage ?? null)), nb: suite.length, incomplete: c.incomplete, dernierCm: vues.length ? Math.max(...vues.map((l) => l.j0)) : null, prevu, auj, suite, commencees: vues.map((l) => l.id) };
+  }
   // Pour le générateur : les pages de ces lignes dans la fiche montrée.
   pagesDesLignes = (ids: string[]): PagesLigne[] => ids.flatMap((id) => { const l = this.lignes.get(id); if (!l) return []; const v = this.pages(l); return v.etat === 'a-verifier' ? [] : v.pages; }); // à vérifier : aucune, ma réponse d'abord
   duJour = (ids: string[]): boolean => ids.some((id) => { const l = this.lignes.get(id); return !!l && departJ(l) === this.aujourdhui(); });

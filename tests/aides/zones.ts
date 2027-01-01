@@ -147,7 +147,8 @@ export async function verifierZones(page: Page, etat: string, o: { tailles?: Tai
   const tout: string[] = [];
   const uneSeule = o.tailles?.length === 1;
   const seance = !o.barreSeule && (await page.locator('.fenetre:visible').count()) === 0 && (await page.locator('.coque.en-activite').count()) > 0;
-  const sansBarre = (await page.locator('.coque.sans-barre:not(.en-activite)').count()) > 0; // l'aperçu d'un import : tout l'écran, sans les boutons de la barre
+  const sansBarre = (await page.locator('.coque.sans-barre:not(.en-activite)').count()) > 0 // l'aperçu d'un import : tout l'écran, sans les boutons de la barre
+    || ((await page.locator('.fenetre:visible').count()) > 0 && (await page.locator('.coque.sans-barre.en-activite').count()) > 0); // une petite fenêtre pendant une séance en plein écran
   for (const t of o.tailles ?? (['paysage', 'portrait', 'etroit', 'ipad'] as Taille[])) {
     if (!uneSeule) { await page.setViewportSize(TAILLES[t]); await redessinee(page, TAILLES[t].width); }
     if (t === 'ipad') await vraiIpad(page, true);
