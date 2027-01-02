@@ -11,6 +11,7 @@
 .grand h2 { margin: 0; font-size: 18px; }
 .haut { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; flex: none; }
 
+.acc-agenda { touch-action: pan-y; }
 .acc-agenda { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .acc-nav { display: flex; align-items: center; gap: 6px; }
 .acc-nav .fleche { width: 44px; height: 44px; border: 0; background: none; color: var(--secondaire); border-radius: 10px; cursor: pointer; }

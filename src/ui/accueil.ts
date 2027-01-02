@@ -1,7 +1,7 @@
 // L'onglet Accueil (étape 15) : l'heure, l'agenda du jour, le grand bloc « Ma journée », trois petits blocs et le pense-bête. Rien n'est écrit d'ici
 // (les notes : ui/penseBete.ts). Les blocs de l'agenda sont ceux de l'onglet Agenda (domain/semaine.ts), le plan n'est calculé qu'une fois par dessin.
 import { alertes, type Alerte } from '../domain/alertes';
-import { grandBloc, joursAvant, type Travail } from '../domain/accueil';
+import { grandBloc, joursAvant, type Travail, sensGlisser } from '../domain/accueil';
 import { idDe } from '../domain/faireJ';
 import { matiere, MATIERES, type IdMatiere } from '../domain/matieres';
 import { minuteDuJour } from '../domain/methodeJ';
@@ -89,6 +89,21 @@ export function ecranAccueil(): { element: HTMLElement; nettoyer: () => void } {
   }
 
   // ---- agenda du jour ------------------------------------------------------------------------------------------------------------
+  // Glisser le doigt vers la gauche ou la droite change de jour, comme les flèches. Le défilement de haut en bas reste au navigateur (`touch-action`).
+  let doigt: { x: number; y: number } | null = null;
+  corps.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    doigt = e.touches.length === 1 && t && (e.target as Element).closest('.acc-agenda') ? { x: t.clientX, y: t.clientY } : null;
+  }, { passive: true });
+  corps.addEventListener('touchcancel', () => { doigt = null; });
+  corps.addEventListener('touchend', (e) => {
+    const t = e.changedTouches[0], d0 = doigt;
+    doigt = null;
+    const sens = d0 && t ? sensGlisser(t.clientX - d0.x, t.clientY - d0.y) : 0;
+    if (!sens) return;
+    if (e.cancelable) e.preventDefault(); // le geste n'est pas un appui sur le bloc (non annulable pendant qu'un défilement finit)
+    changerJour((jourVu ?? tableau.aujourdhui()) + sens);
+  });
   function changerJour(j: number): void {
     const auj = tableau.aujourdhui();
     if (j < auj) return;

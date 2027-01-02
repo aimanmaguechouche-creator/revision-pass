@@ -1,6 +1,6 @@
 // Étape 15, l'accueil (domain/accueil.ts) : le grand bloc et la réouverture. Cours inventés.
 import { describe, expect, it } from 'vitest';
-import { ABSENCE_MS, grandBloc, pageGardee, revenirALAccueil, type Travail } from '../src/domain/accueil';
+import { ABSENCE_MS, grandBloc, pageGardee, revenirALAccueil, type Travail, sensGlisser } from '../src/domain/accueil';
 import { analyserAncre, ancreDe } from '../src/domain/routes';
 
 const t = (nom: string, debut: number | null, x: Partial<Travail> = {}) => ({ nom, debut, fin: debut === null ? null : debut + 60, commence: false, ...x });
@@ -42,5 +42,11 @@ describe('réouverture', () => {
     for (const a of ['#/accueil', '#/planning', '#/planning/tutorat', '#/agenda', '#/cours', '#/cours/bca', '#/cours/bca/3', '#/flashcards', '#/flashcards/gerer', '#/qcm', '#/qcm/options', '#/reglages'])
       expect([a, pageGardee(a)]).toEqual([a, false]);
     expect(ancreDe(analyserAncre('#/planning/eclair', []))).toBe('#/planning/eclair');
+  });
+});
+
+describe('glisser sur l\'agenda du jour', () => {
+  it('seulement un geste nettement horizontal', () => {
+    expect([sensGlisser(-80, 10), sensGlisser(80, -30), sensGlisser(-59, 0), sensGlisser(0, 0), sensGlisser(-80, 60), sensGlisser(10, 300)]).toEqual([1, -1, 0, 0, 0, 0]);
   });
 });

@@ -29,3 +29,6 @@ export const pageGardee = (ancre: string): boolean =>
   /^#\/(planning\/(j|eclair|cartes|anatomie)(\/|$)|flashcards\/(eclair$|[^/]+\/seance|[^/]+\/\d+\/seance)|qcm\/seance\/)/.test(ancre) || /^#\/cours\/[^/]+(\/\d+(\/20\d\d-20\d\d)?)?\/lire\//.test(ancre);
 // Les jours qui restent avant le concours (0 le jour même).
 export const joursAvant = (auj: number, concours: number): number => concours - auj;
+// Le doigt sur l'agenda du jour : 1, le jour suivant ; -1, le jour d'avant ; 0, rien (un appui, ou un geste pas nettement horizontal).
+export const GLISSER_PX = 60;
+export const sensGlisser = (dx: number, dy: number): -1 | 0 | 1 => (Math.abs(dx) < GLISSER_PX || Math.abs(dx) < 2 * Math.abs(dy) ? 0 : dx < 0 ? 1 : -1);

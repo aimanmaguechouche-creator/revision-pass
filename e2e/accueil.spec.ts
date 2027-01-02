@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { avecAgenda, chargee, COURS, erreurs, FAIT, LIGNE, MARDI, TUTORAT } from '../tests/aides/agenda';
 import { lireBase } from '../tests/aides/planning';
 import { montrerBoutons, verifierZones } from '../tests/aides/zones';
@@ -334,4 +334,56 @@ test('pause : refusée, puis acceptée, app fermée pendant, « On reprend ? » 
   await repondre(page);
   const seances = (await lireBase(page, 'seances')) as { ms?: number }[];
   expect(Math.max(...seances.map((s) => s.ms ?? 0))).toBeLessThan(60_000); // les 16 minutes de pause n'y sont pas
+});
+
+// Un geste du doigt. Chromium : de vrais doigts (le navigateur défile lui-même). WebKit de bureau n'a pas `Touch` : les événements sont fabriqués.
+async function doigt(page: Page, cible: Locator, dx: number, dy: number, dureeAvant = 0): Promise<void> {
+  const r = (await cible.boundingBox())!, x = r.x + r.width / 2, y = r.y + r.height / 2;
+  if (page.context().browser()!.browserType().name() === 'chromium') {
+    const cdp = await page.context().newCDPSession(page);
+    const a = (type: string, px: number, py: number) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: type === 'touchEnd' ? [] : [{ x: px, y: py }] });
+    await a('touchStart', x, y);
+    if (dureeAvant) await page.waitForTimeout(dureeAvant);
+    if (dx || dy) for (let i = 1; i <= 8; i++) { await a('touchMove', x + (dx * i) / 8, y + (dy * i) / 8); await page.waitForTimeout(16); }
+    await a('touchEnd', 0, 0);
+    await cdp.detach();
+    return;
+  }
+  const el = (await cible.elementHandle())!;
+  const envoyer = (type: string, px: number, py: number) => el.evaluate((n, a) => {
+    const point = { identifier: 1, target: n, clientX: a.px, clientY: a.py }, e = new Event(a.type, { bubbles: true, cancelable: true });
+    Object.defineProperty(e, 'touches', { value: a.type === 'touchend' ? [] : [point] });
+    Object.defineProperty(e, 'changedTouches', { value: [point] });
+    n.dispatchEvent(e);
+  }, { type, px, py });
+  await envoyer('touchstart', x, y);
+  if (dureeAvant) await page.waitForTimeout(dureeAvant);
+  if (dx || dy) await envoyer('touchmove', x + dx, y + dy);
+  await envoyer('touchend', x + dx, y + dy);
+  if (!dx && !dy) await el.evaluate((n) => (n as HTMLElement).click()); // le clic que le navigateur ajoute après un appui
+}
+
+test.describe('avec le doigt', () => {
+  test.use({ hasTouch: true });
+  test('agenda du jour : glisser change de jour, défiler non, appuyer ouvre le bloc', async ({ page }) => {
+    const d = chargee();
+    const semaine = d.reglages!.find((x) => x.id === 'edt:2027-01-11') as { valeur: { cours: unknown[] } };
+    for (let i = 0; i < 8; i++) semaine.valeur.cours.push(COURS('2027-01-12', 420 + i * 45, 450 + i * 45, `Cours de remplissage ${i}`, 'bca', { valide: true }));
+    await avecAgenda(page, MARDI, new FauxAgenda(), d);
+    await accueil(page);
+    const zone = page.locator('[data-defile-acc="agenda"]'), jour = (n: number) => expect(page.locator(`[data-agenda-jour="${n}"]`)).toBeVisible();
+    await expect(page.locator('[data-encours]')).toBeVisible();
+    await doigt(page, zone, 200, 0); // vers la droite : jamais avant aujourd'hui
+    await jour(0);
+    const haut = await zone.evaluate((x) => x.scrollTop);
+    await doigt(page, zone, 30, 160); // de haut en bas : on défile, le jour ne change pas
+    await jour(0);
+    if (page.context().browser()!.browserType().name() === 'chromium') await expect.poll(() => zone.evaluate((x) => x.scrollTop)).toBeLessThan(haut);
+    await doigt(page, zone, -200, 20);
+    await jour(1);
+    await doigt(page, zone, 200, -10);
+    await jour(0);
+    await doigt(page, page.locator('[data-encours]'), 0, 0);
+    await expect(page.locator('[data-detail-jour="j:a:0"]')).toBeVisible();
+  });
 });
