@@ -1,7 +1,7 @@
 // Les questions d'annales gardées dans le site (étape 6) : une ligne par question, une par chapitre d'annales, une par fichier scanné, toutes dans le magasin
 // « questions » (sauvegardé). Calculs purs : quoi écrire quand un fichier est lu ou relu, à quel chapitre de mes fiches il correspond, quoi lire d'abord.
 // Une question n'est JAMAIS supprimée : mes réponses (étape 7) la désignent par son identifiant.
-import { chercheLeFaux, estCalcul, idQuestion, MAL_LU, patronDeLaLettre, SANS_CORRIGE, TRES_DIFFERENT, type Boite, type QuestionLue, type TypeQuestion, type Zone } from './annales';
+import { ANNONCE_UNIQUE, chercheLeFaux, estCalcul, idQuestion, MAL_LU, patronDeLaLettre, SANS_CORRIGE, TRES_DIFFERENT, type Boite, type QuestionLue, type TypeQuestion, type Zone } from './annales';
 import type { Chapitre } from './chapitres';
 import { estMatiere, type Annee, type IdMatiere } from './matieres';
 import { sansAccents } from './reglages';
@@ -88,9 +88,18 @@ const tableauSuffit = (q: Question): boolean => q.detail === null && !!q.grille 
 
 const MOT_ILLISIBLE = 'un mot que Gemini n\'a pas pu lire : regarde la page';
 export const DISPARUE = 'pas retrouvée dans la dernière version du PDF : son texte et ses réponses sont gardés, pas ses images';
+// Annoncée à réponse unique, plusieurs bonnes réponses : expliquée, sans doute, si le détail VRAI ou FAUX est complet et si le tableau ne dit pas le contraire.
+const plusieursSures = (q: Question): boolean => q.avis.includes(ANNONCE_UNIQUE) && (!!q.moi || (!!q.detail && (!q.grille || q.grille === q.detail)));
+// Petites notes grises : à savoir, rien à vérifier.
+export function notes(q: Question): string[] {
+  const l = (t: string): string => [...t].join(', '), contraires = enDesaccord(q) && !q.moi && !!q.detail;
+  return [...(plusieursSures(q) ? ['Annoncée à réponse unique, mais le corrigé donne plusieurs bonnes réponses\u00a0: elle est notée en choix multiple.'] : []),
+    ...(contraires && !q.rg ? [`Le tableau dit ${l(q.grille!)}, le corrigé détaillé ${l(q.detail!)}\u00a0: le détail sert, et Gemini regardera le corrigé.`] : []),
+    ...(contraires && q.rg?.rep ? [`Le tableau dit ${l(q.grille!)}, le corrigé détaillé ${l(q.detail!)}\u00a0: Gemini a regardé le corrigé et lit ${l(q.rg.rep)}.`] : [])];
+}
 export const CONTRAIRES = 'le tableau et le corrigé détaillé se contredisent';
 export function signalements(q: Question): string[] {
-  const avis = q.detail ? q.avis.filter((x) => !x.startsWith(TRES_DIFFERENT)) : q.avis; // enregistré avant le 01/01/2027 : le détail l'emporte, plus rien à signaler
+  const sure = plusieursSures(q), avis = q.avis.filter((x) => !(q.detail && x.startsWith(TRES_DIFFERENT)) && !(sure && x === ANNONCE_UNIQUE)); // enregistré avant le 01/01/2027 : le détail l'emporte, plus rien à signaler
   const source = sourceReponse(q), utiles = source === 'moi' || source === 'gemini' ? avis.filter((x) => !SANS_REPONSE.test(x)) : source === 'tableau' && tableauSuffit(q) ? avis.filter((x) => !INCOMPLET.test(x)) : avis;
   const illisible = q.par === 'gemini' && [q.enonce, q.commun ?? '', ...q.items.map((i) => i.t)].some((t) => /\[illisible\]/i.test(t));
   const doute = q.rg && !q.rg.rep && !q.moi && q.rep && enDesaccord(q) ? [`${CONTRAIRES} : ${q.grille} dans le tableau, ${q.detail || 'autre chose'} dans le corrigé détaillé, et Gemini ne peut pas trancher. Compare, et corrige la réponse si besoin`] : [];

@@ -5,7 +5,7 @@ import type { TypeQuestion, Zone } from '../domain/annales';
 import { seRange } from '../domain/chapitreQuestion';
 import { nomDuChapitre, type Chapitre } from '../domain/chapitres';
 import { EDITIONS, MATIERES, type IdMatiere } from '../domain/matieres';
-import { avisMontres, corrigeEnImage, itemsMontres, lienFiche, mentionGemini, qeRemplaces, questionsDe, sansReponseDite, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type ItemMontre, type Question } from '../domain/questions';
+import { avisMontres, corrigeEnImage, itemsMontres, lienFiche, mentionGemini, notes, qeRemplaces, questionsDe, sansReponseDite, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type ItemMontre, type Question } from '../domain/questions';
 import { correctionDe, trouveQuelqueChose, type EcartGarde } from '../domain/numerosAnnales';
 import type { FiltreChapitre } from '../domain/routes';
 import type { Serie, TypeSerie } from '../domain/series';
@@ -134,6 +134,7 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
           sansReponseDite(q) ? h('p', { class: 'detail', 'data-sans-reponse': '' }, 'Elle n\'est ni notée ni proposée dans tes QCM.') : null,
           propositionsJustes(q),
           origineReponse(q),
+          ...notes(q).map((t) => h('p', { class: 'detail', 'data-note-question': '' }, t)),
           ...avis.map((t) => h('p', { class: 'message alerte-texte', 'data-signalement': '' }, `À vérifier\u00a0: ${t}`)),
           q.mod?.length ? h('p', { class: 'detail', 'data-modifiee': '' }, `Changé dans la dernière édition\u00a0: ${q.mod.join(', ')}`) : null),
         q.zones.length ? volet(q.image ? `Sujet, ${pages(q.zones)}` : `Voir la question dans le sujet, ${pages(q.zones)}`, { 'data-voir-sujet': '' }, fichier(q.sujet), [...q.zonesCommun, ...q.zones]) : '',

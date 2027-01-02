@@ -1,7 +1,8 @@
 // Corrections du 02/01/2027 : un nombre au bout d'une phrase ou sur une figure n'est pas le titre d'une question. Tout est inventé (ce dépôt est public).
 import { describe, expect, it } from 'vitest';
 import { assembler, lireCorrige, lireSujet, preparer, type PageAnnale } from '../src/domain/annales';
-import { cinq, couverture, ENONCE, page, type LignePage } from './aides/pagesAnnales';
+import { notes, signalements, type Question } from '../src/domain/questions';
+import { cinq, couverture, ENONCE, page, vraiFaux, type LignePage } from './aides/pagesAnnales';
 
 const lire = (sujet: LignePage[][], calcul = false, corrige: PageAnnale[] | null = null) => { const s = lireSujet(preparer([couverture('FC : T', 'SUJET'), ...sujet.map((l) => page(l))]), { calcul }); return assembler(s, corrige && lireCorrige(preparer([couverture('FC : T', 'CORRIGE'), ...corrige]), s.questions), 2011); };
 
@@ -24,5 +25,18 @@ describe('un nombre qui n’est pas un titre', () => {
     const r = lire([['2017', ['1. Un objet inventé est placé devant un miroir. Son image est :', 70], ['L A. droite', 60], ['B. renversée', 90], ['C.', 90], ['L renversée et petite', 60], ['D. droite et petite', 90], ['E. floue', 90]]], true);
     expect(r.questions.map((q) => [q.type, q.image, q.avis])).toEqual([['unique', true, []]]);
     expect(lire([['2017', ['1. Un objet inventé est placé devant un miroir.', 70], 'Et rien de plus.']], true).questions[0]!.avis).toEqual(['aucun item lu']);
+  });
+});
+
+describe('annoncée à réponse unique, plusieurs bonnes réponses', () => {
+  const feuille = ['2024', '1. Parmi les propositions suivantes, laquelle est exacte ?', ...cinq('renard')], t = (r: string): PageAnnale => page([['TABLEAU DE REPONSES', 220], ['2024', 200], [`Q1 : ${r}`, 200]]), d = page(['2024', 'Question 1', ...vraiFaux('AD')]);
+  const q = (corrige: PageAnnale[], x: object = {}): Question => ({ ...lire([feuille], false, corrige).questions[0]!, ...x }) as unknown as Question;
+  it('détail complet, tableau d’accord ou absent : une note grise, rien à vérifier, notée en choix multiple', () => {
+    for (const c of [[d], [t('AD'), d]]) expect([q(c).type, q(c).rep, signalements(q(c)), notes(q(c)).length]).toEqual(['multiple', 'AD', [], 1]);
+  });
+  it('tableau seul, ou qui dit autre chose : toujours à vérifier', () => {
+    expect([signalements(q([t('AD')])).length, notes(q([t('AD')]))]).toEqual([1, []]);
+    expect(signalements(q([t('AC'), d]))).toHaveLength(1);
+    expect(signalements(q([t('AD')], { moi: { rep: 'A', d: 1 } }))).toEqual([]);
   });
 });
