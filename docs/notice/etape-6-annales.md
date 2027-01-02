@@ -36,6 +36,8 @@ Une version d'avant l'étape 6 les garde et les sauvegarde sans les lire. La liv
 |---|---|
 | Lire une page : lignes, bandeaux d'année, questions, grille, VRAI/FAUX, figures | `src/domain/annales.ts` (calculs purs, sur des textes placés) |
 | Question enregistrée, réédition, lien avec les fiches, paires sujet/corrigé, ordre | `src/domain/questions.ts` |
+| Numéros différents entre sujet et corrigé : ce qui est demandé à Gemini, mon accord | `src/domain/numerosAnnales.ts` |
+| Petit modèle d'abord, meilleur modèle seulement pour ce qu'il n'a pas su | `src/services/petitPuisGros.ts` |
 | Pages scannées : consigne, réponse vérifiée | `src/domain/scanAnnales.ts` |
 | Quoi lire et quand ; **seul à écrire « questions »** | `src/services/annales.ts` |
 | Branchement au site, images | `src/services/qcm.ts` |
@@ -51,15 +53,15 @@ Une version d'avant l'étape 6 les garde et les sauvegarde sans les lire. La liv
 - Page que Gemini lit mal deux fois : laissée (`illisible`), dite à l'écran, renvoyée seulement par « Renvoyer ces pages à Gemini ».
 - Un chapitre est écrit en un seul bloc, à la fin. App fermée avant : il est relu en entier ; après : jamais.
 - Une réponse de Gemini est enregistrée dès qu'elle arrive : une page n'est jamais payée deux fois.
-- Le détail (VRAI/FAUX) l'emporte sur la grille quand il est complet, sinon la grille ; s'ils se contredisent, rien n'est montré à l'écran, mais les deux valeurs restent enregistrées (`rep` et `grille`) (`assembler`, `signalements`, dernière décision du 01/01/2027). Seule exception, encore signalée : détail complet où tout est FAUX, aucune réponse à en tirer, la grille est gardée.
+- Le détail (VRAI/FAUX) l'emporte sur la grille quand il est complet, sinon la grille (`assembler`). S'ils se contredisent : voir « Corrections du 02/01/2027, lecture », plus bas. Seule exception, encore signalée : détail complet où tout est FAUX, aucune réponse à en tirer, la grille est gardée.
 - Les propositions à l'écran viennent de `itemsMontres` (`questions.ts`), calcul pur : question en image, toujours cinq ; fond vert sur les bonnes, jamais de rouge. Sans corrigé détaillé, VRAI et FAUX sont déduits de la réponse ; pour un patron (propositions 1 à 5), la lettre A à D dit lesquelles sont justes, « E » (autre combinaison) ne le dit pas : rien n'est alors affirmé.
-- Le lien avec une fiche est calculé (un seul titre identique), jamais écrit ; seul mon choix l'est.
-- Pour relire tous les chapitres après une amélioration : augmenter `REGLES_ANNALES` (7 depuis le 02/01/2027). Les chapitres déjà lus sont alors relus tout seuls, une fois, même en version de test (`relire`, avec une session Google), éditions d'avant comprises : chacune garde son propre numéro de règles (`PaireLue.regles`). `REGLES` (`src/services/rangement.ts`) ne sert qu'au classement des fichiers.
-- Débuts reconnus dans un sujet et un corrigé (`src/domain/annales.ts`) : « 3. », « 3- », « 3/ », « 3°) », « Q3. », « Q3 », « QCM 3 », « N°3 », « Exercice 3 », « Correction question 3 » ; propositions « A. », « A) », « A- », « (A) », « [A] ». Pas reconnus : « a) » en minuscule, un bandeau « 2023-2024 » seul.
+- Le lien avec une fiche est calculé, jamais écrit : un seul titre identique, ou une fiche qui se détache nettement (`detachee`) ; seul mon choix l'est.
+- Pour relire tous les chapitres après une amélioration : augmenter `REGLES_ANNALES` (8 depuis les corrections de lecture du 02/01/2027). Les chapitres déjà lus sont alors relus tout seuls, une fois, même en version de test (`relire`, avec une session Google), éditions d'avant comprises : chacune garde son propre numéro de règles (`PaireLue.regles`). `REGLES` (`src/services/rangement.ts`) ne sert qu'au classement des fichiers.
+- Débuts reconnus dans un sujet et un corrigé (`src/domain/annales.ts`) : « 3. », « 3- », « 3/ », « 3°) », « Q3. », « Q3 », « QCM 3 », « N°3 », « Exercice 3 », « Correction question 3 » ; propositions « A. », « A) », « A- », « (A) », « [A] ». Pas reconnus : « a) » en minuscule. « 2023-2024 » seul n'est jamais une année de concours : dans un corrigé, c'est un examen LAS, écarté.
 - Défaut du 02/01/2027 (1 question lue sur 20, « dans le corrigé, pas dans le sujet », « écrite deux fois ») : « Q3. » et « A- » n'étaient pas reconnus ; la question restait ouverte, les bandeaux des années suivantes passaient pour la suite de son énoncé, et tout tombait dans la première année. Une année seule au-dessus d'un début de question est maintenant toujours un bandeau. Tests : `tests/annales.test.ts`.
 - `hors` (question) : lue autrefois sous une mauvaise année et jamais répondue ; gardée dans la base, plus montrée, sa place dans le cours est libre (`fusionner`). Une question que j'ai déjà répondue ou corrigée reste montrée : rien n'est perdu. La réponse du corrigé, elle, ne la retient plus (défaut du 02/01/2027 : elle bloquait le numéro d'un autre chapitre). Limite très rare : une réponse donnée à un texte venu d'une autre année reste sous cet identifiant.
 - **D'où vient la réponse** (02/01/2027, `sourceReponse` de `questions.ts`), dans cet ordre : la mienne (`moi`), le corrigé détaillé (`detail`), le tableau (`grille`), Gemini (`rg`). `rep` est toujours recalculée par `avecAjouts` : ne jamais l'écrire seule. L'écran dit d'où elle vient, sauf pour le corrigé détaillé.
-  - Gemini (`src/domain/reponseCorrige.ts`, `chercherReponses`) : les pages du corrigé en images (20 au plus, 20 questions au plus par appel), par un modèle principal, jamais Flash-Lite ni la clé payante. Il rapporte ce que le corrigé indique, il ne corrige jamais : garder cette consigne mot pour mot (demande de l'utilisateur, testée). Une seule fois par version du corrigé, même s'il ne sait pas ou répond mal. Quota, réseau : réessayé après 1 h, puis 2, 4… 32 h ; rien n'est bloqué. Version de test : seulement un document que j'ouvre.
+  - Gemini (`src/domain/reponseCorrige.ts`, `chercherReponses`) : les pages du corrigé en images (20 au plus, 20 questions au plus par appel), par un petit modèle d'abord (Flash-Lite), un meilleur pour ce qu'il n'a pas su, jamais la clé payante. Il rapporte ce que le corrigé indique, il ne corrige jamais : garder cette consigne mot pour mot (demande de l'utilisateur, testée). Une seule fois par version du corrigé, même s'il ne sait pas ou répond mal. Quota, réseau : réessayé après 1 h, puis 2, 4… 32 h ; rien n'est bloqué. Version de test : seulement un document que j'ouvre.
   - Ma réponse (`repondreMoi`) : aucune relecture, aucune édition, aucun appel ne la change. Les notes déjà obtenues sont recalculées.
 - Formes du corrigé lues sans Gemini (02/01/2027) : « soit la réponse C » puis « A, B, D, E : Faux » ; « C. Rep : … » à la place de « Faux » (seulement si le tableau ne dit pas le contraire, ou si la phrase nie) ; « A est fausse », « D. … : FAUX » ; « Réponse(s) : ABCD » puis « E : … » ; énoncé recopié « 3. Parmi… » comme titre. Une contradiction ou une lettre dont rien n'est dit : pas de réponse, jamais devinée (`completer`, `src/domain/annales.ts`). Tests : `tests/reponsesCorrige.test.ts`.
 - Tableau mal numéroté pour une année (`decale`) : des numéros qui ne sont pas dans le sujet, alors que le corrigé détaillé, lui, concorde. Il ne sert à aucune question de cette année et ne fait signaler personne.
@@ -180,6 +182,57 @@ Le format des données n'a pas changé : on peut revenir à la version d'avant. 
 | « Probabilité de cocher une réponse fausse » prise pour une question « inexacte » | le mot « fausse » suffisait après « réponse » | « tournures « inexacte » » |
 
 « Tout lire maintenant » : fin de `tests/seriesService.test.ts` et de `e2e/qcm.spec.ts`.
+
+## Corrections du 02/01/2027, lecture
+
+Branche `claude/affectionate-bell-w44chv`. Relevé fait sur tous les documents du dépôt privé, avant et après.
+
+**Format des données** : seulement des champs facultatifs en plus (question : `justes`, `vide` ; chapitre : `sous`, `theme`, `ecarts`). La version de la base ne change pas : on peut revenir en arrière. La version d'avant garderait tout ce qui est lu, sans montrer ces champs, et pourrait remontrer les défauts ci-dessous.
+
+### Règles à ne pas casser
+
+- **Doute réel** : seulement une case illisible, le tableau et le détail en désaccord, une réponse introuvable ou des numéros incohérents. Gemini est alors appelé, petit modèle d'abord (`petitPuisGros`). Le doute reste : alerte sur la question. Jamais de réponse inventée.
+- **Tableau** : une ligne faite seulement de « (1,3,5) » continue la case du dessus. « E (1,3,5) » : réponse E, propositions justes 1, 3, 5 (`justes`), montrées s'il n'y a pas de corrigé détaillé.
+- **Case « - »** (`vide`) : « Pas de réponse dans le corrigé ». Ni alerte, ni Gemini, ni note, ni proposée dans les QCM. Ma réponse à moi la rend utilisable.
+- **LAS** : jamais lues, dans aucune matière, et leurs réponses ne vont jamais à une question PASS. « LAS-2 » en couverture n'écarte pas le document. Une question LAS déjà dans le site n'est pas effacée, seulement cachée (`hors`), même si j'y avais répondu.
+- **Numéros différents** (`numerosDouteux`, `ecarts`) : il manque un numéro dans le corrigé et il y en a un en trop. Les numéros communs placés entre les deux ne sont pas sûrs non plus, sauf si les mots des explications les confirment (le tableau ne prouve rien : il a les numéros du même corrigé). Rien n'est donné, et une question de cet écart n'est jamais cherchée seule dans le corrigé. Gemini reçoit les textes (jamais les numéros) et propose ; `accorder` applique mon choix. Document relu avec les mêmes numéros : mon choix est gardé, sans nouvel appel.
+- **Désaccord tableau et détail** (`enDesaccord`) : le détail sert en attendant, avec une note grise. Gemini regarde le corrigé une fois par version. Sa réponse n'est prise que si c'est celle du tableau ou celle du détail, et s'il a vu les deux dire la même chose (`retenir`). Sinon : « À vérifier », avec les deux réponses. Cela remplace la règle du 01/01/2027 (« rien n'est montré »).
+- **Réponse unique annoncée, plusieurs bonnes réponses** : note grise (`notes`), pas comptée dans « à vérifier », si le détail est complet et si le tableau ne dit pas autre chose. Sinon, alerte. Toujours notée en choix multiple.
+- **PDF en double** (`sansCopies`) : même contenu, même matière, même dossier, même rôle. Un seul sert : celui déjà utilisé, sinon le nom le plus court.
+- **Nom de la partie** (`sous`) et thème (`theme`) : lus sur la première page, jamais mis dans le titre, car le titre sert à l'identifiant.
+- **Fiche reliée toute seule** (`detachee`) : tous les mots de l'un sont dans l'autre, répétitions comptées (« observé vs observé »), au moins trois mots communs si les titres ne sont pas les mêmes, et aucune autre fiche proche. Un mot en trop de chaque côté : autre cours, le site demande.
+
+### Bugs et cause
+
+| Défaut | Cause | Test (échoue sans la correction) |
+|---|---|---|
+| Réponses perdues dans toute une partie du tableau (optique, radioactivité) | « (2) » pris pour une ligne d'en-têtes : les années étaient vidées | `tests/grilleAnnales.test.ts` |
+| Alerte et appel à Gemini pour « - » | case vide prise pour une case illisible | `tests/grilleAnnales.test.ts` |
+| Questions LAS lues, ou mélangées aux PASS | le mot « LAS » était ignoré dans les bandeaux | `tests/lasAnnales.test.ts` |
+| Correction donnée à la mauvaise question quand les numéros sont décalés | le numéro suffisait | `tests/numerosAnnales.test.ts` |
+| « 19. » du corrigé collé à la question d'avant | numéro absent du sujet, pas pris pour un titre | `tests/numerosAnnales.test.ts` |
+| Question 16 « pas dans le sujet » | les données communes finissent une ligne par « 80. » : une question 80 s'ouvrait et avalait la 16 | `tests/titresAnnales.test.ts` |
+| Fausse question 45 | « 45° » écrit sur une figure | `tests/titresAnnales.test.ts` |
+| « Aucun item lu » sur une question en image | une figure à côté mélange les lettres ; l'image les montre | `tests/titresAnnales.test.ts` |
+| Plantage « undefined is not an object (evaluating 'e.p') » | question sans énoncé (« 12. » puis « A. ») avec une figure : la première ligne de l'énoncé n'existe pas (`figureDe`) | `tests/titresAnnales.test.ts` |
+| Corrigé « (1) » montré comme un document seul | copie identique comptée comme un autre document | `tests/titresAnnales.test.ts` |
+
+### Pièges
+
+- Une même question peut être dans deux documents (optique 1/5 et 3/5) : elle n'est gardée qu'une fois, sous le premier. Ce n'est pas un manque.
+- Une page de test sans couverture passe pour un scan : toujours mettre `couverture(...)` devant.
+- Deux documents « Partie 1/6 » peuvent être eux-mêmes coupés (« Partie 1/2 ») : deux chapitres (`memeSousPartie`).
+
+### Tests
+
+Ceux du tableau, et `tests-prives/annales.test.ts` : 12 vrais chapitres, réponses vérifiées à l'œil (`annales.json` du dépôt privé ; `association` : réponses attendues après mon accord). Écran : `e2e/qcm.spec.ts`, « numéros différents ».
+
+### Laissé exprès
+
+- **Vrai Gemini jamais essayé ici** pour les numéros et les désaccords : réponses simulées seulement.
+- **Gemini ne sait pas associer les numéros** : pas redemandé ; je mets la réponse moi-même.
+- **Document relu après une nouvelle édition aux numéros différents** : l'association est redemandée.
+- **Sujets d'une autre prépa sans corrigé du même nom** : pas reliés au corrigé (limite du site, rien n'est deviné).
 
 ## Laissé exprès
 

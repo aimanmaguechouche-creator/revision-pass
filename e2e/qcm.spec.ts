@@ -221,3 +221,29 @@ test('réponse pas trouvée dans le corrigé : Gemini la cherche une seule fois,
   expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
   expect(erreurs).toEqual([]);
 });
+
+test('numéros différents entre le sujet et le corrigé : proposés par Gemini, appliqués seulement si j’accepte ; nom de la partie', async ({ page }) => {
+  const g: FauxGemini = { pages: 0, ranges: [], decale: true };
+  const { erreurs } = await preparer(page, g);
+  await ouvrirOptions(page);
+  await page.locator('[data-puce-matiere="bca"]').click();
+  await page.locator('[data-annales]', { hasText: 'Dune' }).click();
+  await expect(page.locator('[data-ecart="proposition"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-nom-partie]')).toHaveText('Les oyats');
+  await expect(page.locator('[data-association]')).toHaveText([/^Question 3 : correction 4, qui dit VRAI à B, E$/, /^Question 4 : correction 5, qui dit VRAI à A, B, D, E$/]);
+  await expect(page.locator('[data-question]')).toHaveText(['Q3 !', 'Q4 !']);
+  await verifierZones(page, 'QCM numéros différents');
+  await page.locator('[data-accepter-numeros]').click();
+  await expect(page.locator('[data-ecart="oui"]')).toBeVisible();
+  await expect(page.locator('[data-question]')).toHaveText(['Q3', 'Q4']);
+  await page.locator('[data-question]').first().click();
+  await expect(page.locator('[data-reponses]')).toHaveText('Réponses : B, E');
+  // App rouverte : toujours accepté, sans nouvel appel. Puis je reviens en arrière.
+  await page.reload();
+  await aller(page, '#/qcm/options');
+  await page.locator('[data-puce-matiere="bca"]').click();
+  await page.locator('[data-annales]', { hasText: 'Dune' }).click();
+  await page.locator('[data-refuser-numeros]').click();
+  await expect(page.locator('[data-question]')).toHaveText(['Q3 !', 'Q4 !']);
+  expect([g.associations, erreurs]).toEqual([1, []]);
+});

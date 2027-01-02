@@ -461,7 +461,8 @@ export class Annales {
       ? { id: deja?.id ?? libre(idChapitreAnnales(g.m, titre, s.couverture.partie)), k: 'c', ...entete, regles: REGLES_ANNALES, ...paire, avis, attente: enAttente, consignes: sujet.consignes, formulaire: sujet.formulaire,
         ...(deja && deja.lien !== undefined ? { lien: deja.lien } : {}), ...(autres.length ? { avant: autres } : {}) }
       : { ...deja, avant: [{ ...paire, regles: REGLES_ANNALES, ...(enAttente ? { attente: enAttente } : {}) }, ...(deja.avant ?? []).filter((x) => x.sujet.f !== paire.sujet.f)] };
-    const ecarts = enAttente ? [] : reprendreEcarts(lu.ecarts, deja?.ecarts), lues = appliquerEcarts(lu.questions, ecarts, (q) => cleExamen(q.b));
+    // Des pages scannées attendent encore Gemini : les numéros ne sont pas tous connus, mais ce que j'ai déjà décidé reste.
+    const ecarts = enAttente ? (deja?.ecarts ?? []).filter((e) => e.accord) : reprendreEcarts(lu.ecarts, deja?.ecarts), lues = appliquerEcarts(lu.questions, ecarts, (q) => cleExamen(q.b));
     if (recente && ecarts.length) chapitre.ecarts = ecarts;
     const f = fusionner(this.questions, { chapitre: { ...chapitre, ed }, questions: lues, fichiers: { sujet: paire.sujet.f, corrige: paire.corrige?.f ?? null }, remplaces, ecartees: lu.ecartees, las: lu.las, repondue: this.d.repondue });
     if (recente) { chapitre.avis.push(...f.avis); if (f.bloque.length) chapitre.bloque = f.bloque; }
@@ -519,7 +520,7 @@ export class Annales {
     const lusAvant = deja ? [deja.sujet, ...(deja.corrige ? [deja.corrige] : [])] : [], lus = [paire.sujet, paire.corrige!];
     const remplaces = lusAvant.filter((a) => !lus.some((x) => x.f === a.f && x.v === a.v)).map((a) => a.f);
     const chapitre: ChapitreAnnales = { id, k: 'c', s: serie, m: g.m, titre: nomSerie(serie), partie: null, ed, regles: REGLES_ANNALES, ...paire, avis, attente, consignes: sujet.consignes, formulaire: sujet.formulaire, ...(deja && deja.lien !== undefined ? { lien: deja.lien } : {}) };
-    const ecarts = attente ? [] : reprendreEcarts(lu.ecarts, deja?.ecarts), lues = appliquerEcarts(lu.questions, ecarts, (q) => cleExamen(q.b), true);
+    const ecarts = attente ? (deja?.ecarts ?? []).filter((e) => e.accord) : reprendreEcarts(lu.ecarts, deja?.ecarts), lues = appliquerEcarts(lu.questions, ecarts, (q) => cleExamen(q.b), true);
     if (ecarts.length) chapitre.ecarts = ecarts;
     const f = fusionner(this.questions, { chapitre, questions: lues, fichiers: { sujet: paire.sujet.f, corrige: paire.corrige!.f }, remplaces, repondue: this.d.repondue });
     chapitre.avis.push(...f.avis);

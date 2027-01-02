@@ -20,7 +20,7 @@ function avecCorrection(q: QuestionSujet, c: CorrectionSeule, serie: boolean): Q
 // À la lecture du PDF : seulement ce que j'ai accepté.
 export const appliquerEcarts = (l: readonly QuestionLue[], ecarts: readonly EcartGarde[], cle: (q: QuestionLue) => string, serie = false): QuestionLue[] => l.map((q) => {
   const e = ecarts.find((x) => x.accord === 'oui' && x.k === cle(q) && x.questions.includes(q.n)), c = e && correctionDe(e, q.n);
-  return c ? avecCorrection(q, c, serie) : q;
+  return c && !q.rep ? avecCorrection(q, c, serie) : q;
 });
 // Une question déjà dans le site, quand j'accepte (`c`) ou quand je reviens en arrière (`null`). Ma réponse à moi n'est jamais touchée.
 export function corrigerQuestion(q: Question, c: CorrectionSeule | null): Question {
@@ -30,8 +30,8 @@ export function corrigerQuestion(q: Question, c: CorrectionSeule | null): Questi
   return avecAjouts({ ...reste, type: x?.type ?? q.type, items: q.items.map((i) => ({ l: i.l, t: i.t, ...(x?.vf[i.l] !== undefined ? { v: x.vf[i.l]! } : {}), ...(x?.just[i.l] ? { j: x.just[i.l]! } : {}) })),
     rep: x?.rep ?? null, grille: x?.grille ?? null, detail: x?.detail ?? null, zonesCorrige: x?.zonesCorrige ?? [], avis: x?.avis ?? [...q.avis.filter((y) => !SANS.test(y)), NUMEROS_DIFFERENTS], ...(x?.justes ? { justes: x.justes } : {}) }, { rg: q.rg, moi: q.moi });
 }
-// Cette question attend l'association : la chercher seule dans le corrigé la donnerait peut-être à une autre, sans mon accord.
-export const attendAssociation = (c: Pick<ChapitreAnnales, 'ecarts'>, q: Pick<Question, 'a' | 'v' | 'n'>): boolean => !!c.ecarts?.some((e) => e.k === `${q.a}${q.v ? `-${q.v}` : ''}` && e.questions.includes(q.n) && (!e.prop || correctionDe(e, q.n)));
+// Cette question n'est jamais cherchée seule dans le corrigé, même si Gemini n'a pas su l'associer ou si j'ai refusé : il chercherait son numéro, qui est celui d'une autre.
+export const attendAssociation = (c: Pick<ChapitreAnnales, 'ecarts'>, q: Pick<Question, 'a' | 'v' | 'n'>): boolean => !!c.ecarts?.some((e) => e.k === `${q.a}${q.v ? `-${q.v}` : ''}` && e.questions.includes(q.n));
 
 // ---- ce qui est demandé à Gemini : du texte, aucune page ---------------------------------------------------------------------------------------------------------
 export const CONSIGNE_NUMEROS = [

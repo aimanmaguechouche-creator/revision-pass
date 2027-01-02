@@ -49,9 +49,10 @@ function seriesFictives(drive: FauxDrive) {
   poser(bca, 'EBC 91 sujet.pdf', pdf([SCAN])); poser(bca, 'EBC 91 correc.pdf', pdf([SCAN]));
 }
 // incomplet : un chapitre de plus, dont le corrigé ne donne pas la réponse en clair ; `cherchees` : les demandes « retrouve la réponse dans le corrigé ».
-export interface FauxGemini { pages: number; ranges: string[]; incomplet?: boolean; cherchees?: string[] }
+export interface FauxGemini { pages: number; ranges: string[]; incomplet?: boolean; decale?: boolean; associations?: number; cherchees?: string[] } // decale : un chapitre où le sujet dit 3 et 4, le corrigé 4 et 5
 function repondreGemini(g: FauxGemini, corps: { contents: { parts: { text?: string; inlineData?: unknown }[] }[] }): unknown {
   const parts = corps.contents.flatMap((c) => c.parts), texte = parts.map((p) => p.text ?? '').join('\n');
+  if (texte.startsWith('QUESTIONS\n')) { g.associations = (g.associations ?? 0) + 1; return { associations: [1, 2].map((n) => ({ question: n, correction: n, indice: PIEGE })) }; }
   if (texte.includes('Questions à retrouver dans le corrigé')) {
     (g.cherchees ??= []).push(`${parts.filter((p) => p.inlineData).length} images`);
     return { questions: [{ question: 1, statut: 'trouvee', reponses: 'AD', vrais: '', faux: '', extrait: PIEGE }, { question: 2, statut: 'je ne sais pas', reponses: '', vrais: '', faux: '', extrait: '' }] };
@@ -67,7 +68,13 @@ function repondreGemini(g: FauxGemini, corps: { contents: { parts: { text?: stri
 export async function preparer(page: Page, g?: FauxGemini): Promise<{ erreurs: string[]; lus: string[]; drive: FauxDrive }> {
   const drive = new FauxDrive(), erreurs: string[] = [], lus: string[] = [];
   annalesFictives(drive);
-  if (g && !g.incomplet) seriesFictives(drive);
+  if (g && !g.incomplet && !g.decale) seriesFictives(drive);
+  if (g?.decale) {
+    const acc = [...drive.fichiers.values()].find((f) => f.name === 'ACC Chapitre fictif sujet.pdf')!.parents!, couv = (role: string) => feuille([['Matière inventée', 200], null, ['Annales Classées Corrigées', 200], null, ['Dune inventée – Partie 2/3', 200], ['Les oyats', 230], null, [role, 260]]);
+    const poser = (name: string, l: PageAnnale[]) => drive.ajouter({ name, mimeType: 'application/pdf', parents: acc, contenu: pdf(l) });
+    poser('ACC Dune inventee sujet.pdf', [couv('SUJET'), feuille(['2024', `3. Trois, ${ENONCE}`, ...cinq('un oyat'), `4. Quatre, ${ENONCE}`, ...cinq('un crabe')])]);
+    poser('ACC Dune inventee corrigé.pdf', [couv('CORRIGE'), feuille(['2024', 'Question 4', ...vraiFaux('BE'), 'Question 5', ...vraiFaux('ABDE')])]);
+  }
   if (g?.incomplet) {
     const acc = [...drive.fichiers.values()].find((f) => f.name === 'ACC Chapitre fictif sujet.pdf')!.parents!, poser = (name: string, l: PageAnnale[]) => drive.ajouter({ name, mimeType: 'application/pdf', parents: acc, contenu: pdf(l) });
     poser('ACC Loutre inventee sujet.pdf', [couverture('Loutre inventée', 'SUJET'), feuille(['2024', `1. Un, ${ENONCE}`, ...cinq('un')]), feuille(['2024', `2. Deux, ${ENONCE}`, ...cinq('deux')])]);

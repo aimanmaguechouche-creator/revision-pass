@@ -888,9 +888,9 @@ export function assembler(s: SujetLu, corrige: CorrigeLu | null, anneeMin: numbe
   if (c) for (const { k, b, qs } of examens) {
     const ds = deExamen(c.details, b), gs = horsService(b) ? [] : deExamen(c.grille, b), n = qs.map((q) => q.n);
     const sur = (x: number): boolean => {
-      const d = ds.find((y) => y.n === x), q = qs.find((y) => y.n === x), g = gs.find((y) => y.n === x);
+      // Le tableau qui dit la même chose ne prouve rien : il a les numéros du même corrigé. Seuls les mots des explications relient une correction à sa question.
+      const d = ds.find((y) => y.n === x), q = qs.find((y) => y.n === x);
       if (!d || !q) return false;
-      if (g?.rep && reponsesDuDetail(q.type, q.items, q.enonce, completer(q, d, g.rep)) === g.rep) return true; // le tableau dit la même chose
       const a = accord(q, d);
       return a > 1 && qs.every((y) => y === q || accord(y, d) < a);
     };

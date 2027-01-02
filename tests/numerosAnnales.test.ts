@@ -50,6 +50,21 @@ describe('numéros différents', () => {
     await m.annales.repondreMoi('bca:2025:16', null);
     expect(m.annales.question('bca:2025:16')!.rep).toBe('ABCD');
   });
+  it('tableau et détail d’accord entre eux : ils ont les mêmes numéros décalés, cela ne prouve rien', async () => {
+    const m = await ouvrir([...decale[0]], [...decale[1]]);
+    m.e.pdf.c = [couverture('FC : Terrier', 'CORRIGE'), page([['TABLEAU DE REPONSES', 220], ['2024', 200], ['Q4 : BE', 200], ['Q5 : ABDE', 200]]), page([...decale[1]])];
+    m.e.associer = () => [0, null]; m.e.repondre = () => 'BE';
+    await m.annales.travailler(); await m.annales.travailler();
+    expect([vues(m), m.e.associations[0]![1], m.e.demandes]).toEqual([[[3, null], [4, null]], [4, 5], []]); // pas associée : jamais cherchée d'après son numéro
+  });
+  it('accepté, puis une page scannée ajoutée au corrigé attend Gemini : mon choix reste', async () => {
+    const m = await ouvrir([...decale[0]], [...decale[1]]);
+    m.e.associer = () => [0, 1];
+    await m.annales.travailler(); await m.annales.accorder(ch(m).id, ch(m).ecarts![0]!, 'oui');
+    m.e.fichiers = m.e.fichiers.map((f) => (f.id === 'c' ? { ...f, md5: 'v2' } : f)); m.e.pdf.c!.push(page([], { nue: true, images: [{ px: '8x8', x0: 0, y0: 0, x1: 595, y1: 842 }] }));
+    await m.rouvrir(); await m.annales.travailler();
+    expect([ch(m).attente, ch(m).ecarts?.[0]?.accord, vues(m), m.e.associations.length]).toEqual([1, 'oui', [[3, 'BE'], [4, 'ABDE']], 1]);
+  });
   it('Gemini ne sait pas, ou est indisponible : rien n’est inventé', async () => {
     const m = await ouvrir([...decale[0]], [...decale[1]]);
     await m.annales.travailler();
@@ -58,7 +73,7 @@ describe('numéros différents', () => {
     await m.annales.travailler();
     expect([vues(m), ch(m).ecarts![0]!.prop]).toEqual([[[3, null], [4, null]], [null, null]]);
   });
-  it('numéros communs confirmés par le tableau ou par les mots des explications : gardés', () => {
+  it('numéros communs confirmés par les mots des explications : gardés', () => {
     const lire = (corrige: string[], tableau: string[] = []) => { const s = lireSujet(preparer([couverture('FC : T', 'SUJET'), page(['2024', ...q(3, 'renard'), ...q(4, 'loutre')])]), { calcul: false }); return assembler(s, lireCorrige(preparer([couverture('FC : T', 'CORRIGE'), page([...tableau, '2024', ...corrige])]), s.questions), 2021).questions.map((x) => [x.n, x.rep]); };
     expect(lire([...c('4.', 'BE'), ...c('5.', 'A')])).toEqual([[3, null], [4, null]]);
     expect(lire(['4.', 'A. FAUX : pas la loutre', 'B. VRAI', 'C. FAUX : jamais la loutre', 'D. FAUX : la loutre non', 'E. VRAI', ...c('5.', 'A')])).toEqual([[3, null], [4, 'BE']]);
