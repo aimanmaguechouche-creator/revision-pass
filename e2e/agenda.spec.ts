@@ -3,6 +3,7 @@ import { allerAgenda, avecAgenda, chargee, COURS, ecrireBase, erreurs, J as JOUR
 import { FauxAgenda } from '../tests/aides/fauxAgenda';
 import { lireBase } from '../tests/aides/planning';
 import { montrerBoutons, verifierZones } from '../tests/aides/zones';
+import { sansRetourAccueil } from '../tests/aides/reouverture';
 
 // Étape 14 : l'onglet Agenda. Tout est inventé ; Google Agenda est un faux. Mardi 12 janvier 2027, 14 h 05.
 test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174', viewport: { width: 1180, height: 820 } });
@@ -344,6 +345,7 @@ test('messages : jamais lu, hors connexion, session expirée, refus de Google, a
   await expect(page.getByText('TD inventé')).toBeVisible();
   await ecrireBase(page, { jours: [FAIT('a', 0, '2027-01-12'), FAIT('l', 0, '2027-01-12')] }); // leurs J0, encore dus, sont faits
   await page.clock.setFixedTime(new Date('2027-04-20T10:00:00Z'));
+  await sansRetourAccueil(page);
   await page.reload();
   await expect(page.locator('[data-apres-concours]')).toHaveText('Depuis le 19 avril, plus aucun J.');
   await expect(page.locator('[data-genre="j"]')).toHaveCount(0);
@@ -495,6 +497,7 @@ test('« Ajouter à mes cours » depuis l\'Agenda : le formulaire du Planning s\
 test('après le 18 avril, un J0 d\'un cours d\'avant reste montré, sans « plus aucun J » ; le pied dit que Google n\'est plus montré', async ({ page }) => {
   await ouvrir(page);
   await page.clock.setFixedTime(new Date('2027-04-20T10:00:00Z'));
+  await sansRetourAccueil(page);
   await page.reload();
   await expect(page.locator('[data-genre="j"]').first()).toBeVisible();
   await expect(page.locator('[data-apres-concours]')).toHaveCount(0);

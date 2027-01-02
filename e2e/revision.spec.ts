@@ -4,6 +4,7 @@ import type { Carte } from '../src/domain/flashcards';
 import { fermerFenetre, options } from '../tests/aides/chapitre';
 import { autreEtat, montrerBoutons, verifierZones } from '../tests/aides/zones';
 import { ouvrirReglage } from '../tests/aides/reglages';
+import { sansRetourAccueil } from '../tests/aides/reouverture';
 
 // Étape 10 : réviser les flashcards dans le vrai navigateur, au format de l'iPad, sans réseau ni compte Google : tout doit marcher hors ligne.
 // Cartes et chapitres fictifs, écrits directement dans la base ; l'heure de l'app est simulée (`page.clock`).
@@ -419,6 +420,7 @@ test('les tours, « Terminer » : au milieu du tour 2 et à la fin d\'un tour, l
   await expect(page.locator('[data-a-reprendre]')).toHaveCount(0);
   // Deux jours plus tard : c1 et c2 sont dues.
   await page.clock.setFixedTime(new Date('2027-01-14T18:00:00Z'));
+  await sansRetourAccueil(page);
   await page.reload();
   await page.locator('[data-reviser-matiere="bca"]').click();
   await expect(place(page)).toHaveText('Tour 1 · 1 sur 2');
@@ -690,6 +692,7 @@ test('chapitre en plusieurs parties, paquet par matière et cartes jamais vues c
   await expect(paquet).toContainText('0 à revoir, 2 nouvelles');
   await expect(aPart).toHaveText('Biologie cellulaire : 4 nouvelles à part (chapitre ou partie pas encore commencé).');
   await page.clock.setFixedTime(new Date('2027-01-13T08:00:00Z'));
+  await sansRetourAccueil(page);
   await page.reload();
   await expect(paquet).toContainText('3cartes');
   await expect(paquet).toContainText('1 à revoir, 2 nouvelles');

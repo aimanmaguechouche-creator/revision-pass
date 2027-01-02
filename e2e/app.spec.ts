@@ -32,15 +32,19 @@ async function provoquerErreur(page: Page, message: string) {
   await page.waitForFunction(() => (localStorage.getItem('pass.journal') ?? '').includes('essai'));
 }
 
+// Depuis l'étape 15, le titre de l'accueil est la date du jour, plus le mot « Accueil ».
+const DATE = /^(Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche) \d{1,2}(er)? \p{L}+$/u;
+
 test.describe('navigation', () => {
   test('ouvre sur l\'accueil, avec 8 boutons visibles qui ouvrent chacun leur onglet', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('h1')).toHaveText('Accueil');
+    await expect(page.locator('[data-ecran="accueil"] h1')).toHaveText(DATE);
     const liens = page.locator('.nav-onglets a');
     await expect(liens).toHaveText(ONGLETS);
     for (const nom of ONGLETS) {
       await page.getByRole('link', { name: nom, exact: true }).first().click();
-      await expect(page.locator('h1')).toHaveText(nom);
+      if (nom === 'Accueil') await expect(page.locator('[data-ecran="accueil"] h1')).toHaveText(DATE);
+      else await expect(page.locator('h1')).toHaveText(nom);
       await expect(page.locator('.nav-onglets a[aria-current="page"]')).toHaveText(nom);
       // L'onglet Cours a son contenu depuis l'étape 5 (liste des matières) ; les autres sont encore vides.
       if (nom === 'Cours') await expect(page.locator('[data-matiere]')).toHaveCount(8);
@@ -48,13 +52,14 @@ test.describe('navigation', () => {
       else if (nom === 'Planning') await expect(page.locator('.vide')).toContainText('Aucun cours suivi pour l\'instant');
       else if (nom === 'Agenda') await expect(page.locator('[data-ecran="agenda"] [data-vue-agenda]')).toBeVisible();
       else if (nom === 'QCM') await expect(page.locator('.vide')).toContainText('Aucune annale dans cette matière'); // étape 6
+      else if (nom === 'Accueil') await expect(page.locator('[data-pense-bete]')).toBeVisible(); // étape 15
       else await expect(page.locator('.vide')).toContainText('vide pour l\'instant');
     }
   });
 
   test('une ancre inconnue ouvre l\'accueil, et le rechargement garde l\'onglet', async ({ page }) => {
     await page.goto('/#/nimportequoi');
-    await expect(page.locator('h1')).toHaveText('Accueil');
+    await expect(page.locator('[data-ecran="accueil"] h1')).toHaveText(DATE);
     await page.goto('/#/qcm');
     await page.reload();
     await expect(page.locator('h1')).toHaveText('QCM');

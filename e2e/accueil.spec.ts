@@ -442,6 +442,7 @@ test('relecture : « Fait » garde ma correction ; « Autre jour » sans date es
   await note(page, 'sans date').click();
   await page.locator('[data-texte-note]').fill('Note corrigée avant « Fait »');
   await page.locator('[data-note-faite]').click();
+  await expect(page.locator('[data-message-annulable]')).toBeVisible(); // « Fait » est écrit : la panne ne vient qu'après
   await page.evaluate(() => {
     const ouvrir = IDBDatabase.prototype.transaction;
     IDBDatabase.prototype.transaction = function (this: IDBDatabase, n: string | string[], m?: IDBTransactionMode, o?: IDBTransactionOptions) {

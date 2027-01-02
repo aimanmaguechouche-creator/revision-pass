@@ -32,6 +32,8 @@ Style : `src/accueil.css` (la pause : fin de `src/styles.css`). Police des notes
 
 ## Pièges
 
+- Le contrôle toutes les 30 secondes (`reouverture.ts`) ne renvoie **jamais** sur l'accueil : seul un retour le fait (app rouverte ou ramenée à l'écran).
+- Un test qui avance l'horloge puis rouvre l'app sur la même page appelle `sansRetourAccueil` (`tests/aides/reouverture.ts`) avant de recharger.
 - L'en-tête de l'accueil n'est jamais refait : le nuage de sauvegarde vient s'y poser.
 - Pendant qu'un doigt est posé sur une note, l'écran n'est pas redessiné (`enDeplacement`), sinon la note partirait sous le doigt.
 - `touchend` n'est pas toujours annulable (un défilement qui finit) : tester `e.cancelable`.
@@ -47,12 +49,15 @@ Style : `src/accueil.css` (la pause : fin de `src/styles.css`). Police des notes
 - Un geste juste après un défilement essayait d'annuler un `touchend` non annulable (erreur dans la console). Test : « agenda du jour : glisser change de jour » sous Chromium.
 - Le pense-bête dépassait sous la barre du bas ; un post-it arrondi avait un coin qu'on ne pouvait pas toucher. Test : « zones de toucher ».
 - Un redessin pendant l'appui long pouvait faire rater le geste. Corrigé par `enDeplacement` ; pas de test qui le reproduise à coup sûr (il faut un redessin pile dans les 0,4 s).
+- Écran allumé, le contrôle toutes les 30 secondes pouvait renvoyer sur l'accueil après un saut d'heure. Test : « n° 1 : le jour change, écran allumé » (`e2e/corrections.spec.ts`).
+- Trouvés à la relecture : « Fait » oubliait une correction pas encore enregistrée ; « Autre jour » sans date enregistrait sans date ; un « Annuler » refusé ne disait rien ; un second doigt abandonnait le glisser ; une pause prise hors séance gardait la page au retour. Tests « relecture : … » dans `e2e/accueil.spec.ts`.
 
 ## Défauts laissés exprès
 
 - Une relecture de plus de 2 h 30 est tenue pour oubliée ouverte : elle ne compte pas dans le travail sans arrêt.
 - La pause ne voit que le travail fait dans le site (cartes, J, relecture, QCM) : un J noté « Fait » à la main ne compte pas.
 - Si l'heure passe à la minute suivante pendant qu'une note est tenue, l'écran se met à jour au geste suivant ou 5 secondes après.
+- « Réviser » lance la première matière qui a des cartes à revoir, comme le Planning, même si une séance d'une autre matière est commencée (le grand bloc la propose en « Reprendre »).
 - Pas encore faits (remis à plus tard) : le minuteur affiché pendant un J, la rubrique « Fonctions par onglet ».
 
 ## Données et retour en arrière

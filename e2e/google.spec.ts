@@ -299,7 +299,7 @@ test('le retour de la connexion par redirection nettoie l\'adresse et lie le com
   await page.evaluate(() => { localStorage.setItem('pass.google.state', 'etat-test'); localStorage.setItem('pass.google', JSON.stringify({ clientId: 'x', methode: 'redirection', compte: null, dossiers: [] })); });
   await page.goto('about:blank'); // le vrai retour de Google est une navigation complète
   await page.goto('/#access_token=tokredir&expires_in=3599&state=etat-test&token_type=Bearer');
-  await expect(page.locator('h1')).toHaveText('Accueil');
+  await expect(page.locator('[data-ecran="accueil"] h1')).toBeVisible(); // son titre est la date depuis l'étape 15
   expect(new URL(page.url()).hash).toBe('');
   await page.goto('/#/reglages/compte');
   await expect(page.locator('[data-compte]')).toHaveText('Compte lié : moi@gmail.com');

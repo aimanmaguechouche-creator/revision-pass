@@ -3,6 +3,7 @@ import { carteDe } from '../tests/aides/cartes';
 import { FauxAgenda } from '../tests/aides/fauxAgenda';
 import { montrerBoutons, verifierZones } from '../tests/aides/zones';
 import { fermerReglage, ouvrirReglage } from '../tests/aides/reglages';
+import { sansRetourAccueil } from '../tests/aides/reouverture';
 
 // Étape 12, livraison 1 : l'onglet Planning dans le vrai navigateur. Fiches et cartes fictives, aucun appel à Google ni à Gemini.
 test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
@@ -617,12 +618,14 @@ test('équilibrer les fins de journée : « avancé d\'un jour », fait la veill
   expect((await lireBase(page, 'jours')).some((x) => x.id === 'e:7')).toBe(false);
   // Le soir, trop tard pour lui donner une heure : à part, et encore dans la « Saisie du soir ».
   await page.clock.setFixedTime(new Date('2027-01-12T20:30:00Z'));
+  await sansRetourAccueil(page);
   await page.reload();
   await expect(page.locator('[data-journee] [data-entree="e:7"], [data-sans-jour]')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('notable.png') });
   await page.locator('[data-ouvrir-saisie]').click();
   await expect(page.locator('[data-saisie="e:7"]')).toHaveCount(1);
   await page.clock.setFixedTime(new Date('2027-01-12T12:00:00Z'));
+  await sansRetourAccueil(page);
   await page.reload();
   await page.locator('[data-ouvrir-saisie]').click(); // avancé et sans heure : il reste à noter dans la « Saisie du soir »
   await expect(page.locator('[data-saisie="e:7"]')).toHaveCount(1);
@@ -769,6 +772,7 @@ test('jour de repos : choisi pour le week-end, le vendredi prend ce qui tient, l
   await expect(page.locator('[data-repos-prevu]')).toHaveCount(1);
   // Le samedi : rien, mais je peux avancer si je veux.
   await page.clock.setFixedTime(new Date('2027-01-16T09:00:00Z'));
+  await sansRetourAccueil(page);
   await page.reload();
   await expect(page.locator('[data-jour-repos]')).toContainText('Rien à faire aujourd\'hui ni demain.');
   await expect(page.locator('[data-jour-repos]')).toContainText('Jour de repos');
@@ -783,6 +787,7 @@ test('jour de repos : choisi pour le week-end, le vendredi prend ce qui tient, l
   await expect(page.locator('[data-fait-jour="s1:7"]')).toContainText('J7 · Cours s1');
   // Le lundi : « reporté », pas « en retard ».
   await page.clock.setFixedTime(new Date('2027-01-18T08:00:00Z'));
+  await sansRetourAccueil(page);
   await page.reload();
   await expect(page.locator('[data-entree="s2:7"]')).toHaveCount(1);
   const lundi = await page.locator('[data-entree]').evaluateAll((l) => l.map((x) => x.getAttribute('data-entree')!));
@@ -851,12 +856,14 @@ test('jour de repos en semaine : posé à midi, prolongé en touchant un autre r
   await expect(page.locator('[data-a-venir]').first()).toContainText('Cours du jeudi');
   await expect(page.locator('[data-a-venir]').first()).toContainText('J0');
   await page.clock.setFixedTime(new Date('2027-01-16T07:00:00Z'));
+  await sansRetourAccueil(page);
   await page.reload();
   await expect(page.locator('[data-journee] [data-entree]').first()).toContainText('Cours du jeudi');
   await expect(page.locator('[data-journee] [data-entree]').first().locator('[data-reporte]')).toHaveText('reporté (jour de repos)');
   await page.screenshot({ path: info.outputPath('repos-samedi-j0.png'), fullPage: true });
   // Retour au jeudi : annulé en une fois, le J du jour retrouve sa place.
   await page.clock.setFixedTime(new Date('2027-01-14T11:00:00Z'));
+  await sansRetourAccueil(page);
   await page.reload();
   await page.locator('[data-annuler-repos]').click();
   await expect(page.locator('[data-jour-repos], [data-repos-prevu]')).toHaveCount(0);
@@ -957,6 +964,7 @@ test('Google Agenda : écran des 7 jours, anciens J mis de côté, « disponible
   await expect.poll(async () => JSON.stringify(await lireBase(page, 'agenda-lu'))).toContain('Titre fictif');
   faux.panne = 0;
   await page.clock.setFixedTime(new Date('2027-01-12T13:45:00Z'));
+  await sansRetourAccueil(page);
   await page.reload();
   await expect(page.locator('[data-journee] [data-evenement]')).toHaveCount(1);
   await expect(page.locator('[data-agenda-alerte]')).toContainText('La dernière lecture reste utilisée.', { timeout: 15_000 });
@@ -1369,17 +1377,17 @@ test('zones de toucher 2 B : journée vide, finie, repos, vacances, J sans place
   const x = SEMAINE_REPOS(17);
   await preparer(page, '2027-01-14T12:00:00Z', { ...x, reglages: [...x.reglages, ...['16', '17'].map((d) => ({ id: `journee:2027-01-${d}`, valeur: { occupes: [], finis: {}, soir: [], repos: true } }))] }); // jeudi : rien
   await verifierZones(page, 'Ma journée vide');
-  await page.clock.setFixedTime(vingt('2027-01-15T19:30:00Z')); await page.reload();
+  await page.clock.setFixedTime(vingt('2027-01-15T19:30:00Z')); await sansRetourAccueil(page); await page.reload();
   await verifierZones(page, 'Ma journée, sans place avant un repos');
-  await page.clock.setFixedTime(vingt('2027-01-16T09:00:00Z')); await page.reload();
+  await page.clock.setFixedTime(vingt('2027-01-16T09:00:00Z')); await sansRetourAccueil(page); await page.reload();
   await expect(page.locator('[data-jour-repos]')).toBeVisible();
   await verifierZones(page, 'Ma journée, repos');
   await ecrireBase(page, { reglages: [{ id: 'vacances', valeur: [{ debut: '2027-01-15', fin: '2027-01-25' }] }] });
-  await page.clock.setFixedTime(vingt('2027-01-18T09:00:00Z')); await page.reload();
+  await page.clock.setFixedTime(vingt('2027-01-18T09:00:00Z')); await sansRetourAccueil(page); await page.reload();
   await expect(page.locator('[data-vacances]')).toBeVisible();
   await verifierZones(page, 'Ma journée, vacances');
   await ecrireBase(page, { reglages: [{ id: 'vacances', valeur: [] }] });
-  await page.clock.setFixedTime(vingt('2027-01-19T09:00:00Z')); await page.reload();
+  await page.clock.setFixedTime(vingt('2027-01-19T09:00:00Z')); await sansRetourAccueil(page); await page.reload();
   await expect(page.locator('[data-entree] [data-retard]').first()).toBeVisible();
   await verifierZones(page, 'Ma journée, J en retard');
   await page.locator('[data-fin-cm]').click();

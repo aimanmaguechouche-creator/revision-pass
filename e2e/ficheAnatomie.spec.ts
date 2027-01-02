@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { FICHES, ecrireBase, erreurs, lireBase, preparer } from '../tests/aides/planning';
 import { verifierZones } from '../tests/aides/zones';
 import { jourDe } from '../src/domain/revision';
+import { sansRetourAccueil } from '../tests/aides/reouverture';
 
 // Le J0 d'anatomie attend la fiche (01/01/2027), dans le vrai navigateur. Cours et fiches inventés, aucun appel à Google ni à Gemini.
 test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
@@ -71,6 +72,7 @@ test('« Relire le CM d\'anatomie » : Ma journée et Agenda, facultatif, sans r
   await expect(page.getByText('rien à noter').first()).toBeVisible();
   await page.screenshot({ path: info.outputPath('relire-agenda.png') });
   await page.clock.setFixedTime(new Date(Date.parse('2027-01-10T23:00:00Z') + (debut + 16) * 60_000));
+  await sansRetourAccueil(page);
   await page.goto('/#/planning');
   await page.reload();
   await expect(page.locator('[data-ajouter-cours]')).toBeEnabled();

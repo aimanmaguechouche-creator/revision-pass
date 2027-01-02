@@ -3,6 +3,7 @@ import { pageFac, pageMineure, pdfEmploi, TIRETS, type CaseFac } from '../tests/
 import { ecrireBase, erreurs, FICHES, lireBase, preparer } from '../tests/aides/planning';
 import { verifierZones } from '../tests/aides/zones';
 import { jourDe } from '../src/domain/revision';
+import { sansRetourAccueil } from '../tests/aides/reouverture';
 
 // Étape 13 bis, partie 1 : importer mon emploi du temps, puis mes cours dans « Ma journée ». Tout est inventé ; les vrais PDF : tests-prives.
 test.use({ serviceWorkers: 'block', baseURL: 'http://localhost:4174' });
@@ -234,6 +235,7 @@ test('CM finis : ajoutés tout seuls, sans J fait ; « Jusqu\'à quelle page ? �
   await messageParti(page);
   expect(await lireBase(page, 'lignes')).toEqual([]);
   await page.clock.setFixedTime(new Date('2027-01-13T12:30:00Z'));
+  await sansRetourAccueil(page);
   await page.reload();
   await expect(page.locator('[data-jusqua-page]')).toBeVisible({ timeout: 40_000 }); // sans session Google, le site attend 20 s
   const lignes = async () => (await lireBase(page, 'lignes')) as { id: string; conf?: string; pages: { de: number; a: number }[] }[];
@@ -276,6 +278,7 @@ test('CM fini dont la matière est inconnue : elle est demandée, puis le cours 
   await preparer(page, '2027-01-11T06:30:00Z', { 'fichiers-drive': FICHES }); // lundi, 7 h 30
   await importer(page, fichier('a.pdf', pdfEmploi([semaine('2027-01-11', '03')])));
   await page.clock.setFixedTime(new Date('2027-01-11T12:30:00Z'));
+  await sansRetourAccueil(page);
   await page.reload();
   const cadre = page.locator('[data-matiere-a-dire]');
   await expect(async () => { if (await page.locator('[data-fiche-pas-la]').count()) await page.locator('[data-fiche-pas-la]').first().click(); await expect(cadre).toBeVisible({ timeout: 500 }); }).toPass({ timeout: 40_000 });

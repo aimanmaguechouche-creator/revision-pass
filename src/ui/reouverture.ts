@@ -41,5 +41,6 @@ export function surveillerAbsence(): void {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') partir(); else revoir(); });
   window.addEventListener('pagehide', partir);
   window.addEventListener('pageshow', revoir);
-  setInterval(revoir, BATTEMENT_MS);
+  // Le battement ne renvoie jamais ailleurs : sous mes yeux, rien ne bouge. Seul un retour (les événements ci-dessus, ou une réouverture) le fait.
+  setInterval(() => { if (document.visibilityState === 'visible') partir(); }, BATTEMENT_MS);
 }
