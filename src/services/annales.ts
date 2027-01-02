@@ -18,7 +18,7 @@ import type { Op } from './base';
 import type { EcrirePlaces, LotPlace, Placeur } from './placeur';
 
 // À augmenter quand la lecture s'améliore : chaque chapitre est alors relu une fois (sans nouvel appel à Gemini).
-export const REGLES_ANNALES = 7; // 2 : explication partagée par les items groupés, détail complet avant la grille ; 3 : titres en haut de page du corrigé, items groupés « A, C. Faux » ; 4 : questions « inexactes », pages de consignes, en-têtes ; 5 : page scannée au milieu d'un sujet, pied de la première page ; 6 : « Q3. », « Q3 », « A- », années mélangées ; 7 : « soit la réponse C », « C. Rep : … », tableau mal numéroté, numéros pris à tort par un autre chapitre
+export const REGLES_ANNALES = 8; // 2 : explication partagée par les items groupés, détail complet avant la grille ; 3 : titres en haut de page du corrigé, items groupés « A, C. Faux » ; 4 : questions « inexactes », pages de consignes, en-têtes ; 5 : page scannée au milieu d'un sujet, pied de la première page ; 6 : « Q3. », « Q3 », « A- », années mélangées ; 7 : « soit la réponse C », « C. Rep : … », tableau mal numéroté, numéros pris à tort par un autre chapitre ; 8 : « (1,3,5) » et « - » dans le tableau, LAS écartés, numéros différents entre sujet et corrigé, nom de la partie
 const ESSAI_MS = 60 * 60_000; // chapitre en échec, ou pages scannées en attente : réessayé au bout d'une heure, ou dès que je l'ouvre
 
 export interface PdfAnnales { nb: number; page: (n: number) => Promise<PageAnnale>; jpeg: (n: number) => Promise<Uint8Array>; fermer: () => Promise<void> }
@@ -403,7 +403,7 @@ export class Annales {
       ? { id: deja?.id ?? idChapitreAnnales(g.m, titre, s.couverture.partie), k: 'c', ...entete, regles: REGLES_ANNALES, ...paire, avis, attente: enAttente, consignes: sujet.consignes, formulaire: sujet.formulaire,
         ...(deja && deja.lien !== undefined ? { lien: deja.lien } : {}), ...(autres.length ? { avant: autres } : {}) }
       : { ...deja, avant: [{ ...paire, regles: REGLES_ANNALES, ...(enAttente ? { attente: enAttente } : {}) }, ...(deja.avant ?? []).filter((x) => x.sujet.f !== paire.sujet.f)] };
-    const f = fusionner(this.questions, { chapitre: { ...chapitre, ed }, questions: lu.questions, fichiers: { sujet: paire.sujet.f, corrige: paire.corrige?.f ?? null }, remplaces, ecartees: lu.ecartees, repondue: this.d.repondue });
+    const f = fusionner(this.questions, { chapitre: { ...chapitre, ed }, questions: lu.questions, fichiers: { sujet: paire.sujet.f, corrige: paire.corrige?.f ?? null }, remplaces, ecartees: lu.ecartees, las: lu.las, repondue: this.d.repondue });
     if (recente) { chapitre.avis.push(...f.avis); if (f.bloque.length) chapitre.bloque = f.bloque; }
     await this.enregistrer([chapitre], f.ecrire, tour);
     this.erreurs.delete(g.cle);

@@ -130,6 +130,7 @@ const plusAncienne = (a: string | null, b: string | null): boolean => (a ?? '') 
 // `remplaces` : ceux de ces deux fichiers dont une autre version avait été lue.
 export interface Lecture { chapitre: ChapitreAnnales; questions: QuestionLue[]; fichiers: { sujet: string; corrige: string | null }; remplaces?: readonly string[];
   ecartees?: readonly Pick<Question, 'items'>[]; // questions du même sujet d'avant la limite (2021) : jamais ajoutées
+  las?: readonly Pick<Question, 'enonce' | 'items'>[]; // questions LAS de ce sujet : plus jamais montrées
   repondue?: (question: string) => boolean; // j'y ai déjà répondu
 }
 export function enQuestion(m: IdMatiere, q: QuestionLue, l: Pick<Lecture, 'chapitre' | 'fichiers'>): Question {
@@ -178,8 +179,12 @@ export interface Fusion { ecrire: Question[]; nouvelles: number; modifiees: numb
 export function fusionner(anciennes: ReadonlyMap<string, Question>, l: Lecture): Fusion {
   const r: Fusion = { ecrire: [], nouvelles: 0, modifiees: 0, avis: [], bloque: [] };
   const remplaces = l.remplaces ?? [], lues = new Set<string>();
+  // Une question LAS lue comme PASS par d'anciennes règles. Si j'y ai répondu, elle garde sa place et mes réponses, cachée ; la vraie question prend une place à elle.
+  const deLas = (a: Question): boolean => !a.s && (l.las ?? []).some((x) => memeTexte(a, x) || (lettres(a.enonce) === lettres(x.enonce) && a.items.length === x.items.length && a.items.every((i, k) => lettres(i.t) === lettres(x.items[k]!.t)) && lettres(a.enonce + a.items.map((i) => i.t).join('')).length > 30));
+  const occupee = (a: Question, n: Question): boolean => a.ch === n.ch && (!!a.moi || !!l.repondue?.(a.id)) && (a.hors || deLas(a)) && !memeTexte(a, n);
   for (const lue of l.questions) {
     let n = enQuestion(l.chapitre.m, lue, l), a = anciennes.get(n.id);
+    if (a && occupee(a, n)) { if (!a.hors) r.ecrire.push({ ...a, hors: true }); lues.add(a.id); n = { ...n, id: idAPart(n.id, n.ch) }; a = anciennes.get(n.id); }
     const autre = a && a.ch !== n.ch ? a : undefined, aPart = idAPart(n.id, n.ch), dejaAPart = anciennes.get(aPart);
     if (autre && (dejaAPart || (!autre.hors && !proches(autre, n)))) {
       // Rien à signaler : ces doublons existent vraiment dans les annales (vérifié par l'utilisateur dans les PDF, 02/01/2027).
@@ -207,6 +212,7 @@ export function fusionner(anciennes: ReadonlyMap<string, Question>, l: Lecture):
     // Même PDF, tout lu, et cette question n'y est pas : elle venait d'une autre année (ou d'un morceau de texte).
     // Avec une réponse : seulement si son texte est retrouvé ailleurs dans ce sujet, et si je n'y ai jamais répondu.
     const ailleurs = (): boolean => !a.moi && !l.repondue?.(a.id) && [...l.questions, ...(l.ecartees ?? [])].some((q) => memeTexte(a, q));
+    if (!a.hors && a.sujet === l.fichiers.sujet && deLas(a)) { r.ecrire.push({ ...a, hors: true }); continue; }
     if (!a.hors && a.par === 'texte' && a.sujet === l.fichiers.sujet && !remplaces.length && !l.chapitre.attente && l.questions.length && (!a.rep || ailleurs())) { r.ecrire.push({ ...a, hors: true }); continue; }
     const sujet = remplaces.includes(a.sujet) && !a.avis.includes(DISPARUE), corrige = !!a.corrige && remplaces.includes(a.corrige) && a.zonesCorrige.length > 0;
     if (sujet || corrige) r.ecrire.push({ ...a, ...(sujet ? { zones: [], zonesCommun: [], figures: [], image: false, avis: [...a.avis, DISPARUE] } : {}), ...(corrige ? { zonesCorrige: [] } : {}) });
