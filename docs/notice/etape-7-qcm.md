@@ -27,6 +27,8 @@
 
 Règles à ne pas casser :
 - **Note** : toujours d'après `rep` (les lettres à cocher), jamais d'après VRAI ou FAUX. Calcul en entiers. Recalculée si `rep` change : « Corriger la réponse » (`src/ui/reponseQuestion.ts`, dans la correction et dans « Options ») ou relecture du corrigé.
+- **« Choisir mes questions »** (02/01/2027, `listeQuestions` de `src/ui/ongletQcm.ts`) : dans la fenêtre habituelle, qui s'ouvre toujours en premier. Questions par année, seulement celles qui ont une réponse ; la séance prend celles touchées, dans l'ordre de la liste. Les J n'en tiennent pas compte : le site choisit.
+- **« Reprendre »** : montré seulement dans la matière de la séance ; à l'ouverture de l'app, l'onglet s'ouvre donc sur cette matière.
 - **Écrire d'abord, montrer ensuite** : une case n'est affichée cochée qu'une fois enregistrée. Une réponse refaite s'ajoute, elle n'en efface aucune.
 - **Réponse obligatoire** (02/01/2027) : sans case cochée, `valider` refuse, et « Voir la réponse » et « Valider » sont grisés. Une question sans case ne compte jamais (ni faite, ni 0). « Valider » passe à la suivante quand la correction est à la fin, et la montre quand elle est après chaque question. Plus de bouton « Passer ».
 - **Titres** : `titreCourt` (`src/domain/fiches.ts`) retire le nom du module d'anatomie abdomen à l'affichage seulement. Le titre enregistré ne change jamais : il relie les questions à leur chapitre.

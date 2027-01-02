@@ -109,11 +109,11 @@ describe('numéro pris par un autre chapitre', () => {
     expect(await m.base.lireTout('questions')).toEqual(expect.arrayContaining([expect.objectContaining({ enonce: 'Énoncé grenouille grenouillebis grenouilleter ?', hors: true })])); // gardée, jamais effacée
     expect(m.annales.aLire()).toEqual([]);
   });
-  it('j’y avais déjà répondu : elle reste, l’autre est gardée aussi, et le message nomme le chapitre', async () => {
+  it('j’y avais déjà répondu : elle reste, l’autre est gardée aussi, sans rien signaler', async () => {
     const m = await depart(true);
     expect(chez(m, 'Marais').q.map((q) => q.id).sort()).toEqual(['bca:2021:11', 'bca:2021:4']);
     expect(chez(m, 'Dunes').q.map((q) => [q.id, q.rep])).toEqual([['bca:2021:11@chapitre:bca:dunes', 'DE']]);
-    expect(chez(m, 'Dunes').c.avis).toEqual(['2021, question 11 : « Marais » a déjà une question différente avec cette année et ce numéro ; les deux sont gardées']);
+    expect(chez(m, 'Dunes').c.avis).toEqual([]);
     const n = m.annales.toutes().length;
     m.e.fichiers = m.e.fichiers.map((f) => ({ ...f, md5: 'v2' })); // relue : toujours une seule fois
     await m.annales.travailler();

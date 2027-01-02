@@ -204,3 +204,34 @@ test('correction après chaque question : « Valider » attend une réponse, san
   await page.locator('[data-valider]').click();
   await expect(page.locator('[data-correction]')).toBeVisible();
 });
+
+test('« Choisir mes questions », gros chapitre : la liste ne remonte pas, « Commencer » reste visible ; questions à vérifier comptées, sans l’ancien message', async ({ page }, info) => {
+  const beaucoup = [2025, 2024, 2023, 2022, 2021].flatMap((a) => Array.from({ length: 15 }, (_, i) => question({ id: `bca:${a}:${i + 1}`, a, n: i + 1, bandeau: String(a), ch: 'chapitre:bca:lois:1' })));
+  const muette = question({ id: 'bca:2021:40', a: 2021, n: 40, bandeau: '2021', ch: 'chapitre:bca:lois:1', rep: null, avis: ['pas de réponse trouvée dans le corrigé'] });
+  await preparer(page, LUNDI, { ...DONNEES, questions: [{ ...doc('1'), avis: ['2021, question 11 : « Autre » a déjà une question différente avec cette année et ce numéro ; les deux sont gardées'] }, ...beaucoup, muette] as never });
+  await page.locator('[data-nav="qcm"]').click();
+  await page.locator('[data-puce-matiere="bca"]').click();
+  await page.locator('[data-document]').click();
+  await page.locator('[data-choisir-mes-questions]').click();
+  const commencer = page.locator('[data-commencer-qcm]'), corps = page.locator('.fenetre-corps'), derniere = page.locator('[data-prendre="bca:2021:15"]');
+  await expect(page.locator('[data-prendre]')).toHaveCount(75);
+  await expect(page.locator('[data-sans-reponse="1"]')).toContainText('1 question sans réponse trouvée');
+  await expect(commencer).toBeInViewport({ ratio: 1 });
+  await derniere.scrollIntoViewIfNeeded();
+  const avant = await corps.evaluate((x) => x.scrollTop);
+  expect(avant).toBeGreaterThan(0);
+  await derniere.click();
+  await expect(derniere).toHaveAttribute('aria-pressed', 'true');
+  expect(await corps.evaluate((x) => x.scrollTop)).toBe(avant);
+  await expect(commencer).toHaveText('Commencer (1)');
+  await expect(commencer).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath('choisir.png') });
+
+  await page.locator('[data-fermer-fenetre]').click();
+  await page.locator('[data-options-qcm]').click();
+  await expect(page.locator('[data-total-a-verifier]')).toHaveText('1 question à vérifier en tout\u00a0: Biologie cellulaire 1.');
+  await expect(page.locator('[data-annales]')).toContainText('1 à vérifier');
+  await page.locator('[data-annales]').click();
+  await expect(page.locator('[data-annee]')).toHaveCount(5);
+  await expect(page.locator('[data-avis-chapitre]')).toHaveCount(0);
+});

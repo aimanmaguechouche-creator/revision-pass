@@ -4,8 +4,8 @@
 import type { TypeQuestion, Zone } from '../domain/annales';
 import { seRange } from '../domain/chapitreQuestion';
 import { nomDuChapitre, type Chapitre } from '../domain/chapitres';
-import { EDITIONS, type IdMatiere } from '../domain/matieres';
-import { corrigeEnImage, itemsMontres, lienFiche, mentionGemini, qeRemplaces, questionsDe, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type ItemMontre, type Question } from '../domain/questions';
+import { EDITIONS, MATIERES, type IdMatiere } from '../domain/matieres';
+import { avisMontres, corrigeEnImage, itemsMontres, lienFiche, mentionGemini, qeRemplaces, questionsDe, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type ItemMontre, type Question } from '../domain/questions';
 import type { FiltreChapitre } from '../domain/routes';
 import type { Serie, TypeSerie } from '../domain/series';
 import { chapitreMontre, chapitres, surChangementCours } from '../services/cours';
@@ -197,7 +197,7 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
     if (!e.s || e.s.t === 'qe') ecran.append(blocLien(e, e.c));
     const gemini = mentionGemini(l);
     if (gemini) ecran.append(h('p', { class: 'message', 'data-lu-par-gemini': '' }, gemini));
-    for (const t of e.c.avis) ecran.append(h('p', { class: 'message alerte-texte', 'data-avis-chapitre': '' }, `À vérifier\u00a0: ${t}`));
+    for (const t of avisMontres(e.c)) ecran.append(h('p', { class: 'message alerte-texte', 'data-avis-chapitre': '' }, `À vérifier\u00a0: ${t}`));
     if (annales.illisibles(e.c) && !s) ecran.append(h('div', { class: 'actions' }, bouton('Renvoyer ces pages à Gemini', () => annales.reessayerPages(e.c!.id), '', { 'data-renvoyer-pages': '' })));
     const relue = annales.relues.get(e.c.sujet.f);
     if (relue) ecran.append(h('p', { class: 'message', 'data-relue-par': '' }, relue.habituel ? `Le meilleur modèle n'était pas disponible (quota épuisé, réservé à tes cours du jour, ou surcharge)\u00a0: pages relues avec le modèle habituel, ${relue.modele}.` : `Pages relues avec un modèle plus puissant, ${relue.modele}.`));
@@ -286,6 +286,8 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
     const places = blocToutPlacer();
     if (places) ecran.append(places);
     ecran.append(segments(LISTES, listeOuverte, (v) => aller(() => { listeOuverte = v; }), 'Annales, QCM sup, colles ou EBC'));
+    const douteuses = annales.toutes().filter((q) => !q.hors && signalements(q).length), parMatiere = MATIERES.map((m) => ({ m, n: douteuses.filter((q) => q.m === m.id).length })).filter((x) => x.n);
+    ecran.append(h('p', { class: 'detail', 'data-total-a-verifier': String(douteuses.length) }, douteuses.length ? `${pluriel(douteuses.length, 'question')} à vérifier en tout\u00a0: ${parMatiere.map((x) => `${x.m.court} ${x.n}`).join(', ')}.` : 'Aucune question à vérifier.'));
     const nombres: Partial<Record<IdMatiere, number>> = {};
     for (const q of annales.toutes()) if (!q.hors && dansListe(q.s, listeOuverte)) nombres[q.m] = (nombres[q.m] ?? 0) + 1;
     matiereOuverte ??= annales.toutes()[0]?.m ?? annales.groupes()[0]?.m ?? 'biomarqueurs';
@@ -294,7 +296,7 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
     if (!l.length) { ecran.append(h('p', { class: 'vide', 'data-aucune-annale': '' }, LISTES.find((x) => x.valeur === listeOuverte)!.vide)); return; }
     const liste = (l: Entree[]): HTMLElement => h('ul', { class: 'qcm-chapitres' }, ...l.map((e) => {
       const qs = e.c ? questionsDe(annales.toutes(), e.c.id) : [], s = etat(e);
-      const annees = [...new Set(qs.map((q) => q.a))], aVerifier = qs.filter((q) => signalements(q).length).length + (e.c?.avis.length ?? 0);
+      const annees = [...new Set(qs.map((q) => q.a))], aVerifier = qs.filter((q) => signalements(q).length).length + (e.c ? avisMontres(e.c).length : 0);
       const b = h('button', { type: 'button', class: 'chap-bloc', 'data-annales': e.cle }, h('span', { class: 'chap-nom' }, `${e.titre}${e.c?.partie ? `, ${textePartie(e.c.partie)}` : ''}`),
         h('span', { class: 'chap-sous' }, e.s ? [e.ed, e.c ? pluriel(qs.length, 'question') : ''].filter(Boolean).join(', ') : e.c ? `${pluriel(qs.length, 'question')}${annees.length ? `, ${annees.length > 1 ? `${Math.min(...annees)} à ${Math.max(...annees)}` : annees[0]}` : ''}` : ''),
         s ? h('span', { class: `chap-sous${s.alerte ? ' alerte-texte' : ''}`, 'data-etat-lecture': '' }, s.texte) : null,

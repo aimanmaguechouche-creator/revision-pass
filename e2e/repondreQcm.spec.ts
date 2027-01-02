@@ -196,3 +196,57 @@ test('échec d’enregistrement : dit à l’écran, la case ne change pas ; les
   await page.locator('[data-en-cours] [data-reprendre]').click();
   await expect(a).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('« Choisir mes questions » : par année, celles que je touche et rien d’autre, réponse cachée ; « Reprendre » seulement dans sa matière', async ({ page }) => {
+  const { erreurs } = await preparer(page);
+  await aller(page, '#/qcm');
+  await page.locator('[data-puce-matiere="bca"]').click();
+  const bloc = page.locator('[data-document]');
+  await bloc.click(); // pas encore lu : mène à « Options », où il se lit
+  await expect(page.locator('[data-annee]')).toHaveCount(2, { timeout: 30_000 });
+  await page.locator('[data-retour]').click();
+  await expect(page.locator('[data-total-a-verifier="0"]')).toHaveText('Aucune question à vérifier.');
+  await aller(page, '#/qcm');
+  await bloc.click();
+
+  // La fenêtre habituelle d'abord, entière ; la liste seulement par son bouton, et « Retour » y ramène.
+  const f = page.locator('[data-fenetre="lancer-qcm"]'), liste = f.locator('[data-choisir-questions]'), commencer = f.locator('[data-commencer-qcm]');
+  await expect(commencer).toHaveText('Commencer (2)');
+  await expect(f.locator('[data-segment="jamais"]')).toBeVisible();
+  await expect(liste).toHaveCount(0);
+  await f.locator('[data-choisir-mes-questions]').click();
+  await expect(f.locator('[data-annee-questions]')).toHaveCount(2);
+  await expect(f.locator('[data-annee-questions="2025"] [data-prendre]')).toHaveText(['Q4']);
+  await expect(f.locator('[data-annee-questions="2024"] [data-prendre]')).toHaveText(['Q7']);
+  await expect(commencer).toBeDisabled();
+  await f.locator('[data-prendre="bca:2025:4"]').click();
+  await f.locator('[data-prendre="bca:2024:7"]').click();
+  await expect(commencer).toHaveText('Commencer (2)');
+  await verifierZones(page, 'QCM choisir mes questions');
+  await f.locator('[data-prendre="bca:2025:4"]').click();
+  await expect(f.locator('[data-prendre="bca:2025:4"]')).toHaveAttribute('aria-pressed', 'false');
+  await f.locator('[data-retour-depart]').click();
+  await expect(commencer).toHaveText('Commencer (2)'); // le choix du site, inchangé
+  await f.locator('[data-choisir-mes-questions]').click();
+  await expect(commencer).toHaveText('Commencer (1)');
+  await commencer.click();
+
+  // Seulement la question touchée, et pas un mot de sa réponse avant de valider.
+  await expect(page.locator('[data-question="bca:2024:7"]')).toBeVisible();
+  await expect(page.locator('[data-correction], [data-item], [data-reponses]')).toHaveCount(0);
+  await expect(page.locator('[data-question]')).not.toContainText('raison inventée');
+  await page.locator('[data-proposition="B"]').click();
+  await expect(page.locator('[data-proposition="B"]')).toHaveAttribute('aria-pressed', 'true');
+
+  // La séance en cours : dans sa matière seulement, et c'est elle qui s'affiche à l'ouverture de l'app.
+  await aller(page, '#/qcm');
+  const enCours = page.locator('[data-en-cours]');
+  await expect(enCours).toHaveCount(1);
+  for (const m of ['biomarqueurs', 'biostat']) { await page.locator(`[data-puce-matiere="${m}"]`).click(); await expect(page.locator(`[data-puce-matiere="${m}"]`)).toHaveAttribute('aria-pressed', 'true'); await expect(enCours).toHaveCount(0); }
+  await page.reload();
+  await expect(enCours).toHaveCount(1);
+  await expect(page.locator('[data-puce-matiere="bca"]')).toHaveAttribute('aria-pressed', 'true');
+  await enCours.locator('[data-reprendre]').click();
+  await expect(page.locator('[data-question="bca:2024:7"]')).toBeVisible();
+  expect(erreurs).toEqual([]);
+});

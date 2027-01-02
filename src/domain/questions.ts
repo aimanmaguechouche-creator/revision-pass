@@ -124,7 +124,6 @@ const plusAncienne = (a: string | null, b: string | null): boolean => (a ?? '') 
 // `remplaces` : ceux de ces deux fichiers dont une autre version avait été lue.
 export interface Lecture { chapitre: ChapitreAnnales; questions: QuestionLue[]; fichiers: { sujet: string; corrige: string | null }; remplaces?: readonly string[];
   ecartees?: readonly Pick<Question, 'items'>[]; // questions du même sujet d'avant la limite (2021) : jamais ajoutées
-  titre?: (chapitre: string) => string | undefined; // pour nommer un autre chapitre
   repondue?: (question: string) => boolean; // j'y ai déjà répondu
 }
 export function enQuestion(m: IdMatiere, q: QuestionLue, l: Pick<Lecture, 'chapitre' | 'fichiers'>): Question {
@@ -167,6 +166,8 @@ function relue(a: Question, n: Question, remplace: boolean): Question | null {
   }
   return identique({ ...a, aussi: null }, { ...q, aussi: null }) ? null : q;
 }
+// Les avis d'un chapitre à l'écran : sans l'ancien message sur deux questions au même numéro, encore enregistré pour les chapitres lus avant le 02/01/2027.
+export const avisMontres = (c: Pick<ChapitreAnnales, 'avis'>): string[] => c.avis.filter((x) => !x.includes('a déjà une question différente avec cette année et ce numéro'));
 export interface Fusion { ecrire: Question[]; nouvelles: number; modifiees: number; avis: string[]; bloque: string[] }
 export function fusionner(anciennes: ReadonlyMap<string, Question>, l: Lecture): Fusion {
   const r: Fusion = { ecrire: [], nouvelles: 0, modifiees: 0, avis: [], bloque: [] };
@@ -175,11 +176,8 @@ export function fusionner(anciennes: ReadonlyMap<string, Question>, l: Lecture):
     let n = enQuestion(l.chapitre.m, lue, l), a = anciennes.get(n.id);
     const autre = a && a.ch !== n.ch ? a : undefined, aPart = idAPart(n.id, n.ch), dejaAPart = anciennes.get(aPart);
     if (autre && (dejaAPart || (!autre.hors && !proches(autre, n)))) {
-      if (!autre.hors && !proches(autre, n)) {
-        const nom = l.titre?.(autre.ch);
-        r.bloque.push(n.id);
-        r.avis.push(`${n.bandeau}, question ${n.n} : ${nom ? `« ${nom} »` : 'un autre chapitre'} a déjà une question différente avec cette année et ce numéro ; les deux sont gardées`);
-      }
+      // Rien à signaler : ces doublons existent vraiment dans les annales (vérifié par l'utilisateur dans les PDF, 02/01/2027).
+      if (!autre.hors && !proches(autre, n)) r.bloque.push(n.id);
       n = { ...n, id: aPart }; a = dejaAPart;
     }
     lues.add(n.id);

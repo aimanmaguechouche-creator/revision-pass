@@ -74,3 +74,5 @@ Remettre ensuite en état : supprimer le cours ajouté pour l'essai.
 10. Ouvrir une question placée : « Dans ta fiche : page … ». « Voir la page » montre bien la notion.
 11. Dans une correction, toucher « Corriger la réponse », changer une lettre, « Enregistrer » : la note change. Le rouvrir, « Reprendre la réponse du corrigé » : elle revient.
 12. Dans « QCM », « Options », ouvrir une question dont la réponse manquait : elle dit « lue dans le tableau », « lue par Gemini », ou propose « Mettre la réponse moi-même ».
+13. Toucher un chapitre : la fenêtre habituelle s'ouvre. « Choisir mes questions », en toucher deux, « Commencer (2) » : seulement ces deux-là, sans leur réponse.
+14. Quitter la séance, changer de matière : « Reprendre » disparaît, et revient dans la bonne matière.

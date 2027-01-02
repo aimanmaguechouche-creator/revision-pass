@@ -26,8 +26,9 @@ const majuscule = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`;
 // La liste et la matière choisies restent d'un onglet à l'autre, tant que l'app est ouverte.
 let liste: Liste = 'annales', matiere: IdMatiere | null = null, glisse = 0;
+// `liste` : « Choisir mes questions » est ouvert ; `prises` : celles que j'ai touchées.
 // La petite fenêtre. `e` : un document ; absent : toutes les questions à refaire de cette liste.
-interface Depart { e: Entree | null; quoi: Lesquelles; combien: number | null; mode: Mode; vu: boolean; annees: Set<string> | null; options: boolean }
+interface Depart { e: Entree | null; quoi: Lesquelles; combien: number | null; mode: Mode; vu: boolean; annees: Set<string> | null; options: boolean; liste?: boolean; prises?: Set<string> }
 const questionsDoc = (e: Entree): Question[] => (e.c ? questionsDe(annales.toutes(), e.c.id) : []).filter(faisable);
 
 export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; nettoyer: () => void } {
@@ -80,13 +81,14 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
     const champ = (nom: string, el: HTMLElement): HTMLElement => h('div', { class: 'qcm-champ' }, h('span', {}, nom), el);
     const changer = (f: () => void) => (): void => { f(); maj(); };
     const listeAnnees = [...new Set(qs.filter((q) => !q.s).map(anneeDe))];
+    const miennes = qs.filter((q) => d.prises?.has(q.id)); // dans l'ordre de la liste, jamais mélangées
     const commencer = async (): Promise<void> => {
       if (lance) return;
       lance = true;
       try {
         if (base.lectureSeule) throw new Error(base.lectureSeule);
         if (ouverte) await reponses.finir(ouverte.id); // ce que j'ai répondu est gardé
-        const prises = choisir(qs, der, auj, { ...c, combien: d.combien }, Math.random);
+        const prises = d.liste ? miennes : choisir(qs, der, auj, { ...c, combien: d.combien }, Math.random);
         const s = await reponses.commencer({ m: qs[0]!.m, titre: e ? titreDe(e) : 'À refaire', doc: e?.c?.id ?? null, questions: prises, mode: d.mode });
         if (!s) throw new Error('Aucune question à faire ici.');
         location.hash = ancreSeanceQcm(s.id);
@@ -94,6 +96,8 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
     };
     const plus = h('button', { type: 'button', class: 'bouton', 'aria-expanded': String(d.options), 'data-options-depart': '' }, 'Options');
     plus.addEventListener('click', changer(() => { d.options = !d.options; }));
+    const fermer = (): void => { depart = null; maj(); };
+    if (e && d.liste) return fenetreEtat(titreDe(e), 'lancer-qcm', [listeQuestions(d, e, qs, miennes.length, commencer)], fermer);
     return fenetreEtat(e ? titreDe(e) : 'À refaire', 'lancer-qcm', [
       h('div', { class: 'qcm-lancer' },
         h('p', { class: 'detail' }, x ? `${LISTES.find((y) => dansListe(e!.s?.t, y.valeur))!.texte}, ${x.faites} sur ${x.total} faite${x.total > 1 ? 's' : ''}${x.note !== null ? `, dernière note ${texteNote(x.note)}` : ''}` : 'Ratées ou hésitantes, il y a 2 semaines ou plus'),
@@ -110,8 +114,24 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
           }))) : null,
           bouton('Pages lues, signalements, lien avec ma fiche', () => versOptions(e), '', { 'data-vers-options': '' })) : null,
         n ? null : h('p', { class: 'detail', role: 'status', 'data-aucune': '' }, coupe && d.vu ? 'Aucune question de ce choix ne porte sur ce que tu as déjà vu.' : 'Aucune question dans ce choix.'),
+        e ? h('div', {}, bouton('Choisir mes questions', () => { d.liste = true; maj(); }, 'petit', { 'data-choisir-mes-questions': '' })) : null,
         h('div', { class: 'qcm-pied' }, e ? plus : null, bouton(n ? `Commencer (${combien})` : 'Commencer', commencer, 'principal', { disabled: !n, 'data-commencer-qcm': '' }))),
-    ], () => { depart = null; maj(); });
+    ], fermer);
+  }
+  // « Choisir mes questions » : rangées par année, j'en touche une ou plusieurs. Aucune réponse n'est montrée ici.
+  function listeQuestions(d: Depart, e: Entree, qs: Question[], n: number, commencer: () => Promise<void>): HTMLElement {
+    const groupes = new Map<string, Question[]>();
+    for (const q of qs) { const nom = q.s ? 'Questions' : anneeDe(q); groupes.set(nom, [...(groupes.get(nom) ?? []), q]); }
+    const sans = questionsDe(annales.toutes(), e.c!.id).length - qs.length;
+    return h('div', { class: 'qcm-lancer', 'data-choisir-questions': '' },
+      h('p', { class: 'detail' }, 'Touche une ou plusieurs questions, puis «\u00a0Commencer\u00a0».'),
+      ...[...groupes].map(([nom, l]) => h('div', { class: 'qcm-champ', 'data-annee-questions': nom }, h('span', {}, nom), h('div', { class: 'qcm-numeros', role: 'group', 'aria-label': nom }, ...l.map((q) => {
+        const oui = !!d.prises?.has(q.id), b = h('button', { type: 'button', class: `bouton numero-question${oui ? ' choisi' : ''}`, 'aria-pressed': String(oui), 'aria-label': `Question ${q.n}`, 'data-prendre': q.id }, `Q${q.n}`);
+        b.addEventListener('click', () => { const s = (d.prises ??= new Set()); if (!s.delete(q.id)) s.add(q.id); maj(); });
+        return b;
+      })))),
+      sans > 0 ? h('p', { class: 'detail', 'data-sans-reponse': String(sans) }, `${pluriel(sans, 'question')} sans réponse trouvée\u00a0: à voir dans «\u00a0Options\u00a0».`) : null,
+      h('div', { class: 'qcm-pied collant' }, bouton('Retour', () => { d.liste = false; maj(); }, '', { 'data-retour-depart': '' }), bouton(n ? `Commencer (${n})` : 'Commencer', commencer, 'principal', { disabled: !n, 'data-commencer-qcm': '' })));
   }
   const resume = (qs: readonly Question[]): EtatDocument => etatDocument(qs, reponses.parQuestion(), reponses.dernieres(), tableau.aujourdhui());
   const aRefaireIci = (): Question[] => candidates([...annales.toutes()].filter((q) => q.m === matiere && dansListe(q.s, liste)), reponses.dernieres(), tableau.aujourdhui(), { quoi: 'refaire', annees: null, possible: null });
@@ -120,20 +140,22 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
   function maj(): void {
     const puces = ecran.querySelector<HTMLElement>('.puces-matieres');
     if (puces) glisse = puces.scrollLeft;
+    const defile = depart?.liste ? ecran.querySelector('[data-choisir-questions]')?.closest('.fenetre-corps')?.scrollTop ?? 0 : 0; // la liste ne remonte pas à chaque toucher
     ecran.replaceChildren();
     dits = new Set();
     const options = h('a', { class: 'bouton', href: ANCRE_OPTIONS_QCM, 'data-options-qcm': '' }, 'Options');
     const retour = filtre ? (() => { const a = h('a', { class: 'bouton retour-qcm', href: '#/qcm', 'data-tous-les-qcm': '' }, 'Tous les QCM'); a.prepend(icone('ChevronLeft', 18)); return a; })() : null;
     ecran.append(h('header', { class: 'entete' }, h('div', { class: 'entete-titre' }, retour, h('h1', {}, fiche ? nomDuChapitre(chapitres(), fiche.matiere, fiche.numero) : 'QCM')), options));
     if (!annales.charge || !reponses.charge) { ecran.append(h('p', { class: 'vide' }, 'Chargement…')); return; }
-    matiere ??= [...annales.toutes()][0]?.m ?? annales.groupes()[0]?.m ?? 'biomarqueurs';
+    // Une séance en cours n'est montrée que dans sa matière : à l'ouverture de l'app, c'est donc la sienne qui s'affiche.
+    matiere ??= reponses.ouvertes().find((s) => !s.j)?.m ?? [...annales.toutes()][0]?.m ?? annales.groupes()[0]?.m ?? 'biomarqueurs';
     if (!filtre) {
       ecran.append(segments(LISTES, liste, (v) => { liste = v; maj(); }, 'Annales, QCM sup, colles ou EBC', { class: 'segments plein' }));
       const p = pucesMatieres(matiere, (m) => { matiere = m; maj(); });
       ecran.append(p);
       p.scrollLeft = glisse;
     }
-    for (const s of reponses.ouvertes()) if (!s.j) ecran.append(h('section', { class: 'grand-bloc qcm-rang', 'data-en-cours': s.id }, h('div', {}, h('h2', {}, titreCourt(s.titre)), h('p', { class: 'detail' }, `Séance en cours, question ${s.i + 1} sur ${s.qs.length}`)), h('a', { class: 'bouton accent', href: ancreSeanceQcm(s.id), 'data-reprendre': s.id }, 'Reprendre')));
+    for (const s of reponses.ouvertes()) if (!s.j && s.m === matiere) ecran.append(h('section', { class: 'grand-bloc qcm-rang', 'data-en-cours': s.id }, h('div', {}, h('h2', {}, titreCourt(s.titre)), h('p', { class: 'detail' }, `Séance en cours, question ${s.i + 1} sur ${s.qs.length}`)), h('a', { class: 'bouton accent', href: ancreSeanceQcm(s.id), 'data-reprendre': s.id }, 'Reprendre')));
     const refaire = filtre ? [] : aRefaireIci();
     if (refaire.length) ecran.append(h('section', { class: 'grand-bloc qcm-rang', 'data-a-refaire': String(refaire.length) }, h('div', {}, h('h2', {}, `${pluriel(refaire.length, 'question')} à refaire`), h('p', { class: 'detail' }, 'Ratées ou hésitantes, il y a 2 semaines ou plus')),
       bouton('Refaire', () => { depart = { e: null, quoi: 'refaire', combien: 10, mode: 'fin', vu: false, annees: null, options: false }; maj(); }, 'accent', { 'data-refaire-qcm': '' })));
@@ -148,6 +170,7 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
     if (caches.size) ecran.append(h('details', { class: 'qcm-volet' }, h('summary', {}, `${caches.size} QE de l'an dernier, remplacé${caches.size > 1 ? 's' : ''} par ceux de cette année`), grille([...caches])));
     if (depart?.e) { const c = depart.e; depart.e = tous.find((e) => e.cle === c.cle) ?? c; }
     if (depart) ecran.append(fenetreDepart(depart));
+    if (defile) ecran.querySelector('[data-choisir-questions]')!.closest('.fenetre-corps')!.scrollTop = defile;
   }
   maj();
   const prudent = redessinPrudent(ecran, maj);
