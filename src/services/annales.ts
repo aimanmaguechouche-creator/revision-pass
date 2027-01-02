@@ -1,7 +1,7 @@
 // Lecture des annales SupMédical (étape 6) : quels fichiers, dans quel ordre, et l'écriture des questions. Seul fichier qui écrit le magasin « questions ».
 // Un chapitre (sujet et corrigé) est lu en entier puis écrit en un bloc : app fermée avant, rien n'est à moitié fait ; app fermée après, il n'est plus relu.
 // Les pages scannées sont gardées une par une dès la réponse de Gemini : elles ne sont jamais redemandées.
-import { anneeMin, assembler, estCalcul, lireCorrige, lireCouvertureAnnale, lireSujet, preparer, type CouvertureAnnale, type PageAnnale, type PageLue } from '../domain/annales';
+import { anneeMin, assembler, estCalcul, lireCorrige, lireCouvertureAnnale, lireSujet, preparer, typeCorrige, type CouvertureAnnale, type PageAnnale, type PageLue } from '../domain/annales';
 import { aRanger, choixGemini, LOT, type ChapitreConnu } from '../domain/chapitreQuestion';
 import type { FichierSuivi } from '../domain/chapitres';
 import { EDITIONS, type IdMatiere } from '../domain/matieres';
@@ -74,7 +74,7 @@ export class Annales {
     this.tour++;
     this.charge = false;
     const l: unknown[] = await this.d.lire();
-    this.questions = new Map(l.filter(estQuestion).map((q) => [q.id, q]));
+    this.questions = new Map(l.filter(estQuestion).map(typeCorrige).map((q) => [q.id, q]));
     this.lesChapitres = l.filter(estChapitreAnnales);
     this.scans = new Map(l.filter(estPages).map((x) => [x.id, x]));
     this.charge = true;

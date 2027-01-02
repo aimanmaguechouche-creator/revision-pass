@@ -76,3 +76,4 @@ Remettre ensuite en état : supprimer le cours ajouté pour l'essai.
 12. Dans « QCM », « Options », ouvrir une question dont la réponse manquait : elle dit « lue dans le tableau », « lue par Gemini », ou propose « Mettre la réponse moi-même ».
 13. Toucher un chapitre : la fenêtre habituelle s'ouvre. « Choisir mes questions », en toucher deux, « Commencer (2) » : seulement ces deux-là, sans leur réponse.
 14. Quitter la séance, changer de matière : « Reprendre » disparaît, et revient dans la bonne matière.
+15. Une question « quelle est (quelles sont) celle(s) qui est (sont) exacte(s) ? » : deux cases peuvent être cochées, et « annoncée à réponse unique » n'est plus écrit dans « Options ».

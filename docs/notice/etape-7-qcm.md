@@ -26,7 +26,7 @@
 | Quoi placer, dans quel ordre, arrêt et reprise | `src/services/placeur.ts`, appelé par `tourner` de `src/services/annales.ts` |
 
 Règles à ne pas casser :
-- **Note** : toujours d'après `rep` (les lettres à cocher), jamais d'après VRAI ou FAUX. Calcul en entiers. Recalculée si `rep` change : « Corriger la réponse » (`src/ui/reponseQuestion.ts`, dans la correction et dans « Options ») ou relecture du corrigé.
+- **Note** : toujours d'après `rep` (les lettres à cocher), jamais d'après VRAI ou FAUX. Calcul en entiers. Recalculée si `rep` change : « Corriger la réponse » (`src/ui/reponseQuestion.ts`, dans la correction et dans « Options ») ou relecture du corrigé. Recalculée aussi si le type de la question change (`typeCorrige`). Le score écrit dans un J déjà fait, lui, n'est pas réécrit.
 - **« Choisir mes questions »** (02/01/2027, `listeQuestions` de `src/ui/ongletQcm.ts`) : dans la fenêtre habituelle, qui s'ouvre toujours en premier. Questions par année, seulement celles qui ont une réponse ; la séance prend celles touchées, dans l'ordre de la liste. Les J n'en tiennent pas compte : le site choisit.
 - **« Reprendre »** : montré seulement dans la matière de la séance ; à l'ouverture de l'app, l'onglet s'ouvre donc sur cette matière.
 - **Écrire d'abord, montrer ensuite** : une case n'est affichée cochée qu'une fois enregistrée. Une réponse refaite s'ajoute, elle n'en efface aucune.

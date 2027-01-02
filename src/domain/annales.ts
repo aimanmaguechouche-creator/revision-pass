@@ -220,13 +220,39 @@ function joindre(l: Ligne[], retours = false): string {
   l.forEach((x, i) => { const avant = l[i - 1]; r += !avant ? x.t : /\p{L}-$/u.test(avant.t) ? x.t : retours && avant.x1 < bord - 110 ? `\n${x.t}` : ` ${x.t}`; });
   return r;
 }
+// Une formule qui laisse ouvert le nombre de bonnes réponses : « laquelle (lesquelles) », « quelle est (quelles sont) celle(s) », « la (les) proposition(s) ». Elle
+// l'emporte sur tout, même si une seule réponse est juste (décision de l'utilisateur, 02/01/2027). Ne comptent pas : « patients chez lesquels », « vitesse (s) »,
+// et « quels sont » dans l'histoire racontée avant la question.
+const JUGE = String.raw`(?:in)?(?:exact|vrai|correct|just|fauss|faux|erron)`, CHOSES = String.raw`(?:propositions?|reponses?|affirmations?|items?|assertions?)`;
+const PLURIEL = [
+  String.raw`(?<!\b(?:chez|pour|dans|par|parmi|sur|sous|avec|sans|entre|vers|selon|durant|pendant)\s+)\b(?:lesquels|lesquelles)\b`,
+  String.raw`\(\s*quel(?:le)?s\s+sont\b`, String.raw`\best\s*[(/]?\s*(?:ou\s+)?sont\b`, String.raw`\bpeut\s*[(/]?\s*(?:ou\s+)?peuvent\b`,
+  String.raw`\b(?:quel|quelle|celle|${JUGE}e?)\s?\(\s?s\b`, String.raw`\b(?:${CHOSES}|${JUGE}e?)(?:\(e\))?\(e?s\b`,
+  String.raw`\b(?:la|une?)\s*(?:ou|[(/])\s*(?:les|plusieurs)\s*\)?\s+(?:bonnes?\s+)?(?:${CHOSES}|${JUGE})`,
+  String.raw`\bquelles\s+${CHOSES}`, String.raw`\bquelles\s+sont\s+(?:celles|les\s+(?:bonnes\s+)?${CHOSES})`, String.raw`\bcelles\s+qui\s+sont\s+${JUGE}`,
+  String.raw`\b(?:cochez|selectionnez|indiquez|choisissez|donnez)\s+(?:toutes\s+)?les\s+(?:bonnes\s+)?${CHOSES}`,
+].map((x) => new RegExp(x));
+const SINGULIER = /laquelle\s+est|(?:quel(?:le)?)\s+est|selectionnez\s+(?:la|l'|l’)|celle\s+qui\s+est/;
+export function auPluriel(enonce: string): boolean {
+  const s = sansAccents(enonce), fin = s.lastIndexOf('?'), question = (fin < 0 ? s : s.slice(0, fin)).split(/[.?!]\s/).at(-1)!;
+  return PLURIEL.some((x) => x.test(s)) || /\bquels?\s+sont\b/.test(question);
+}
+export const ANNONCE_UNIQUE = 'annoncée à réponse unique, mais plusieurs bonnes réponses';
+// Questions lues avant le 02/01/2027 : leur type est corrigé à la lecture de la base, sans rien relire ni réécrire. Mes réponses ne changent pas ; leurs notes,
+// toujours calculées d'après la question, suivent.
+export function typeCorrige<T extends { type: TypeQuestion; enonce: string; rep: string | null; avis: string[] }>(q: T): T {
+  if (q.type !== 'unique' && q.type !== 'multiple') return q;
+  if (auPluriel(q.enonce)) return q.type === 'multiple' && !q.avis.includes(ANNONCE_UNIQUE) ? q : { ...q, type: 'multiple', avis: q.avis.filter((x) => x !== ANNONCE_UNIQUE) };
+  const s = sansAccents(q.enonce);
+  return q.type === 'multiple' && (q.rep?.length ?? 0) < 2 && /lesquelles|quels?\s+sont/.test(s) && SINGULIER.test(s) ? { ...q, type: 'unique' } : q; // pris pour un pluriel à cause de l'histoire
+}
 export function typeDe(enonce: string, items: Item[], annonces: Annonces, section: TypeQuestion | null, calcul: boolean): TypeQuestion {
   const s = sansAccents(enonce);
   if (items.length && /\d/.test(items[0]!.l)) return 'patron';
   if (!items.length) return 'cause';
+  if (auPluriel(enonce)) return 'multiple';
   if (section === 'multiple' || section === 'unique') return section;
-  if (/lesquelles|quelle\(s\)|laquelle\s*\(|quels?\s+sont/.test(s)) return 'multiple';
-  if (/laquelle\s+est|(?:quel(?:le)?)\s+est|selectionnez\s+(?:la|l'|l’)|celle\s+qui\s+est/.test(s)) return 'unique';
+  if (SINGULIER.test(s)) return 'unique';
   return annonces.unique || calcul ? 'unique' : 'multiple';
 }
 
@@ -806,7 +832,7 @@ export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { 
     const rep = detail || grille;
     if (c && !rep && !perdue) signaux.push(contredit(c.grille, (x) => x.rep, q) || contredit(c.details, ditVF, q) ? `le corrigé donne deux réponses différentes à ce numéro : ${SANS_CORRIGE}` : 'pas de réponse trouvée dans le corrigé');
     const type = q.type === 'unique' && rep && rep.length > 1 ? 'multiple' : q.type;
-    if (q.type !== 'multiple' && type === 'multiple') signaux.push('annoncée à réponse unique, mais plusieurs bonnes réponses');
+    if (q.type !== 'multiple' && type === 'multiple') signaux.push(ANNONCE_UNIQUE);
     return { ...q, type, rep, grille, detail, vf, just: d?.just ?? {}, zonesCorrige: d?.zones ?? [], annulee: q.b.annulee || !!g?.annulee || !!g?.b.annulee, gemini: q.gemini || !!d?.gemini || !!g?.gemini, avis: signaux };
   });
   if (c) {
