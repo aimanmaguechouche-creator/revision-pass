@@ -1,7 +1,7 @@
 // Corrections du 02/01/2027 : un nombre au bout d'une phrase ou sur une figure n'est pas le titre d'une question. Tout est inventé (ce dépôt est public).
 import { describe, expect, it } from 'vitest';
 import { assembler, lireCorrige, lireSujet, preparer, type PageAnnale } from '../src/domain/annales';
-import { notes, signalements, type Question } from '../src/domain/questions';
+import { grouper, notes, signalements, type FichierAnnales, type Question } from '../src/domain/questions';
 import { cinq, couverture, ENONCE, page, vraiFaux, type LignePage } from './aides/pagesAnnales';
 
 const lire = (sujet: LignePage[][], calcul = false, corrige: PageAnnale[] | null = null) => { const s = lireSujet(preparer([couverture('FC : T', 'SUJET'), ...sujet.map((l) => page(l))]), { calcul }); return assembler(s, corrige && lireCorrige(preparer([couverture('FC : T', 'CORRIGE'), ...corrige]), s.questions), 2011); };
@@ -38,5 +38,21 @@ describe('annoncée à réponse unique, plusieurs bonnes réponses', () => {
     expect([signalements(q([t('AD')])).length, notes(q([t('AD')]))]).toEqual([1, []]);
     expect(signalements(q([t('AC'), d]))).toHaveLength(1);
     expect(signalements(q([t('AD')], { moi: { rep: 'A', d: 1 } }))).toEqual([]);
+  });
+});
+
+describe('le même PDF déposé deux fois', () => {
+  const f = (id: string, nom: string, version: string, x: object = {}): FichierAnnales => ({ id, nom, m: 'biostat', annee: 'courante', version, dossier: 'd', ...x }) as FichierAnnales, md5 = 'a'.repeat(32);
+  const vu = (l: FichierAnnales[], liens?: Map<string, string>): unknown[] => grouper(l, liens).map((g) => [g.sujet?.id ?? null, g.corrige?.id ?? null]);
+  it('corrigé en double : ignoré, celui qui sert déjà reste', () => {
+    const s = f('s', 'ACC sujet - Terrier 1sur6 (F).pdf', 's1'), a = f('c1', 'ACC correc - Terrier 1sur6 (F).pdf', md5), b = f('c2', 'ACC correc - Terrier 1sur6 (F)(1).pdf', md5);
+    expect([vu([s, a, b]), vu([s, b, a]), vu([s, a, b], new Map([['s', 'c2']])), vu([s, b])]).toEqual([[['s', 'c1']], [['s', 'c1']], [['s', 'c2']], [['s', 'c2']]]);
+    expect(vu([s, { ...a, version: 'x' }, { ...b, version: 'x' }])).toEqual([['s', 'c1']]); // sans empreinte : même version et même nom
+  });
+  it('deux documents différents, ou deux dossiers : rien n’est ignoré', () => {
+    const a = f('c1', 'ACC correc - Terrier (F).pdf', md5), b = f('c2', 'ACC correc - Terrier (F)(1).pdf', 'b'.repeat(32));
+    expect(vu([a, b])).toHaveLength(2);
+    expect(vu([a, { ...b, version: md5, dossier: 'autre' }])).toHaveLength(2);
+    expect(vu([f('c1', 'ACC correc - Terrier.pdf', 'v1'), f('c2', 'ACC correc - Dune.pdf', 'v1')])).toHaveLength(2);
   });
 });

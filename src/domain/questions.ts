@@ -272,8 +272,17 @@ export interface Groupe { cle: string; m: IdMatiere; annee: Annee | null; nom: s
 export const roleDuNom = (nom: string): 'sujet' | 'corrige' | null => { const s = sansAccents(nom); return /corr(?:ig|ec)|\bcor\b/.test(s) ? 'corrige' : /sujet|enonce/.test(s) ? 'sujet' : null; };
 export const titreDuNom = (nom: string): string => nom.normalize('NFC').replace(/\.pdf$/i, '').replace(/(?<![\p{L}\d])(?:acc|sujets?|[ée]nonc[ée]s?|corr(?:ig|ec)\p{L}*|cor|actu\p{L}*|annales?|class[ée]es)(?![\p{L}\d])/giu, ' ')
   .replace(/\((?:f|v\d|\d)\)/gi, ' ').replace(/([a-zà-ÿ])([A-ZÀ-Þ])/g, '$1 $2').replace(/[-–_.]+/g, ' ').replace(/\s+/g, ' ').trim();
+// Le même PDF déposé deux fois dans un dossier (« … (1).pdf ») ne compte qu'une fois : celui qui sert déjà, sinon le nom le plus court. Même contenu : l'empreinte de Google
+// (md5) ; quand Google ne la donne pas, même version et même nom, « (1) » et « copie » ignorés.
+const sansCopie = (nom: string): string => lettres(titreDuNom(nom.replace(/\s*\(\d{1,2}\)(?=\s*(?:\.pdf)?$)|\bcopie(?:\s+de)?\b/gi, ' ')));
+function sansCopies(l: readonly FichierAnnales[], servent: ReadonlySet<string>): FichierAnnales[] {
+  const meme = (a: FichierAnnales, b: FichierAnnales): boolean => a.m === b.m && a.dossier === b.dossier && a.annee === b.annee && !!a.serie === !!b.serie && a.version === b.version && roleDuNom(a.nom) === roleDuNom(b.nom) && (/^[0-9a-f]{32}$/i.test(a.version) || sansCopie(a.nom) === sansCopie(b.nom));
+  const avant = (a: FichierAnnales, b: FichierAnnales): number => Number(servent.has(b.id)) - Number(servent.has(a.id)) || a.nom.length - b.nom.length || a.nom.localeCompare(b.nom) || a.id.localeCompare(b.id);
+  return l.filter((f) => l.every((x) => x === f || !meme(x, f) || avant(f, x) < 0));
+}
 // `liens` : sujet → corrigé, déjà reconnus par leur première page alors que leurs noms ne se ressemblent pas.
-export function grouper(fichiers: readonly FichierAnnales[], liens: ReadonlyMap<string, string> = new Map()): Groupe[] {
+export function grouper(tous: readonly FichierAnnales[], liens: ReadonlyMap<string, string> = new Map()): Groupe[] {
+  const fichiers = sansCopies(tous, new Set([...liens].flat()));
   const series = grouperSeries([...fichiers].filter((f) => f.serie).sort((a, b) => a.nom.localeCompare(b.nom) || a.id.localeCompare(b.id)), liens)
     .map((x): Groupe => { const f = (x.sujet ?? x.corrige)!; return { cle: f.id, m: f.m, annee: f.annee, nom: nomSerie(x.s), sujet: x.sujet, corrige: x.corrige, s: x.s }; });
   return [...grouperAnnales(fichiers.filter((f) => !f.serie), liens), ...series];
