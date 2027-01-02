@@ -7,19 +7,26 @@ import { douteuse, ilYa, JOURS_A_REFAIRE, JOURS_REUSSIES, melanger, type Reponse
 
 // Minutes d'une question au concours (cahier, section 3) : durée de l'épreuve sans le schéma, divisée par son nombre de QCM.
 const AU_CONCOURS: Record<IdMatiere, number> = { biomarqueurs: 60 / 25, biostat: 75 / 20, biophysique: 60 / 20, reproduction: 60 / 20, bca: 60 / 20, 'anat-abdomen': 15 / 10, 'anat-tronc': 30 / 20, 'anat-tete': 30 / 20 };
-export const CORRECTION_MIN = 1, RELECTURE_MIN = 15, QUESTIONS_J0 = 3, QUESTIONS_MAX = 20, QUESTIONS_MAX_DOUBLE = 40;
-// Deux fois plus de questions (décision de l'utilisateur, 02/01/2027) : BioCell, anatomies, reproduction, et l'enzymologie dans n'importe quelle matière.
-export const estDouble = (m: IdMatiere, titre: string): boolean => m === 'bca' || m === 'reproduction' || !!matiere(m)?.anatomie || /enzymolog/i.test(titre);
+export const CORRECTION_MIN = 1, RELECTURE_MIN = 15, QUESTIONS_J0 = 3, QUESTIONS_MAX = 20, QUESTIONS_MAX_PLUS = 30;
+// Une fois et demie plus de questions (décision de l'utilisateur, 02/01/2027) : BioCell, anatomies, reproduction, et l'enzymologie dans n'importe quelle matière.
+export const avecPlus = (m: IdMatiere, titre: string): boolean => m === 'bca' || m === 'reproduction' || !!matiere(m)?.anatomie || /enzymolog/i.test(titre);
 export const aCalculs = (m: IdMatiere): boolean => m === 'biostat' || m === 'biophysique'; // des questions dès le J0, et des annales d'avant 2021
 export const rangAvecQuestions = (m: IdMatiere, r: Rang): boolean => r > 0 || aCalculs(m);
 export const PREMIER_ANNALES: Rang = 3; // les annales ne commencent qu'au J3
-// `prev` : la durée du cahier de ce J, qui n'augmente pas ; `relecture` : il y a aussi la fiche à relire.
+// `prev` : la durée réglée de ce J, jamais celle de `dureeAvecQcm` (le nombre et la durée tourneraient en rond) ; `relecture` : il y a aussi la fiche à relire.
 export function combienDe(m: IdMatiere, r: Rang, x: { prev: number; cartes: number; relecture: boolean; titre: string }): number {
   if (!rangAvecQuestions(m, r)) return 0;
   if (r === 0) return QUESTIONS_J0;
   const reste = x.prev - (x.cartes * SECONDES_PAR_CARTE) / 60 - (x.relecture ? RELECTURE_MIN : 0);
-  const n = Math.floor(reste / (AU_CONCOURS[m] + CORRECTION_MIN) + 1e-9), double = estDouble(m, x.titre);
-  return Math.min(double ? QUESTIONS_MAX_DOUBLE : QUESTIONS_MAX, Math.max(r === 1 ? 3 : 5, double ? 2 * n : n));
+  const n = Math.floor(reste / (AU_CONCOURS[m] + CORRECTION_MIN) + 1e-9), plus = avecPlus(m, x.titre);
+  return Math.min(plus ? QUESTIONS_MAX_PLUS : QUESTIONS_MAX, Math.max(r === 1 ? 3 : 5, plus ? Math.round(1.5 * n) : n));
+}
+// La durée prévue d'un J qui a plus de questions : cartes, relecture, QCM au rythme du concours avec leur correction, à 5 minutes près ; jamais moins que
+// la durée réglée. Les autres J, et tous les J0, gardent la durée réglée.
+export function dureeAvecQcm(m: IdMatiere, r: Rang, x: { reglee: number; cartes: number; relecture: boolean; titre: string; questions: number }): number {
+  if (r === 0 || !avecPlus(m, x.titre)) return x.reglee;
+  const min = (x.cartes * SECONDES_PAR_CARTE) / 60 + (x.relecture ? RELECTURE_MIN : 0) + x.questions * (AU_CONCOURS[m] + CORRECTION_MIN);
+  return Math.max(x.reglee, 5 * Math.round(min / 5));
 }
 // Les J à partir du J3 qu'il reste à faire à une ligne avant le 19 avril, celui du jour compris. Un J raté que le J du jour regroupe n'en est pas un ; une
 // ligne d'anatomie sans sa fiche n'en a aucun.

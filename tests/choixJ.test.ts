@@ -1,6 +1,6 @@
 // Étape 7, partie B : combien de questions dans un J, et lesquelles. Calculs purs, questions inventées.
 import { describe, expect, it } from 'vitest';
-import { choisirPourJ, combienDe, joursRestants, ordreJ, texteJeu, type Candidate, type ChoixJ } from '../src/domain/choixJ';
+import { choisirPourJ, combienDe, dureeAvecQcm, joursRestants, ordreJ, texteJeu, type Candidate, type ChoixJ } from '../src/domain/choixJ';
 import type { Question } from '../src/domain/questions';
 import type { Reponse } from '../src/domain/reponses';
 import { question } from './aides/qcm';
@@ -15,22 +15,33 @@ const n = (prefixe: string, nb: number, f: (id: string, i: number) => Question):
 
 describe('combien', () => {
   const x = { prev: 60, cartes: 30, relecture: false, titre: 'Chapitre inventé' };
-  it('BioCell, 30 cartes : deux fois 6 au J1 de 30 min, deux fois 13 au J7 de 60 min ; en biophysique, même épreuve, 6 et 13', () => {
-    expect([combienDe('bca', 1, { ...x, prev: 30 }), combienDe('bca', 7, x)]).toEqual([12, 26]);
+  it('BioCell, 30 cartes : 6 × 1,5 au J1 de 30 min, 13 × 1,5 au J7 de 60 min ; en biophysique, même épreuve, 6 et 13', () => {
+    expect([combienDe('bca', 1, { ...x, prev: 30 }), combienDe('bca', 7, x)]).toEqual([9, 20]);
     expect([combienDe('biophysique', 1, { ...x, prev: 30 }), combienDe('biophysique', 7, x)]).toEqual([6, 13]);
   });
-  it('une relecture de la fiche prend 15 min ; les bornes viennent après le double : 40 au lieu de 20, minimum inchangé ; toujours 3 au J0 en biostatistique et en biophysique, aucune ailleurs', () => {
-    expect([combienDe('bca', 7, { ...x, relecture: true }), combienDe('biophysique', 7, { ...x, relecture: true })]).toEqual([20, 10]);
-    for (const [m, max] of [['bca', 40], ['biophysique', 20]] as const)
+  it('une relecture de la fiche prend 15 min ; les bornes viennent après l\'augmentation : 30 au lieu de 20, minimum inchangé ; toujours 3 au J0 en biostatistique et en biophysique, aucune ailleurs', () => {
+    expect([combienDe('bca', 7, { ...x, relecture: true }), combienDe('biophysique', 7, { ...x, relecture: true })]).toEqual([15, 10]);
+    for (const [m, max] of [['bca', 30], ['biophysique', 20]] as const)
       expect([combienDe(m, 30, { ...x, prev: 10, cartes: 50, relecture: true }), combienDe(m, 1, { ...x, prev: 10, cartes: 50 }), combienDe(m, 7, { ...x, prev: 300, cartes: 0 })]).toEqual([5, 3, max]);
-    expect([combienDe('bca', 7, { ...x, prev: 12, cartes: 0 }), combienDe('biophysique', 7, { ...x, prev: 12, cartes: 0 })]).toEqual([6, 5]); // 3 : doublé, puis borné
+    expect([combienDe('bca', 7, { ...x, prev: 12, cartes: 0 }), combienDe('biophysique', 7, { ...x, prev: 12, cartes: 0 })]).toEqual([5, 5]); // 3 : augmenté, puis borné
     expect((['biostat', 'biophysique', 'bca', 'anat-tete', 'reproduction', 'biomarqueurs'] as const).map((m) => combienDe(m, 0, { ...x, titre: 'Enzymologie' }))).toEqual([3, 3, 0, 0, 0, 0]);
   });
-  it('chaque matière a le temps de son épreuve, sans le schéma ; double en BioCell, en reproduction, dans les trois anatomies, et pour l\'enzymologie', () => {
+  it('chaque matière a le temps de son épreuve, sans le schéma ; une fois et demie en BioCell, en reproduction, dans les trois anatomies, et pour l\'enzymologie', () => {
     const t = { ...x, prev: 45, cartes: 0 };
-    expect((['biomarqueurs', 'biostat', 'biophysique', 'reproduction', 'bca', 'anat-abdomen', 'anat-tronc', 'anat-tete'] as const).map((m) => combienDe(m, 7, t))).toEqual([13, 9, 11, 22, 22, 36, 36, 36]);
-    expect(['Enzymologie', 'FC 2 : ENZYMOLOGIE, partie 1', 'Acides inventés', 'Physiologie inventée'].map((titre) => combienDe('biomarqueurs', 7, { ...t, titre }))).toEqual([26, 26, 13, 13]);
-    expect(combienDe('bca', 7, { ...t, titre: 'Enzymologie' })).toBe(22); // jamais deux fois le double
+    expect((['biomarqueurs', 'biostat', 'biophysique', 'reproduction', 'bca', 'anat-abdomen', 'anat-tronc', 'anat-tete'] as const).map((m) => combienDe(m, 7, t))).toEqual([13, 9, 11, 17, 17, 27, 27, 27]);
+    expect(['Enzymologie', 'FC 2 : ENZYMOLOGIE, partie 1', 'Acides inventés', 'Physiologie inventée'].map((titre) => combienDe('biomarqueurs', 7, { ...t, titre }))).toEqual([20, 20, 13, 13]);
+    expect(combienDe('bca', 7, { ...t, titre: 'Enzymologie' })).toBe(17); // jamais augmenté deux fois
+  });
+  it('durée prévue, avec plus de questions : cartes, relecture et QCM corrigés, à 5 min près ; J1 de BioCell avec 30 cartes : 40 min, J7 : 1 h 25', () => {
+    const d = { cartes: 30, relecture: false, titre: 'Chapitre inventé' };
+    expect([dureeAvecQcm('bca', 1, { ...d, reglee: 30, questions: 9 }), dureeAvecQcm('bca', 7, { ...d, reglee: 60, questions: 20 }), dureeAvecQcm('bca', 7, { ...d, reglee: 60, questions: 15, relecture: true })]).toEqual([40, 85, 80]);
+    expect(dureeAvecQcm('anat-tete', 7, { ...d, reglee: 60, questions: 30 })).toBe(80); // 1 min 30 par question au concours
+  });
+  it('jamais plus courte que la durée réglée ; J0 et autres matières : la durée réglée', () => {
+    const d = { reglee: 60, cartes: 30, relecture: false, titre: 'Chapitre inventé', questions: 30 };
+    expect(dureeAvecQcm('bca', 7, { ...d, questions: 3 })).toBe(60);
+    expect([dureeAvecQcm('bca', 0, d), dureeAvecQcm('biophysique', 7, d), dureeAvecQcm('biostat', 7, d), dureeAvecQcm('biomarqueurs', 7, d)]).toEqual([60, 60, 60, 60]);
+    expect(dureeAvecQcm('biomarqueurs', 7, { ...d, titre: 'Enzymologie', questions: 20 })).toBe(75);
   });
 });
 describe('J restants', () => {

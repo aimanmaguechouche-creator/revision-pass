@@ -258,9 +258,9 @@ export class Revision {
   private jouable = (x: EnCours): boolean => (x.seance.g === 'anatomie' ? x.jour === x.seance.jour : x.seance.g !== 'j' || (x.j === 'a-faire' && !aRelire(x.seance)));
   private apresCartes = (s: Seance, n: Seance): Seance => (n.fin !== null && s.qs?.length ? cartesFinies(s, n, n.fin) : n);
   // Séance de J qui vient de finir : le J est fait dans le même bloc. Refusé plutôt que fini sans son J.
-  private finJ(n: Seance, { seance: { tous }, jour }: EnCours, reponse?: Suivi, qcm?: NoteQcm): EcritureJ {
+  private finJ(n: Seance, { seance: { tous, qs }, jour }: EnCours, reponse?: Suivi, qcm?: NoteQcm): EcritureJ {
     if (n.g !== 'j' || n.fin === null) return { ops: [], apres: () => undefined };
-    const j = this.d.j?.().finir({ ...n, ...(tous ? { tous } : {}) }, jour, reponse, qcm);
+    const j = this.d.j?.().finir({ ...n, ...(tous ? { tous } : {}), ...(qs ? { qs } : {}) }, jour, reponse, qcm);
     if (!j) throw new ErreurBase('modifie', CHANGE_AILLEURS);
     return j;
   }

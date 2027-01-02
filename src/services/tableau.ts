@@ -14,6 +14,7 @@ import { equilibrer, SANS_CHOIX, type Choix, type Essai, type JourneePlacee } fr
 import { avancerAvantRepos } from '../domain/repos';
 import { fraicheur, lireIdJ, prevision, relecturePrevue, scoreChapitre, TEMPS_MAX, type Fraicheur, type JourMesure } from '../domain/faireJ';
 import { cartesDesLignes, pagesDe, recaler, situerLignes, suitePages, type Etendue, type PageSuite, type Situation, type VuePages } from '../domain/pagesLigne';
+import { avecPlus, dureeAvecQcm } from '../domain/choixJ';
 import { attendusDe, choixDeCote, cleDuPlan, creneauDuSoir, enAttente, encoreJuste, entreePrevue, idPlan, joursAvecJ0Reporte, modeDuPlan, planDuJour, reserveJ0, resteDuPlan, retardDesDimanches, seancesApresRepos, seancesPrevues, suiteDuJ0, supposerFait, toutesPrevues, type Attente, type ModeChoix, type OptionsPlan, type Place, type Plan, type PlanGarde, type Relire } from '../domain/placement';
 import { rangsVus, type Vu } from '../domain/placeQuestion';
 import { repartir, type Ailleurs, type JourSource, type Repartition } from '../domain/repartition';
@@ -249,6 +250,15 @@ export class Tableau {
   rangsDe = (l: Ligne): number[] => { const c = this.chapitreDe(l), p = c && this.vueChapitre(c).situation.vues.get(l.id)?.plage; return p ? [...rangsVus([p])] : []; };
   regles = (): ReglesJ | undefined => this.d.regles?.();
   dureeDe = (l: Ligne, r: Rang, ct: Contenu): number => dureeJ(l, r, ct, ct === 'court' ? this.cartes4(l) : 0, this.d.regles?.());
+  // La durée prévue d'un J, partout (plan, écrans, agenda, séance) : la durée réglée, ou celle que demandent ses cartes et ses questions (domain/choixJ.ts).
+  // `questions` : celles fixées au départ du J ; absent : celles que le site choisirait maintenant.
+  private dureeDuJ = (l: Ligne, r: Rang, ct: Contenu, questions?: number): number => {
+    const reglee = this.dureeDe(l, r, ct), titre = this.chapitreDe(l)?.titre ?? l.titre;
+    if (l.prevu || r === 0 || !avecPlus(l.m, titre)) return reglee;
+    const cartes = this.cartesDe(l).length;
+    return dureeAvecQcm(l.m, r, { reglee, cartes, relecture: relecturePrevue(r, false, ct, cartes), titre, questions: questions ?? this.questionsDe(l, r, ct, reglee).length });
+  };
+  private dureeDuMoment = (l: Ligne, r: Rang): number => this.dureeDuJ(l, r, contenuPour(r, this.scoreDe(l.id), this.d.regles?.()));
   ligneDuJ = (j: string): Ligne | undefined => this.lignes.get(lireIdJ(j)?.ligne ?? '');
   // « environ 13 questions » : ce que le site choisirait maintenant ; le nombre exact est fixé au départ du J. Ni renfort, ni cours pas encore ajouté.
   questionsPrevues(e: Pick<Entree, 'ligne' | 'r' | 'renfort' | 'contenu'>): Question[] { return e.renfort ? [] : this.questionsDe(e.ligne, e.r, e.contenu, this.dureeDe(e.ligne, e.r, e.contenu)); }
@@ -339,7 +349,7 @@ export class Tableau {
   // Ce qui est prévu ces jours-là, pour le dire avant de valider : tout ce qui attend aujourd'hui, et ce qui tombe les autres jours.
   prevusLe(jours: number[]): { j: number; renforts: number; minutes: number } {
     const auj = this.aujourdhui();
-    const l = jours.flatMap((d): { renfort: boolean; duree: number }[] => { if (d !== auj) return seancesPrevues(this.lignesDuPlan(), this.joursDe, auj, d, this.d.vacances(), this.d.regles?.()); const x = this.liste(); return [...x.aujourdhui, ...x.prevus, ...x.prevusSansPlace, ...x.sansPlace, ...x.repousses, ...x.facultatif].filter((e) => !e.avance); }); // avancé : compté à sa date
+    const l = jours.flatMap((d): { renfort: boolean; duree: number }[] => { if (d !== auj) return seancesPrevues(this.lignesDuPlan(), this.joursDe, auj, d, this.d.vacances(), this.d.regles?.()).map((x) => (x.renfort ? x : { ...x, duree: this.dureeDuMoment(x.ligne, x.r) })); const x = this.liste(); return [...x.aujourdhui, ...x.prevus, ...x.prevusSansPlace, ...x.sansPlace, ...x.repousses, ...x.facultatif].filter((e) => !e.avance); }); // avancé : compté à sa date
     const renforts = l.filter((x) => x.renfort).length;
     return { j: l.length - renforts, renforts, minutes: l.reduce((s, x) => s + x.duree, 0) };
   }
@@ -407,7 +417,7 @@ export class Tableau {
     const lignes = this.lignesDuPlan(), v = this.d.vacances(), pause = this.d.pause(), regles = this.d.regles?.();
     const mesures: JourMesure[] = lignes.flatMap((l) => this.joursDe(l.id).filter((j) => j.ms !== undefined).map((j) => ({ ...j, m: l.m })));
     const { ordre: tous, vacances, rattrape } = listeDuJour(lignes, [...this.jours.keys()].flatMap(this.notees), {
-      auj: jour, vacances: v, cartes4: this.cartes4, prevoir: (l, renfort, r, depart) => prevision(mesures, { m: l.m, r, renfort, depart, q: this.avecQuestions(l, renfort, r) }),
+      auj: jour, vacances: v, cartes4: this.cartes4, duree: this.dureeDuJ, prevoir: (l, renfort, r, depart) => prevision(mesures, { m: l.m, r, renfort, depart, q: this.avecQuestions(l, renfort, r) }),
       ...(regles ? { regles } : {}), ...(jour === this.aujourdhui() && this.d.commence ? { commence: this.d.commence } : {}), avance: (l) => this.avancee(l, jour),
     });
     const repos = this.repos(jour), choix = this.choix(jour);
@@ -573,7 +583,7 @@ export class Tableau {
   private chome = (d: number): boolean => this.repos(d) || !!vacancesLe(d, this.d.vacances());
   // Le contenu et la durée qu'aura ce J, d'après son score et mon temps réel : les mêmes que le jour où il sera à faire, pour que son heure ne bouge pas en arrivant.
   private affiner(e: Entree): Entree {
-    const regles = this.d.regles?.(), contenu = e.renfort ? e.contenu : contenuPour(e.r, e.score, regles), depart = e.renfort ? e.duree : dureeJ(e.ligne, e.r, contenu, contenu === 'court' ? this.cartes4(e.ligne) : 0, regles);
+    const regles = this.d.regles?.(), contenu = e.renfort ? e.contenu : contenuPour(e.r, e.score, regles), depart = e.renfort ? e.duree : this.dureeDuJ(e.ligne, e.r, contenu);
     const p = !e.renfort || contenu === 'complet' ? prevision(this.mesures(), { m: e.ligne.m, r: e.r, renfort: e.renfort, depart, q: this.avecQuestions(e.ligne, e.renfort, e.r) }) : null;
     return { ...e, contenu, depart, duree: p ?? depart, reel: p !== null };
   }
@@ -673,7 +683,7 @@ export class Tableau {
       this.jours = avant; // une supposition : jamais gardée, jamais écrite
     }
   }
-  enAttente = (): Attente => enAttente(this.toutes(), this.joursDe, this.aujourdhui(), this.d.vacances(), this.d.regles?.());
+  enAttente = (): Attente => enAttente(this.toutes(), this.joursDe, this.aujourdhui(), this.d.vacances(), this.d.regles?.(), this.dureeDuMoment);
   retard = (): ReturnType<typeof retardDesDimanches> => retardDesDimanches(this.toutes(), this.joursDe, this.aujourdhui(), this.d.vacances(), this.d.regles?.(), this.repos);
   // Ce que le formulaire propose pour un chapitre : le prochain morceau de la fiche, et les autres.
   proposer(c: Chapitre, sauf?: string | readonly string[]): { suite: PageSuite[]; situation: Situation } {
@@ -889,7 +899,7 @@ export class Tableau {
   private resultat(l: Ligne, r: Rang, renfort: boolean, jour: number, x: { s: Ressenti | null; f: Photo | null } & Mesure): JourJ[] | null {
     const jours = this.notees(l.id), v = this.d.vacances(), regles = this.d.regles?.(); // seuls des J et des renforts neufs en sortent : la note d'une séance libre n'est jamais écrite
     const depart = this.d.commence?.(renfort ? idRenfort(l.id, r) : idJ(l.id, r));
-    const y = { ...(depart ? { ct: depart.ct, prev: depart.prev } : {}), ...x };
+    const y = { ...(depart ? { ct: depart.ct, prev: depart.prev } : renfort ? {} : { prev: this.dureeDuMoment(l, r) }), ...x };
     return renfort ? finirRenfort(l, jours, jour, v, y, regles) : finirJ(l, jours, jour, v, { ...y, cartes4: this.cartes4(l) }, regles, this.avancee(l, jour));
   }
   // Saisie du soir : les J faits hors du site, en un seul bloc. Un J qui n'est plus à faire (fait entre-temps) est laissé de côté. Renvoie combien sont notés.
@@ -920,15 +930,17 @@ export class Tableau {
       if (!x || !l || !this.exactement(l, x, auj)) return null;
       const e = this.etat(l), cartes = this.cartesDe(l), regles = this.d.regles?.();
       const ct = x.renfort ? CONTENU_RENFORT[e.renfort!.taille] : contenuPour(x.r, e.score, regles);
-      const prev = x.renfort ? e.renfort!.duree : dureeJ(l, x.r, ct, this.cartes4(l), regles);
-      const relecture = relecturePrevue(x.r, x.renfort, ct, cartes.length), qs = x.renfort ? [] : this.d.questions?.()?.jeu(l, x.r, { prev, cartes: cartes.length, relecture }) ?? [];
+      const reglee = x.renfort ? e.renfort!.duree : this.dureeDe(l, x.r, ct);
+      const relecture = relecturePrevue(x.r, x.renfort, ct, cartes.length), qs = x.renfort ? [] : this.d.questions?.()?.jeu(l, x.r, { prev: reglee, cartes: cartes.length, relecture }) ?? [], prev = x.renfort ? reglee : this.dureeDuJ(l, x.r, ct, qs.length);
       return { m: l.m, c: l.c, l: l.id, renfort: x.renfort, cartes, gardes: this.inchanges(l), donnees: { ...(qs.length ? { qs } : {}), ct, prev, ...(x.renfort && ct !== 'complet' && cartes.length ? { max: prev } : {}), ...(relecture ? { rl: { d: null, ms: 0, f: false } } : {}) } };
     },
     etat: (s, jour) => { const x = lireIdJ(s.j ?? ''), l = x && this.lignes.get(x.ligne); return !l ? 'supprime' : this.exactement(l, x, jour) ? 'a-faire' : 'passe'; },
     finir: (s, jour, reponse, qcm): EcritureJ | null => {
       const x = lireIdJ(s.j ?? ''), l = x && this.lignes.get(x.ligne);
       if (!l || !this.exactement(l, x, jour)) return null;
-      const ecrits = this.resultat(l, x.r, x.renfort, jour, { s: null, f: this.photo(this.cartesDuJ(l, s), jour, reponse), ct: s.ct!, prev: s.prev!, ms: tempsJ(s), t: nbTours(s), q: !!qcm, ...(qcm?.n === undefined ? {} : { n: qcm.n }), ...(s.rl && !s.rl.ms ? { sr: true as const } : {}) });
+      // Aucune de ses questions faite : mon temps se compare à un J sans questions, sinon il ferait prévoir des J trop courts.
+      const prev = s.qs?.length && !qcm ? Math.min(s.prev!, this.dureeDuJ(l, x.r, s.ct!, 0)) : s.prev!;
+      const ecrits = this.resultat(l, x.r, x.renfort, jour, { s: null, f: this.photo(this.cartesDuJ(l, s), jour, reponse), ct: s.ct!, prev, ms: tempsJ(s), t: nbTours(s), q: !!qcm, ...(qcm?.n === undefined ? {} : { n: qcm.n }), ...(s.rl && !s.rl.ms ? { sr: true as const } : {}) });
       return ecrits && this.notation(l, ecrits);
     },
     annuler: (s): EcritureJ | null => {

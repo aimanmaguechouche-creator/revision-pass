@@ -30,7 +30,7 @@ const ajouter = (s: S, id: string, avant: number, plage: [number, number], faits
   s.tableau.ajouter({ id, m: 'bca', chapitre: s.chapitre('bca', 3)!, titre: '', j0: AUJ - avant, plage, dif: 'moyenne', long: 'moyenne', ...(Object.keys(faits).length ? { reponses: faits } : {}) } as never);
 const commencer = async (s: S, j: string): Promise<Seance> => (await s.revision.commencer({ g: 'j', m: 'bca', c: null, p: null, j }))!;
 async function lesCartes(s: S, j: string): Promise<Seance> {
-  for (let k = 0; k < 20; k++) { const x = s.revision.seanceJ(j); if (!x?.reste.length) break; s.e.t += MIN; await s.revision.repondre(x.seance.id, x.reste[0]!, 4, MIN); }
+  for (let k = 0; k < 40; k++) { const x = s.revision.seanceJ(j); if (!x?.reste.length) break; s.e.t += MIN; await s.revision.repondre(x.seance.id, x.reste[0]!, 4, MIN); }
   return s.revision.seanceJ(j)!.seance;
 }
 // Coche la bonne réponse des `n` premières questions, hésite sur `h` d'entre elles.
@@ -159,9 +159,46 @@ describe('un J avec des QCM', () => {
     const fini = await s.revision.repondre(x.id, 'c1', 4, MIN), j = await jourJ(s, 'l1:3');
     expect([fini!.fin !== null, j.etat, j.q, 'n' in j]).toEqual([true, 'fait', false, false]);
   });
-  it('les mêmes dates, le même ordre et les mêmes heures avec ou sans questions', async () => {
-    const plan = async (q: Question[]) => { const s = await ouvrir(q); await ajouter(s, 'l1', 3, [0, 1]); await ajouter(s, 'l2', 1, [2, 3], {}); const l = s.tableau.liste(); return [l.aujourdhui.map((e) => [e.id, e.duree, e.place.debut, e.place.fin]), [1, 4, 11].map((d) => s.tableau.aVenir(AUJ + d).places.map((p) => [p.prevue.id, p.debut, p.fin]))]; };
-    expect(await plan(annales(8))).toEqual(await plan([]));
+  it('BioCell, 30 cartes : J1 de 40 min et J7 de 1 h 25, la même durée dans la liste, le plan, la séance, ce qui attend et le J noté', async () => {
+    for (const [r, avant, faits, min, nb] of [[1, 1, { 0: 67 }, 40, 9], [7, 7, { 0: 67, 1: 67, 3: 67 }, 85, 20]] as const) {
+      const s = await ouvrir([...annales(40), ...Array.from({ length: 20 }, (_, i) => question({ id: `sup${i}`, a: 2026, s: 'seance', ed: '2025-2026', n: i + 1, ch: 'chapitre:bca:sup', chap: { n: 3, par: 'moi' } as never }))], [doc()], F, cartes(30));
+      await ajouter(s, 'l1', avant, [0, 3], faits as never);
+      const voir = () => { const l = s.tableau.liste(); return [...l.aujourdhui, ...l.sansPlace].find((e) => e.id === `l1:${r}`)!; }, e = voir();
+      expect([e.duree, s.tableau.questionsPrevues(e).length, s.tableau.enAttente().minutes]).toEqual([min, nb, min]);
+      const x = await commencer(s, `l1:${r}`);
+      expect([x.prev, x.qs!.length, voir().duree]).toEqual([min, nb, min]);
+      const y = await lesCartes(s, `l1:${r}`), q = (await s.qcmDuJ.commencer(y.id, 'J'))!;
+      await repondre(s, q.id, 5);
+      await s.qcmDuJ.terminer(y.id);
+      expect((await jourJ(s, `l1:${r}`)).prev).toBe(min);
+    }
+  });
+  it('un jour à venir a déjà la durée qu\'aura le J ; noté sur papier, il la garde ; sans question faite, celle d\'un J sans questions', async () => {
+    const pret = async () => { const s = await ouvrir(annales(40), [doc()], F, cartes(30)); await ajouter(s, 'l1', 6, [0, 3], { 0: 67, 1: 67, 3: 67 } as never); return s; };
+    const s = await pret(), p = s.tableau.aVenir(AUJ + 1).places.find((x) => x.prevue.id === 'l1:7')!;
+    expect([p.prevue.duree, s.tableau.prevusLe([AUJ + 1]).minutes]).toEqual([85, 85]);
+    s.e.t += JOUR;
+    expect(s.tableau.liste().aujourdhui.find((e) => e.id === 'l1:7')!.duree).toBe(85);
+    await s.tableau.fait('l1', 7, 67);
+    expect((await jourJ(s, 'l1:7')).prev).toBe(85);
+    const t = await pret();
+    t.e.t += JOUR;
+    await commencer(t, 'l1:7');
+    const y = await lesCartes(t, 'l1:7');
+    await t.qcmDuJ.commencer(y.id, 'J7'); await t.qcmDuJ.terminer(y.id);
+    const j = await jourJ(t, 'l1:7');
+    expect([j.q, j.prev]).toEqual([false, 60]);
+  });
+  it('autre matière : les mêmes dates, le même ordre et les mêmes heures avec ou sans questions', async () => {
+    const x = { m: 'biomarqueurs', ch: 'chapitre:x' } as const;
+    const plan = async (q: Question[]) => {
+      const s = await ouvrir(q, [doc({ id: x.ch, m: x.m, titre: 'Sujet inventé' })], [fiche('v1', 'precedente', 3, 'Sujet inventé', { matiere: x.m, partie: 'Partie 1/1', pages: G.v1! })], []);
+      await s.tableau.ajouter({ id: 'l1', m: x.m, chapitre: s.chapitre(x.m, 3)!, titre: '', j0: AUJ - 3, plage: [0, 3], dif: 'moyenne', long: 'moyenne', reponses: { 0: 67, 1: 67 } } as never);
+      const l = s.tableau.liste();
+      return { nb: [...l.aujourdhui, ...l.sansPlace].map((e) => s.tableau.questionsPrevues(e).length), heures: [l.aujourdhui.map((e) => [e.id, e.duree, e.place.debut, e.place.fin]), [1, 4, 11].map((d) => s.tableau.aVenir(AUJ + d).places.map((p) => [p.prevue.id, p.debut, p.fin]))] };
+    };
+    const avec = await plan(annales(40, x)), sans = await plan([]);
+    expect([avec.nb.some((n) => n > 5), avec.heures]).toEqual([true, sans.heures]);
   });
   it('temps prévu : mes J avec questions et sans questions ne se mélangent pas', async () => {
     const s = await ouvrir(annales(8));
@@ -232,7 +269,7 @@ describe('ce que j\'ai déjà vu', () => {
     await ajouter(s, 'l1', 3, [0, 3]);
     expect(s.tableau.lien.depart('l1:3')!.donnees.qs!.sort()).toEqual(['bca:qe:neuf', 'bca:seance:ici']);
   });
-  it('enzymologie : deux fois plus de questions dans le J et dans « environ … questions », pas dans un autre chapitre de la même matière', async () => {
+  it('enzymologie : une fois et demie plus de questions dans le J et dans « environ … questions », pas dans un autre chapitre de la même matière', async () => {
     const nb = async (titre: string): Promise<number[]> => {
       const s = await ouvrir(annales(40, { m: 'biomarqueurs', ch: 'chapitre:x' }), [doc({ id: 'chapitre:x', m: 'biomarqueurs', titre })], [fiche('v1', 'precedente', 3, titre, { matiere: 'biomarqueurs', partie: 'Partie 1/1', pages: G.v1! })], []);
       await s.tableau.ajouter({ id: 'l1', m: 'biomarqueurs', chapitre: s.chapitre('biomarqueurs', 3)!, titre: '', j0: AUJ - 30, plage: [0, 3], dif: 'moyenne', long: 'moyenne', reponses: { 0: 67, 1: 67, 3: 67, 7: 67, 14: 67 } } as never);
@@ -241,14 +278,14 @@ describe('ce que j\'ai déjà vu', () => {
     };
     const [a, b] = [await nb('Enzymologie'), await nb('Sujet inventé')];
     expect(b[0]).toBeLessThanOrEqual(20);
-    expect([a[0], a[1], b[1]]).toEqual([Math.min(40, 2 * b[0]!), a[0], b[0]]);
+    expect([a[0], a[1], b[1]]).toEqual([Math.min(30, Math.round(1.5 * b[0]!)), a[0], b[0]]);
     expect(a[0]).toBeGreaterThan(20);
   });
   it('« annales sans J pour les faire » : seulement quand il y en a plus que de places, et jamais pour un chapitre pas vu', async () => {
-    const s = await ouvrir(annales(117)), c = s.chapitre('bca', 3)!;
+    const s = await ouvrir(annales(90)), c = s.chapitre('bca', 3)!;
     expect(s.choix.sansJ(c)).toBe(0);
     await ajouter(s, 'l1', 3, [0, 3]);
-    expect(s.choix.sansJ(c)).toBe(3); // BioCell, le double : J3 de 45 min : 22 ; J7 et J14 de 60 min : 28 ; J30 de 75 min : 36 ; 114 places
+    expect(s.choix.sansJ(c)).toBe(4); // BioCell, × 1,5 : J3 de 45 min : 11 → 17 ; J7 et J14 de 60 min : 14 → 21 ; J30 de 75 min : 18 → 27 ; 86 places
     s.q.questions = annales(10); s.q.version++;
     expect(s.choix.sansJ(c)).toBe(0);
   });

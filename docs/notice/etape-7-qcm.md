@@ -35,8 +35,11 @@ Règles à ne pas casser :
 
 ### Dans les J
 - Le jeu (`qs`) est fixé au départ. « Terminer » les QCM écrit la séance, les réponses et le J **dans un seul bloc**. Sans question possible, ou pour un J commencé avant l'étape 7 : la dernière carte finit le J, comme avant.
-- Nombre (`combienDe`) : doublé en BioCell, en reproduction, dans les trois anatomies et pour tout chapitre dont le titre contient « enzymolog » (`estDouble`), puis borné à 40 au lieu de 20. La durée prévue du J, elle, n'est pas doublée.
-- Le plan (dates, ordre, heures) ne dépend pas des questions. Le score, lui, décide depuis l'étape 12 du contenu des J et de la taille des renforts : la note des QCM y compte donc.
+- Nombre (`combienDe`) : une fois et demie en BioCell, en reproduction, dans les trois anatomies et pour tout chapitre dont le titre contient « enzymolog » (`avecPlus`), arrondi au plus proche, puis borné à 30 au lieu de 20. Il est toujours calculé sur la durée réglée (`dureeDe`), jamais sur la durée prévue : sinon les deux tourneraient en rond.
+- Durée prévue de ces J (`dureeAvecQcm`, 02/01/2027) : cartes, relecture, questions vraiment disponibles au rythme du concours avec 1 min de correction, à 5 min près, jamais sous la durée réglée. J0, renforts et autres matières : durée réglée. Une seule porte, `dureeDuJ` (`src/services/tableau.ts`), pour la liste du jour, le plan jusqu'en avril, l'agenda, les jours de repos et ce qui attend ; toute nouvelle durée de J doit y passer.
+- Cette durée est fixée au départ de la séance et écrite dans `prev` du J (même champ, même format). Un J dont aucune question n'a été faite écrit la durée d'un J sans questions. Après 3 J mesurés, mes temps réels la corrigent comme avant : ils peuvent alors passer sous la durée réglée.
+- Limites : un J lointain compte les questions jamais faites aujourd'hui, donc sa durée peut baisser en approchant ; un J prévu depuis l'emploi du temps garde la durée réglée tant que le cours n'est pas ajouté ; l'alerte de retard du dimanche compare des durées réglées.
+- Le choix des questions ne change ni les dates ni l'ordre des J. Dans les matières ci-dessus, leur nombre change la durée, donc les heures, et un J peut passer à un autre jour faute de place ; ailleurs, le plan ne dépend pas des questions. Le score, lui, décide depuis l'étape 12 du contenu des J et de la taille des renforts : la note des QCM y compte donc.
 - « J restants » : toujours par l'état de la ligne, jamais « J30 est le dernier ». Une ligne d'anatomie sans fiche n'en a aucun.
 - `ChoixQcm` garde ses calculs en mémoire ; ce qui dépend des J faits est à part (`selon`), car le plan suppose des J « faits » pour calculer demain.
 
