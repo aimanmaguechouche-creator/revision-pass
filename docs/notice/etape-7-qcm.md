@@ -28,10 +28,14 @@
 Règles à ne pas casser :
 - **Note** : toujours d'après `rep` (les lettres à cocher), jamais d'après VRAI ou FAUX. Calcul en entiers.
 - **Écrire d'abord, montrer ensuite** : une case n'est affichée cochée qu'une fois enregistrée. Une réponse refaite s'ajoute, elle n'en efface aucune.
+- **Réponse obligatoire** (02/01/2027) : sans case cochée, `valider` refuse, et « Voir la réponse » et « Valider » sont grisés. Une question sans case ne compte jamais (ni faite, ni 0). « Valider » passe à la suivante quand la correction est à la fin, et la montre quand elle est après chaque question. Plus de bouton « Passer ».
+- **Titres** : `titreCourt` (`src/domain/fiches.ts`) retire le nom du module d'anatomie abdomen à l'affichage seulement. Le titre enregistré ne change jamais : il relie les questions à leur chapitre.
+- **Plein écran** : la question remplit l'iPad par le style seul (fin du bloc « .qcm » de `src/ecrans.css`) ; les propositions se partagent la hauteur qui reste, une question longue défile.
 - Une séance de QCM n'est **jamais** dans le magasin `seances` : les flashcards le relisent en entier.
 
 ### Dans les J
 - Le jeu (`qs`) est fixé au départ. « Terminer » les QCM écrit la séance, les réponses et le J **dans un seul bloc**. Sans question possible, ou pour un J commencé avant l'étape 7 : la dernière carte finit le J, comme avant.
+- Nombre (`combienDe`) : doublé en BioCell, en reproduction, dans les trois anatomies et pour tout chapitre dont le titre contient « enzymolog » (`estDouble`), puis borné à 40 au lieu de 20. La durée prévue du J, elle, n'est pas doublée.
 - Le plan (dates, ordre, heures) ne dépend pas des questions. Le score, lui, décide depuis l'étape 12 du contenu des J et de la taille des renforts : la note des QCM y compte donc.
 - « J restants » : toujours par l'état de la ligne, jamais « J30 est le dernier ». Une ligne d'anatomie sans fiche n'en a aucun.
 - `ChoixQcm` garde ses calculs en mémoire ; ce qui dépend des J faits est à part (`selon`), car le plan suppose des J « faits » pour calculer demain.

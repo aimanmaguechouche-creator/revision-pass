@@ -110,7 +110,7 @@ export class ChoixQcm implements QuestionsJ {
 
   // ---- les questions d'un J --------------------------------------------------------------------------------------------------------------------------
   choisir(l: Ligne, r: Rang, x: { prev: number; cartes: number; relecture: boolean }): Question[] {
-    const c = this.d.tableau().chapitreDe(l), combien = combienDe(l.m, r, x);
+    const c = this.d.tableau().chapitreDe(l), combien = combienDe(l.m, r, { ...x, titre: c?.titre ?? l.titre });
     if (!c || !combien) return [];
     return this.selon(`choix ${l.id} ${r} ${combien}`, () => {
       const t = this.d.tableau(), lignes = t.lignesDuChapitre(c);
@@ -128,7 +128,7 @@ export class ChoixQcm implements QuestionsJ {
       const der = this.d.reponses().dernieres(), annales = (this.memoire().parChapitre.get(c.cle) ?? []).filter((q) => faisable(q) && !q.s && estRecente(q) && !der.has(q.id)).length;
       const places = t.lignesDuChapitre(c).reduce((n, l) => n + joursRestants(t.etatDe(l)).reduce<number>((k, r) => {
         const ct = contenuPour(r, t.etatDe(l).score, t.regles()), cartes = t.cartesDe(l).length;
-        return k + combienDe(l.m, r, { prev: t.dureeDe(l, r, ct), cartes, relecture: relecturePrevue(r, false, ct, cartes) });
+        return k + combienDe(l.m, r, { prev: t.dureeDe(l, r, ct), cartes, relecture: relecturePrevue(r, false, ct, cartes), titre: c.titre });
       }, 0), 0);
       return Math.max(0, annales - places);
     });

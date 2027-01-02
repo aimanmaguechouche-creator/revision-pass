@@ -38,10 +38,10 @@ export class QcmDuJ {
     if (!r.charge) throw new Error(PAS_LUES);
     if (!q) return this.d.revision().terminerJ(id);
     const finir = q.fin === null
-      ? (faire: (n: NoteQcm | null, ms: number) => Op[]) => r.finir(q.id, false, (_, siennes, ms) => faire(this.note(siennes), ms))
+      ? (faire: (n: NoteQcm | null, ms: number) => Op[]) => r.finir(q.id, (_, siennes, ms) => faire(this.note(siennes), ms))
       : async (faire: (n: NoteQcm | null, ms: number) => Op[]) => { await this.d.ecrire(faire(this.note(q.qs.flatMap((x) => r.reponse(q.id, x) ?? [])), q.ms)); return true; }; // QCM déjà finis, J revenu à faire
     const n = await this.d.revision().finirQcm(id, finir);
-    if (!n && r.seance(q.id)?.fin === null) await r.finir(q.id, false);
+    if (!n && r.seance(q.id)?.fin === null) await r.finir(q.id);
     return n;
   }
   private note(l: readonly Reponse[]): NoteQcm | null {
@@ -71,7 +71,7 @@ export class QcmDuJ {
       for (const s of this.d.reponses().ouvertes()) {
         if (!estSeanceDuJ(s)) continue;
         const vue = this.d.revision().voir(s.id.slice(idQcmDuJ('').length));
-        if (!vue || vue.seance.fin !== null || vue.j === 'passe') await this.d.reponses().finir(s.id, false);
+        if (!vue || vue.seance.fin !== null || vue.j === 'passe') await this.d.reponses().finir(s.id);
       }
     } finally { this.enCours = false; }
   }

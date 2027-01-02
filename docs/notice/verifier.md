@@ -63,7 +63,7 @@ Remettre ensuite en état : supprimer le cours ajouté pour l'essai.
 ## Faire des QCM, et les QCM dans les J ([détail](etape-7-qcm.md))
 
 1. Toucher « QCM », une matière, un chapitre déjà lu, puis « Commencer » : la question s'ouvre en plein écran.
-2. Cocher deux cases, toucher un « ? », fermer l'app, la rouvrir, revenir à l'onglet QCM : la séance reprend à la même question, avec tes cases.
+2. Sans rien cocher, « Voir la réponse » et « Valider » sont grisés. Cocher deux cases, toucher un « ? », fermer l'app, la rouvrir, revenir à l'onglet QCM : la séance reprend à la même question, avec tes cases.
 3. Finir la séance, ouvrir une question ratée : vert plein, pointillés « Oubliée » et rouge se distinguent ; « ⋯ » propose un type d'erreur.
 4. Toucher « Lire le cours », puis le retour : tu reviens à la même question.
 5. Toucher « Demander à Gemini ou Claude », choisir une app : le texte arrive, avec l'image en biostatistique.

@@ -1,6 +1,7 @@
 // Onglet QCM (étape 7) : choisir un chapitre (ou une Séance, une colle, un EBC), puis combien de questions et lesquelles. Ce que le site a lu dans les PDF est
 // derrière « Options » (ui/qcm.ts). Rien n'est écrit ici, sauf la séance au moment de « Commencer » (services/reponses.ts).
 import { nomDuChapitre, type Chapitre } from '../domain/chapitres';
+import { titreCourt } from '../domain/fiches';
 import type { IdMatiere } from '../domain/matieres';
 import { textePartie } from '../domain/placeQuestion';
 import { qeRemplaces, questionsDe, type Question } from '../domain/questions';
@@ -21,6 +22,7 @@ import { dansListe, entrees, etat, LISTES, ouvrirDansOptions, type Entree, type 
 import { redessinPrudent } from './redessin';
 import { pucesMatieres, segments } from './segments';
 
+const majuscule = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`;
 // La liste et la matière choisies restent d'un onglet à l'autre, tant que l'app est ouverte.
 let liste: Liste = 'annales', matiere: IdMatiere | null = null, glisse = 0;
@@ -58,8 +60,8 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
   function bloc(e: Entree, x: EtatDocument): HTMLElement {
     const s = etat(e), lu = !!e.c && x.total > 0;
     const b = h('button', { type: 'button', class: 'qcm-bloc', 'data-document': e.c?.id ?? e.cle },
-      h('b', {}, titreDe(e)), h('span', { class: 'qcm-note' }, x.note === null ? '' : texteNote(x.note)),
-      h('small', {}, e.s ? e.ed ?? '' : annees(questionsDoc(e))), h('small', { class: 'a-droite' }, lu ? `${x.faites} sur ${x.total} faite${x.total > 1 ? 's' : ''}` : ''),
+      h('b', {}, e.titre), h('span', { class: 'qcm-note' }, x.note === null ? '' : texteNote(x.note)),
+      h('small', {}, [e.c?.partie ? majuscule(textePartie(e.c.partie)) : '', e.s ? e.ed ?? '' : annees(questionsDoc(e))].filter(Boolean).join(' · ')), h('small', { class: 'a-droite' }, lu ? `${x.faites} sur ${x.total} faite${x.total > 1 ? 's' : ''}` : ''),
       s ? h('small', { class: `etendu${s.alerte ? ' alerte-texte' : ''}`, 'data-etat-lecture': '' }, s.texte) : e.c && !x.total ? h('small', { class: 'etendu' }, 'Aucune question avec sa réponse') : null, lu ? sansJ(e) : null,
       lu ? (() => { const t = h('i', {}); t.style.width = `${(x.faites / x.total) * 100}%`; return h('span', { class: `qcm-barre${e.s ? '' : ' annales'}`, 'aria-hidden': 'true' }, t); })() : null);
     b.addEventListener('click', () => ouvrir(e));
@@ -83,7 +85,7 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
       lance = true;
       try {
         if (base.lectureSeule) throw new Error(base.lectureSeule);
-        if (ouverte) await reponses.finir(ouverte.id, false); // ce que j'ai répondu est gardé
+        if (ouverte) await reponses.finir(ouverte.id); // ce que j'ai répondu est gardé
         const prises = choisir(qs, der, auj, { ...c, combien: d.combien }, Math.random);
         const s = await reponses.commencer({ m: qs[0]!.m, titre: e ? titreDe(e) : 'À refaire', doc: e?.c?.id ?? null, questions: prises, mode: d.mode });
         if (!s) throw new Error('Aucune question à faire ici.');
@@ -131,7 +133,7 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
       ecran.append(p);
       p.scrollLeft = glisse;
     }
-    for (const s of reponses.ouvertes()) if (!s.j) ecran.append(h('section', { class: 'grand-bloc qcm-rang', 'data-en-cours': s.id }, h('div', {}, h('h2', {}, s.titre), h('p', { class: 'detail' }, `Séance en cours, question ${s.i + 1} sur ${s.qs.length}`)), h('a', { class: 'bouton accent', href: ancreSeanceQcm(s.id), 'data-reprendre': s.id }, 'Reprendre')));
+    for (const s of reponses.ouvertes()) if (!s.j) ecran.append(h('section', { class: 'grand-bloc qcm-rang', 'data-en-cours': s.id }, h('div', {}, h('h2', {}, titreCourt(s.titre)), h('p', { class: 'detail' }, `Séance en cours, question ${s.i + 1} sur ${s.qs.length}`)), h('a', { class: 'bouton accent', href: ancreSeanceQcm(s.id), 'data-reprendre': s.id }, 'Reprendre')));
     const refaire = filtre ? [] : aRefaireIci();
     if (refaire.length) ecran.append(h('section', { class: 'grand-bloc qcm-rang', 'data-a-refaire': String(refaire.length) }, h('div', {}, h('h2', {}, `${pluriel(refaire.length, 'question')} à refaire`), h('p', { class: 'detail' }, 'Ratées ou hésitantes, il y a 2 semaines ou plus')),
       bouton('Refaire', () => { depart = { e: null, quoi: 'refaire', combien: 10, mode: 'fin', vu: false, annees: null, options: false }; maj(); }, 'accent', { 'data-refaire-qcm': '' })));

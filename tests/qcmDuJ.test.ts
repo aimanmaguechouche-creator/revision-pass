@@ -232,18 +232,30 @@ describe('ce que j\'ai déjà vu', () => {
     await ajouter(s, 'l1', 3, [0, 3]);
     expect(s.tableau.lien.depart('l1:3')!.donnees.qs!.sort()).toEqual(['bca:qe:neuf', 'bca:seance:ici']);
   });
+  it('enzymologie : deux fois plus de questions dans le J et dans « environ … questions », pas dans un autre chapitre de la même matière', async () => {
+    const nb = async (titre: string): Promise<number[]> => {
+      const s = await ouvrir(annales(40, { m: 'biomarqueurs', ch: 'chapitre:x' }), [doc({ id: 'chapitre:x', m: 'biomarqueurs', titre })], [fiche('v1', 'precedente', 3, titre, { matiere: 'biomarqueurs', partie: 'Partie 1/1', pages: G.v1! })], []);
+      await s.tableau.ajouter({ id: 'l1', m: 'biomarqueurs', chapitre: s.chapitre('biomarqueurs', 3)!, titre: '', j0: AUJ - 30, plage: [0, 3], dif: 'moyenne', long: 'moyenne', reponses: { 0: 67, 1: 67, 3: 67, 7: 67, 14: 67 } } as never);
+      const e = s.tableau.liste().aujourdhui.find((x) => x.id === 'l1:30')!;
+      return [s.tableau.questionsPrevues(e).length, s.tableau.lien.depart('l1:30')!.donnees.qs!.length];
+    };
+    const [a, b] = [await nb('Enzymologie'), await nb('Sujet inventé')];
+    expect(b[0]).toBeLessThanOrEqual(20);
+    expect([a[0], a[1], b[1]]).toEqual([Math.min(40, 2 * b[0]!), a[0], b[0]]);
+    expect(a[0]).toBeGreaterThan(20);
+  });
   it('« annales sans J pour les faire » : seulement quand il y en a plus que de places, et jamais pour un chapitre pas vu', async () => {
-    const s = await ouvrir(annales(60)), c = s.chapitre('bca', 3)!;
+    const s = await ouvrir(annales(117)), c = s.chapitre('bca', 3)!;
     expect(s.choix.sansJ(c)).toBe(0);
     await ajouter(s, 'l1', 3, [0, 3]);
-    expect(s.choix.sansJ(c)).toBe(3); // J3 de 45 min : 11 ; J7 et J14 de 60 min : 14 ; J30 de 75 min : 18 ; 57 places
+    expect(s.choix.sansJ(c)).toBe(3); // BioCell, le double : J3 de 45 min : 22 ; J7 et J14 de 60 min : 28 ; J30 de 75 min : 36 ; 114 places
     s.q.questions = annales(10); s.q.version++;
     expect(s.choix.sansJ(c)).toBe(0);
   });
 });
 
 describe('le score', () => {
-  const libre = async (s: S, n: number, juste: boolean): Promise<void> => { const q = (await s.reponses.commencer({ m: 'bca', titre: 'Libre', doc: null, questions: s.q.questions.slice(0, n), mode: 'fin' }))!; await repondre(s, q.id, n, juste); await s.reponses.finir(q.id, true); };
+  const libre = async (s: S, n: number, juste: boolean): Promise<void> => { const q = (await s.reponses.commencer({ m: 'bca', titre: 'Libre', doc: null, questions: s.q.questions.slice(0, n), mode: 'fin' }))!; await repondre(s, q.id, n, juste); await s.reponses.finir(q.id); };
   it('la note la plus récente des deux, J ou séance libre ; le J passé garde la sienne', async () => {
     const s = await ouvrir(annales(12), [doc()], F, []);
     await ajouter(s, 'l1', 3, [0, 3]);

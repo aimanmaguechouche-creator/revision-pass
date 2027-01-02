@@ -14,18 +14,23 @@ const choisir = (questions: Candidate[], x: Partial<ChoixJ> = {}): string[] => c
 const n = (prefixe: string, nb: number, f: (id: string, i: number) => Question): Question[] => Array.from({ length: nb }, (_, i) => f(`${prefixe}${i + 1}`, i));
 
 describe('combien', () => {
-  const x = { prev: 60, cartes: 30, relecture: false };
-  it('exemples du cahier : BioCell, 30 cartes : 6 au J1 de 30 min, 13 au J7 de 60 min', () => {
-    expect([combienDe('bca', 1, { ...x, prev: 30 }), combienDe('bca', 7, x)]).toEqual([6, 13]);
+  const x = { prev: 60, cartes: 30, relecture: false, titre: 'Chapitre inventé' };
+  it('BioCell, 30 cartes : deux fois 6 au J1 de 30 min, deux fois 13 au J7 de 60 min ; en biophysique, même épreuve, 6 et 13', () => {
+    expect([combienDe('bca', 1, { ...x, prev: 30 }), combienDe('bca', 7, x)]).toEqual([12, 26]);
+    expect([combienDe('biophysique', 1, { ...x, prev: 30 }), combienDe('biophysique', 7, x)]).toEqual([6, 13]);
   });
-  it('une relecture de la fiche prend 15 min ; de 5 à 20 ; de 3 à 20 au J1 ; toujours 3 au J0 en biostatistique et en biophysique, aucune ailleurs', () => {
-    expect(combienDe('bca', 7, { ...x, relecture: true })).toBe(10);
-    expect([combienDe('bca', 30, { prev: 10, cartes: 50, relecture: true }), combienDe('bca', 1, { prev: 10, cartes: 50, relecture: false }), combienDe('bca', 7, { prev: 300, cartes: 0, relecture: false })]).toEqual([5, 3, 20]);
-    expect((['biostat', 'biophysique', 'bca', 'anat-tete', 'reproduction', 'biomarqueurs'] as const).map((m) => combienDe(m, 0, x))).toEqual([3, 3, 0, 0, 0, 0]);
+  it('une relecture de la fiche prend 15 min ; les bornes viennent après le double : 40 au lieu de 20, minimum inchangé ; toujours 3 au J0 en biostatistique et en biophysique, aucune ailleurs', () => {
+    expect([combienDe('bca', 7, { ...x, relecture: true }), combienDe('biophysique', 7, { ...x, relecture: true })]).toEqual([20, 10]);
+    for (const [m, max] of [['bca', 40], ['biophysique', 20]] as const)
+      expect([combienDe(m, 30, { ...x, prev: 10, cartes: 50, relecture: true }), combienDe(m, 1, { ...x, prev: 10, cartes: 50 }), combienDe(m, 7, { ...x, prev: 300, cartes: 0 })]).toEqual([5, 3, max]);
+    expect([combienDe('bca', 7, { ...x, prev: 12, cartes: 0 }), combienDe('biophysique', 7, { ...x, prev: 12, cartes: 0 })]).toEqual([6, 5]); // 3 : doublé, puis borné
+    expect((['biostat', 'biophysique', 'bca', 'anat-tete', 'reproduction', 'biomarqueurs'] as const).map((m) => combienDe(m, 0, { ...x, titre: 'Enzymologie' }))).toEqual([3, 3, 0, 0, 0, 0]);
   });
-  it('chaque matière a le temps de son épreuve, sans le schéma', () => {
-    const t = { prev: 45, cartes: 0, relecture: false };
-    expect((['biomarqueurs', 'biostat', 'biophysique', 'reproduction', 'bca', 'anat-abdomen', 'anat-tronc', 'anat-tete'] as const).map((m) => combienDe(m, 7, t))).toEqual([13, 9, 11, 11, 11, 18, 18, 18]);
+  it('chaque matière a le temps de son épreuve, sans le schéma ; double en BioCell, en reproduction, dans les trois anatomies, et pour l\'enzymologie', () => {
+    const t = { ...x, prev: 45, cartes: 0 };
+    expect((['biomarqueurs', 'biostat', 'biophysique', 'reproduction', 'bca', 'anat-abdomen', 'anat-tronc', 'anat-tete'] as const).map((m) => combienDe(m, 7, t))).toEqual([13, 9, 11, 22, 22, 36, 36, 36]);
+    expect(['Enzymologie', 'FC 2 : ENZYMOLOGIE, partie 1', 'Acides inventés', 'Physiologie inventée'].map((titre) => combienDe('biomarqueurs', 7, { ...t, titre }))).toEqual([26, 26, 13, 13]);
+    expect(combienDe('bca', 7, { ...t, titre: 'Enzymologie' })).toBe(22); // jamais deux fois le double
   });
 });
 describe('J restants', () => {

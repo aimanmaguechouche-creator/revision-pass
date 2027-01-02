@@ -15,6 +15,7 @@ import { annales, chapitresConnus, surChangementQcm } from '../services/qcm';
 import { etatFlashcards, tableau } from '../services/flashcards';
 import { choix, corrigerPlace, placeur, toutPlacer } from '../services/faireQcm';
 import { anneeVue } from '../domain/cours';
+import { titreCourt } from '../domain/fiches';
 import { ancreCours } from '../domain/routes';
 import { partirLire } from './retourLecture';
 import { bouton } from './bouton';
@@ -41,7 +42,7 @@ const nomAnnee = (q: Question): string => q.bandeau || String(q.a);
 
 export function entrees(m: IdMatiere): Entree[] {
   const r = new Map<string, Entree>();
-  const montrer = (cle: string, c: ChapitreAnnales | undefined, titre: string, g?: Groupe): Entree => { const e = r.get(cle) ?? { cle, m, c, g: [], titre, s: c?.s ?? g?.s, ed: c?.ed ?? (g?.annee ? EDITIONS[g.annee] : null) }; r.set(cle, e); return e; };
+  const montrer = (cle: string, c: ChapitreAnnales | undefined, titre: string, g?: Groupe): Entree => { const e = r.get(cle) ?? { cle, m, c, g: [], titre: titreCourt(titre), s: c?.s ?? g?.s, ed: c?.ed ?? (g?.annee ? EDITIONS[g.annee] : null) }; r.set(cle, e); return e; };
   for (const c of annales.chapitres()) if (c.m === m) montrer(c.id, c, c.titre);
   for (const g of annales.groupes()) if (g.m === m) { const c = annales.chapitreDe(g); montrer(c?.id ?? g.cle, c, c?.titre ?? g.nom, g).g.push(g); }
   return [...r.values()].sort((a, b) => (a.s && b.s ? (b.ed ?? '').localeCompare(a.ed ?? '') : 0) || a.titre.localeCompare(b.titre, 'fr', { numeric: true }) || (a.c?.partie ?? '').localeCompare(b.c?.partie ?? ''));
@@ -254,7 +255,7 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
     const raisons = { session: 'Ta session Google a expiré\u00a0: touche le bandeau en haut de l\'écran pour te reconnecter.', 'hors-ligne': 'Pas de réseau.', flashcards: 'En pause\u00a0: des flashcards sont en cours d\'écriture.', sauvegarde: 'En attente de ta sauvegarde (icône de nuage en bas à droite).' };
     const suite = ' Cela reprendra tout seul, app ouverte.';
     const dit: (string | null)[] = [
-      en ? `${en.chapitre.titre}. Reste dans l'app\u00a0: l'écran reste allumé.` : null,
+      en ? `${titreCourt(en.chapitre.titre)}. Reste dans l'app\u00a0: l'écran reste allumé.` : null,
       attend ? 'Attend la fin de la lecture des PDF.' : etat === 'pause' && (obstacle || gemini) ? `${obstacle ? raisons[obstacle] : `Gemini ne répond pas pour l'instant\u00a0: ${gemini}`}${suite}` : null,
       etat === 'limite' ? `Version de test\u00a0: arrêt après ${pluriel(placeur.limite!, 'chapitre')}. Touche encore le bouton pour les suivants.` : null,
       etat === 'arrete' ? 'Arrêté. Les places trouvées sont gardées.' : null,

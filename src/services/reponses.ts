@@ -111,12 +111,12 @@ export class Reponses {
   }
   cocher = (id: string, q: string, l: string): Promise<boolean> => this.saisir(id, q, (x, y) => cocher(y, x, l));
   hesiter = (id: string, q: string, l: string): Promise<boolean> => this.saisir(id, q, (x) => hesiter(x, l));
-  // « Voir la réponse », ou correction après chaque question : la question est verrouillée, sa réponse enregistrée pour de bon.
-  valider = (id: string, q: string): Promise<boolean> => this.agir(id, (s) => { const x = this.d.question(q); return !x || !s.qs.includes(q) || s.vues.includes(q) ? null : { s: { ...s, vues: [...s.vues, q] }, r: [enReponse(s, x, this.d.horloge())] }; });
-  // `vides` : les questions sans aucune case cochée comptent 0 ; sinon elles ne comptent pas et sortent de la séance. `avec` : à écrire dans le même bloc (un J).
-  finir(id: string, vides: boolean, avec: (s: SeanceQcm, reponses: Reponse[], ms: number) => Op[] = () => []): Promise<boolean> {
+  // « Voir la réponse », ou correction après chaque question : la question est verrouillée, sa réponse enregistrée pour de bon. Jamais sans réponse.
+  valider = (id: string, q: string): Promise<boolean> => this.agir(id, (s) => { const x = this.d.question(q); return !x || !s.qs.includes(q) || s.vues.includes(q) || !saisieDe(s, q).c ? null : { s: { ...s, vues: [...s.vues, q] }, r: [enReponse(s, x, this.d.horloge())] }; });
+  // Les questions sans aucune case cochée ne comptent pas et sortent de la séance. `avec` : à écrire dans le même bloc (un J).
+  finir(id: string, avec: (s: SeanceQcm, reponses: Reponse[], ms: number) => Op[] = () => []): Promise<boolean> {
     return this.agir(id, (s) => {
-      const t = this.d.horloge(), oter = new Set(vides ? [] : sansCase(s));
+      const t = this.d.horloge(), oter = new Set(sansCase(s));
       const r = restantes(s).filter((q) => !oter.has(q)).flatMap((q) => { const x = this.d.question(q); return x ? [enReponse(s, x, t)] : []; });
       const siennes = [...s.vues.flatMap((q) => this.reponse(s.id, q) ?? []), ...r], faites = new Set(siennes.map((y) => y.question));
       const n: SeanceQcm = { ...s, qs: s.qs.filter((q) => faites.has(q)), i: 0, cas: {}, vues: [], fin: t };

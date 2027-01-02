@@ -1,22 +1,25 @@
 // Les questions d'un J (étape 7, points 10 à 12) : combien, et lesquelles. Calculs purs : rien n'est lu ni écrit ici. Aucune règle ne suppose que le J30 est
 // le dernier J : tout part de `RANGS` et de la date de chaque J.
-import type { IdMatiere } from './matieres';
+import { matiere, type IdMatiere } from './matieres';
 import { DERNIER_TOUR, RANGS, SECONDES_PAR_CARTE, type EtatLigne, type Rang } from './methodeJ';
 import type { Question } from './questions';
 import { douteuse, ilYa, JOURS_A_REFAIRE, JOURS_REUSSIES, melanger, type Reponse } from './reponses';
 
 // Minutes d'une question au concours (cahier, section 3) : durée de l'épreuve sans le schéma, divisée par son nombre de QCM.
 const AU_CONCOURS: Record<IdMatiere, number> = { biomarqueurs: 60 / 25, biostat: 75 / 20, biophysique: 60 / 20, reproduction: 60 / 20, bca: 60 / 20, 'anat-abdomen': 15 / 10, 'anat-tronc': 30 / 20, 'anat-tete': 30 / 20 };
-export const CORRECTION_MIN = 1, RELECTURE_MIN = 15, QUESTIONS_J0 = 3, QUESTIONS_MAX = 20;
+export const CORRECTION_MIN = 1, RELECTURE_MIN = 15, QUESTIONS_J0 = 3, QUESTIONS_MAX = 20, QUESTIONS_MAX_DOUBLE = 40;
+// Deux fois plus de questions (décision de l'utilisateur, 02/01/2027) : BioCell, anatomies, reproduction, et l'enzymologie dans n'importe quelle matière.
+export const estDouble = (m: IdMatiere, titre: string): boolean => m === 'bca' || m === 'reproduction' || !!matiere(m)?.anatomie || /enzymolog/i.test(titre);
 export const aCalculs = (m: IdMatiere): boolean => m === 'biostat' || m === 'biophysique'; // des questions dès le J0, et des annales d'avant 2021
 export const rangAvecQuestions = (m: IdMatiere, r: Rang): boolean => r > 0 || aCalculs(m);
 export const PREMIER_ANNALES: Rang = 3; // les annales ne commencent qu'au J3
 // `prev` : la durée du cahier de ce J, qui n'augmente pas ; `relecture` : il y a aussi la fiche à relire.
-export function combienDe(m: IdMatiere, r: Rang, x: { prev: number; cartes: number; relecture: boolean }): number {
+export function combienDe(m: IdMatiere, r: Rang, x: { prev: number; cartes: number; relecture: boolean; titre: string }): number {
   if (!rangAvecQuestions(m, r)) return 0;
   if (r === 0) return QUESTIONS_J0;
   const reste = x.prev - (x.cartes * SECONDES_PAR_CARTE) / 60 - (x.relecture ? RELECTURE_MIN : 0);
-  return Math.min(QUESTIONS_MAX, Math.max(r === 1 ? 3 : 5, Math.floor(reste / (AU_CONCOURS[m] + CORRECTION_MIN) + 1e-9)));
+  const n = Math.floor(reste / (AU_CONCOURS[m] + CORRECTION_MIN) + 1e-9), double = estDouble(m, x.titre);
+  return Math.min(double ? QUESTIONS_MAX_DOUBLE : QUESTIONS_MAX, Math.max(r === 1 ? 3 : 5, double ? 2 * n : n));
 }
 // Les J à partir du J3 qu'il reste à faire à une ligne avant le 19 avril, celui du jour compris. Un J raté que le J du jour regroupe n'en est pas un ; une
 // ligne d'anatomie sans sa fiche n'en a aucun.

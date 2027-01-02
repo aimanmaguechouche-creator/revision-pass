@@ -54,12 +54,12 @@ test('une séance entière : fenêtre, cases, réouverture, bilan, correction, t
   await expect(coche('E')).toHaveAttribute('aria-pressed', 'true');
   await expect(doute(juste(premiere))).toHaveAttribute('aria-pressed', 'true');
   await page.waitForTimeout(350);
-  await page.locator('[data-suivante]').click();
+  await page.locator('[data-valider]').click();
   await expect(page.locator(`[data-question="${premiere}"]`)).toHaveCount(0);
   const seconde = await enCours();
   await page.waitForTimeout(350);
   await page.locator('[data-terminer]').click();
-  await expect(page.locator('[data-fenetre="finir-qcm"]')).toContainText('Une question n\'a aucune case cochée\u00a0: elle comptera 0');
+  await expect(page.locator('[data-fenetre="finir-qcm"]')).toContainText('Une question n\'a aucune case cochée\u00a0: elle ne comptera pas');
   await page.locator('[data-fenetre="finir-qcm"]').getByRole('button', { name: 'Continuer' }).click();
   await coche(juste(seconde)).click(); await coche(oubliee(seconde)).click();
   await page.locator('[data-terminer]').click();
