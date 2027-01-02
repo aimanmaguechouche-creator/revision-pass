@@ -19,3 +19,4 @@ Les règles générales sont dans `CLAUDE.md` (à la racine), le style dans `../
 | QCM dans un J : pas de questions, trop ou trop peu, question pas encore vue, J qui ne se termine pas, note absente du score, « annales sans J pour les faire » | [etape-7-qcm.md](etape-7-qcm.md), partie « Dans les J » |
 | « Tout placer dans le cours » s'arrête, mauvaise page d'une question, « pas de place » | [etape-7-qcm.md](etape-7-qcm.md), partie « Place dans le cours » |
 | Revérifier sur l'iPad après une grosse refonte | [verifier.md](verifier.md) |
+| L'icône de l'app : la changer, ou l'iPad garde l'ancienne | [icone.md](icone.md) |
