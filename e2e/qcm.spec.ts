@@ -175,7 +175,9 @@ test('« Tout lire maintenant » : combien il en reste, écran gardé allumé, a
   await page.locator('[data-tout-lire-lancer]').click();
   await expect(bloc).not.toHaveAttribute('data-tout-lire', 'lecture', { timeout: 60_000 });
   await expect(reste).toHaveAttribute('data-reste', String(Math.max(0, avant - 4)), { timeout: 60_000 });
-  expect(new Set(lus).size).toBe(lus.length); // aucun PDF repris deux fois
+  // Aucun PDF repris deux fois, sauf un : le corrigé dont le tableau et le détail se contredisent, que Gemini regarde (02/01/2027).
+  expect(lus.filter((x, i) => lus.indexOf(x) < i).filter((x) => x !== 'ACC Chapitre fictif corrigé.pdf')).toEqual([]);
+  expect(lus.filter((x) => x === 'ACC Chapitre fictif corrigé.pdf').length).toBeLessThanOrEqual(2);
   await verifierZones(page, 'QCM tout lu');
   expect(erreurs).toEqual([]);
 });
@@ -230,7 +232,7 @@ test('numéros différents entre le sujet et le corrigé : proposés par Gemini,
   await page.locator('[data-annales]', { hasText: 'Dune' }).click();
   await expect(page.locator('[data-ecart="proposition"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-nom-partie]')).toHaveText('Les oyats');
-  await expect(page.locator('[data-association]')).toHaveText([/^Question 3 : correction 4, qui dit VRAI à B, E$/, /^Question 4 : correction 5, qui dit VRAI à A, B, D, E$/]);
+  await expect(page.locator('[data-association]')).toHaveText(['Question 3 : correction 4, qui dit VRAI à B, E', 'Question 4 : correction 5, qui dit VRAI à A, B, D, E']);
   await expect(page.locator('[data-question]')).toHaveText(['Q3 !', 'Q4 !']);
   await verifierZones(page, 'QCM numéros différents');
   await page.locator('[data-accepter-numeros]').click();

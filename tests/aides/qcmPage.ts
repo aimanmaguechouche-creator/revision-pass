@@ -55,7 +55,7 @@ function repondreGemini(g: FauxGemini, corps: { contents: { parts: { text?: stri
   if (texte.startsWith('QUESTIONS\n')) { g.associations = (g.associations ?? 0) + 1; return { associations: [1, 2].map((n) => ({ question: n, correction: n, indice: PIEGE })) }; }
   if (texte.includes('Questions à retrouver dans le corrigé')) {
     (g.cherchees ??= []).push(`${parts.filter((p) => p.inlineData).length} images`);
-    return { questions: [{ question: 1, statut: 'trouvee', reponses: 'AD', vrais: '', faux: '', extrait: PIEGE }, { question: 2, statut: 'je ne sais pas', reponses: '', vrais: '', faux: '', extrait: '' }] };
+    return { questions: [{ question: 1, statut: 'trouvee', reponses: 'AD', vrais: '', faux: '', extrait: PIEGE }, { question: 2, statut: 'je ne sais pas', reponses: '', vrais: '', faux: '', extrait: '' }].slice(0, texte.slice(texte.indexOf('Questions à retrouver dans le corrigé')).split('\n').filter((x) => /^\d+\. /.test(x)).length) };
   }
   if (parts.some((p) => p.inlineData)) { // première image : le sujet ; seconde : le corrigé
     const corrige = ++g.pages === 2;
