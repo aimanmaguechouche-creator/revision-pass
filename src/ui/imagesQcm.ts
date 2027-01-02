@@ -10,8 +10,9 @@ import { h } from './dom';
 export interface LotImages { urls: string[]; octets: Uint8Array[]; vivant: () => boolean }
 export const lotImages = (vivant: () => boolean): LotImages => ({ urls: [], octets: [], vivant });
 export const oublierLot = (l: LotImages | null | undefined): void => l?.urls.forEach((u) => URL.revokeObjectURL(u));
+// `agrandir` : la toucher l'agrandit, et sa taille suit la place (src/ui/ajusterQcm.ts) : --min est la plus petite lisible, 1,15 px par point du PDF.
 // `partager` : ces images font partie de la question, elles partent avec « Demander à Gemini ou Claude ».
-export function zonesEnImages(lot: LotImages, source: FichierLu | undefined, zones: readonly Zone[], quoi: string, o: { petit?: boolean; partager?: boolean } = {}): { element: HTMLElement; pret: Promise<void> } {
+export function zonesEnImages(lot: LotImages, source: FichierLu | undefined, zones: readonly Zone[], quoi: string, o: { petit?: boolean; partager?: boolean; agrandir?: (src: string, alt: string, largeur: number, montree: number) => void } = {}): { element: HTMLElement; pret: Promise<void> } {
   const boite = h('div', { class: `qcm-images${o.petit ? ' figure' : ''}`, 'data-images': quoi }, h('p', { class: 'detail' }, 'Image…'));
   if (!source) { boite.replaceChildren(h('p', { class: 'detail' }, 'Ce PDF n\'est plus suivi.')); return { element: boite, pret: Promise.resolve() }; }
   const charger = (): Promise<void> => imagesDe(source, zones).then((l) => {
@@ -20,6 +21,13 @@ export function zonesEnImages(lot: LotImages, source: FichierLu | undefined, zon
     boite.replaceChildren(...l.map((octets, i) => {
       const url = URL.createObjectURL(new Blob([octets as Uint8Array<ArrayBuffer>], { type: 'image/png' }));
       lot.urls.push(url);
+      const z = zones[i]!, l = z.x1 - z.x0;
+      if (o.agrandir) {
+        const [min, max] = o.petit ? [0.9 * l, 1.6 * l] : [1.15 * l, 1100];
+        const b = h('button', { type: 'button', class: 'qcm-image', 'aria-label': `${quoi} : agrandir`, 'data-agrandir': '', style: `--min: ${Math.round(Math.min(min, max))}px; --max: ${Math.round(max)}px` }, h('img', { src: url, alt: quoi, style: `aspect-ratio: ${l} / ${z.y1 - z.y0}` }));
+        b.addEventListener('click', () => o.agrandir!(url, quoi, l, b.getBoundingClientRect().width));
+        return b;
+      }
       return h('img', { src: url, alt: quoi, ...(o.petit ? { style: `max-width: min(100%, ${Math.round((zones[i]!.x1 - zones[i]!.x0) * 1.6)}px)` } : {}) });
     }));
   }).catch((e) => {

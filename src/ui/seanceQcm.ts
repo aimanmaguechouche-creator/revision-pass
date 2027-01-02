@@ -14,6 +14,7 @@ import { chapitres, surChangementCours } from '../services/cours';
 import { consigner } from '../services/journal';
 import { bloquerMiseAJour } from '../services/miseAJour';
 import { annales, qcmDuJ, reponses, surChangementQcm } from '../services/qcm';
+import { agrandir, ajusterQcm, fermerGrande } from './ajusterQcm';
 import { bouton } from './bouton';
 import { h } from './dom';
 import { fenetreEtat } from './fenetreEtat';
@@ -80,14 +81,14 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
       s.element.append(...[
         q.annulee ? h('p', { class: 'message' }, 'Concours annulé cette année-là.') : null,
         ...(q.image
-          ? [q.zonesCommun.length ? image(f, q.zonesCommun, 'Données communes', { partager: true }) : null, image(f, q.zones, 'Question', { partager: true })]
-          : [q.commun ? h('p', { class: 'qcm-commun', 'data-commun': '' }, q.commun) : null, h('p', { class: 'qcm-enonce', 'data-enonce': '' }, q.enonce), q.figures.length ? image(f, q.figures, 'Figure', { petit: true, partager: true }) : null]),
+          ? [q.zonesCommun.length ? image(f, q.zonesCommun, 'Données communes', { partager: true, agrandir }) : null, image(f, q.zones, 'Question', { partager: true, agrandir })]
+          : [q.commun ? h('p', { class: 'qcm-commun', 'data-commun': '' }, q.commun) : null, h('p', { class: 'qcm-enonce', 'data-enonce': '' }, q.enonce), q.figures.length ? image(f, q.figures, 'Figure', { petit: true, partager: true, agrandir }) : null]),
         doc && doc.consignes !== null && (q.type === 'cause' || q.type === 'patron') ? volet('Rappel des consignes', doc.consignes) : null,
         doc && doc.formulaire !== null && q.m === 'biophysique' ? volet('Formulaire', doc.formulaire) : null,
       ].filter((x): x is HTMLElement => !!x));
       void Promise.all(attentes).then(() => { s.pret = true; if (vivant && sujet === s) maj(); });
     }
-    if (avecCorrige && !sujet!.corrige && corrigeEnImage(q) && c) sujet!.corrige = h('div', { 'data-corrige-image': '' }, h('p', { class: 'detail' }, 'Ce corrigé contient des formules\u00a0: le voici en image.'), zonesEnImages(sujet!.lot, c, q.zonesCorrige, 'Corrigé').element);
+    if (avecCorrige && !sujet!.corrige && corrigeEnImage(q) && c) sujet!.corrige = h('div', { 'data-corrige-image': '' }, h('p', { class: 'detail' }, 'Ce corrigé contient des formules\u00a0: le voici en image.'), zonesEnImages(sujet!.lot, c, q.zonesCorrige, 'Corrigé', { agrandir }).element);
     return sujet!;
   }
   // Patron : ses propositions sont numérotées, et les cases sont les lettres des combinaisons.
@@ -110,7 +111,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
     ecran.append(h('div', { class: 'seance-corps qcm-seance' },
       h('section', { class: 'grand-bloc', 'data-question': q.id },
         entete(q, derniere && !direct ? pasVu(s, q) : h('span', { class: 'qcm-tete-droite' }, pasVu(s, q), bouton('Terminer', () => { fenetre = { quoi: 'finir' }; maj(); }, 'petit', { 'data-arreter': '' }))),
-        preparerSujet(q, false).element, complements(q, false), h('ol', { class: `qcm-props${q.image ? ' lettres' : ''}`, 'aria-label': seule ? 'Une seule réponse' : 'Plusieurs réponses possibles' }, ...lettresDe(q).map(item))),
+        preparerSujet(q, false).element, complements(q, false), h('ol', { class: `qcm-props${q.image ? ' lettres en-rang' : ''}`, 'aria-label': seule ? 'Une seule réponse' : 'Plusieurs réponses possibles' }, ...lettresDe(q).map(item))),
       h('div', { class: 'qcm-bas' },
         s.i ? bouton('Précédente', () => aller(s.i - 1), '', { 'data-precedente': '' }) : null,
         direct ? null : bouton('Voir la réponse', () => void agir(() => reponses.valider(id, q.id)).then(() => enHaut()), '', { disabled: vide, 'data-voir-reponse': '' }),
@@ -140,7 +141,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
     lien?.addEventListener('click', () => { quitteVersCours = true; partirLire(lire!, { texte: 'QCM', ancre: location.hash }); });
     ecran.append(h('div', { class: 'seance-corps qcm-seance' },
       h('section', { class: 'grand-bloc', 'data-correction': q.id }, entete(q, h('b', { class: 'qcm-note', 'data-points': '' }, textePoints(pointsDe(q, r)))), p.element, complements(q, true),
-        h('ol', { class: `qcm-props${q.image ? ' lettres' : ''}` }, ...lettresDe(q).map(item)), p.corrige),
+        h('ol', { class: `qcm-props${q.image ? ` lettres${enImage ? ' en-rang' : ''}` : ''}` }, ...lettresDe(q).map(item)), p.corrige),
       copie ? h('p', { class: 'message qcm-copie', role: 'status' }, copie, ' ', bouton('Copier le texte', async () => { copie = (await copierTexte(texte)) ? 'Texte copié\u00a0: colle-le dans Gemini ou Claude.' : 'Copie impossible ici.'; maj(); }, 'petit', { 'data-copier': '' })) : null,
       h('div', { class: 'qcm-bas' }, i ? bouton('Précédente', () => { if (ouverte) aller(i - 1); else if (!trop()) voir(i - 1); }, '', { 'data-precedente': '' }) : null, lien, demander,
         !ouverte && i < total - 1 ? bouton('Bilan', () => voir(null), '', { 'data-bilan': '' }) : null,
@@ -206,8 +207,10 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
     else if (ouverte) ecran.append(h('p', { class: 'vide' }, faites || s.qs.length ? 'Cette question n\'est plus dans le site.' : 'Plus aucune question dans cette séance.'), h('div', { class: 'qcm-bas' }, i! < s.qs.length - 1 ? bouton('Suivante', () => aller(i! + 1)) : null, bouton('Terminer', () => finir(), 'principal', { 'data-terminer': '' })));
     else vueBilan(s);
     dessinerFenetre(s, q, r);
+    ajuste.mesurer();
     if (q) { reponses.reperer(); plein.ouvrir(id, { total: true, alertes: [base.lectureSeule ? 'lecture' : '', erreur ? `erreur ${erreurs}` : ''].filter(Boolean) }); } else plein.fermer();
   }
+  const ajuste = ajusterQcm(ecran);
   maj();
   const prudent = redessinPrudent(ecran, maj);
   const arrets = [surChangementQcm(() => { if (!gele) prudent.redessiner(); }), surChangementCours(prudent.redessiner), prudent.nettoyer];
@@ -217,6 +220,8 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
       vivant = false;
       arrets.forEach((f) => f());
       plein.nettoyer();
+      ajuste.nettoyer();
+      fermerGrande();
       oublierLot(sujet?.lot);
       reponses.suspendre();
       correction();

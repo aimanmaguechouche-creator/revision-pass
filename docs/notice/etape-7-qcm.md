@@ -30,7 +30,8 @@ Règles à ne pas casser :
 - **Écrire d'abord, montrer ensuite** : une case n'est affichée cochée qu'une fois enregistrée. Une réponse refaite s'ajoute, elle n'en efface aucune.
 - **Réponse obligatoire** (02/01/2027) : sans case cochée, `valider` refuse, et « Voir la réponse » et « Valider » sont grisés. Une question sans case ne compte jamais (ni faite, ni 0). « Valider » passe à la suivante quand la correction est à la fin, et la montre quand elle est après chaque question. Plus de bouton « Passer ».
 - **Titres** : `titreCourt` (`src/domain/fiches.ts`) retire le nom du module d'anatomie abdomen à l'affichage seulement. Le titre enregistré ne change jamais : il relie les questions à leur chapitre.
-- **Plein écran** : la question remplit l'iPad par le style seul (fin du bloc « .qcm » de `src/ecrans.css`) ; les propositions se partagent la hauteur qui reste, une question longue défile.
+- **Taille** (`src/ui/ajusterQcm.ts`, bloc « .qcm » de `src/ecrans.css`) : question et correction tiennent sans défiler, le plus grand possible, en plein écran ou non. L'écran est mesuré après chaque dessin, l'arrivée d'une image et chaque changement de place. `--q` : textes et espaces (1 = la référence d'Aiman : plein écran, cinq propositions courtes ; ne pas l'agrandir). `--t` : images. Planchers : 14 px pour une proposition, 13 px pour une explication, 44 px pour une zone de toucher ; en dessous, l'écran défile et les boutons restent en bas (`defile`).
+- **Image** : réduite pour tenir, agrandie au toucher (`agrandir`). Question en image : les cases A à E sont sur une ligne. Mesurer hors du rappel de `ResizeObserver` (image suivante), sinon le navigateur signale une boucle.
 - Une séance de QCM n'est **jamais** dans le magasin `seances` : les flashcards le relisent en entier.
 
 ### Dans les J
@@ -50,7 +51,7 @@ Règles à ne pas casser :
 - Même boucle que la lecture des PDF, qui passe d'abord : les deux ne tournent jamais ensemble. Modèle rapide, priorité 4, jamais la clé payante.
 - Quota épuisé : tout s'arrête une heure. Réponse refusée : ce lot attend 1 h, puis 2 h, jusqu'à 32 h.
 
-Tests : `tests/{reponses,seanceQcm,choixJ,qcmDuJ,placeQcm}.test.ts`, `e2e/{repondreQcm,qcmDuJ,placeQcm,qcm}.spec.ts`. Aides : `tests/aides/{qcm,qcmPage,site}.ts`.
+Tests : `tests/{reponses,seanceQcm,choixJ,qcmDuJ,placeQcm}.test.ts`, `e2e/{repondreQcm,qcmDuJ,placeQcm,qcm,tailleQcm}.spec.ts`. Aides : `tests/aides/{qcm,qcmPage,site}.ts`.
 
 ## Bugs rencontrés et leur cause
 
@@ -64,6 +65,7 @@ Tests : `tests/{reponses,seanceQcm,choixJ,qcmDuJ,placeQcm}.test.ts`, `e2e/{repon
 | Ma page corrigée perdue si une relecture de PDF finissait au même instant | `enregistrer` ne reprenait que mon chapitre | `tests/placeQcm.test.ts` |
 | Onglet Agenda trois fois plus lent juste après l'ouverture | le plan n'est pas gardé tant que les questions ne sont pas lues, donc refait à chaque dessin ; `provisoire` (`src/services/tableau.ts`) le garde en mémoire, sans rien écrire | `tests/journees.test.ts`, `e2e/agenda.spec.ts` |
 | Vérification GitHub en échec le 02/01 : ouverture de l'Agenda en 517 ms (limite 500) | défaut ancien (375 à 454 ms les fois d'avant) : la semaine était calculée 4 fois à l'ouverture, dont une pour placer la Grille, et le Planning se redessinait à chaque annonce du démarrage. Un seul dessin par image (`parImage`, `src/ui/redessin.ts`), la Grille se place sans recalcul, cours triés et temps réels lus une seule fois par changement (`src/services/tableau.ts`) | `tests/redessin.test.ts`, `e2e/agenda.spec.ts` |
+| Question trop grande : il fallait défiler jusqu'à « Valider » (iPad, 02/01) | tailles fixes, et cinq lignes toutes aussi hautes que la plus longue (`1fr`) ; la taille est maintenant calculée | `e2e/tailleQcm.spec.ts` |
 | Test `e2e/qcm.spec.ts` parfois en échec, machine chargée | le panneau de sauvegarde se redessine pendant le toucher sur « Fermer » ; l'aide de test touche encore | le même |
 
 ## Laissé exprès

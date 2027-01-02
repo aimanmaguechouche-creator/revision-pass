@@ -69,4 +69,6 @@ Remettre ensuite en état : supprimer le cours ajouté pour l'essai.
 5. Toucher « Demander à Gemini ou Claude », choisir une app : le texte arrive, avec l'image en biostatistique.
 6. Dans « Planning », faire un J dont la fiche dit « environ … questions » : les cartes, puis les QCM, la note, le ressenti.
 7. Dans « QCM », « Options », toucher « Tout placer dans le cours » : le nombre descend, arrêt après 2 chapitres en version de test.
-8. Ouvrir une question placée : « Dans ta fiche : page … ». « Voir la page » montre bien la notion.
+8. Ouvrir une question longue, puis sa correction : rien ne défile, « Valider » et « Suivante » sont visibles. Double appui dans le vide : tout rapetisse pour tenir au-dessus de la barre ; encore un double appui : tout regrandit.
+9. En biostatistique, toucher l'image d'une question : elle s'agrandit ; un appui la referme.
+10. Ouvrir une question placée : « Dans ta fiche : page … ». « Voir la page » montre bien la notion.

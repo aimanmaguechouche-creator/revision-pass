@@ -43,6 +43,7 @@ Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; 
 
 ## État d'avancement
 - **Étape 7 (répondre aux QCM, QCM dans les J, place dans le cours) : à tester sur l'iPad** (01/01/2027, `claude/wizardly-clarke-g76pjj`). Avant d'y toucher : `docs/notice/etape-7-qcm.md`. Règles :
+  - Taille d'une question : calculée pour tenir sans défiler (`src/ui/ajusterQcm.ts`), jamais une taille fixe dans le CSS.
   - Note toujours d'après `rep`, jamais VRAI/FAUX. Séance de QCM dans `reponses`, jamais dans `seances`.
   - « Où est une question » : `placeDe` ; « est-elle possible » : `estPossible` (`src/domain/placeQuestion.ts`) ; rien d'autre ne le décide.
   - QCM d'un J : jeu fixé au départ (`qs`), tout se finit dans un seul bloc (`src/services/qcmDuJ.ts`). Les dates et l'ordre ne dépendent jamais des questions ; les heures, seulement dans les matières de `avecPlus` (`src/domain/choixJ.ts`). Durée d'un J : toujours `dureeDuJ` (`src/services/tableau.ts`) ; nombre de questions : toujours sur la durée réglée (`dureeDe`). Aucune règle ne suppose que le J30 est le dernier.

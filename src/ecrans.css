@@ -541,14 +541,24 @@ button.qcm-prop { cursor: pointer; } .qcm-case { flex: none; width: 30px; height
 /* Titres : 2 lignes au plus, et des cases toutes de la même hauteur. */
 .qcm-bloc b, .ecran-qcm .chap-nom, .ecran-qcm .entete-textes h1, .ecran-qcm .qcm-rang h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .qcm-blocs, .ecran-qcm .qcm-chapitres { grid-auto-rows: 1fr; } .qcm-bloc b { min-height: 2.6em; } .ecran-qcm .chap-nom { max-height: 2.5em; flex: none; }
-/* Une question, ou sa correction, remplit l'iPad : les propositions se partagent la hauteur qui reste ; trop longue, elle défile comme avant. */
+/* Une question, ou sa correction, remplit l'iPad sans défiler : --q et --t sont calculés par src/ui/ajusterQcm.ts (1 : la plus grande taille). */
 .ecran-qcm:has([data-question], [data-correction]) { display: flex; flex-direction: column; min-height: 100%; max-width: none; padding-bottom: 12px; }
-.ecran-qcm > .qcm-seance:has([data-question], [data-correction]) { flex: 1 0 auto; display: flex; flex-direction: column; gap: 12px; padding-bottom: 0; max-width: 1400px; width: 100%; }
+.ecran-qcm > .qcm-seance:has([data-question], [data-correction]) { --q: 1; --t: 1; flex: 1 0 auto; display: flex; flex-direction: column; gap: calc(12px * var(--q)); padding-bottom: 0; max-width: 1400px; width: 100%; }
 .plein-total .ecran-qcm > .qcm-seance:has([data-question], [data-correction]) { width: calc(100% - 32px); }
-.ecran-qcm [data-question], .ecran-qcm [data-correction] { flex: 1 0 auto; display: flex; flex-direction: column; }
-.ecran-qcm :is([data-question], [data-correction]) > .qcm-props { flex: 1 0 auto; grid-auto-rows: 1fr; gap: 12px; } .ecran-qcm .qcm-seance .qcm-prop { align-items: center; font-size: 19px; padding: 12px 18px; gap: 18px; }
-.ecran-qcm .qcm-seance .qcm-case { width: 38px; height: 38px; font-size: 18px; } .ecran-qcm .qcm-seance .qcm-hesite { width: 60px; } .ecran-qcm .qcm-sujet .qcm-enonce { font-size: 23px; } .ecran-qcm .qcm-sujet .qcm-commun { font-size: 18px; }
-.ecran-qcm .qcm-seance .qcm-prop em { font-size: 16px; } .ecran-qcm .qcm-seance .qcm-images:not(.figure) img { max-width: 1100px; }
+.ecran-qcm :is([data-question], [data-correction]) { flex: 1 0 auto; display: flex; flex-direction: column; margin: 0; padding-top: calc(14px * var(--q)); padding-bottom: calc(18px * var(--q)); }
+.ecran-qcm :is([data-question], [data-correction]) > .qcm-props { flex: 1 0 auto; display: flex; flex-direction: column; gap: calc(12px * var(--q)); margin-top: calc(16px * var(--q)); } .ecran-qcm .qcm-seance .qcm-props > .qcm-item { flex: 1 0 auto; }
+.ecran-qcm .qcm-seance .qcm-prop { align-items: center; font-size: max(14px, calc(19px * var(--q))); line-height: 1.35; padding: calc(12px * var(--q)) calc(18px * var(--q)); gap: calc(18px * var(--q)); min-height: max(44px, calc(60px * var(--q))); }
+.ecran-qcm .qcm-seance .qcm-case { width: max(26px, calc(38px * var(--q))); height: max(26px, calc(38px * var(--q))); font-size: max(15px, calc(18px * var(--q))); } .ecran-qcm .qcm-seance .qcm-hesite { width: max(48px, calc(60px * var(--q))); min-height: max(44px, calc(60px * var(--q))); }
+.ecran-qcm .qcm-sujet .qcm-enonce { font-size: max(15px, calc(23px * var(--q))); line-height: 1.35; } .ecran-qcm .qcm-sujet .qcm-commun { font-size: max(14px, calc(18px * var(--q))); padding: calc(12px * var(--q)) 14px; margin-bottom: calc(12px * var(--q)); }
+.ecran-qcm .qcm-seance .qcm-prop em { font-size: max(13px, calc(16px * var(--q))); margin-top: calc(4px * var(--q)); }
+/* Une image : --min à --max selon la place ; la toucher l'agrandit. */
+.ecran-qcm .qcm-seance .qcm-images { margin: calc(12px * var(--q)) 0; } .qcm-image { display: block; width: min(100%, calc(var(--min) + (var(--max) - var(--min)) * var(--t, 1))); min-width: 44px; min-height: 44px; margin: 0 auto 8px; padding: 0; border: 0; background: none; cursor: zoom-in; } .qcm-images .qcm-image img { max-width: none; margin: 0; }
+/* Question en image : les cases A à E sur une ligne, toute la hauteur va à l'image. */
+.ecran-qcm .qcm-seance .qcm-props.en-rang { flex: 0 0 auto; flex-direction: row; } .ecran-qcm .qcm-seance .qcm-props.en-rang > .qcm-item { flex: 1 1 0; } .en-rang .qcm-prop { justify-content: center; } .ecran-qcm .qcm-seance .en-rang .qcm-prop em:first-child { margin-top: 0; }
+/* Trop long même au plus petit : la question défile, les boutons restent en bas de l'écran. */
+.ecran-qcm .qcm-seance.defile > .qcm-bas { position: sticky; bottom: 0; z-index: 2; padding: 8px 0; background: var(--fond); }
+.qcm-grande { width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; margin: 0; padding: calc(var(--marge-haut) + 12px) 12px 12px; background: #0b1020f2; overflow: auto; cursor: zoom-out; } .qcm-grande::backdrop { background: #0b1020; } .qcm-grande img { display: block; height: auto; margin: 0 auto; background: #fff; border-radius: 10px; } .qcm-grande-fermer { position: fixed; top: calc(var(--marge-haut) + 12px); right: 16px; width: 48px; height: 48px; font-size: 26px; }
+@media (max-width: 700px) { .en-rang .qcm-item { flex-direction: column; } .ecran-qcm .qcm-seance .en-rang .qcm-hesite { width: 100%; } .ecran-qcm .qcm-seance .en-rang .qcm-prop { padding-inline: 2px; flex-wrap: wrap; } }
 .qcm-indice { margin: 0; flex: 0 1 auto; }
 /* Un J avec des QCM : ses flashcards, puis ses questions (aperçu validé de l'étape 7). */
 .taches { display: grid; gap: 12px; width: 100%; text-align: left; }
