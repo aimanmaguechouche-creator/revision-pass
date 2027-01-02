@@ -5,6 +5,7 @@ import { aLieu, vuDe } from '../domain/emploi';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { choixDuModele, CONSIGNE_ANNALES, CONSIGNE_SERIES, pageDepuisGemini, pageSerieDepuisGemini, SCHEMA_ANNALES, SCHEMA_SERIES } from '../domain/scanAnnales';
 import { JOURS_A_VENIR, type FichierLu } from '../domain/questions';
+import { CONSIGNE_REPONSES, demandeReponses, reponsesDepuisGemini, SCHEMA_REPONSES } from '../domain/reponseCorrige';
 import { Annales, type Obstacle } from './annales';
 import { chapitres, etatCours, gemini, surChangementCours } from './cours';
 import { base, enregistrer, relireBientot, sauvegarde, surRestauration } from './donnees';
@@ -65,6 +66,12 @@ export const annales: Annales = new Annales({
     tache: 'rattachement', priorite: demande ? 1 : 4, consigne: CONSIGNE_CHAPITRES, schema: SCHEMA_CHAPITRES, extraction: true, contexte: `chapitre de ${questions.length} questions`,
     parties: [{ text: demandeChapitres(matiere(m)!.nom, connus, questions) }], verifier: (j) => chapitresDepuisGemini(j, connus, questions.length),
   })).resultat,
+  repondre: async (pages, questions, demande) => (await gemini.generer({
+    tache: 'corrige', priorite: demande ? 3 : 4, sansLeger: true, consigne: CONSIGNE_REPONSES, schema: SCHEMA_REPONSES, extraction: true, contexte: `réponses de ${questions.length} questions dans un corrigé`, // priorité 3 : jamais la clé payante
+    parties: [...pages.map((x) => ({ inlineData: { mimeType: 'image/jpeg', data: enBase64(x) } })), { text: demandeReponses(questions) }], verifier: (j) => reponsesDepuisGemini(j, questions),
+  })).resultat,
+  repondue: (id) => !reponses.charge || reponses.dernieres().has(id),
+  inutile: (e) => e instanceof ErreurGemini && ['invalide', 'tronquee'].includes(e.code),
   voulus: () => {
     const auj = tableau.aujourdhui();
     return {

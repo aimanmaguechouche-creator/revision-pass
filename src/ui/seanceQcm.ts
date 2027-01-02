@@ -22,6 +22,7 @@ import { icone } from './icones';
 import { lotImages, oublierLot, zonesEnImages, type LotImages } from './imagesQcm';
 import { copierTexte, fichierImage, partagerQuestion } from './partageQuestion';
 import { ligneProgression, pleinEcran } from './pleinEcran';
+import { choixReponse, oublierChoix, origineReponse } from './reponseQuestion';
 import { redessinPrudent } from './redessin';
 import { partirLire } from './retourLecture';
 
@@ -36,7 +37,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
   const plein = pleinEcran();
   let corrigee = n === null ? null : n - 1; // rang de la question corrigée, séance finie
   let sujet: { cle: string; element: HTMLElement; lot: LotImages; pret: boolean; corrige: HTMLElement | null } | null = null;
-  let fenetre: { quoi: 'finir' } | { quoi: 'erreur'; l: string } | null = null;
+  let fenetre: { quoi: 'finir' } | { quoi: 'reponse' } | { quoi: 'erreur'; l: string } | null = null;
   let erreur = '', erreurs = 0, gele = false, changeeA = -Infinity, vivant = true, quitteVersCours = false, copie = '';
   let debloquer: (() => void) | null = null;
   // Un J : ses questions se terminent avec lui (services/qcmDuJ.ts), et le temps de la correction s'ajoute au sien.
@@ -140,7 +141,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
     const lien = lire ? h('a', { class: 'bouton', href: lire, 'data-lire-cours': '' }, 'Lire le cours') : null;
     lien?.addEventListener('click', () => { quitteVersCours = true; partirLire(lire!, { texte: 'QCM', ancre: location.hash }); });
     ecran.append(h('div', { class: 'seance-corps qcm-seance' },
-      h('section', { class: 'grand-bloc', 'data-correction': q.id }, entete(q, h('b', { class: 'qcm-note', 'data-points': '' }, textePoints(pointsDe(q, r)))), p.element, complements(q, true),
+      h('section', { class: 'grand-bloc', 'data-correction': q.id }, entete(q, h('span', { class: 'qcm-tete-droite' }, bouton('Corriger la réponse', () => { oublierChoix(); fenetre = { quoi: 'reponse' }; maj(); }, 'petit', { 'data-changer-reponse': '' }), h('b', { class: 'qcm-note', 'data-points': '' }, textePoints(pointsDe(q, r))))), p.element, complements(q, true),
         h('ol', { class: `qcm-props${q.image ? ` lettres${enImage ? ' en-rang' : ''}` : ''}` }, ...lettresDe(q).map(item)), p.corrige),
       copie ? h('p', { class: 'message qcm-copie', role: 'status' }, copie, ' ', bouton('Copier le texte', async () => { copie = (await copierTexte(texte)) ? 'Texte copié\u00a0: colle-le dans Gemini ou Claude.' : 'Copie impossible ici.'; maj(); }, 'petit', { 'data-copier': '' })) : null,
       h('div', { class: 'qcm-bas' }, i ? bouton('Précédente', () => { if (ouverte) aller(i - 1); else if (!trop()) voir(i - 1); }, '', { 'data-precedente': '' }) : null, lien, demander,
@@ -173,6 +174,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
         h('p', {}, !vides ? 'Toutes les questions ont une réponse.' : `${une ? 'Une question n\'a' : `${vides} questions n'ont`} aucune case cochée\u00a0: ${une ? 'elle ne comptera' : 'elles ne compteront'} pas${duJ() ? `, ${une ? 'elle reviendra' : 'elles reviendront'} au J suivant` : ''}.`),
         h('div', { class: 'qcm-pied' }, bouton('Continuer', fermer), bouton('Terminer', () => finir(), 'principal', { 'data-confirmer-fin': '' }))], fermer));
     }
+    if (fenetre?.quoi === 'reponse' && q && r) ecran.append(fenetreEtat('Corriger la réponse', 'corriger-reponse', [h('p', { class: 'qcm-reponse' }, q.rep ? `Réponse du site\u00a0: ${[...q.rep].join(', ')}` : 'Réponse pas trouvée'), ...[origineReponse(q)].filter((x): x is HTMLElement => !!x), choixReponse(q, fermer)], fermer));
     if (fenetre?.quoi === 'erreur' && q && r) {
       const l = fenetre.l;
       ecran.append(fenetreEtat(`Proposition ${l} : pourquoi ?`, 'type-erreur', [h('div', { class: 'qcm-menu' }, ...ERREURS.map((e) => {

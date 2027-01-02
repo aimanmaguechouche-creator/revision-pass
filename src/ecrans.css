@@ -564,4 +564,6 @@ button.qcm-prop { cursor: pointer; } .qcm-case { flex: none; width: 30px; height
 .tache-textes { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; } .tache .detail { margin: 0; } .tache-fait { display: inline-flex; gap: 6px; align-items: center; }
 .tache.fait { background: transparent; color: var(--texte-secondaire); }
 
+.qcm-choix-reponse { display: grid; gap: 12px; width: 100%; } .qcm-choix-reponse p { margin: 0; } .qcm-lettres-choix { display: flex; flex-wrap: wrap; gap: 10px; }
+.bouton.qcm-lettre-choix { width: 56px; min-width: 56px; min-height: 56px; padding: 0; font-size: 19px; font-weight: 700; } .qcm-lettre-choix[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); }
 .qcm-places { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 12px 0; } .qcm-place { display: grid; gap: 6px; } .qcm-place .detail { margin: 0; }

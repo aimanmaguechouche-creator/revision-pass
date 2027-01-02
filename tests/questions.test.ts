@@ -66,16 +66,16 @@ describe('nouvelle édition (mêmes chapitres, questions 2026 en plus)', () => {
     expect(m.annales.chapitres().map((c) => c.titre)).toEqual(['Bestiaire']);
     expect(m.annales.toutes()).toHaveLength(3);
   });
-  it('même année et même numéro dans deux chapitres : même question reliée aux deux, question différente refusée et signalée', async () => {
+  it('même année et même numéro dans deux chapitres : même question reliée aux deux, question différente gardée à part, et l’autre chapitre nommé', async () => {
     const m = await monde({ fichiers: [...deux(), ...deux({}, 's2', 'c2', 'Forêt')], pdf: { ...paire(v1), ...paire([{ ...v1[0]!, rep: 'AD' }, { a: '2024', n: 8, mot: 'champignon', rep: 'E' }], { s: 's2', c: 'c2', titre: 'Forêt' }) } });
     // « tortue » et « champignon » : les items, eux, se ressemblent trop dans ces textes inventés ; ils sont rendus vraiment différents.
     m.e.pdf.s2![2] = page(['2024', '8. Quelle couleur domine en automne ?', 'A. rouge orangé', 'B. jaune citron', 'C. violet foncé', 'D. turquoise pâle', 'E. marron glacé']);
     await m.annales.travailler();
-    expect(m.annales.toutes()).toHaveLength(2);
+    expect(m.annales.toutes().map((q) => q.id).sort()).toEqual(['bca:2024:8', 'bca:2024:8@chapitre:bca:foret', 'bca:2025:5']);
     const q = m.annales.question('bca:2025:5')!;
     expect(q.aussi).toHaveLength(1);
     expect(signalements(q)).toEqual([expect.stringMatching(/autre chapitre, avec une autre réponse : AD/)]);
-    expect(m.annales.chapitres().find((c) => c.titre === 'Forêt')!.avis).toEqual([expect.stringMatching(/2024, question 8 : un autre chapitre a déjà une question différente/)]);
+    expect(m.annales.chapitres().find((c) => c.titre === 'Forêt')!.avis).toEqual([expect.stringMatching(/2024, question 8 : « Animaux » a déjà une question différente.*les deux sont gardées/)]);
   });
 });
 

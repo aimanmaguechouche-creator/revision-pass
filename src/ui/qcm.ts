@@ -23,6 +23,7 @@ import { h } from './dom';
 import { enregistrement } from './enregistre';
 import { icone } from './icones';
 import { lotImages, oublierLot, zonesEnImages as zonesEn, type LotImages } from './imagesQcm';
+import { choixReponse, origineReponse } from './reponseQuestion';
 import { redessinPrudent } from './redessin';
 import { pucesMatieres, segments } from './segments';
 
@@ -58,6 +59,9 @@ export function etat(e: Entree): { texte: string; alerte?: boolean } | null {
   const attente = e.c.attente + (e.c.avant ?? []).reduce((n, x) => n + (x.attente ?? 0), 0);
   if (attente) return { texte: `${pluriel(attente, 'page')} scannée${attente > 1 ? 's' : ''} à lire avec Gemini`, alerte: true };
   if (annales.enRangement === e.c.id) return { texte: 'Gemini cherche le chapitre de chaque question…' };
+  if (annales.enRecherche === e.c.id) return { texte: 'Gemini cherche dans le corrigé les réponses pas trouvées…' };
+  const sans = annales.erreurs.get(`reponse:${e.c.id}`);
+  if (sans) return { texte: `Réponses pas encore cherchées par Gemini\u00a0: ${sans.message}` };
   const rate = annales.erreurs.get(`ranger:${e.c.id}`);
   if (rate) return { texte: `Questions pas encore rangées par chapitre\u00a0: ${rate.message}` };
   return e.g.some((g) => !annales.aJour(g)) ? { texte: e.g.some((g) => annales.ancienneLecture(g)) ? 'Va être relu : la lecture a été améliorée' : 'Nouvelle version à lire' } : null;
@@ -124,13 +128,14 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
         h('section', { class: 'grand-bloc', 'data-question-reponse': '' },
           h('p', { class: 'qcm-reponse', 'data-reponses': q.rep ?? '' }, q.rep ? `Réponse${q.rep.length > 1 ? 's' : ''}\u00a0: ${[...q.rep].join(', ')}` : 'Réponse pas trouvée'),
           h('p', { class: 'detail' }, `${TYPES[q.type]}${q.par === 'gemini' ? ', lue par Gemini' : ''}`),
+          origineReponse(q),
           ...avis.map((t) => h('p', { class: 'message alerte-texte', 'data-signalement': '' }, `À vérifier\u00a0: ${t}`)),
           q.mod?.length ? h('p', { class: 'detail', 'data-modifiee': '' }, `Changé dans la dernière édition\u00a0: ${q.mod.join(', ')}`) : null),
         q.zones.length ? volet(q.image ? `Sujet, ${pages(q.zones)}` : `Voir la question dans le sujet, ${pages(q.zones)}`, { 'data-voir-sujet': '' }, fichier(q.sujet), [...q.zonesCommun, ...q.zones]) : '',
         enImage ? h('section', { class: 'grand-bloc', 'data-corrige-image': '' }, h('p', { class: 'detail' }, `Ce corrigé contient des formules\u00a0: le voici en image, ${pages(q.zonesCorrige)}.`), zonesEnImages(fichier(q.corrige), q.zonesCorrige, 'Corrigé')) : q.zonesCorrige.length ? volet(`Voir le corrigé, ${pages(q.zonesCorrige)}`, { 'data-voir-corrige': '' }, fichier(q.corrige), q.zonesCorrige) : h('p', { class: 'detail' }, q.corrige ? 'Pas de corrigé détaillé pour cette question\u00a0: la grille seulement.' : 'Pas de corrigé.'),
       );
     }
-    ecran.append(images.element, seRange(q) ? blocChapitre(q) : '', blocPlace(q) ?? '', h('div', { class: 'actions' }, voisin(-1, 'Question précédente'), voisin(1, 'Question suivante')));
+    ecran.append(images.element, voletChoix(`reponse:${q.id}`, q.rep ? 'Corriger la réponse' : 'Mettre la réponse moi-même', { 'data-corriger-reponse': '' }, () => [choixReponse(q, () => { changeLien = null; })]), seRange(q) ? blocChapitre(q) : '', blocPlace(q) ?? '', h('div', { class: 'actions' }, voisin(-1, 'Question précédente'), voisin(1, 'Question suivante')));
   }
 
   // Sa place dans ma fiche : « page 12, à lire jusqu'à la page 14 », avec « − » et « + » pour corriger. Ma correction n'est jamais remplacée.

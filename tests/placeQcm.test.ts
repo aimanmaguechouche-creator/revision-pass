@@ -26,7 +26,7 @@ async function monde(questions: Question[], o: Reglages = {}) {
   const sync = (): void => { s.q.questions = annales.toutes(); s.q.version = annales.version; };
   const annales: Annales = new Annales({
     lire: () => s.base.lireTout('questions'), ecrire: async (ops) => { await s.base.ecrire(ops); }, fichiers: () => [], ouvrir: async () => { throw new Error('rien à lire'); }, gemini: async () => { throw new Error('jamais'); }, ranger: async () => [],
-    chapitres: () => [], voulus: () => ({ suivi: [], aVenir: [] }), auto: () => false, relire: () => false, peutLire: () => true, limite: null, obstacle: () => e.obstacle, attend: () => false, arret: () => false, pause: async () => undefined,
+    chapitres: () => [], repondre: async () => { throw new Error('jamais'); }, repondue: () => false, inutile: () => false, voulus: () => ({ suivi: [], aVenir: [] }), auto: () => false, relire: () => false, peutLire: () => true, limite: null, obstacle: () => e.obstacle, attend: () => false, arret: () => false, pause: async () => undefined,
     horloge: () => s.e.t, journal: () => undefined, notifier: sync,
   });
   await annales.recharger();
