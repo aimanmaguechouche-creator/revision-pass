@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { avecAgenda, chargee, COURS, erreurs, FAIT, LIGNE, MARDI, TUTORAT } from '../tests/aides/agenda';
+import { lireBase } from '../tests/aides/planning';
 import { montrerBoutons, verifierZones } from '../tests/aides/zones';
 import { FauxAgenda } from '../tests/aides/fauxAgenda';
 
@@ -290,4 +291,47 @@ test('« Cours de demain » : à 18 h, la fenêtre, « Ouvrir la fiche » et le 
   await expect(page.locator('[data-retour-ailleurs]')).toHaveText('Accueil');
   await page.locator('[data-retour-ailleurs]').click();
   await expect(page.locator('[data-ecran="accueil"]')).toBeVisible();
+});
+
+// 1 h 30 de travail sans arrêt, comme si mes réponses d'avant étaient là.
+const travaille = (page: Page) => page.evaluate((t) => localStorage.setItem('preview.pass.pause', JSON.stringify({ debut: t - 95 * 60_000, dernier: t - 60_000, seuil: t - 5 * 60_000, occupe: false, fin: null })), Date.parse(MARDI));
+async function repondre(page: Page): Promise<void> {
+  await page.waitForTimeout(420);
+  await page.locator('[data-voir-reponse]').click();
+  await page.waitForTimeout(420);
+  await page.locator('[data-niveau="4"]').click();
+  await expect(page.locator('[data-cote="verso"]')).toHaveCount(0);
+}
+const heure = (page: Page, minutes: number) => page.clock.setFixedTime(new Date(Date.parse(MARDI) + minutes * 60_000));
+
+test('pause : refusée, puis acceptée, app fermée pendant, « On reprend ? » et la même carte ; la pause n\'est pas comptée', async ({ page }) => {
+  await avecAgenda(page, MARDI, new FauxAgenda(), chargee());
+  await accueil(page);
+  await page.locator('[data-reviser]').click();
+  await travaille(page);
+  await expect(page.locator('[data-pause-proposee]')).toHaveCount(0); // rien au milieu d'une carte
+  await repondre(page);
+  await expect(page.locator('[data-pause-proposee]')).toContainText('Tu travailles depuis 1 h 30.');
+  await capture(page, 'pause-proposee');
+  await page.locator('[data-pause-non]').click();
+  await expect(page.locator('[data-pause-proposee]')).toHaveCount(0);
+  await repondre(page);
+  await expect(page.locator('[data-pause-proposee]')).toHaveCount(0);
+  await travaille(page);
+  await expect(page.locator('[data-pause-proposee]')).toBeVisible();
+  const carte = await page.locator('[data-carte-seance]').getAttribute('data-carte-seance');
+  await page.locator('[data-pause-oui]').click();
+  await expect(page.locator('[data-pause-reste]')).toHaveText('Encore 15 min');
+  await capture(page, 'pause');
+  await heure(page, 6);
+  await page.reload();
+  await expect(page.locator('[data-pause-reste]')).toHaveText('Encore 9 min');
+  await heure(page, 16);
+  await expect(page.locator('[data-pause="finie"]')).toContainText('On reprend ?');
+  await page.locator('[data-pause-reprendre]').click();
+  await expect(page.locator('[data-pause]')).toHaveCount(0);
+  await expect(page.locator('[data-carte-seance]')).toHaveAttribute('data-carte-seance', carte!);
+  await repondre(page);
+  const seances = (await lireBase(page, 'seances')) as { ms?: number }[];
+  expect(Math.max(...seances.map((s) => s.ms ?? 0))).toBeLessThan(60_000); // les 16 minutes de pause n'y sont pas
 });

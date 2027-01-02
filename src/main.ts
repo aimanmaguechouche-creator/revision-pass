@@ -22,6 +22,7 @@ import { creerCoque } from './ui/coque';
 import { vider } from './ui/dom';
 import { ecranAccueil } from './ui/accueil';
 import { ecranAgenda } from './ui/agendaSemaine';
+import { surveillerPause } from './ui/pause';
 import { aLOuverture, surveillerAbsence } from './ui/reouverture';
 import { ecranOnglet } from './ui/ecrans';
 import { ecranLectures } from './ui/qcm';
@@ -101,6 +102,7 @@ annoncerArrivees();
 window.addEventListener('hashchange', afficher);
 afficher();
 surveillerAbsence();
+surveillerPause();
 void demarrerMiseAJour();
 // Les annales démarrent à part : la sauvegarde ne les attend jamais.
 // Données du navigateur et sauvegarde : jamais bloquant pour l'affichage ; tout échec est consigné, jamais un écran blanc.

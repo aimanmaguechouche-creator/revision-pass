@@ -1,5 +1,6 @@
 // Une séance de QCM en plein écran (étape 7) : la question et ses cases, puis le bilan et la correction. Aucune donnée ici : chaque appui passe par `reponses`
 // (services/reponses.ts), qui l'a déjà écrit quand l'écran change. Tout texte venu d'un PDF passe par `h`, donc jamais comme du HTML.
+import { enPause, signalerTravail } from './pause';
 import { MATIERES } from '../domain/matieres';
 import { nomDuChapitre } from '../domain/chapitres';
 import type { TypeQuestion } from '../domain/annales';
@@ -43,15 +44,16 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
   // Un J : ses questions se terminent avec lui (services/qcmDuJ.ts), et le temps de la correction s'ajoute au sien.
   const duJ = (): string | null => { const s = reponses.seance(id); return s && estSeanceDuJ(s) ? s.j! : null; };
   const correction = (): void => { if (duJ() && reponses.seance(id)!.fin !== null) void qcmDuJ.compterCorrection(id).catch((e) => consigner('temps de correction', e)); };
-  const surVisibilite = (): void => { if (document.visibilityState === 'visible') reponses.reperer(); else { reponses.suspendre(); correction(); } };
+  const surVisibilite = (): void => { if (document.visibilityState !== 'visible') { reponses.suspendre(); correction(); } else if (enPause()) reponses.suspendre(); else reponses.reperer(); };
   document.addEventListener('visibilitychange', surVisibilite);
+  document.addEventListener('pass-pause', surVisibilite); // le chrono s'arrête pendant ma pause
   reponses.entrer(id);
 
   // Écrit d'abord, puis l'écran change. Échec : rien ne change, et l'écran dit pourquoi.
-  async function agir(f: () => Promise<unknown>): Promise<boolean> {
+  async function agir(f: () => Promise<unknown>, enCours = false): Promise<boolean> { // `enCours` : la question n'est pas finie, la pause attend
     if (gele) return false;
     gele = true;
-    try { await f(); erreur = ''; return true; } catch (e) {
+    try { if (await f() !== false) signalerTravail(null, enCours); erreur = ''; return true; } catch (e) {
       consigner('séance de QCM', e);
       erreur = `Pas enregistré\u00a0: ${e instanceof Error && e.message ? e.message : 'réessaie.'}`; erreurs++;
       return false;
@@ -104,9 +106,9 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
     const item = (l: string): HTMLElement => {
       const on = x.c.includes(l), doute = x.h.includes(l);
       const prop = h('button', { type: 'button', class: `qcm-prop${on ? ' on' : ''}`, 'aria-pressed': String(on), 'aria-label': `${l}${q.image ? '' : ` : ${texteLettre(q, l)}`}`, 'data-proposition': l }, h('span', { class: 'qcm-case' }, l), q.image ? null : h('span', { class: 'qcm-texte' }, texteLettre(q, l)));
-      prop.addEventListener('click', () => void agir(() => reponses.cocher(id, q.id, l)));
+      prop.addEventListener('click', () => void agir(() => reponses.cocher(id, q.id, l), true));
       const hes = h('button', { type: 'button', class: `bouton qcm-hesite${doute ? ' on' : ''}`, 'aria-pressed': String(doute), 'aria-label': `J'hésite, ${l}`, title: 'J\'hésite', 'data-hesite': l }, '?');
-      hes.addEventListener('click', () => void agir(() => reponses.hesiter(id, q.id, l)));
+      hes.addEventListener('click', () => void agir(() => reponses.hesiter(id, q.id, l), true));
       return h('li', { class: 'qcm-item' }, prop, hes);
     };
     ecran.append(h('div', { class: 'seance-corps qcm-seance' },
@@ -210,7 +212,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
     else vueBilan(s);
     dessinerFenetre(s, q, r);
     ajuste.mesurer();
-    if (q) { reponses.reperer(); plein.ouvrir(id, { total: true, alertes: [base.lectureSeule ? 'lecture' : '', erreur ? `erreur ${erreurs}` : ''].filter(Boolean) }); } else plein.fermer();
+    if (q) { if (!enPause()) reponses.reperer(); plein.ouvrir(id, { total: true, alertes: [base.lectureSeule ? 'lecture' : '', erreur ? `erreur ${erreurs}` : ''].filter(Boolean) }); } else plein.fermer();
   }
   const ajuste = ajusterQcm(ecran);
   maj();
@@ -228,6 +230,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
       reponses.suspendre();
       correction();
       document.removeEventListener('visibilitychange', surVisibilite);
+      document.removeEventListener('pass-pause', surVisibilite);
       debloquer?.();
       // Ouverte sans rien cocher : aucune trace dans l'onglet.
       const s = reponses.seance(id);
