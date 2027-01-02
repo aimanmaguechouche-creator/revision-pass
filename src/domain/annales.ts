@@ -715,7 +715,9 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number; 
       }
       // Un nombre seul sans point n'est un titre qu'à gauche de la page : au milieu, c'est un morceau de formule (le bas d'une fraction).
       const titre = annonceQuestion(l.t), mq = titre ?? /^(\d{1,2})\s*[.):/–—-]$/.exec(l.t) ?? (l.x < marge + 40 ? /^(\d{1,2})$/.exec(l.t) : null) ?? /^(\d{1,2})\s*[.:)]\s*[A-E]{1,5}$/.exec(l.t) ?? recopiee(l.t);
-      if (mq && !COMMUNES.test(sansAccents(l.t)) && ((titre && mots(titre[2]!) < 3) || ici(Number(mq[1])))) {
+      // « 19. » que le sujet n'a pas, mais suivi de « A. VRAI » : une autre question (numéros différents), jamais la suite de celle d'avant.
+      const premiere = (): boolean => /^\d{1,2}\s*[.):]?$/.test(l.t) && lireVraiFaux((lignes[i + 1] ?? pages.find((x) => x.p > g.p)?.lignes[0])?.t ?? '').some((x) => x.l === 'A' || x.l === '1');
+      if (mq && !COMMUNES.test(sansAccents(l.t)) && ((titre && mots(titre[2]!) < 3) || ici(Number(mq[1])) || premiere())) {
         fermer({ p: l.p, haut: haut(g, l) });
         d = { b, n: Number(mq[1]), debut: { p: l.p, haut: haut(g, l) }, vf: {}, just: {}, dernier: null, dites: [], sansMot: [], entiere: null };
         continue;
@@ -832,7 +834,23 @@ function une<T extends { b: Bandeau; n: number }>(l: readonly T[], dit: (x: T) =
 }
 const ditVF = (x: { vf: Record<string, boolean> }): string => Object.keys(x.vf).sort().map((l) => l + String(x.vf[l])).join('');
 const contredit = <T extends { b: Bandeau; n: number }>(l: readonly T[], dit: (x: T) => string, q: { b: Bandeau; n: number }): boolean => new Set(l.filter((x) => x.n === q.n && meme(x.b, q.b)).map(dit).filter(Boolean)).size > 1;
-export interface Assemblage { questions: QuestionLue[]; avis: string[]; ecartees: QuestionSujet[]; las: QuestionSujet[] } // ecartees : avant la limite ; las : les questions LAS du sujet
+// ---- numéros différents entre le sujet et le corrigé -----------------------------------------------------------------------------------------------------------
+// Une correction que son numéro ne permet pas de donner à une question ; `rep` : ce que dit le tableau pour ce numéro.
+export interface CorrectionSeule { n: number; libelle: string; rep: string | null; d: Omit<DetailCorrige, 'b' | 'n'> | null }
+export interface Ecart { k: string; libelle: string; questions: number[]; corrections: CorrectionSeule[] } // k : l'examen (« 2022 », « 2021-paces »)
+export const NUMEROS_DIFFERENTS = `le sujet et le corrigé n'ont pas les mêmes numéros : ${SANS_CORRIGE}`;
+export const cleExamen = (b: Pick<Bandeau, 'annee' | 'variante'>): string => `${b.annee}${b.variante ? `-${b.variante}` : ''}`;
+// Sujet 3, 4 ; corrigé 4, 5 : le 4 commun n'est pas sûr, tout peut être décalé d'un numéro. Un numéro commun n'est mis en doute que s'il est entre un numéro
+// qui manque dans le corrigé et un numéro en trop, assez proches pour que l'un soit l'autre.
+export function numerosDouteux(sujet: readonly number[], corrige: readonly number[]): Set<number> {
+  const s = new Set(sujet), c = new Set(corrige), communs = [...s].filter((n) => c.has(n)), r = new Set<number>();
+  for (const x of s) if (!c.has(x)) for (const y of c) if (!s.has(y)) { const entre = communs.filter((n) => n > Math.min(x, y) && n < Math.max(x, y)); if (Math.abs(x - y) <= entre.length + 2) entre.forEach((n) => r.add(n)); }
+  return r;
+}
+const sac = (t: string): Set<string> => new Set(sansAccents(t).split(/[^a-z0-9]+/).filter((m) => m.length > 4));
+// Combien d'explications parlent des mots de leur proposition : dit si cette correction est bien celle de cette question.
+const accord = (q: QuestionSujet, d: DetailCorrige): number => q.items.filter((i) => { const m = sac(i.t); return d.just[i.l] && [...sac(d.just[i.l]!)].some((x) => m.has(x)); }).length;
+export interface Assemblage { ecarts: Ecart[]; questions: QuestionLue[]; avis: string[]; ecartees: QuestionSujet[]; las: QuestionSujet[] } // ecartees : avant la limite ; las : les questions LAS du sujet
 export function assembler(s: SujetLu, corrige: CorrigeLu | null, anneeMin: number): Assemblage {
   // Les blocs LAS sortent avant tout rapprochement : ni montrés, ni signalés, et leurs réponses ne vont jamais à une question PASS.
   const c = corrige && { ...corrige, grille: corrige.grille.filter((x) => !estLas(x.b)), details: corrige.details.filter((x) => !estLas(x.b)) }, las = s.questions.filter((q) => estLas(q.b));
@@ -850,9 +868,28 @@ export function assembler(s: SujetLu, corrige: CorrigeLu | null, anneeMin: numbe
   const decale = (b: Bandeau): boolean => !!c && utiles.some((q) => meme(q.b, b) && !trouver(c.grille, q)) && c.details.some((d) => meme(d.b, b)) && utiles.filter((q) => meme(q.b, b)).every((q) => trouver(c.details, q))
     && c.grille.some((g) => meme(g.b, b) && !utiles.some((q) => trouver([g], q)) && !c.details.some((d) => d.n === g.n && meme(d.b, b)));
   const decales = new Map<string, boolean>(), horsService = (b: Bandeau): boolean => { const k = `${b.annee}-${b.variante}`; if (!decales.has(k)) decales.set(k, decale(b)); return decales.get(k)!; };
+  const examens = [...new Map(utiles.map((q) => [cleExamen(q.b), q.b])).entries()].map(([k, b]) => ({ k, b, qs: utiles.filter((q) => meme(q.b, b)) }));
+  const deExamen = <T extends { b: Bandeau; n: number }>(l: readonly T[], b: Bandeau): T[] => {
+    const siens = l.filter((x) => meme(x.b, b)), autres = l.filter((x) => x.b.annee === b.annee && !utiles.some((q) => meme(q.b, x.b)));
+    return siens.length ? siens : examens.filter((e) => e.b.annee === b.annee).length === 1 && new Set(autres.map((x) => x.b.variante)).size === 1 ? autres : [];
+  };
+  const douteux = new Map<string, { d: Set<number>; g: Set<number> }>();
+  if (c) for (const { k, b, qs } of examens) {
+    const ds = deExamen(c.details, b), gs = horsService(b) ? [] : deExamen(c.grille, b), n = qs.map((q) => q.n);
+    const sur = (x: number): boolean => {
+      const d = ds.find((y) => y.n === x), q = qs.find((y) => y.n === x), g = gs.find((y) => y.n === x);
+      if (!d || !q) return false;
+      if (g?.rep && reponsesDuDetail(q.type, q.items, q.enonce, completer(q, d, g.rep)) === g.rep) return true; // le tableau dit la même chose
+      const a = accord(q, d);
+      return a > 1 && qs.every((y) => y === q || accord(y, d) < a);
+    };
+    const dd = new Set([...numerosDouteux(n, ds.map((x) => x.n))].filter((x) => !sur(x)));
+    const dg = new Set([...numerosDouteux(n, gs.map((x) => x.n))].filter((x) => { const q = qs.find((y) => y.n === x), d = ds.find((y) => y.n === x), g = gs.find((y) => y.n === x); return !(q && d && g && !dd.has(x) && reponsesDuDetail(q.type, q.items, q.enonce, d.vf) === g.rep); }));
+    douteux.set(k, { d: dd, g: dg });
+  }
   const questions = utiles.map((q): QuestionLue => {
-    const perdue = perdues.get(q);
-    const g = c && !perdue && !horsService(q.b) ? trouver(une(c.grille, (x) => x.rep), q) : null, d = c && !perdue ? trouver(une(c.details, ditVF), q) : null;
+    const perdue = perdues.get(q), dout = douteux.get(cleExamen(q.b));
+    const g = c && !perdue && !dout?.g.has(q.n) && !horsService(q.b) ? trouver(une(c.grille, (x) => x.rep), q) : null, d = c && !perdue && !dout?.d.has(q.n) ? trouver(une(c.details, ditVF), q) : null;
     const signaux = [...q.avis, ...(c && perdue ? [perdue] : [])];
     const vf = d ? completer(q, d, g?.rep || null) : {};
     const juges = Object.keys(vf).filter((l) => q.items.some((i) => i.l === l) || !q.items.length);
@@ -869,7 +906,7 @@ export function assembler(s: SujetLu, corrige: CorrigeLu | null, anneeMin: numbe
     if (grille && detail === '') signaux.push(`${TRES_DIFFERENT} : ${grille} dans la grille, aucune bonne réponse dans le détail (la grille est gardée)`);
     const rep = detail || grille;
     const vide = !!g?.vide && !rep && !juges.length; // « Q9 : - » : le corrigé le dit lui-même, rien à vérifier
-    if (c && !rep && !perdue && !vide) signaux.push(contredit(c.grille, (x) => x.rep, q) || contredit(c.details, ditVF, q) ? `le corrigé donne deux réponses différentes à ce numéro : ${SANS_CORRIGE}` : `pas de réponse trouvée dans le corrigé${g?.illisible ? ` : « ${g.illisible} » pas comprise dans le tableau` : ''}`);
+    if (!rep && !perdue && (dout?.d.has(q.n) || dout?.g.has(q.n))) signaux.push(NUMEROS_DIFFERENTS); else if (c && !rep && !perdue && !vide) signaux.push(contredit(c.grille, (x) => x.rep, q) || contredit(c.details, ditVF, q) ? `le corrigé donne deux réponses différentes à ce numéro : ${SANS_CORRIGE}` : `pas de réponse trouvée dans le corrigé${g?.illisible ? ` : « ${g.illisible} » pas comprise dans le tableau` : ''}`);
     const type = q.type === 'unique' && rep && rep.length > 1 ? 'multiple' : q.type;
     if (q.type !== 'multiple' && type === 'multiple') signaux.push(ANNONCE_UNIQUE);
     return { ...q, type, rep, grille, detail, vf, just: d?.just ?? {}, zonesCorrige: d?.zones ?? [], annulee: q.b.annulee || !!g?.annulee || !!g?.b.annulee, gemini: q.gemini || !!d?.gemini || !!g?.gemini, avis: signaux, ...(type === 'patron' && g?.justes && rep === grille ? { justes: g.justes } : {}), ...(vide ? { vide } : {}) };
@@ -879,7 +916,18 @@ export function assembler(s: SujetLu, corrige: CorrigeLu | null, anneeMin: numbe
     for (const x of [...c.grille, ...c.details]) if (x.b.annee >= anneeMin && !utiles.some((q) => trouver([x], q)) && !('rep' in x && horsService(x.b))) sansSujet.set(`${x.b.annee}-${x.b.variante} ${x.n}`, `${x.b.libelle}, question ${x.n} : dans le corrigé, pas dans le sujet`);
     avis.push(...sansSujet.values());
   }
-  return { questions, avis, ecartees: s.questions.filter((q) => q.b.annee < anneeMin && !estLas(q.b)), las };
+  const ecarts = !c ? [] : examens.flatMap(({ k, b, qs }): Ecart[] => {
+    const dout = douteux.get(k)!, n = new Set(qs.map((q) => q.n)), seul = (x: { n: number }, s: Set<number>): boolean => !n.has(x.n) || s.has(x.n);
+    const sans = questions.filter((q) => qs.some((y) => y.n === q.n) && meme(q.b, b) && !q.rep && !q.vide && ![...perdues.keys()].some((y) => y.n === q.n && meme(y.b, b)));
+    const ds = une(deExamen(c.details, b), ditVF).filter((x) => seul(x, dout.d)), gs = horsService(b) ? [] : une(deExamen(c.grille, b), (x) => x.rep).filter((x) => x.rep && seul(x, dout.g));
+    const corrections = [...new Set([...ds, ...gs].map((x) => x.n))].sort((x, y) => x - y).map((x): CorrectionSeule => {
+      const d = ds.find((y) => y.n === x), g = gs.find((y) => y.n === x);
+      const { b: _, n: __, ...reste } = d ?? { b: 0, n: 0 } as unknown as DetailCorrige;
+      return { n: x, libelle: (d ?? g)!.b.libelle, rep: g?.rep ?? null, d: d ? reste : null };
+    }).filter((x) => x.rep || Object.keys(x.d!.vf).length || x.d!.dite);
+    return sans.length && corrections.length ? [{ k, libelle: b.libelle, questions: sans.map((q) => q.n), corrections }] : [];
+  });
+  return { ecarts, questions, avis, ecartees: s.questions.filter((q) => q.b.annee < anneeMin && !estLas(q.b)), las };
 }
 
 export const ANNEE_MIN = 2021, ANNEE_MIN_CALCUL = 2011;

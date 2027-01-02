@@ -1,7 +1,7 @@
 // Lecture des annales SupMédical (étape 6) : quels fichiers, dans quel ordre, et l'écriture des questions. Seul fichier qui écrit le magasin « questions ».
 // Un chapitre (sujet et corrigé) est lu en entier puis écrit en un bloc : app fermée avant, rien n'est à moitié fait ; app fermée après, il n'est plus relu.
 // Les pages scannées sont gardées une par une dès la réponse de Gemini : elles ne sont jamais redemandées.
-import { anneeMin, assembler, estCalcul, lireCorrige, lireCouvertureAnnale, lireSujet, preparer, typeCorrige, type CouvertureAnnale, type PageAnnale, type PageLue } from '../domain/annales';
+import { anneeMin, assembler, cleExamen, estCalcul, lireCorrige, lireCouvertureAnnale, lireSujet, preparer, typeCorrige, type CorrectionSeule, type CouvertureAnnale, type PageAnnale, type PageLue } from '../domain/annales';
 import { aRanger, choixGemini, LOT, type ChapitreConnu } from '../domain/chapitreQuestion';
 import type { FichierSuivi } from '../domain/chapitres';
 import { EDITIONS, type IdMatiere } from '../domain/matieres';
@@ -10,11 +10,13 @@ import {
   type ChapitreAnnales, type FichierAnnales, type FichierLu, type Groupe, type PaireLue, type PagesScannees, type Question, type Voulus,
 } from '../domain/questions';
 import { aChercher, LOT_REPONSES, pagesAEnvoyer } from '../domain/reponseCorrige';
+import { appliquerEcarts, attendAssociation, correctionDe, corrigerQuestion, reprendreEcarts, type EcartGarde } from '../domain/numerosAnnales';
 import { luParQcm, RAISON_SERIES } from '../domain/rangement';
 import { pourCorrige, pourSujet, prochaineAEnvoyer, prochaineDeSerie, type PageGemini } from '../domain/scanAnnales';
 import { bandeauSerie, desaccord, idSerie, lireCouvertureSerie, nomSerie, serieDuNom, type CouvertureSerie, type Serie } from '../domain/series';
 import { memeTitre, ressemblance } from '../domain/versions';
 import type { Op } from './base';
+import { ReponsePartielle } from './petitPuisGros';
 import type { EcrirePlaces, LotPlace, Placeur } from './placeur';
 
 // À augmenter quand la lecture s'améliore : chaque chapitre est alors relu une fois (sans nouvel appel à Gemini).
@@ -33,6 +35,8 @@ export interface DepsAnnales {
   ranger: (m: IdMatiere, connus: readonly ChapitreConnu[], questions: readonly Question[], demande: boolean) => Promise<(number | null)[]>;
   // Ce que le corrigé dit de ces questions, page par page (domain/reponseCorrige.ts) ; null : Gemini ne sait pas.
   repondre: (pages: readonly Uint8Array[], questions: readonly Question[], demande: boolean) => Promise<(string | null)[]>;
+  // Numéros différents : quelle correction va avec quelle question, d'après leurs textes (domain/numerosAnnales.ts) ; null : Gemini ne sait pas.
+  associer: (questions: readonly Question[], corrections: readonly CorrectionSeule[], demande: boolean) => Promise<(number | null)[]>;
   repondue: (question: string) => boolean; // j'ai déjà répondu à cette question
   inutile: (e: unknown) => boolean; // Gemini a répondu, mais de façon inutilisable : inutile de redemander
   voulus: () => Omit<Voulus, 'ouverts'>;
@@ -170,7 +174,7 @@ export class Annales {
     }
   }
   // ---- les réponses que la lecture n'a pas trouvées : cherchées une seule fois par Gemini dans le corrigé (domain/reponseCorrige.ts)
-  private sansReponse = (c: ChapitreAnnales | undefined): Question[] => (c?.corrige && !c.attente ? [...this.questions.values()].filter((q) => q.ch === c.id && aChercher(q, c.corrige)).sort((a, b) => b.a - a.a || a.n - b.n) : []);
+  private sansReponse = (c: ChapitreAnnales | undefined): Question[] => (c?.corrige && !c.attente ? [...this.questions.values()].filter((q) => q.ch === c.id && aChercher(q, c.corrige) && !attendAssociation(c, q)).sort((a, b) => b.a - a.a || a.n - b.n) : []);
   private ratesReponses = new Map<string, number>();
   enRecherche: string | null = null; // le document dont des réponses sont en train d'être cherchées
   // Un document à la fois : celui que j'ai ouvert, puis, en version stable, les autres. Jamais une autre version du corrigé que celle qui a été lue.
@@ -190,8 +194,10 @@ export class Annales {
       const pdf = await this.d.ouvrir(lot.f), pages: Uint8Array[] = [];
       try { for (const n of pagesAEnvoyer(pdf.nb, lot.questions)) pages.push(await pdf.jpeg(n)); } finally { await pdf.fermer().catch(() => undefined); }
       if (tour !== this.tour || (this.arrete && !lot.demande)) throw new Cede();
-      const r = await this.d.repondre(pages, lot.questions, lot.demande).catch((e: unknown) => { if (this.d.inutile(e)) return lot.questions.map(() => null); throw e; });
-      await this.changerQuestions(lot.questions.map((q) => q.id), tour, (q) => (q.rg?.v === v ? q : avecAjouts(q, { moi: q.moi, rg: { v, rep: r[lot.questions.findIndex((x) => x.id === q.id)] ?? null } })));
+      let suite: unknown = null;
+      const r: (string | null | undefined)[] = await this.d.repondre(pages, lot.questions, lot.demande).catch((e: unknown) => { if (this.d.inutile(e)) return lot.questions.map(() => null); if (e instanceof ReponsePartielle) { suite = e.suite; return e.resultats as (string | undefined)[]; } throw e; });
+      await this.changerQuestions(lot.questions.map((q) => q.id), tour, (q) => { const rep = r[lot.questions.findIndex((x) => x.id === q.id)]; return q.rg?.v === v || rep === undefined ? q : avecAjouts(q, { moi: q.moi, rg: { v, rep } }); });
+      if (suite) throw suite; // le petit modèle n'a pas su, le meilleur n'est pas disponible : le reste plus tard
       this.erreurs.delete(cle); this.ratesReponses.delete(cle);
     } catch (e) {
       if (!(e instanceof Cede)) { const n = this.ratesReponses.get(cle) ?? 0; this.ratesReponses.set(cle, n + 1); this.erreurs.set(cle, { message: e instanceof Error && e.message ? e.message : 'Gemini n\'a pas répondu.', quand: this.d.arret(e) ? 0 : this.d.horloge() + ESSAI_MS * 2 ** Math.min(n, 5) }); }
@@ -200,6 +206,51 @@ export class Annales {
       this.enRecherche = null;
     }
   }
+  // ---- numéros différents entre le sujet et le corrigé : Gemini propose, j'accepte ou non (domain/numerosAnnales.ts)
+  private questionsEcart = (c: ChapitreAnnales, e: EcartGarde): (Question | undefined)[] => e.questions.map((n) => [...this.questions.values()].find((q) => q.ch === c.id && !q.hors && q.n === n && cleExamen({ annee: q.a, variante: q.v }) === e.k));
+  private lotEcart(): { c: ChapitreAnnales; e: EcartGarde; questions: Question[]; demande: boolean } | null {
+    const t = this.d.horloge();
+    for (const c of this.lesChapitres) {
+      const demande = this.ouverts.includes(c.sujet.f);
+      if (c.attente || !(demande || this.auto() || (!!this.tout?.faits.has(c.sujet.f) && !this.d.obstacle())) || (this.erreurs.get(`numeros:${c.id}`)?.quand ?? 0) > t) continue;
+      for (const e of c.ecarts ?? []) { const l = e.prop ? [] : this.questionsEcart(c, e); if (l.length && l.every((q) => q)) return { c, e, questions: l as Question[], demande }; }
+    }
+    return null;
+  }
+  private async associer(lot: NonNullable<ReturnType<Annales['lotEcart']>>): Promise<void> {
+    const tour = this.tour, cle = `numeros:${lot.c.id}`;
+    this.enRecherche = lot.c.id;
+    this.d.notifier();
+    try {
+      const prop = await this.d.associer(lot.questions, lot.e.corrections, lot.demande).catch((e: unknown) => { if (this.d.inutile(e)) return lot.questions.map(() => null); throw e; });
+      await this.changerEcart(lot.c.id, lot.e, tour, (e) => (e.prop ? e : { ...e, prop }));
+      this.erreurs.delete(cle); this.ratesReponses.delete(cle);
+    } catch (e) {
+      if (!(e instanceof Cede)) { const n = this.ratesReponses.get(cle) ?? 0; this.ratesReponses.set(cle, n + 1); this.erreurs.set(cle, { message: e instanceof Error && e.message ? e.message : 'Gemini n\'a pas répondu.', quand: this.d.arret(e) ? 0 : this.d.horloge() + ESSAI_MS * 2 ** Math.min(n, 5) }); }
+      throw e;
+    } finally {
+      this.enRecherche = null;
+    }
+  }
+  // Le document tel qu'il est au moment d'écrire ; relu entre-temps avec d'autres numéros : rien n'est écrit.
+  private changerEcart(id: string, e: EcartGarde, tour: number, changer: (e: EcartGarde) => EcartGarde, questions: (c: ChapitreAnnales, e: EcartGarde) => Question[] = () => []): Promise<void> {
+    const p = this.boucleCourante().then(async () => {
+      if (tour !== this.tour) throw new Cede();
+      const c = this.lesChapitres.find((x) => x.id === id), a = c?.ecarts?.find((x) => x.k === e.k && JSON.stringify([x.questions, x.corrections]) === JSON.stringify([e.questions, e.corrections]));
+      if (!c || !a) return;
+      const n = changer(a), nc = { ...c, ecarts: c.ecarts!.map((x) => (x === a ? n : x)) }, l = questions(c, n);
+      await this.d.ecrire([...l, nc].map((x): Op => ({ store: 'questions', put: brut(x) })));
+      for (const q of l) this.questions.set(q.id, q);
+      this.lesChapitres = this.lesChapitres.map((x) => (x.id === id ? nc : x));
+      this.version++;
+      this.d.notifier();
+    });
+    this.ecriture = p;
+    return p;
+  }
+  // Ma réponse à la proposition : oui, les corrections vont à leurs questions, dans la même écriture ; non (ou retour en arrière), ces questions restent sans réponse du corrigé.
+  accorder = (id: string, e: EcartGarde, accord: 'oui' | 'non'): Promise<void> => this.changerEcart(id, e, this.tour, (x) => ({ ...x, accord }),
+    (c, x) => this.questionsEcart(c, x).flatMap((q) => { const k = q && correctionDe(x, q.n); return q && k ? [corrigerQuestion(q, accord === 'oui' ? k : null)] : []; }));
   // Ma réponse à moi : elle l'emporte sur le corrigé, le tableau et Gemini, et aucune relecture ne la change. `null` : je reprends celle du corrigé.
   repondreMoi = (id: string, rep: string | null): Promise<void> => this.changerQuestions([id], this.tour, (q) => avecAjouts(q, { rg: q.rg, ...(rep ? { moi: { rep: ranger(rep), d: this.d.horloge() } } : {}) }));
   // Mon choix pour une question ; `null` : sans chapitre. Jamais refait par Gemini.
@@ -223,10 +274,11 @@ export class Annales {
   }
   // Je viens d'ouvrir ce chapitre : il passe devant, et un échec d'avant est retenté.
   ouvrir(g: Groupe): void {
-    const c = this.chapitreDe(g), chapitrer = this.aRangerDe(c).length > 0, chercher = this.sansReponse(c).length > 0;
+    const c = this.chapitreDe(g), chapitrer = this.aRangerDe(c).length > 0, chercher = this.sansReponse(c).length > 0, associer = !!c?.ecarts?.some((e) => !e.prop);
     if (chapitrer) this.erreurs.delete(`ranger:${c!.id}`);
     if (chercher) this.erreurs.delete(`reponse:${c!.id}`);
-    if (this.aJour(g) && !chapitrer && !chercher) return;
+    if (associer) this.erreurs.delete(`numeros:${c!.id}`);
+    if (this.aJour(g) && !chapitrer && !chercher && !associer) return;
     this.ouverts = [g.cle, ...this.ouverts.filter((x) => x !== g.cle)];
     if (this.enCours?.cle !== g.cle) this.erreurs.delete(g.cle);
     void this.travailler();
@@ -274,6 +326,11 @@ export class Annales {
       const reponses = this.lotReponses();
       if (reponses && (!g || (reponses.demande && !this.ouverts.includes(g.cle)))) {
         try { await this.chercherReponses(reponses); } catch (e) { if (!(e instanceof Cede)) { this.d.notifier(); if (this.d.arret(e)) return; } }
+        continue;
+      }
+      const ecart = this.lotEcart();
+      if (ecart && (!g || (ecart.demande && !this.ouverts.includes(g.cle)))) {
+        try { await this.associer(ecart); } catch (e) { if (!(e instanceof Cede)) { this.d.notifier(); if (this.d.arret(e)) return; } }
         continue;
       }
       if (!g) { // plus rien à lire : fini, sauf ce que Gemini ne peut pas lire pour l'instant
@@ -403,7 +460,9 @@ export class Annales {
       ? { id: deja?.id ?? idChapitreAnnales(g.m, titre, s.couverture.partie), k: 'c', ...entete, regles: REGLES_ANNALES, ...paire, avis, attente: enAttente, consignes: sujet.consignes, formulaire: sujet.formulaire,
         ...(deja && deja.lien !== undefined ? { lien: deja.lien } : {}), ...(autres.length ? { avant: autres } : {}) }
       : { ...deja, avant: [{ ...paire, regles: REGLES_ANNALES, ...(enAttente ? { attente: enAttente } : {}) }, ...(deja.avant ?? []).filter((x) => x.sujet.f !== paire.sujet.f)] };
-    const f = fusionner(this.questions, { chapitre: { ...chapitre, ed }, questions: lu.questions, fichiers: { sujet: paire.sujet.f, corrige: paire.corrige?.f ?? null }, remplaces, ecartees: lu.ecartees, las: lu.las, repondue: this.d.repondue });
+    const ecarts = enAttente ? [] : reprendreEcarts(lu.ecarts, deja?.ecarts), lues = appliquerEcarts(lu.questions, ecarts, (q) => cleExamen(q.b));
+    if (recente && ecarts.length) chapitre.ecarts = ecarts;
+    const f = fusionner(this.questions, { chapitre: { ...chapitre, ed }, questions: lues, fichiers: { sujet: paire.sujet.f, corrige: paire.corrige?.f ?? null }, remplaces, ecartees: lu.ecartees, las: lu.las, repondue: this.d.repondue });
     if (recente) { chapitre.avis.push(...f.avis); if (f.bloque.length) chapitre.bloque = f.bloque; }
     await this.enregistrer([chapitre], f.ecrire, tour);
     this.erreurs.delete(g.cle);
@@ -446,7 +505,7 @@ export class Annales {
     const avis = [...lu.avis];
     for (const [x, nom] of [[s, 'sujet'], [c, 'corrigé']] as const) for (const [n, p] of Object.entries(x.lues)) if (p.illisible) avis.push(`${nom}, page ${n} : Gemini n'a pas réussi à la lire`);
     if (!lu.questions.length && !s.attente) avis.push('aucune question trouvée dans ce fichier');
-    const enTrop = [...new Set(duCorrige.map((x) => x.n))].filter((n) => !lu.questions.some((q) => q.n === n)).sort((a, b) => a - b);
+    const enTrop = [...new Set(duCorrige.map((x) => x.n))].filter((n) => !lu.questions.some((q) => q.n === n) && !lu.ecarts.some((e) => e.corrections.some((x) => x.n === n))).sort((a, b) => a - b);
     if (lu.questions.length && enTrop.length && !s.attente) avis.push(`questions du corrigé pas trouvées dans le sujet : ${enTrop.join(', ')}`);
     if (!!gs.video !== !!serieDuNom(c.f.nom)?.video) avis.push('« Video » est dans le nom d\'un seul des deux fichiers : compare une réponse au corrigé');
     if (tour !== this.tour) throw new Cede();
@@ -459,7 +518,9 @@ export class Annales {
     const lusAvant = deja ? [deja.sujet, ...(deja.corrige ? [deja.corrige] : [])] : [], lus = [paire.sujet, paire.corrige!];
     const remplaces = lusAvant.filter((a) => !lus.some((x) => x.f === a.f && x.v === a.v)).map((a) => a.f);
     const chapitre: ChapitreAnnales = { id, k: 'c', s: serie, m: g.m, titre: nomSerie(serie), partie: null, ed, regles: REGLES_ANNALES, ...paire, avis, attente, consignes: sujet.consignes, formulaire: sujet.formulaire, ...(deja && deja.lien !== undefined ? { lien: deja.lien } : {}) };
-    const f = fusionner(this.questions, { chapitre, questions: lu.questions, fichiers: { sujet: paire.sujet.f, corrige: paire.corrige!.f }, remplaces, repondue: this.d.repondue });
+    const ecarts = attente ? [] : reprendreEcarts(lu.ecarts, deja?.ecarts), lues = appliquerEcarts(lu.questions, ecarts, (q) => cleExamen(q.b), true);
+    if (ecarts.length) chapitre.ecarts = ecarts;
+    const f = fusionner(this.questions, { chapitre, questions: lues, fichiers: { sujet: paire.sujet.f, corrige: paire.corrige!.f }, remplaces, repondue: this.d.repondue });
     chapitre.avis.push(...f.avis);
     await this.enregistrer([chapitre], f.ecrire, tour);
     this.erreurs.delete(g.cle);

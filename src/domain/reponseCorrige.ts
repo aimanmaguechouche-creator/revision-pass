@@ -1,11 +1,11 @@
 // La réponse d'une question que ni le corrigé détaillé ni le tableau n'ont donnée (étape 7, retouches du 02/01/2027) : Gemini regarde les pages du corrigé et rapporte ce
 // qui y est écrit, jamais ce qu'il pense. Calculs purs : quoi demander, et ce qu'on accepte de sa réponse. Une question n'est cherchée qu'une fois par version du corrigé.
 import { chercheLeFaux, reponsesDuDetail } from './annales';
-import { ranger, versionCorrige, type FichierLu, type Question } from './questions';
+import { enDesaccord, ranger, versionCorrige, type FichierLu, type Question } from './questions';
 
 export const LOT_REPONSES = 20; // questions par appel
 export const MAX_PAGES = 20; // pages du corrigé par appel : une demande à Gemini ne dépasse pas 20 Mo
-export const aChercher = (q: Question, corrige: FichierLu | null): boolean => !q.rep && !q.vide && !q.hors && !!corrige && q.corrige === corrige.f && q.rg?.v !== versionCorrige(corrige);
+export const aChercher = (q: Question, corrige: FichierLu | null): boolean => (q.rep ? !q.moi && enDesaccord(q) : !q.vide) && !q.hors && !!corrige && q.corrige === corrige.f && q.rg?.v !== versionCorrige(corrige);
 // Les pages à envoyer : toutes, sauf dans un très long corrigé, où celles des questions cherchées passent d'abord, puis leurs voisines.
 export function pagesAEnvoyer(nb: number, l: readonly Pick<Question, 'zonesCorrige'>[]): number[] {
   const siennes = new Set(l.flatMap((q) => q.zonesCorrige.map((z) => z.p))), toutes = Array.from({ length: nb }, (_, i) => i + 1);
@@ -35,7 +35,14 @@ export const demandeReponses = (l: readonly Question[]): string => ['Questions �
   `${i + 1}. ${q.s ? '' : `année ${q.bandeau || q.a}, `}question ${q.n} : ${court(q.enonce, 400)}\n${q.items.map((x) => `${x.l}) ${court(x.t, 160)}`).join('\n')}`)].join('\n');
 
 // Ce qu'on garde : des lettres sûres, ou null (« je ne sais pas »). Une réponse qui se contredit, ou qui contredit un VRAI ou un FAUX déjà lu dans le texte, ne vaut rien.
-function retenir(q: Question, x: { statut?: unknown; reponses?: unknown; vrais?: unknown; faux?: unknown; extrait?: unknown }): string | null {
+function retenir(q: Question, x: Reponse): string | null {
+  if (!enDesaccord(q)) return lireRetenue(q, x);
+  // Tableau et détail en désaccord : ce qui a déjà été lu ne compte plus. Il faut que Gemini ait vu les deux, d'accord entre eux, et que ce soit l'une des deux réponses lues.
+  const items = q.items.map(({ l, t }) => ({ l, t })), nue = { ...q, items }, rep = lireRetenue(nue, x), seul = lireRetenue(nue, { ...x, reponses: '' });
+  return rep && rep === seul && typeof x.reponses === 'string' && ranger(x.reponses) === rep && (rep === q.grille || rep === q.detail || (q.detail === null && q.items.every((i) => i.v === undefined || rep.includes(i.l) === (i.v !== (q.type !== 'cause' && chercheLeFaux(q.enonce)))))) ? rep : null;
+}
+interface Reponse { statut?: unknown; reponses?: unknown; vrais?: unknown; faux?: unknown; extrait?: unknown }
+function lireRetenue(q: Question, x: { statut?: unknown; reponses?: unknown; vrais?: unknown; faux?: unknown; extrait?: unknown }): string | null {
   if (x.statut !== 'trouvee' || typeof x.extrait !== 'string' || !x.extrait.trim()) return null;
   const t = (y: unknown, permis = /^[A-E\s,;]*$/i): string | null => (typeof y === 'string' && permis.test(y) ? y.toUpperCase() : null);
   const annonce = t(x.reponses), v = t(x.vrais, /^[A-E1-5\s,;]*$/i), f = t(x.faux, /^[A-E1-5\s,;]*$/i);

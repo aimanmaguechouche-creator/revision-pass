@@ -5,6 +5,7 @@ import { chercheLeFaux, estCalcul, idQuestion, MAL_LU, patronDeLaLettre, SANS_CO
 import type { Chapitre } from './chapitres';
 import { estMatiere, type Annee, type IdMatiere } from './matieres';
 import { sansAccents } from './reglages';
+import type { EcartGarde } from './numerosAnnales';
 import { grouperSeries, nomSerie, type Serie, type TypeSerie } from './series';
 import { lireNumero, memeTitre, ressemblance, titreIdentique } from './versions';
 
@@ -37,6 +38,7 @@ export interface PaireLue { sujet: FichierLu; corrige: FichierLu | null; refuse?
 export interface ChapitreAnnales extends PaireLue {
   id: string; k: 'c'; m: IdMatiere; titre: string; partie: string | null; ed: string | null; regles: number;
   s?: Serie; // absent : annales classées
+  ecarts?: EcartGarde[]; // numéros différents entre le sujet et le corrigé (domain/numerosAnnales.ts)
   avis: string[]; attente: number;
   consignes: number | null; formulaire: number | null;
   bloque?: string[]; // questions pas ajoutées : un autre chapitre avait déjà cette année et ce numéro
@@ -64,15 +66,19 @@ export function mentionGemini(l: readonly Question[]): string | null {
 // ---- d'où vient la réponse : moi, le corrigé détaillé, le tableau, puis Gemini --------------------------------------------------------------------------
 export type Source = 'moi' | 'detail' | 'tableau' | 'gemini';
 const duPdf = (q: Pick<Question, 'detail' | 'grille'>): string | null => q.detail || q.grille || null;
-export const sourceReponse = (q: Pick<Question, 'detail' | 'grille' | 'rep' | 'moi' | 'rg'>): Source | null => (q.moi ? 'moi' : !q.rep ? null : q.detail ? 'detail' : q.grille ? 'tableau' : q.rg?.rep ? 'gemini' : 'detail');
+// Le tableau et le corrigé détaillé, même incomplet, ne disent pas la même chose. Le détail sert en attendant ; Gemini regarde le corrigé, et sa réponse ne compte que
+// si elle est celle de l'un des deux (domain/reponseCorrige.ts).
+export const enDesaccord = (q: Pick<Question, 'detail' | 'grille' | 'type' | 'items' | 'enonce'>): boolean => !!q.grille && (typeof q.detail === 'string' ? q.detail !== q.grille : q.type !== 'patron' && q.items.some((i) => i.v !== undefined && q.grille!.includes(i.l) === (i.v === (q.type !== 'cause' && chercheLeFaux(q.enonce)))));
+const tranchee = (q: Pick<Question, 'detail' | 'grille' | 'type' | 'items' | 'enonce' | 'rg'>): string | null => (q.rg?.rep && enDesaccord(q) ? q.rg.rep : null);
+export const sourceReponse = (q: Question): Source | null => (q.moi ? 'moi' : !q.rep ? null : tranchee(q) ? 'gemini' : q.detail ? 'detail' : q.grille ? 'tableau' : q.rg?.rep ? 'gemini' : 'detail');
 // Ce que disent les documents, sans ma correction.
-export const reponseDuCorrige = (q: Pick<Question, 'detail' | 'grille' | 'rg'>): string | null => duPdf(q) ?? q.rg?.rep ?? null;
+export const reponseDuCorrige = (q: Question): string | null => tranchee(q) ?? duPdf(q) ?? q.rg?.rep ?? null;
 // La question telle que les PDF la donnent, puis avec ce que Gemini ou moi y avons ajouté : une relecture ne compare et ne change que la première.
 function sansAjouts(q: Question): Question { if (!q.rg && !q.moi) return q; const { rg, moi, ...x } = q; return { ...x, rep: duPdf(q) }; }
 export function avecAjouts(q: Question, a: Pick<Question, 'rg' | 'moi'>): Question {
   if (!a.rg && !a.moi && !q.rg && !q.moi) return q;
   const { rg: _, moi: __, ...x } = q;
-  return { ...x, rep: a.moi?.rep ?? duPdf(q) ?? a.rg?.rep ?? null, ...(a.rg ? { rg: a.rg } : {}), ...(a.moi ? { moi: a.moi } : {}) };
+  return { ...x, rep: a.moi?.rep ?? tranchee({ ...q, rg: a.rg }) ?? duPdf(q) ?? a.rg?.rep ?? null, ...(a.rg ? { rg: a.rg } : {}), ...(a.moi ? { moi: a.moi } : {}) };
 }
 export const ranger = (t: string): string => [...new Set(t.toUpperCase().replace(/[^A-E]/g, ''))].sort().join('');
 const SANS_REPONSE = /^(?:corrigé détaillé incomplet|pas de réponse trouvée|le corrigé donne deux réponses|La grille et le corrigé détaillé)|aucun corrigé rattaché$/;
@@ -82,11 +88,13 @@ const tableauSuffit = (q: Question): boolean => q.detail === null && !!q.grille 
 
 const MOT_ILLISIBLE = 'un mot que Gemini n\'a pas pu lire : regarde la page';
 export const DISPARUE = 'pas retrouvée dans la dernière version du PDF : son texte et ses réponses sont gardés, pas ses images';
+export const CONTRAIRES = 'le tableau et le corrigé détaillé se contredisent';
 export function signalements(q: Question): string[] {
   const avis = q.detail ? q.avis.filter((x) => !x.startsWith(TRES_DIFFERENT)) : q.avis; // enregistré avant le 01/01/2027 : le détail l'emporte, plus rien à signaler
   const source = sourceReponse(q), utiles = source === 'moi' || source === 'gemini' ? avis.filter((x) => !SANS_REPONSE.test(x)) : source === 'tableau' && tableauSuffit(q) ? avis.filter((x) => !INCOMPLET.test(x)) : avis;
   const illisible = q.par === 'gemini' && [q.enonce, q.commun ?? '', ...q.items.map((i) => i.t)].some((t) => /\[illisible\]/i.test(t));
-  return [...(illisible ? [MOT_ILLISIBLE] : []), ...utiles, ...(q.rg && !q.rep && !q.vide ? ['Gemini n\'a pas trouvé la réponse dans le corrigé : tu peux la mettre toi-même'] : []), ...(q.aussi ?? []).filter((x) => x.rep && q.rep && x.rep !== q.rep).map((x) => `le même numéro est classé dans un autre chapitre, avec une autre réponse : ${x.rep}`)];
+  const doute = q.rg && !q.rg.rep && !q.moi && q.rep && enDesaccord(q) ? [`${CONTRAIRES} : ${q.grille} dans le tableau, ${q.detail || 'autre chose'} dans le corrigé détaillé, et Gemini ne peut pas trancher. Compare, et corrige la réponse si besoin`] : [];
+  return [...(illisible ? [MOT_ILLISIBLE] : []), ...utiles, ...doute, ...(q.rg && !q.rep && !q.vide ? ['Gemini n\'a pas trouvé la réponse dans le corrigé : tu peux la mettre toi-même'] : []), ...(q.aussi ?? []).filter((x) => x.rep && q.rep && x.rep !== q.rep).map((x) => `le même numéro est classé dans un autre chapitre, avec une autre réponse : ${x.rep}`)];
 }
 
 // ---- les propositions d'une question, à l'écran ------------------------------------------------------------------------------------------------------
@@ -174,7 +182,7 @@ function relue(a: Question, n: Question, remplace: boolean): Question | null {
   return identique({ ...a, aussi: null }, { ...q, aussi: null }) ? null : q;
 }
 // Les avis d'un chapitre à l'écran : sans l'ancien message sur deux questions au même numéro, encore enregistré pour les chapitres lus avant le 02/01/2027.
-export const avisMontres = (c: Pick<ChapitreAnnales, 'avis'>): string[] => c.avis.filter((x) => !x.includes('a déjà une question différente avec cette année et ce numéro'));
+export const avisMontres = (c: Pick<ChapitreAnnales, 'avis' | 'ecarts'>): string[] => c.avis.filter((x) => !x.includes('a déjà une question différente avec cette année et ce numéro') && !c.ecarts?.some((e) => e.corrections.some((y) => x === `${y.libelle}, question ${y.n} : dans le corrigé, pas dans le sujet`)));
 export interface Fusion { ecrire: Question[]; nouvelles: number; modifiees: number; avis: string[]; bloque: string[] }
 export function fusionner(anciennes: ReadonlyMap<string, Question>, l: Lecture): Fusion {
   const r: Fusion = { ecrire: [], nouvelles: 0, modifiees: 0, avis: [], bloque: [] };
