@@ -54,7 +54,7 @@ export function penseBete(d: { redessine: () => void; aller: (a: Alerte) => void
       const cle = await notes.faite(n);
       if (!cle) return;
       saisie = null;
-      messageAnnulable('Note faite', async () => { await remettre(cle, dire); });
+      messageAnnulable('Note faite', async () => { await remettre(cle, (x) => { dire(x); messageRefus(x); }); });
       if (tout) await lireFaites(); else d.redessine();
     } catch (e) { consigner('pense-bête', e); dire(`Pas enregistré : ${raison(e)}`); d.redessine(); }
   }
@@ -72,11 +72,29 @@ export function penseBete(d: { redessine: () => void; aller: (a: Alerte) => void
     d.redessine();
     if (tout) await lireFaites();
   }
+  // « Fait » depuis la fenêtre d'une note : ce que je viens d'y corriger est enregistré d'abord, pour que « Faites » garde le bon texte.
+  async function faiteDepuisFenetre(s: Saisie): Promise<void> {
+    let n = s.avant!;
+    const jour = jourDeSaisie(s);
+    if (s.texte.trim() && jour !== undefined && (s.texte.trim() !== n.texte || jour !== n.jour)) {
+      try {
+        const r = await notes.modifier(n, s.texte, jour);
+        if (r) s.avant = n = r;
+      } catch (e) { consigner('pense-bête', e); s.erreur = `Pas enregistré : ${raison(e)}`; d.redessine(); return; }
+    }
+    await faite(n, (x) => { s.erreur = x; });
+  }
+  // Le jour choisi dans la fenêtre ; undefined : « Autre jour » sans date.
+  function jourDeSaisie(s: Saisie): number | null | undefined {
+    const auj = tableau.aujourdhui();
+    return s.quand === 'sans' ? null : s.quand === 'auj' ? auj : s.quand === 'demain' ? auj + 1 : s.iso ? jourDe(s.iso) ?? undefined : undefined;
+  }
   let envoi = false; // double appui
   async function valider(s: Saisie): Promise<void> {
     if (envoi) return;
     if (!s.texte.trim()) { if (!s.avant) { saisie = null; d.redessine(); } return; } // texte vide : rien n'est ajouté
-    const auj = tableau.aujourdhui(), jour = s.quand === 'sans' ? null : s.quand === 'auj' ? auj : s.quand === 'demain' ? auj + 1 : s.iso ? jourDe(s.iso) : null;
+    const jour = jourDeSaisie(s);
+    if (jour === undefined) { s.erreur = 'Choisis une date, ou touche « Sans date ».'; d.redessine(); return; }
     envoi = true;
     try {
       const r = s.avant ? await notes.modifier(s.avant, s.texte, jour) : await notes.ajouter(s.texte, jour);
@@ -134,7 +152,7 @@ export function penseBete(d: { redessine: () => void; aller: (a: Alerte) => void
     let fait: HTMLElement | null = null;
     if (s.avant) {
       fait = h('button', { type: 'button', class: 'bouton', 'data-note-faite': '', ...verrou() }, 'Fait');
-      fait.addEventListener('click', () => { void faite(s.avant!, (x) => { s.erreur = x; }); });
+      fait.addEventListener('click', () => { void faiteDepuisFenetre(s); });
     }
     return fenetreEtat(s.avant ? 'Note' : 'Nouvelle note', 'note', [texte,
       h('p', { class: 'detail' }, 'Pour quand ? (facultatif)'), h('div', { class: 'quand', role: 'group', 'aria-label': 'Pour quand ?' }, ...choix),

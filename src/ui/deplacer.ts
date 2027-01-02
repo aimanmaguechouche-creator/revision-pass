@@ -12,6 +12,7 @@ export function deplacable(boite: HTMLElement, selecteur: string, fini: (ids: st
   const ids = (): string[] => [...boite.querySelectorAll(selecteur)].map((x) => x.getAttribute(attribut)!);
   let minuteur: ReturnType<typeof setTimeout> | undefined;
   let depart = { x: 0, y: 0 };
+  let premier = 0; // le doigt qui porte
   let avant: string[] = [];
   const laisser = (): void => {
     clearTimeout(minuteur);
@@ -19,15 +20,17 @@ export function deplacable(boite: HTMLElement, selecteur: string, fini: (ids: st
     porte = tenu = null;
   };
   boite.addEventListener('touchstart', (e) => {
+    if (porte?.isConnected) return; // la paume ou un second doigt pendant le glisser : le geste continue
     laisser();
     const t = e.touches[0], x = (e.target as Element).closest<HTMLElement>(selecteur);
     if (e.touches.length !== 1 || !t || !x || (e.target as Element).closest('[data-faire-note]')) return;
     depart = { x: t.clientX, y: t.clientY };
     tenu = x;
+    premier = t.identifier;
     minuteur = setTimeout(() => { avant = ids(); porte = x; x.classList.add('porte'); }, APPUI_LONG_MS);
   }, { passive: true });
   boite.addEventListener('touchmove', (e) => {
-    const t = e.touches[0];
+    const t = [...e.touches].find((x) => x.identifier === premier);
     if (!t) return;
     if (!porte) { if (Math.hypot(t.clientX - depart.x, t.clientY - depart.y) > BOUGE_PX) { clearTimeout(minuteur); tenu = null; } return; } // je défile
     if (e.cancelable) e.preventDefault();
@@ -40,6 +43,7 @@ export function deplacable(boite: HTMLElement, selecteur: string, fini: (ids: st
     porte.compareDocumentPosition(sous) & Node.DOCUMENT_POSITION_FOLLOWING ? sous.after(porte) : sous.before(porte);
   }, { passive: false });
   boite.addEventListener('touchend', (e) => {
+    if (porte && [...e.touches].some((t) => t.identifier === premier)) return; // c'est l'autre doigt qui se lève
     const etaitPorte = !!porte;
     laisser();
     if (!etaitPorte) return;

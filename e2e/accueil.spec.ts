@@ -427,3 +427,64 @@ test.describe('avec le doigt', () => {
     erreurs.length = 0; // l'erreur consignée par le site est voulue ici
   });
 });
+
+test('relecture : « Fait » garde ma correction ; « Autre jour » sans date est refusé ; « Annuler » refusé est dit', async ({ page }) => {
+  await avecAgenda(page, MARDI, new FauxAgenda(), chargee());
+  await accueil(page);
+  await page.locator('[data-ajouter-note]').click();
+  await page.locator('[data-texte-note]').fill('Note sans date inventée');
+  await fenetre(page).locator('[data-quand="autre"]').click();
+  await page.locator('[data-valider-note]').click();
+  await expect(page.locator('[data-erreur-note]')).toContainText('Choisis une date');
+  await expect(page.locator('[data-notes="0"]')).toBeVisible();
+  await fenetre(page).locator('[data-quand="sans"]').click();
+  await page.locator('[data-valider-note]').click();
+  await note(page, 'sans date').click();
+  await page.locator('[data-texte-note]').fill('Note corrigée avant « Fait »');
+  await page.locator('[data-note-faite]').click();
+  await page.evaluate(() => {
+    const ouvrir = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (this: IDBDatabase, n: string | string[], m?: IDBTransactionMode, o?: IDBTransactionOptions) {
+      if (m === 'readwrite' && [n].flat().includes('reglages')) throw new DOMException('plein', 'QuotaExceededError');
+      return ouvrir.call(this, n, m, o);
+    };
+  });
+  await page.locator('[data-message-annulable] button').click();
+  await expect(page.locator('[data-enregistre="non"]')).toContainText('Pas enregistré');
+  await page.locator('[data-tout-voir]').click();
+  await expect(page.locator('[data-fenetre="pense-bete"] .rang.cfaite')).toContainText('Note corrigée avant « Fait »');
+  erreurs.length = 0; // l'erreur consignée par le site est voulue ici
+});
+
+test('relecture : une pause prise hors séance ne garde pas la page au retour', async ({ page }) => {
+  await avecAgenda(page, MARDI, new FauxAgenda(), chargee());
+  await page.evaluate((t) => localStorage.setItem('preview.pass.pause', JSON.stringify({ debut: t - 95 * 60_000, dernier: t - 1000, seuil: t - 5000, occupe: false, fin: t + 900_000 })), Date.parse(MARDI));
+  await page.evaluate(() => { location.hash = '#/agenda'; });
+  await expect(page.locator('[data-pause="en-cours"]')).toBeVisible();
+  await absent(page, 30, false);
+  await expect(page.locator('[data-ecran="accueil"]')).toBeVisible();
+});
+
+test.describe('avec le doigt, deux doigts', () => {
+  test.use({ hasTouch: true });
+  test('relecture : un second doigt pendant le glisser d\'une note ne l\'abandonne pas', async ({ page }) => {
+    await avecAgenda(page, MARDI, new FauxAgenda(), chargee());
+    await accueil(page);
+    for (const x of ['deux', 'un']) await ajouter(page, `Note ${x}`);
+    await page.evaluate(async () => {
+      const [a, b] = [...document.querySelectorAll<HTMLElement>('[data-note]')] as [HTMLElement, HTMLElement];
+      const point = (id: number, n: HTMLElement) => { const r = n.getBoundingClientRect(); return { identifier: id, target: n, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }; };
+      const envoyer = (type: string, n: HTMLElement, touches: object[], changed: object[]) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: touches }); Object.defineProperty(e, 'changedTouches', { value: changed }); n.dispatchEvent(e); };
+      const p1 = point(1, a), vers = { ...point(1, b) }, paume = point(2, b);
+      envoyer('touchstart', a, [p1], [p1]);
+      await new Promise((ok) => setTimeout(ok, 550));
+      envoyer('touchmove', a, [vers], [vers]);
+      envoyer('touchstart', b, [vers, paume], [paume]);
+      envoyer('touchend', b, [vers], [paume]);
+      envoyer('touchend', a, [], [vers]);
+    });
+    await expect(page.locator('[data-note] > span')).toHaveText(['Note deux', 'Note un']);
+    await page.reload();
+    await expect(page.locator('[data-note] > span')).toHaveText(['Note deux', 'Note un']);
+  });
+});

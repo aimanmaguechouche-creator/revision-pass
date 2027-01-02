@@ -10,7 +10,7 @@ const BATTEMENT_MS = 30_000;
 // La page reste : séance ou fiche ouverte (adresse), fenêtre ouverte, texte pas enregistré.
 function garder(): boolean {
   if (pageGardee(location.hash)) return true;
-  if ([...document.querySelectorAll<HTMLElement>('.fenetre')].some((f) => f.getClientRects().length > 0)) return true;
+  if ([...document.querySelectorAll<HTMLElement>('.fenetre:not(.pause-voile)')].some((f) => f.getClientRects().length > 0)) return true;
   if (location.hash.startsWith('#/flashcards') && Object.keys(brouillons()).length) return true;
   return [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('textarea, input[type="text"], input:not([type])')].some((x) => x.getClientRects().length > 0 && x.value !== x.defaultValue);
 }
