@@ -145,7 +145,12 @@ export class Tableau {
 
   // ---- lecture ---------------------------------------------------------------------------------------------------------------------------
   aujourdhui = (): number => jourRevision(this.d.horloge());
-  toutes = (): Ligne[] => [...this.lignes.values()].sort((a, b) => a.j0 - b.j0 || a.cree - b.cree || a.id.localeCompare(b.id));
+  // Le plan les demande des milliers de fois : triées une seule fois par changement. Une copie à chaque appel, l'appelant peut la modifier.
+  private triees: { version: number; de: unknown; lignes: Ligne[] } | null = null;
+  toutes = (): Ligne[] => {
+    if (this.triees?.version !== this.version || this.triees.de !== this.lignes) this.triees = { version: this.version, de: this.lignes, lignes: [...this.lignes.values()].sort((a, b) => a.j0 - b.j0 || a.cree - b.cree || a.id.localeCompare(b.id)) };
+    return [...this.triees.lignes];
+  };
   // Pour le plan seulement : mes cours, et les cours importés que je n'ai pas encore ajoutés. Partout ailleurs, `toutes` : un J prévu ne se commence pas, ne
   // se note pas, n'est pas compté en retard et n'a pas de carte.
   private sansPrevus = false; // « Simuler une date » : seulement mes vrais cours
@@ -415,7 +420,7 @@ export class Tableau {
   // Tout ce dont le plan d'un jour a besoin. `sansCartes` : cartes à ne pas compter (demain : celles d'aujourd'hui, supposées faites).
   private preparerPlan(jour: number, minute: number, sansCartes: ReadonlySet<string> = new Set()): Preparation {
     const lignes = this.lignesDuPlan(), v = this.d.vacances(), pause = this.d.pause(), regles = this.d.regles?.();
-    const mesures: JourMesure[] = lignes.flatMap((l) => this.joursDe(l.id).filter((j) => j.ms !== undefined).map((j) => ({ ...j, m: l.m })));
+    const mesures = this.mesures();
     const { ordre: tous, vacances, rattrape } = listeDuJour(lignes, [...this.jours.keys()].flatMap(this.notees), {
       auj: jour, vacances: v, cartes4: this.cartes4, duree: this.dureeDuJ, prevoir: (l, renfort, r, depart) => prevision(mesures, { m: l.m, r, renfort, depart, q: this.avecQuestions(l, renfort, r) }),
       ...(regles ? { regles } : {}), ...(jour === this.aujourdhui() && this.d.commence ? { commence: this.d.commence } : {}), avance: (l) => this.avancee(l, jour),
@@ -587,7 +592,13 @@ export class Tableau {
     const p = !e.renfort || contenu === 'complet' ? prevision(this.mesures(), { m: e.ligne.m, r: e.r, renfort: e.renfort, depart, q: this.avecQuestions(e.ligne, e.renfort, e.r) }) : null;
     return { ...e, contenu, depart, duree: p ?? depart, reel: p !== null };
   }
-  private mesures = (): JourMesure[] => this.lignesDuPlan().flatMap((l) => this.joursDe(l.id).filter((j) => j.ms !== undefined).map((j) => ({ ...j, m: l.m })));
+  // Mes temps réels : les mêmes pour tous les J du plan, relus seulement si mes cours ou mes J changent (`jours` change aussi pour une supposition du plan).
+  private mesurees: { cles: unknown[]; l: JourMesure[] } | null = null;
+  private mesures = (): JourMesure[] => {
+    const cles = [this.version, this.jours, this.lignesPrevues()];
+    if (!this.mesurees || cles.some((x, i) => x !== this.mesurees!.cles[i])) this.mesurees = { cles, l: this.lignesDuPlan().flatMap((l) => this.joursDe(l.id).filter((j) => j.ms !== undefined).map((j) => ({ ...j, m: l.m }))) };
+    return this.mesurees.l;
+  };
   // De demain au 18 avril : ce que chaque jour a de lui-même, avant de déplacer quoi que ce soit.
   private joursSuivants(vues: ReadonlySet<string>): { x1: Preparation; sources: JourSource[] } {
     const auj = this.aujourdhui(), v = this.d.vacances(), regles = this.d.regles?.(), un = auj + 1;

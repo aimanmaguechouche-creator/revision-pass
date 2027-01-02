@@ -413,6 +413,28 @@ test('ouvrir la semaine avec un semestre : moins de 500 ms', async ({ page }, in
   expect(ms).toBeLessThan(500);
 });
 
+test('ouvrir la semaine ne la calcule qu\'une fois, et la Grille est quand même placée sur l\'heure utile', async ({ page }) => {
+  await ouvrir(page);
+  await grille(page);
+  const place = await page.locator('[data-defile]').evaluate((x) => x.scrollTop);
+  await page.locator('[data-nav="cours"]').click();
+  await expect(page.locator('[data-vue-agenda]')).toHaveCount(0);
+  await page.waitForTimeout(1500); // plus aucune annonce en attente
+  const dessins = await page.evaluate(async () => {
+    let n = 0;
+    const o = new MutationObserver((l) => { for (const m of l) for (const x of m.addedNodes) if (x instanceof Element && (x.matches('[data-vue-agenda]') || x.querySelector('[data-vue-agenda]'))) n++; });
+    // Le premier dessin est fait avant d'être à l'écran : on compte les écrans montrés, puis chaque nouveau dessin.
+    o.observe(document.body, { childList: true, subtree: true });
+    location.hash = '#/agenda';
+    while (!document.querySelector('[data-vue-agenda]')) await new Promise((ok) => requestAnimationFrame(ok));
+    await new Promise((ok) => setTimeout(ok, 200));
+    o.disconnect();
+    return n;
+  });
+  expect(dessins).toBe(1);
+  expect(await page.locator('[data-defile]').evaluate((x) => x.scrollTop)).toBe(place);
+});
+
 test('« Chargement… » tant que mes données ne sont pas lues : jamais une semaine vide', async ({ page }) => {
   await preparer(page, MARDI, { lignes: [LIGNE('a', '2027-01-11')] });
   await page.addInitScript(() => {

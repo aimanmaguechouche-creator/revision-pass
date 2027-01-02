@@ -29,7 +29,7 @@ import { icone } from './icones';
 import { agendaEnErreur, suivreEnvoi, vueAgenda } from './agenda';
 import { cartesCommencees, eclairFacultatif, phraseFin, phraseManque, phrasePartis, phraseTousPartis, texteAilleurs, autresPlaces, blocDuMoment, boutonFini, boutonOccupe, dansLOrdre, fermerOccupe, ligneBloc, lignePause, mentionFini, pauseMidi, texteHeuresDetail, vueMatin, vueOccupe, vueRetard, vuesOccupees, vueSuite, type BlocJour, type VueSuite } from './journee';
 import { nomChap } from './nomChapitre';
-import { redessinPrudent } from './redessin';
+import { parImage, redessinPrudent } from './redessin';
 import { boutonRepos, fermerChoixRepos, titreChoixRepos, vueChoixRepos, vueRepos } from './repos';
 import { partirLire } from './retourLecture';
 import { cocherFiche } from './versionCours';
@@ -605,10 +605,10 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
   }
 
   dessiner();
-  const prudent = redessinPrudent(ecran, dessiner);
+  const prudent = redessinPrudent(ecran, dessiner), annonces = parImage(prudent.redessiner);
   etroit.addEventListener('change', prudent.redessiner);
   const minute = setInterval(() => prudent.redessiner(), 60_000); // le temps qui reste avance, et le jour change à 4 h
-  const arrets = [erreursDans(erreurs), surChangementFlashcards(prudent.redessiner), agenda.surChangement(prudent.redessiner), suivreEnvoi(ecran), surChangementCours(prudent.redessiner), prudent.nettoyer, () => clearInterval(minute), () => etroit.removeEventListener('change', prudent.redessiner)];
+  const arrets = [erreursDans(erreurs), surChangementFlashcards(annonces.demander), agenda.surChangement(annonces.demander), suivreEnvoi(ecran), surChangementCours(annonces.demander), annonces.arreter, prudent.nettoyer, () => clearInterval(minute), () => etroit.removeEventListener('change', prudent.redessiner)];
   // Le cours ouvert dans « Mes cours » est retenu (« Lire le cours », puis retour) ; une question ou un ressenti en attente, non. Un J commencé : sa fenêtre a servi, elle ne revient pas après.
   return { element: ecran, nettoyer: () => { aNoter = aSupprimer = null; if (location.hash.startsWith('#/planning/j/')) ouverte = null; erreurs.nettoyer(); arrets.forEach((f) => f()); } };
 }

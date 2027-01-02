@@ -30,7 +30,7 @@ import { icone } from './icones';
 import { choisirPdf } from './importer';
 import { autresPlaces, boutonFini, boutonOccupe, cartesCommencees, eclairFacultatif, fermerOccupe, mentionDeplace, mentionFini, phrasePrevu, vueAutrePlace, vueBloc, vueEvenement, vueOccupe } from './journee';
 import { demanderAuPlanning } from './planning';
-import { redessinPrudent } from './redessin';
+import { parImage, redessinPrudent } from './redessin';
 import { partirDeAgenda, partirLire } from './retourLecture';
 import { NOM_PUCE, segments } from './segments';
 import { fenetreTutorat, fermerTutorat, vueCreneau } from './tutorat';
@@ -68,6 +68,7 @@ export function ecranAgenda(): { element: HTMLElement; nettoyer: () => void } {
   let aNoter: string | null = null;
   let occupeOuvert = false;
   let ouverteA = -Infinity;
+  let aPlacer: (() => void) | null = null; // dessinée avant d'être à l'écran : il reste à placer la Grille, sans rien recalculer
   let aCadrer = true; // la Grille se place sur l'heure utile à l'ouverture et à chaque changement de semaine ou de vue
   let calculs: ReturnType<typeof tableau.ensemble> | null = null;
   let blocs = new Map<string, BlocSemaine>();
@@ -319,7 +320,7 @@ export function ecranAgenda(): { element: HTMLElement; nettoyer: () => void } {
 
   // ---- dessin ----------------------------------------------------------------------------------------------------------------------------------------------
   const dessiner = (): void => {
-    calculs = null;
+    calculs = null; aPlacer = null;
     const defile = ecran.querySelector<HTMLElement>('[data-defile]');
     const defilement = defile?.scrollTop ?? 0, fenetreDefile = ecran.querySelector('.fenetre-corps')?.scrollTop ?? 0;
     const pret = etatFlashcards().charge && tableau.charge;
@@ -334,6 +335,7 @@ export function ecranAgenda(): { element: HTMLElement; nettoyer: () => void } {
     if (f) ecran.append(f);
     const neuf = corps;
     if (aCadrer && ecran.isConnected) { cadrer(neuf, s); aCadrer = false; }
+    else if (aCadrer) aPlacer = () => { cadrer(neuf, s); aCadrer = false; };
     else neuf.scrollTop = defilement;
     const corpsFenetre = ecran.querySelector('.fenetre-corps');
     if (corpsFenetre) corpsFenetre.scrollTop = fenetreDefile;
@@ -367,12 +369,13 @@ export function ecranAgenda(): { element: HTMLElement; nettoyer: () => void } {
   ecran.addEventListener('click', (e) => { if ((e.target as Element).closest(LANCE)) { aRetrouver = { lundi: lundiVu(), ouverte: null }; partirDeAgenda(); } }, true);
 
   // La Grille ne peut se placer qu'une fois à l'écran.
-  queueMicrotask(() => { if (aCadrer) prudent.redessiner(); });
+  queueMicrotask(() => { if (ecran.isConnected) aPlacer?.(); });
   dessiner();
-  const minuteur = setInterval(() => prudent.redessiner(), 60_000);
-  const enLigne = (): void => prudent.redessiner();
+  const { demander: bientot, arreter } = parImage(prudent.redessiner);
+  const minuteur = setInterval(bientot, 60_000);
+  const enLigne = bientot;
   window.addEventListener('online', enLigne);
   window.addEventListener('offline', enLigne);
-  const arrets = [surChangementFlashcards(() => prudent.redessiner()), agenda.surChangement(() => prudent.redessiner()), surChangementCours(() => prudent.redessiner()), surChangementGoogle(() => prudent.redessiner()), suivreEnvoi(ecran)];
-  return { element: ecran, nettoyer: () => { clearInterval(minuteur); window.removeEventListener('online', enLigne); window.removeEventListener('offline', enLigne); arrets.forEach((a) => a()); prudent.nettoyer(); erreurs.nettoyer(); } };
+  const arrets = [surChangementFlashcards(bientot), agenda.surChangement(bientot), surChangementCours(bientot), surChangementGoogle(bientot), suivreEnvoi(ecran)];
+  return { element: ecran, nettoyer: () => { clearInterval(minuteur); arreter(); window.removeEventListener('online', enLigne); window.removeEventListener('offline', enLigne); arrets.forEach((a) => a()); prudent.nettoyer(); erreurs.nettoyer(); } };
 }
