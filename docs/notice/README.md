@@ -13,6 +13,7 @@ Les règles générales sont dans `CLAUDE.md` (à la racine), le style dans `../
 | Onglet Agenda : un bloc manque, en double ou à la mauvaise heure ; Liste ou Grille ; une fiche ouverte depuis la semaine ; le retour à l'Agenda | [etape-14-agenda.md](etape-14-agenda.md) |
 | Anatomie : « En attente de la fiche », J0 au mauvais jour, mauvaise fiche rattachée, « Faire quand même », « Relire le CM d'anatomie » | [anatomie-fiche.md](anatomie-fiche.md) |
 | Onglet QCM, annales : question absente, en double, mauvaise réponse, image coupée ou grise, chapitre jamais lu ou relié à la mauvaise fiche | [etape-6-annales.md](etape-6-annales.md) |
+| Annales : question LAS, réponse « - », « numéros différents », tableau et corrigé qui se contredisent, nom de partie | [etape-6-annales.md](etape-6-annales.md), partie « Corrections du 02/01/2027, lecture » |
 | Onglet QCM, QE, Séances, colles, EBC : « Sujet sans son corrigé », mauvais corrigé, question « Sans chapitre » ou dans le mauvais chapitre | [etape-6-annales.md](etape-6-annales.md), partie « QE, Séances, colles, EBC » |
 | Onglet QCM : vert sur les mauvais items d'une question « inexacte », consignes ou « Nom, Prénom » dans un énoncé, formule illisible, « Tout lire maintenant » qui s'arrête | [etape-6-annales.md](etape-6-annales.md), parties « Règles à ne pas casser », « Tout lire maintenant » et « Corrections de la livraison 2 » |
 | Faire des QCM : mauvaise note, séance perdue, « À refaire » vide, type d'erreur, « Demander à Gemini ou Claude » | [etape-7-qcm.md](etape-7-qcm.md) |

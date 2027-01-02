@@ -5,7 +5,7 @@ import { MATIERES } from '../domain/matieres';
 import { nomDuChapitre } from '../domain/chapitres';
 import type { TypeQuestion } from '../domain/annales';
 import { titreCourt } from '../domain/fiches';
-import { corrigeEnImage, itemsMontres, type Question } from '../domain/questions';
+import { corrigeEnImage, itemsMontres, sansReponseDite, type Question } from '../domain/questions';
 import { anneeDe, ERREURS, lettresDe, mauvaises, NOMS_ERREURS, note20, pointsDe, repDe, saisieDe, sansCase, texteDemande, texteLettre, texteNote, textePoints, type Reponse, type SeanceQcm } from '../domain/reponses';
 import { ancreSeance, ancreSeanceQcm } from '../domain/routes';
 import { estSeanceDuJ, idQcmDuJ } from '../domain/reponses';
@@ -23,7 +23,7 @@ import { icone } from './icones';
 import { lotImages, oublierLot, zonesEnImages, type LotImages } from './imagesQcm';
 import { copierTexte, fichierImage, partagerQuestion } from './partageQuestion';
 import { ligneProgression, pleinEcran } from './pleinEcran';
-import { choixReponse, oublierChoix, origineReponse } from './reponseQuestion';
+import { choixReponse, oublierChoix, origineReponse, propositionsJustes } from './reponseQuestion';
 import { redessinPrudent } from './redessin';
 import { partirLire } from './retourLecture';
 
@@ -144,7 +144,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
     lien?.addEventListener('click', () => { quitteVersCours = true; partirLire(lire!, { texte: 'QCM', ancre: location.hash }); });
     ecran.append(h('div', { class: 'seance-corps qcm-seance' },
       h('section', { class: 'grand-bloc', 'data-correction': q.id }, entete(q, h('span', { class: 'qcm-tete-droite' }, bouton('Corriger la réponse', () => { oublierChoix(); fenetre = { quoi: 'reponse' }; maj(); }, 'petit', { 'data-changer-reponse': '' }), h('b', { class: 'qcm-note', 'data-points': '' }, textePoints(pointsDe(q, r))))), p.element, complements(q, true),
-        h('ol', { class: `qcm-props${q.image ? ` lettres${enImage ? ' en-rang' : ''}` : ''}` }, ...lettresDe(q).map(item)), p.corrige),
+        h('ol', { class: `qcm-props${q.image ? ` lettres${enImage ? ' en-rang' : ''}` : ''}` }, ...lettresDe(q).map(item)), propositionsJustes(q), p.corrige),
       copie ? h('p', { class: 'message qcm-copie', role: 'status' }, copie, ' ', bouton('Copier le texte', async () => { copie = (await copierTexte(texte)) ? 'Texte copié\u00a0: colle-le dans Gemini ou Claude.' : 'Copie impossible ici.'; maj(); }, 'petit', { 'data-copier': '' })) : null,
       h('div', { class: 'qcm-bas' }, i ? bouton('Précédente', () => { if (ouverte) aller(i - 1); else if (!trop()) voir(i - 1); }, '', { 'data-precedente': '' }) : null, lien, demander,
         !ouverte && i < total - 1 ? bouton('Bilan', () => voir(null), '', { 'data-bilan': '' }) : null,
@@ -176,7 +176,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
         h('p', {}, !vides ? 'Toutes les questions ont une réponse.' : `${une ? 'Une question n\'a' : `${vides} questions n'ont`} aucune case cochée\u00a0: ${une ? 'elle ne comptera' : 'elles ne compteront'} pas${duJ() ? `, ${une ? 'elle reviendra' : 'elles reviendront'} au J suivant` : ''}.`),
         h('div', { class: 'qcm-pied' }, bouton('Continuer', fermer), bouton('Terminer', () => finir(), 'principal', { 'data-confirmer-fin': '' }))], fermer));
     }
-    if (fenetre?.quoi === 'reponse' && q && r) ecran.append(fenetreEtat('Corriger la réponse', 'corriger-reponse', [h('p', { class: 'qcm-reponse' }, q.rep ? `Réponse du site\u00a0: ${[...q.rep].join(', ')}` : 'Réponse pas trouvée'), ...[origineReponse(q)].filter((x): x is HTMLElement => !!x), choixReponse(q, fermer)], fermer));
+    if (fenetre?.quoi === 'reponse' && q && r) ecran.append(fenetreEtat('Corriger la réponse', 'corriger-reponse', [h('p', { class: 'qcm-reponse' }, q.rep ? `Réponse du site\u00a0: ${[...q.rep].join(', ')}` : sansReponseDite(q) ? 'Pas de réponse dans le corrigé' : 'Réponse pas trouvée'), ...[origineReponse(q)].filter((x): x is HTMLElement => !!x), choixReponse(q, fermer)], fermer));
     if (fenetre?.quoi === 'erreur' && q && r) {
       const l = fenetre.l;
       ecran.append(fenetreEtat(`Proposition ${l} : pourquoi ?`, 'type-erreur', [h('div', { class: 'qcm-menu' }, ...ERREURS.map((e) => {

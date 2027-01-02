@@ -53,6 +53,11 @@ Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; 
   - « Où est une question » : `placeDe` ; « est-elle possible » : `estPossible` (`src/domain/placeQuestion.ts`) ; rien d'autre ne le décide.
   - QCM d'un J : jeu fixé au départ (`qs`), tout se finit dans un seul bloc (`src/services/qcmDuJ.ts`). Les dates et l'ordre ne dépendent jamais des questions ; les heures, seulement dans les matières de `avecPlus` (`src/domain/choixJ.ts`). Durée d'un J : toujours `dureeDuJ` (`src/services/tableau.ts`) ; nombre de questions : toujours sur la durée réglée (`dureeDe`). Aucune règle ne suppose que le J30 est le dernier.
   - Place (`pl`) : écrite seulement par `src/services/annales.ts` ; `par: 'moi'` jamais remplacée, une question placée jamais redemandée. La lecture des PDF passe toujours avant (`tourner`).
+- **Lecture des annales corrigée : à tester sur l'iPad** (02/01/2027, `claude/affectionate-bell-w44chv`). Avant d'y toucher : `docs/notice/etape-6-annales.md`, « Corrections du 02/01/2027, lecture ». Règles :
+  - Gemini seulement pour un doute réel (case illisible, tableau et détail contraires, réponse introuvable, numéros incohérents), petit modèle d'abord (`src/services/petitPuisGros.ts`), jamais la clé payante, jamais de réponse inventée.
+  - LAS : jamais lues. Case « - » (`vide`) : ni alerte, ni Gemini, ni note.
+  - Numéros différents (`src/domain/numerosAnnales.ts`) : rien d'après le numéro, même si tableau et détail concordent ; association proposée, appliquée seulement par `accorder`.
+  - `REGLES_ANNALES` = 8 ; seulement des champs facultatifs en plus.
 - **Étape 6, livraison 2 (QE, Séances, colles, EBC) : corrigée après les tests iPad, à revérifier** (01/01/2027, `claude/clever-rubin-c9ain8`). Livraison 1 (annales) fusionnée. Avant d'y toucher : `docs/notice/etape-6-annales.md`. Règles :
   - CAPEC n'est pas lu (étape 8). Annales : rien avant 2021, sauf biostatistique et biophysique (2011).
   - Séries (`s` : `qe`, `seance`, `colle`, `ebc` ; `src/domain/series.ts`) : sujet et corrigé de la même série, sinon rien n'est lu ; « Qsupp » est un autre document. Leur `a` n'est pas une année de concours.
@@ -62,7 +67,7 @@ Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; 
   - Question « inexacte » : vert = à cocher (les FAUX), libellés inchangés, grille jamais inversée. Numéros en double ou manquants : jamais de corrigé deviné. « ! » : vraie anomalie seulement.
   - « Tout lire maintenant » (`toutLire`, `src/services/annales.ts`) : état en mémoire, jamais la clé payante ; 2 séries en version de test. « Arrêter » coupe aussi la lecture automatique.
   - Relire tous les chapitres : `REGLES_ANNALES`, jamais `REGLES`.
-  - Réponse : la mienne (`moi`), le détail VRAI/FAUX s'il est complet, la grille, puis Gemini (`rg`) ; `rep` est toujours calculée par `avecAjouts`. Même année et même numéro dans deux chapitres : les deux gardées (`<id>@<chapitre>`), jamais signalées (décision de l'utilisateur, 02/01/2027) ; contradiction : rien à l'écran, les deux valeurs gardées. Propositions à l'écran : `itemsMontres` (`src/domain/questions.ts`).
+  - Réponse : la mienne (`moi`), le détail VRAI/FAUX s'il est complet, la grille, puis Gemini (`rg`) ; `rep` est toujours calculée par `avecAjouts`. Même année et même numéro dans deux chapitres : les deux gardées (`<id>@<chapitre>`), jamais signalées (décision de l'utilisateur, 02/01/2027) ; contradiction entre tableau et détail : Gemini tranche entre les deux, sinon « À vérifier » (02/01/2027). Propositions à l'écran : `itemsMontres` (`src/domain/questions.ts`).
 - **Le J0 d'anatomie attend la fiche** (01/01/2027, `claude/sweet-keller-jr1hrw`, à tester sur l'iPad). Avant d'y toucher : `docs/notice/anatomie-fiche.md`. Règles :
   - `dep` (`Ligne`, facultatif, anatomie seulement) : le jour d'où partent les J ; une liste : en attente, chapitres refusés. Toujours `departJ(l)` pour « le jour du J0 », `l.j0` pour la date du CM. `attendFiche` / `tableau.sansFiche` : aucun J.
   - Rattachée toute seule seulement par `ficheSure` (`src/services/tableau.ts`), appelée par `src/services/validation.ts`.

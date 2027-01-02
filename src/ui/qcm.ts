@@ -5,7 +5,8 @@ import type { TypeQuestion, Zone } from '../domain/annales';
 import { seRange } from '../domain/chapitreQuestion';
 import { nomDuChapitre, type Chapitre } from '../domain/chapitres';
 import { EDITIONS, MATIERES, type IdMatiere } from '../domain/matieres';
-import { avisMontres, corrigeEnImage, itemsMontres, lienFiche, mentionGemini, qeRemplaces, questionsDe, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type ItemMontre, type Question } from '../domain/questions';
+import { avisMontres, corrigeEnImage, itemsMontres, lienFiche, mentionGemini, notes, qeRemplaces, questionsDe, sansReponseDite, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type ItemMontre, type Question } from '../domain/questions';
+import { correctionDe, trouveQuelqueChose, type EcartGarde } from '../domain/numerosAnnales';
 import type { FiltreChapitre } from '../domain/routes';
 import type { Serie, TypeSerie } from '../domain/series';
 import { chapitreMontre, chapitres, surChangementCours } from '../services/cours';
@@ -23,7 +24,7 @@ import { h } from './dom';
 import { enregistrement } from './enregistre';
 import { icone } from './icones';
 import { lotImages, oublierLot, zonesEnImages as zonesEn, type LotImages } from './imagesQcm';
-import { choixReponse, origineReponse } from './reponseQuestion';
+import { choixReponse, origineReponse, propositionsJustes } from './reponseQuestion';
 import { redessinPrudent } from './redessin';
 import { pucesMatieres, segments } from './segments';
 
@@ -62,6 +63,8 @@ export function etat(e: Entree): { texte: string; alerte?: boolean } | null {
   if (annales.enRecherche === e.c.id) return { texte: 'Gemini cherche dans le corrigé les réponses pas trouvées…' };
   const sans = annales.erreurs.get(`reponse:${e.c.id}`);
   if (sans) return { texte: `Réponses pas encore cherchées par Gemini\u00a0: ${sans.message}` };
+  const numeros = annales.erreurs.get(`numeros:${e.c.id}`);
+  if (numeros) return { texte: `Numéros différents entre le sujet et le corrigé, pas encore comparés par Gemini\u00a0: ${numeros.message}` };
   const rate = annales.erreurs.get(`ranger:${e.c.id}`);
   if (rate) return { texte: `Questions pas encore rangées par chapitre\u00a0: ${rate.message}` };
   return e.g.some((g) => !annales.aJour(g)) ? { texte: e.g.some((g) => annales.ancienneLecture(g)) ? 'Va être relu : la lecture a été améliorée' : 'Nouvelle version à lire' } : null;
@@ -126,9 +129,12 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
             : [q.commun ? h('p', { class: 'qcm-commun', 'data-commun': '' }, q.commun) : null, h('p', { class: 'qcm-enonce', 'data-enonce': '' }, q.enonce), q.figures.length ? zonesEnImages(fichier(q.sujet), q.figures, 'Figure', true) : null]),
           h('ol', { class: 'qcm-items' }, ...itemsMontres(q).map(item))),
         h('section', { class: 'grand-bloc', 'data-question-reponse': '' },
-          h('p', { class: 'qcm-reponse', 'data-reponses': q.rep ?? '' }, q.rep ? `Réponse${q.rep.length > 1 ? 's' : ''}\u00a0: ${[...q.rep].join(', ')}` : 'Réponse pas trouvée'),
+          h('p', { class: 'qcm-reponse', 'data-reponses': q.rep ?? '' }, q.rep ? `Réponse${q.rep.length > 1 ? 's' : ''}\u00a0: ${[...q.rep].join(', ')}` : sansReponseDite(q) ? 'Pas de réponse dans le corrigé' : 'Réponse pas trouvée'),
           h('p', { class: 'detail' }, `${TYPES[q.type]}${q.par === 'gemini' ? ', lue par Gemini' : ''}`),
+          sansReponseDite(q) ? h('p', { class: 'detail', 'data-sans-reponse': '' }, 'Elle n\'est ni notée ni proposée dans tes QCM.') : null,
+          propositionsJustes(q),
           origineReponse(q),
+          ...notes(q).map((t) => h('p', { class: 'detail', 'data-note-question': '' }, t)),
           ...avis.map((t) => h('p', { class: 'message alerte-texte', 'data-signalement': '' }, `À vérifier\u00a0: ${t}`)),
           q.mod?.length ? h('p', { class: 'detail', 'data-modifiee': '' }, `Changé dans la dernière édition\u00a0: ${q.mod.join(', ')}`) : null),
         q.zones.length ? volet(q.image ? `Sujet, ${pages(q.zones)}` : `Voir la question dans le sujet, ${pages(q.zones)}`, { 'data-voir-sujet': '' }, fichier(q.sujet), [...q.zonesCommun, ...q.zones]) : '',
@@ -190,6 +196,7 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
     const l = e.c ? questionsDe(annales.toutes(), e.c.id) : [];
     ecran.append(entete(e.titre, ['QCM', () => { ouvert = questionOuverte = null; }]));
     const s = etat(e);
+    if (e.c?.sous) ecran.append(h('p', { class: 'qcm-lien', 'data-nom-partie': '' }, e.c.sous));
     ecran.append(h('p', { class: 'detail' }, [e.c?.partie ? textePartie(e.c.partie).replace('p', 'P') : '', e.c?.ed ? `édition ${e.c.ed}` : '', e.c ? pluriel(l.length, 'question') : ''].filter(Boolean).join(', ')));
     if (s) ecran.append(h('p', { class: `message${s.alerte ? ' alerte-texte' : ''}`, 'data-etat-lecture': '', role: 'status' }, s.texte));
     if (s?.alerte && e.g.some((g) => g.sujet && !annales.aJour(g))) ecran.append(h('div', { class: 'actions' }, bouton('Réessayer', () => e.g.forEach((g) => annales.ouvrir(g)), '', { 'data-relire': '' })));
@@ -198,6 +205,7 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
     const gemini = mentionGemini(l);
     if (gemini) ecran.append(h('p', { class: 'message', 'data-lu-par-gemini': '' }, gemini));
     for (const t of avisMontres(e.c)) ecran.append(h('p', { class: 'message alerte-texte', 'data-avis-chapitre': '' }, `À vérifier\u00a0: ${t}`));
+    for (const x of e.c.ecarts ?? []) ecran.append(blocEcart(e, e.c, x));
     if (annales.illisibles(e.c) && !s) ecran.append(h('div', { class: 'actions' }, bouton('Renvoyer ces pages à Gemini', () => annales.reessayerPages(e.c!.id), '', { 'data-renvoyer-pages': '' })));
     const relue = annales.relues.get(e.c.sujet.f);
     if (relue) ecran.append(h('p', { class: 'message', 'data-relue-par': '' }, relue.habituel ? `Le meilleur modèle n'était pas disponible (quota épuisé, réservé à tes cours du jour, ou surcharge)\u00a0: pages relues avec le modèle habituel, ${relue.modele}.` : `Pages relues avec un modèle plus puissant, ${relue.modele}.`));
@@ -212,13 +220,26 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
         return bouton(`Q${q.n}${n ? ' !' : ''}`, () => aller(() => { questionOuverte = q.id; }), 'numero-question', { 'data-question': q.id, 'aria-label': `Question ${q.n}${n ? ', à vérifier' : ''}` });
       }))));
   }
+  // Le sujet et le corrigé n'ont pas les mêmes numéros : ce que Gemini propose, et mon accord. Rien n'est appliqué avant.
+  function blocEcart(e: Entree, c: ChapitreAnnales, x: EcartGarde): HTMLElement {
+    const nums = (l: readonly number[]): string => l.join(', '), rep = (n: number): string => { const q = questionsDe(annales.toutes(), c.id).find((y) => y.n === n && x.k === `${y.a}${y.v ? `-${y.v}` : ''}`); return q?.rep && x.accord === 'oui' ? ` (${[...q.rep].join(', ')})` : ''; };
+    const dire = (a: 'oui' | 'non') => (): Promise<boolean> => enregistrement(annales.accorder(c.id, x, a));
+    const trouve = trouveQuelqueChose(x), etat = x.accord ?? (!x.prop ? 'attente' : trouve ? 'proposition' : 'rien');
+    const justes = (k: ReturnType<typeof correctionDe>): string => { const l = k ? k.rep || Object.keys(k.d?.vf ?? {}).filter((y) => k.d!.vf[y]).sort().join('') : ''; return l ? `, qui dit VRAI à ${[...l].join(', ')}` : ''; };
+    return h('section', { class: 'grand-bloc', 'data-ecart': etat },
+      h('p', { class: 'qcm-lien' }, e.s ? 'Numéros différents dans le corrigé' : `${x.libelle}\u00a0: numéros différents dans le corrigé`),
+      h('p', { class: 'detail' }, `Questions du sujet sans correction\u00a0: ${nums(x.questions)}. Corrections du corrigé sans question\u00a0: ${nums(x.corrections.map((y) => y.n))}.`),
+      trouve ? h('ul', { class: 'detail' }, ...x.questions.map((n) => { const k = correctionDe(x, n); return h('li', { 'data-association': String(n) }, k ? `Question ${n}${rep(n)}\u00a0: correction ${k.n}${justes(k)}` : `Question ${n}\u00a0: pas trouvée`); })) : null,
+      h('p', { class: etat === 'proposition' || etat === 'rien' ? 'message alerte-texte' : 'detail' }, etat === 'attente' ? 'Gemini va comparer leurs textes, puis tu décideras. En attendant, aucune réponse n\'est donnée.' : etat === 'proposition' ? 'À vérifier\u00a0: Gemini propose cette association d\'après les textes. Elle ne sert que si tu l\'acceptes.' : etat === 'rien' ? 'À vérifier\u00a0: Gemini n\'a pas su dire quelle correction va avec quelle question. Ouvre la question et mets la réponse toi-même.' : etat === 'oui' ? 'Association acceptée par toi.' : 'Association refusée par toi\u00a0: ces questions restent sans réponse du corrigé.'),
+      trouve ? h('div', { class: 'actions' }, x.accord === 'oui' ? null : bouton('Accepter', dire('oui'), x.accord ? '' : 'principal', { 'data-accepter-numeros': '' }), x.accord === 'non' ? null : bouton(x.accord ? 'Annuler cette association' : 'Refuser', dire('non'), '', { 'data-refuser-numeros': '' })) : null);
+  }
   function blocLien(e: Entree, c: ChapitreAnnales): HTMLElement {
     const tous = chapitres(), x = lien(e, tous);
     const nom = x.numero !== null ? nomDuChapitre(tous, e.m, x.numero) : null;
     const choisir = (n: number | null): Promise<boolean> => { changeLien = null; return enregistrement(annales.lier(c.id, n)); };
     const choix = (l: Chapitre[]): HTMLElement[] => l.map((y) => bouton(nomDuChapitre(tous, e.m, y.numero), () => choisir(y.commun ?? y.numero), '', { 'data-lier': String(y.numero) }));
     const changer = voletChoix(c.id, nom || x.choisi ? 'Changer' : 'Choisir un autre chapitre', { 'data-changer-lien': '' }, () => [...choix(tous.filter((y) => y.matiere === e.m && y.numero !== x.numero)), x.choisi && x.numero === null ? null : bouton('Aucun chapitre', () => choisir(null), '', { 'data-lier': 'aucun' })]);
-    if (nom || x.choisi) return h('section', { class: 'grand-bloc', 'data-lien-fiche': String(x.numero ?? 'aucun') }, h('p', { class: 'qcm-lien' }, nom ? `Va avec ta fiche\u00a0: ${nom}${c.partie ? `, ${textePartie(c.partie)}` : ''}` : 'Ne va avec aucune de tes fiches'), changer);
+    if (nom || x.choisi) return h('section', { class: 'grand-bloc', 'data-lien-fiche': String(x.numero ?? 'aucun') }, h('p', { class: 'qcm-lien' }, nom ? `Va avec ta fiche\u00a0: ${nom}${c.partie ? `, ${textePartie(c.partie)}` : ''}${c.sous ? ` (${c.sous})` : ''}` : 'Ne va avec aucune de tes fiches'), changer);
     return h('section', { class: 'grand-bloc', 'data-lien-fiche': 'demander' }, h('p', { class: 'qcm-lien' }, x.propositions.length ? `Avec quel chapitre de tes fiches ${e.s ? 'va ce QE' : 'vont ces annales'}\u00a0?` : 'Aucune de tes fiches n\'a ce titre pour l\'instant.'),
       x.propositions.length ? h('div', { class: 'actions' }, ...choix(x.propositions)) : null, changer);
   }
@@ -296,8 +317,9 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
     if (!l.length) { ecran.append(h('p', { class: 'vide', 'data-aucune-annale': '' }, LISTES.find((x) => x.valeur === listeOuverte)!.vide)); return; }
     const liste = (l: Entree[]): HTMLElement => h('ul', { class: 'qcm-chapitres' }, ...l.map((e) => {
       const qs = e.c ? questionsDe(annales.toutes(), e.c.id) : [], s = etat(e);
-      const annees = [...new Set(qs.map((q) => q.a))], aVerifier = qs.filter((q) => signalements(q).length).length + (e.c ? avisMontres(e.c).length : 0);
+      const annees = [...new Set(qs.map((q) => q.a))], aVerifier = qs.filter((q) => signalements(q).length).length + (e.c ? avisMontres(e.c).length + (e.c.ecarts ?? []).filter((x) => x.prop && !x.accord && trouveQuelqueChose(x)).length : 0);
       const b = h('button', { type: 'button', class: 'chap-bloc', 'data-annales': e.cle }, h('span', { class: 'chap-nom' }, `${e.titre}${e.c?.partie ? `, ${textePartie(e.c.partie)}` : ''}`),
+        e.c?.sous ? h('span', { class: 'chap-sous', 'data-nom-partie': '' }, e.c.sous) : null,
         h('span', { class: 'chap-sous' }, e.s ? [e.ed, e.c ? pluriel(qs.length, 'question') : ''].filter(Boolean).join(', ') : e.c ? `${pluriel(qs.length, 'question')}${annees.length ? `, ${annees.length > 1 ? `${Math.min(...annees)} à ${Math.max(...annees)}` : annees[0]}` : ''}` : ''),
         s ? h('span', { class: `chap-sous${s.alerte ? ' alerte-texte' : ''}`, 'data-etat-lecture': '' }, s.texte) : null,
         aVerifier ? h('span', { class: 'chap-sous alerte-texte' }, `${aVerifier} à vérifier`) : null);

@@ -5,6 +5,7 @@ import { aLieu, vuDe } from '../domain/emploi';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { choixDuModele, CONSIGNE_ANNALES, CONSIGNE_SERIES, pageDepuisGemini, pageSerieDepuisGemini, SCHEMA_ANNALES, SCHEMA_SERIES } from '../domain/scanAnnales';
 import { JOURS_A_VENIR, type FichierLu } from '../domain/questions';
+import { CONSIGNE_NUMEROS, demandeNumeros, numerosDepuisGemini, sansDouble, SCHEMA_NUMEROS } from '../domain/numerosAnnales';
 import { CONSIGNE_REPONSES, demandeReponses, reponsesDepuisGemini, SCHEMA_REPONSES } from '../domain/reponseCorrige';
 import { Annales, type Obstacle } from './annales';
 import { chapitres, etatCours, gemini, surChangementCours } from './cours';
@@ -15,7 +16,8 @@ import { QcmDuJ } from './qcmDuJ';
 import { Reponses } from './reponses';
 import { ErreurBase, type Op } from './base';
 import { enBase64, ErreurGemini } from './gemini';
-import { nomModele } from '../domain/modeles';
+import { petitPuisGros } from './petitPuisGros';
+import { estLeger, nomModele } from '../domain/modeles';
 import { jetonActuel, lireEtatGoogle, surChangementGoogle } from './google';
 import { consigner } from './journal';
 import { lecture } from './lectureCours';
@@ -66,10 +68,21 @@ export const annales: Annales = new Annales({
     tache: 'rattachement', priorite: demande ? 1 : 4, consigne: CONSIGNE_CHAPITRES, schema: SCHEMA_CHAPITRES, extraction: true, contexte: `chapitre de ${questions.length} questions`,
     parties: [{ text: demandeChapitres(matiere(m)!.nom, connus, questions) }], verifier: (j) => chapitresDepuisGemini(j, connus, questions.length),
   })).resultat,
-  repondre: async (pages, questions, demande) => (await gemini.generer({
-    tache: 'corrige', priorite: demande ? 3 : 4, sansLeger: true, consigne: CONSIGNE_REPONSES, schema: SCHEMA_REPONSES, extraction: true, contexte: `réponses de ${questions.length} questions dans un corrigé`, // priorité 3 : jamais la clé payante
-    parties: [...pages.map((x) => ({ inlineData: { mimeType: 'image/jpeg', data: enBase64(x) } })), { text: demandeReponses(questions) }], verifier: (j) => reponsesDepuisGemini(j, questions),
-  })).resultat,
+  // Le petit modèle d'abord, un meilleur pour ce qu'il n'a pas su (services/petitPuisGros.ts). Priorités 3 et 4 : jamais la clé payante.
+  repondre: (pages, questions, demande) => petitPuisGros(questions.length, async (rangs, fort) => {
+    const l = rangs.map((i) => questions[i]!), x = await gemini.generer({
+      tache: 'corrige', priorite: demande ? 3 : 4, ...(fort ? { sansLeger: true } : { depart: 3 as const }), consigne: CONSIGNE_REPONSES, schema: SCHEMA_REPONSES, extraction: true, contexte: `réponses de ${l.length} questions dans un corrigé`,
+      parties: [...pages.map((y) => ({ inlineData: { mimeType: 'image/jpeg', data: enBase64(y) } })), { text: demandeReponses(l) }], verifier: (j) => reponsesDepuisGemini(j, l),
+    });
+    return { r: x.resultat, leger: estLeger(x.modele) };
+  }),
+  associer: async (questions, corrections, demande) => sansDouble(await petitPuisGros(questions.length, async (rangs, fort) => {
+    const l = rangs.map((i) => questions[i]!), x = await gemini.generer({
+      tache: 'corrige', priorite: demande ? 3 : 4, ...(fort ? { sansLeger: true } : { depart: 3 as const }), consigne: CONSIGNE_NUMEROS, schema: SCHEMA_NUMEROS, extraction: true, contexte: `numéros de ${l.length} questions`,
+      parties: [{ text: demandeNumeros(l, corrections) }], verifier: (j) => numerosDepuisGemini(j, l.length, corrections.length),
+    });
+    return { r: x.resultat, leger: estLeger(x.modele) };
+  })),
   repondue: (id) => !reponses.charge || reponses.dernieres().has(id),
   inutile: (e) => e instanceof ErreurGemini && ['invalide', 'tronquee'].includes(e.code),
   voulus: () => {

@@ -47,6 +47,15 @@ Remettre ensuite en état : supprimer le cours ajouté pour l'essai.
 4. En biostatistique, ouvrir une question : elle est en image, sur fond blanc, rien n'est coupé.
 5. Fermer l'app, la rouvrir, revenir au chapitre : tout s'affiche tout de suite.
 
+Lecture corrigée le 02/01/2027 (« QCM », puis « Options ») :
+
+1. Biophysique, « Optique Géométrique, partie 4/5 » : « Les miroirs » est écrit dessous. Question 26 de 2015 : réponse E, avec les propositions 1, 3, 5.
+2. Biostatistique, « Comparaison de paramètres observé vs observé » : la question 16 de 2017 est là, réponse B. Question 9 de mai 2024 : « Pas de réponse dans le corrigé », sans « ! ».
+3. Le même chapitre dit « Va avec ta fiche », si la fiche est dans le site.
+4. Anatomie, « 1ère semaine de développement » : 8 questions, aucune LAS.
+5. Dans ce chapitre, attendre le bloc « 2022 : numéros différents dans le corrigé ». Il propose : question 3, correction 4 ; question 4, correction 5. Toucher « Accepter ».
+6. Question 3 de 2022 : B, E. Question 4 : A, B, D, E. Fermer l'app, la rouvrir : pareil.
+
 ## Onglet QCM, QCM sup, colles et EBC ([détail](etape-6-annales.md))
 
 1. Toucher « QCM », puis « QCM sup » : les Séances, puis les QE, avec leur année.
