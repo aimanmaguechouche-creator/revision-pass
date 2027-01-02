@@ -232,7 +232,7 @@ Ceux du tableau, et `tests-prives/annales.test.ts` : 12 vrais chapitres, répons
 - **Vrai Gemini jamais essayé ici** pour les numéros et les désaccords : réponses simulées seulement.
 - **Gemini ne sait pas associer les numéros** : pas redemandé ; je mets la réponse moi-même.
 - **Document relu après une nouvelle édition aux numéros différents** : l'association est redemandée.
-- **Sujets d'une autre prépa sans corrigé du même nom** : pas reliés au corrigé (limite du site, rien n'est deviné).
+- **Annales CAPEC du dépôt privé** : leurs sujets restent sans réponse dans le relevé, c'est l'étape 8 qui les reliera à leurs corrigés.
 
 ## Laissé exprès
 
