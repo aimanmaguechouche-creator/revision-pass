@@ -82,7 +82,8 @@
 .carre:disabled { color: #8590ad; cursor: default; }
 /* Trois par ligne ; au-delà de six, le bloc défile. La marge laisse passer l'ombre et la rotation. */
 .mots { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 10px 14px; padding: 6px 4px; max-height: 232px; overflow-y: auto; flex: 0 1 auto; min-height: 0; }
-.mot { width: 108px; height: 102px; flex: none; padding: 18px 9px 5px; font: 17px/19px 'Patrick Hand', cursive; color: #1c2233; border: 0; text-align: left; border-radius: 2px 2px 18px 2px; background: linear-gradient(#00000014 14px, #0000 14px) var(--p); box-shadow: 0 4px 10px #0006; display: flex; flex-direction: column; justify-content: space-between; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.mot { width: 108px; height: 102px; flex: none; padding: 18px 9px 5px; font: 17px/19px 'Patrick Hand', cursive; color: #1c2233; border: 0; text-align: left; border-radius: 2px; background: none; position: relative; isolation: isolate; display: flex; flex-direction: column; justify-content: space-between; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.mot::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 2px 2px 18px 2px; background: linear-gradient(#00000014 14px, #0000 14px) var(--p); box-shadow: 0 4px 10px #0006; } /* le coin arrondi est dessiné, la zone touchée reste entière */
 .mot > span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .mot > small + span, .mot > span:only-child { -webkit-line-clamp: 4; }
 .mot small { font: 500 12px/15px Inter, sans-serif; color: #3a3f55; }

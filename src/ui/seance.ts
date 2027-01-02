@@ -28,7 +28,7 @@ import { icone } from './icones';
 import { cartesParMatiere } from './journee';
 import { ligneProgression, pleinEcran } from './pleinEcran';
 import { redessinPrudent } from './redessin';
-import { partirLire, venuDeAgenda } from './retourLecture';
+import { partirLire, venuDeAccueil, venuDeAgenda } from './retourLecture';
 import { texteCarte } from './texteCarte';
 import { tachesOuvertes } from './tachesJ';
 import { tuileMatiere, tuileOutil } from './tuile';
@@ -166,10 +166,10 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   // Quitter ou terminer ramène là d'où la séance a été lancée : la page du chapitre, l'onglet Flashcards ou le Planning.
   const versChapitre = route.g === 'chapitre' && !route.onglet ? `#/cours/${route.m}/${route.c}` : null;
   const planning = route.g === 'j' || route.g === 'anatomie' || ('planning' in route && route.planning === true);
-  const agenda = planning && venuDeAgenda();
-  const quitter = agenda ? '#/agenda' : planning ? '#/planning' : versChapitre ?? '#/flashcards';
-  const lienRetour = (): HTMLElement => h('a', { class: 'bouton icone', href: quitter, 'data-quitter': '', title: 'Quitter la séance' }, icone('ChevronLeft', 24), cache(agenda ? 'Agenda' : planning ? 'Planning' : versChapitre ? 'Page du chapitre' : 'Flashcards'));
-  const lienFin = (classe: string): HTMLElement => h('a', { class: classe, href: quitter, 'data-fini': '' }, agenda ? 'Retour à l\'Agenda' : planning ? 'Retour au Planning' : versChapitre ? 'Page du chapitre' : 'Retour aux flashcards');
+  const agenda = planning && venuDeAgenda(), accueil = planning && venuDeAccueil();
+  const quitter = accueil ? '#/accueil' : agenda ? '#/agenda' : planning ? '#/planning' : versChapitre ?? '#/flashcards';
+  const lienRetour = (): HTMLElement => h('a', { class: 'bouton icone', href: quitter, 'data-quitter': '', title: 'Quitter la séance' }, icone('ChevronLeft', 24), cache(accueil ? 'Accueil' : agenda ? 'Agenda' : planning ? 'Planning' : versChapitre ? 'Page du chapitre' : 'Flashcards'));
+  const lienFin = (classe: string): HTMLElement => h('a', { class: classe, href: quitter, 'data-fini': '' }, accueil ? 'Retour à l\'accueil' : agenda ? 'Retour à l\'Agenda' : planning ? 'Retour au Planning' : versChapitre ? 'Page du chapitre' : 'Retour aux flashcards');
   const nomJ = (j: string): string => { const x = lireIdJ(j); return x ? nomEntree({ renfort: x.renfort, r: x.r, regroupes: [] }) : 'J'; };
   const ceJ = (): string => (route.g === 'j' && lireIdJ(route.j)?.renfort ? 'ce renfort' : 'ce J');
   const titreLigne = (l: Ligne | undefined): string => (l ? tableau.nomDe(l) : 'Cours supprimé');

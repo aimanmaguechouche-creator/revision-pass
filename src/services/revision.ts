@@ -140,6 +140,8 @@ export class Revision {
   heuresDuJ = (j: string, jour: number): Heures | null => { const l = [...this.seances.values()].filter((s) => s.g === 'j' && s.j === j).map((s) => this.heures(s, jour)).filter((x) => x !== null); return l.sort((a, b) => b.fin - a.fin)[0] ?? null; };
   // Séance en cours pour de vrai : ouverte, et ma dernière réponse a moins de 2 h. Quittée depuis plus longtemps, l'événement suit de nouveau le plan.
   enSeance = (objet: string): boolean => [...this.seances.values()].some((s) => s.fin === null && this.d.horloge() - this.derniereAction(s) < PAUSE_MAX_MS && (s.g === 'j' ? s.j === objet : s.g === 'eclair' && idEclair(s.jour) === objet));
+  // Les cartes auxquelles j'ai répondu ce jour-là (accueil, étape 15).
+  revuesLe = (jour: number): number => [...this.suivis.values()].filter((s) => s.h.some((x) => x[0] === jour)).length;
   eclairsFaits = (): { jour: number; m: IdMatiere; heures: Heures | null }[] => [...this.seances.values()].filter((s) => s.g === 'eclair' && s.fin !== null && !s.ab).map((s) => ({ jour: s.jour, m: s.m, heures: this.heures(s, s.jour) }));
   private heures = (s: Seance, jour: number): Heures | null => { const x = heuresDe(s, jour); return x && { debut: Math.min(x.debut, x.fin - HEURE_MIN), fin: x.fin }; };
   duesAnatomie = (jour = this.aujourdhui()): Carte[] => duesAnatomie(this.etat(), jour);

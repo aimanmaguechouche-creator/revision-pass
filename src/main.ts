@@ -22,6 +22,7 @@ import { creerCoque } from './ui/coque';
 import { vider } from './ui/dom';
 import { ecranAccueil } from './ui/accueil';
 import { ecranAgenda } from './ui/agendaSemaine';
+import { aLOuverture, surveillerAbsence } from './ui/reouverture';
 import { ecranOnglet } from './ui/ecrans';
 import { ecranLectures } from './ui/qcm';
 import { ecranQcm } from './ui/ongletQcm';
@@ -36,12 +37,14 @@ import { annoncerArrivees } from './ui/versionCours';
 
 installerCapture();
 // Retour de la connexion par redirection : lire le jeton et nettoyer l'adresse AVANT de démarrer la navigation.
-traiterRetourRedirection();
+const retourGoogle = traiterRetourRedirection();
 
 // Réouverture de l'app, ou retour de la connexion Google par redirection : l'adresse arrive sans page (rien après le « # »).
 // Le site reprend alors la dernière page ouverte au lieu de revenir à l'Accueil.
 const CLE_PAGE = cleLocale('pass.page');
 const PAGE_VALIDE = /^#\/[a-z0-9/-]+$/i;
+// Absent depuis 10 minutes ou plus : l'accueil, que l'iPad ait fermé l'app ou non (ui/reouverture.ts).
+if (!retourGoogle && aLOuverture()) history.replaceState(null, '', `${location.pathname}${location.search}#/accueil`);
 if (!location.hash || location.hash === '#' || location.hash === '#/') {
   let derniere: string | null = null;
   try { derniere = localStorage.getItem(CLE_PAGE); } catch { /* stockage indisponible : Accueil */ }
@@ -97,6 +100,7 @@ installerRenouvellement();
 annoncerArrivees();
 window.addEventListener('hashchange', afficher);
 afficher();
+surveillerAbsence();
 void demarrerMiseAJour();
 // Les annales démarrent à part : la sauvegarde ne les attend jamais.
 // Données du navigateur et sauvegarde : jamais bloquant pour l'affichage ; tout échec est consigné, jamais un écran blanc.

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { avecAgenda, chargee, erreurs, FAIT, LIGNE, MARDI, TUTORAT } from '../tests/aides/agenda';
+import { avecAgenda, chargee, COURS, erreurs, FAIT, LIGNE, MARDI, TUTORAT } from '../tests/aides/agenda';
+import { montrerBoutons, verifierZones } from '../tests/aides/zones';
 import { FauxAgenda } from '../tests/aides/fauxAgenda';
 
 // Étape 15 : le pense-bête et l'accueil. Tout est inventé ; Google Agenda est un faux. Mardi 12 janvier 2027, 14 h 05.
@@ -77,8 +78,9 @@ test('pense-bête : 0, 4 et 9 notes ; ajouter, modifier, « Fait », « Annuler 
   expect((await textes(page))[0]).toBe('Imprimer le TD d\'optique inventé');
   for (let i = 5; i <= 9; i++) await ajouter(page, `Note inventée ${i}`);
   await expect(page.locator('[data-notes="9"]')).toBeVisible();
-  const mots = await page.locator('.mots').evaluate((x) => [x.scrollHeight > x.clientHeight, x.clientHeight >= 200]);
-  expect(mots).toEqual([true, true]);
+  const mots = await page.locator('.mots').evaluate((x) => [x.clientHeight, x.scrollHeight]);
+  expect(mots[1]!).toBeGreaterThan(mots[0]!); // au-delà de 6, le bloc défile
+  expect(mots[0]!).toBeGreaterThanOrEqual(200); // six notes visibles
   await capture(page, 'notes-9');
   await page.reload();
   await expect(page.locator('[data-notes="9"]')).toBeVisible();
@@ -125,4 +127,145 @@ test('alertes : titre et détail, 3 au plus puis « + N autres », chacune ouvre
   await accueil(page);
   await page.locator('[data-alerte-genre="completer"]').click();
   await expect(page.locator('[data-jusqua-page="p"]')).toBeInViewport();
+});
+
+const grand = (page: Page) => page.locator('[data-grand]');
+const blocs = (page: Page) => page.locator('[data-bloc-acc]');
+
+test('agenda du jour : journée de 12 blocs, le bloc en cours est visible, flèches jamais avant aujourd\'hui, toucher ouvre le Planning', async ({ page }) => {
+  const d = chargee();
+  const semaine = d.reglages!.find((x) => x.id === 'edt:2027-01-11') as { valeur: { cours: unknown[] } };
+  for (let i = 0; i < 8; i++) semaine.valeur.cours.push(COURS('2027-01-12', 420 + i * 45, 450 + i * 45, `Cours de remplissage ${i}`, 'bca', { valide: true }));
+  await avecAgenda(page, MARDI, new FauxAgenda(), d);
+  await accueil(page);
+  expect(await blocs(page).count()).toBeGreaterThanOrEqual(12);
+  const zone = page.locator('[data-defile-acc="agenda"]');
+  expect(await zone.evaluate((x) => [x.scrollHeight > x.clientHeight, x.scrollTop > 0])).toEqual([true, true]);
+  await expect(page.locator('[data-encours]')).toBeInViewport();
+  await capture(page, 'agenda-12');
+  await expect(page.locator('[data-jour-avant]')).toBeDisabled();
+  await page.locator('[data-jour-apres]').click();
+  await expect(page.locator('[data-agenda-jour="1"] h2')).toHaveText('Mercredi 13 janv.');
+  await expect(grand(page)).toContainText('J0 · Radioactivité'); // le grand bloc reste sur aujourd'hui
+  await page.locator('[data-jour-aujourdhui]').click();
+  await expect(page.locator('[data-agenda-jour="0"]')).toBeVisible();
+  await page.locator('[data-encours]').click();
+  await expect(page.locator('[data-ecran="planning"] [data-detail-jour="j:a:0"]')).toBeVisible();
+  await accueil(page);
+  await page.locator('[data-jour-apres]').click();
+  await page.locator('[data-bloc-acc="cours:2027-01-13T480"]').click();
+  await expect(page.locator('[data-jours-suivants="2027-01-13"]')).toBeVisible();
+  await expect(page.locator('[data-detail-jour="edt:2027-01-13T480"]')).toBeVisible();
+});
+
+test('grand bloc, petits blocs ; « Commencer » puis retour : « ‹ Accueil », le travail commencé revient en « Reprendre »', async ({ page }) => {
+  await avecAgenda(page, MARDI, new FauxAgenda(), chargee());
+  await accueil(page);
+  await expect(page.locator('[data-mes-j]')).toContainText('0 sur 3');
+  await expect(page.locator('[data-cartes-revoir="3"]')).toBeVisible();
+  await expect(page.locator('[data-concours]')).toContainText('J-111 avant le 3 mai');
+  await expect(page.locator('[data-barre]')).toHaveCount(8);
+  await expect(page.locator('.barres .sans-score')).toHaveCount(6);
+  await page.locator('[data-reviser]').click();
+  await page.waitForTimeout(420);
+  await page.locator('[data-voir-reponse]').click();
+  await page.waitForTimeout(420);
+  await page.locator('[data-niveau="4"]').click();
+  await expect(page.locator('[data-cote="verso"]')).toHaveCount(0);
+  await montrerBoutons(page);
+  await expect(page.locator('[data-quitter]')).toContainText('Accueil');
+  await page.locator('[data-quitter]').click();
+  await expect(page.locator('[data-ecran="accueil"]')).toBeVisible();
+  await expect(grand(page)).toContainText('Commencé, à reprendre');
+  await expect(grand(page)).toContainText('Cartes à revoir');
+  await expect(page.locator('[data-commencer-accueil]')).toHaveText('Reprendre');
+  // Depuis le Planning, le retour reste le Planning.
+  await page.evaluate(() => { location.hash = '#/planning'; });
+  await page.locator('[data-cartes-commencees], [data-commencer-cartes]').first().waitFor({ state: 'attached' }).catch(() => undefined);
+  await page.evaluate(() => { location.hash = '#/planning/cartes/bca'; });
+  await expect(page.locator('[data-quitter]')).toContainText('Planning');
+});
+
+test('grand bloc : jour de repos, vacances, sans bouton', async ({ page }) => {
+  const d = chargee();
+  await avecAgenda(page, MARDI, new FauxAgenda(), { ...d, reglages: [...d.reglages!, { id: 'journee:2027-01-12', valeur: { repos: true, occupes: [], finis: [], soir: [] } }] });
+  await accueil(page);
+  await expect(page.locator('[data-grand="repos"]')).toContainText('Jour de repos');
+  await expect(page.locator('[data-commencer-accueil]')).toHaveCount(0);
+  await capture(page, 'repos');
+});
+
+// Le site n'est plus sous mes yeux, puis j'y reviens `minutes` plus tard (`ferme` : l'iPad a fermé l'app entre-temps).
+async function absent(page: Page, minutes: number, ferme: boolean): Promise<void> {
+  const cacher = (v: string) => page.evaluate((etat) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => etat }); document.dispatchEvent(new Event('visibilitychange')); }, v);
+  await cacher('hidden');
+  await page.clock.setFixedTime(new Date(Date.parse(MARDI) + minutes * 60_000));
+  if (ferme) await page.reload(); else await cacher('visible');
+}
+
+for (const ferme of [false, true]) {
+  test(`réouverture (${ferme ? 'app fermée par l\'iPad' : 'app restée en mémoire'}) : 9 min 59, la même page ; 10 min, l'accueil`, async ({ page }) => {
+    await avecAgenda(page, MARDI, new FauxAgenda(), chargee());
+    await page.evaluate(() => { location.hash = '#/agenda'; });
+    await expect(page.locator('[data-vue-agenda]')).toBeVisible();
+    await absent(page, 9 + 59 / 60, ferme);
+    await expect(page.locator('[data-vue-agenda]')).toBeVisible();
+    await page.clock.setFixedTime(new Date(MARDI));
+    await absent(page, 10, ferme);
+    await expect(page.locator('[data-ecran="accueil"]')).toBeVisible();
+  });
+}
+
+test('réouverture : une séance ouverte, une fenêtre ouverte ou un texte pas enregistré gardent la page', async ({ page }) => {
+  await avecAgenda(page, MARDI, new FauxAgenda(), chargee());
+  await accueil(page);
+  await page.locator('[data-reviser]').click();
+  await expect(page.locator('[data-carte-seance]')).toBeVisible();
+  await absent(page, 30, true);
+  await expect(page.locator('[data-carte-seance]')).toBeVisible();
+  await page.clock.setFixedTime(new Date(MARDI));
+  await page.evaluate(() => { location.hash = '#/planning'; });
+  await page.locator('[data-ajouter-cours]').click();
+  await expect(page.locator('[data-fenetre="ajouter-cours"]')).toBeVisible();
+  await absent(page, 30, false);
+  await expect(page.locator('[data-fenetre="ajouter-cours"]')).toBeVisible();
+});
+
+test('accueil : zones de toucher, en paysage, en portrait, en demi-écran et au format iPad ; le demi-écran est sur une colonne', async ({ page }) => {
+  await avecAgenda(page, MARDI, new FauxAgenda(), chargee());
+  await accueil(page);
+  await ajouter(page, 'Une note inventée', 'auj');
+  await verifierZones(page, 'accueil');
+  await page.setViewportSize({ width: 600, height: 834 });
+  const tops = await page.locator('.acc-journee, .acc-pense, .acc-agenda').evaluateAll((l) => l.map((x) => [x.className.split(' ')[1]!, Math.round(x.getBoundingClientRect().top)] as const).sort((a, b) => a[1] - b[1]).map((x) => x[0]));
+  expect(tops).toEqual(['acc-journee', 'acc-pense', 'acc-agenda']);
+  await capture(page, 'demi-ecran');
+});
+
+test('un J lancé de l\'accueil y ramène ; l\'heure avance sans effacer ce que je tape', async ({ page }) => {
+  await avecAgenda(page, MARDI, new FauxAgenda(), chargee());
+  await accueil(page);
+  await page.locator('[data-commencer-accueil]').click();
+  await expect(page).toHaveURL(/#\/planning\/j\//);
+  await expect(page.locator('[data-quitter]')).toHaveAttribute('href', '#/accueil');
+  await accueil(page);
+  await expect(page.locator('[data-heure]')).toHaveText('14 h 05');
+  await page.locator('[data-ajouter-note]').click();
+  await page.locator('[data-texte-note]').fill('En train de taper');
+  await page.clock.setFixedTime(new Date(Date.parse(MARDI) + 120_000));
+  await page.waitForTimeout(5600);
+  await expect(page.locator('[data-texte-note]')).toHaveValue('En train de taper');
+  await page.locator('[data-fermer-fenetre]').click();
+  await expect(page.locator('[data-heure]')).toHaveText('14 h 07');
+});
+
+test('lecture seule (le site ouvert deux fois) : les boutons sont grisés', async ({ page, context }) => {
+  await avecAgenda(page, MARDI, new FauxAgenda(), chargee());
+  await accueil(page);
+  const second = await context.newPage();
+  await second.clock.setFixedTime(new Date(MARDI));
+  await second.goto('./#/accueil');
+  await expect(second.locator('[data-ajouter-note]')).toBeDisabled();
+  await expect(second.locator('[data-commencer-accueil]')).toBeDisabled();
+  await expect(second.locator('[data-reviser]')).toBeDisabled();
 });

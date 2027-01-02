@@ -27,3 +27,5 @@ export const revenirALAccueil = (depart: number | null, maintenant: number, gard
 // La page reste : une séance ouverte (cartes, J, QCM) ou une fiche ouverte dans le lecteur.
 export const pageGardee = (ancre: string): boolean =>
   /^#\/(planning\/(j|eclair|cartes|anatomie)(\/|$)|flashcards\/(eclair$|[^/]+\/seance|[^/]+\/\d+\/seance)|qcm\/seance\/)/.test(ancre) || /^#\/cours\/[^/]+(\/\d+(\/20\d\d-20\d\d)?)?\/lire\//.test(ancre);
+// Les jours qui restent avant le concours (0 le jour même).
+export const joursAvant = (auj: number, concours: number): number => concours - auj;

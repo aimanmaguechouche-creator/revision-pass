@@ -390,6 +390,8 @@ export class Tableau {
   scoreDuChapitre = (c: Chapitre): { score: number; cours: number } | null => { const l = this.lignesDuChapitre(c).map((x) => this.scoreDe(x.id)).filter((x) => x !== null); const score = scoreChapitre(l); return score === null ? null : { score, cours: l.length }; };
   // Dernier J de chaque ligne fait dans le site sans ressenti (app fermée juste après la dernière carte) : à donner.
   sansRessenti = (): { ligne: Ligne; jour: JourJ }[] => this.toutes().flatMap((ligne) => { const jour = dernierFait(this.joursDe(ligne.id)); return jour && (jour.s ?? null) === null && jour.ms !== undefined ? [{ ligne, jour }] : []; });
+  // Moyenne des scores de mes cours d'une matière ; `null` : aucun score (barres de l'accueil, étape 15).
+  scoreDeLaMatiere = (m: Ligne['m']): number | null => { const l = this.toutes().filter((x) => x.m === m).map((x) => this.scoreDe(x.id)).filter((x): x is number => x !== null); return l.length ? Math.round(l.reduce((a, b) => a + b, 0) / l.length) : null; };
   // Lignes dont le J de ce jour contient déjà les cartes (J0 à part : ses cartes n'ont jamais été vues).
   private avecJ = (jour: number): Set<string> => new Set(this.toutes().filter((l) => (this.etat(l, jour).seance?.r ?? 0) > 0).map((l) => l.id));
   // Les 15 min d'anatomie. Pas de ligne : durée à 0, rien à revoir, ou J0 d'anatomie à faire ou fait ce jour-là. Les cartes d'un cours sont laissées à son J
