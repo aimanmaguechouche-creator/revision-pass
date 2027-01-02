@@ -1,7 +1,7 @@
 // Lecture des annales SupMédical (étape 6) : quels fichiers, dans quel ordre, et l'écriture des questions. Seul fichier qui écrit le magasin « questions ».
 // Un chapitre (sujet et corrigé) est lu en entier puis écrit en un bloc : app fermée avant, rien n'est à moitié fait ; app fermée après, il n'est plus relu.
 // Les pages scannées sont gardées une par une dès la réponse de Gemini : elles ne sont jamais redemandées.
-import { anneeMin, assembler, cleExamen, estCalcul, lireCorrige, lireCouvertureAnnale, lireSujet, preparer, typeCorrige, type CorrectionSeule, type CouvertureAnnale, type PageAnnale, type PageLue } from '../domain/annales';
+import { anneeMin, assembler, cleExamen, estCalcul, lireCorrige, lireCouvertureAnnale, lireSujet, memeSousPartie, preparer, typeCorrige, type CorrectionSeule, type CouvertureAnnale, type PageAnnale, type PageLue } from '../domain/annales';
 import { aRanger, choixGemini, LOT, type ChapitreConnu } from '../domain/chapitreQuestion';
 import type { FichierSuivi } from '../domain/chapitres';
 import { EDITIONS, type IdMatiere } from '../domain/matieres';
@@ -397,7 +397,7 @@ export class Annales {
       }
       const couverture = lireCouvertureAnnale(pages[0]!, brutes[0]!);
       const c = lues[1]?.couverture;
-      if (c) Object.assign(couverture, { titre: c.titre, partie: c.partie, role: c.role, edition: c.edition ?? couverture.edition });
+      if (c) Object.assign(couverture, { titre: c.titre, partie: c.partie, role: c.role, edition: c.edition ?? couverture.edition, sous: undefined, theme: undefined });
       let attente = 0; // combien de pages scannées restent à lire, au plus
       if (erreur) { const ratees = new Set<number>(); for (let n = prochaine(ratees); n !== null; n = prochaine(ratees)) { ratees.add(n); attente++; } }
       return { f, pages, brutes, couverture, lues, attente, erreur };
@@ -414,7 +414,7 @@ export class Annales {
     if (!s.titre) return null;
     for (const o of this.groupes().filter((x) => !x.s && !x.sujet && x.corrige && x.m === g.m && x.annee === g.annee)) {
       const c = await this.ouvrirFichier(o.corrige!.id, g, demande, min);
-      if (c.couverture.titre && memeTitre(c.couverture.titre, s.titre) && c.couverture.partie === s.partie) return c;
+      if (c.couverture.titre && memeTitre(c.couverture.titre, s.titre) && c.couverture.partie === s.partie && memeSousPartie(c.couverture.sous, s.sous)) return c;
     }
     return null;
   }
@@ -432,7 +432,7 @@ export class Annales {
     let refuse: FichierLu | undefined;
     const fl = (x: FichierOuvert): FichierLu => ({ f: x.f.id, v: version(x.f), sans: x.pages[0]!.cadre.recurrentes.map(({ x0, y0, x1, y1 }) => ({ x0, y0, x1, y1 })) });
     const [ts, tc] = [s.couverture.titre, c?.couverture.titre];
-    if (c && ((ts && tc && !memeTitre(ts, tc) && ressemblance(ts, tc) < 0.5) || (s.couverture.partie && c.couverture.partie && s.couverture.partie !== c.couverture.partie))) {
+    if (c && ((ts && tc && !memeTitre(ts, tc) && ressemblance(ts, tc) < 0.5) || (s.couverture.partie && c.couverture.partie && s.couverture.partie !== c.couverture.partie) || !memeSousPartie(s.couverture.sous, c.couverture.sous))) {
       avis.push(`le corrigé trouvé (« ${c.f.nom} ») porte un autre titre que le sujet : il n'est pas utilisé`);
       refuse = fl(c);
       c = null;
@@ -445,7 +445,7 @@ export class Annales {
     for (const [x, nom] of [[s, 'sujet'], [c, 'corrigé']] as const) for (const [n, p] of Object.entries(x?.lues ?? {})) if (p.illisible) avis.push(`${nom}, page ${n} : Gemini n'a pas réussi à la lire`);
     if (!lu.questions.length) avis.push(sujet.questions.length ? `aucune question à partir de ${min} dans ce sujet` : 'aucune question trouvée dans ce fichier');
     const titre = s.couverture.titre ?? titreDuNom(s.f.nom), ed = s.couverture.edition ?? (g.annee ? EDITIONS[g.annee] : null);
-    const entete = { m: g.m as IdMatiere, titre, partie: s.couverture.partie, ed };
+    const entete = { m: g.m as IdMatiere, titre, partie: s.couverture.partie, ed, ...(s.couverture.sous ? { sous: s.couverture.sous } : {}), ...(s.couverture.theme ? { theme: s.couverture.theme } : {}) };
     const present = new Set(this.fichiers().map((f) => f.id));
     if (tour !== this.tour) throw new Cede(); // les données ont été remplacées pendant la lecture
     const deja = this.chapitreDe(g) ?? memeChapitre(this.lesChapitres, this.questions, entete, lu.questions, (f) => present.has(f));
@@ -456,8 +456,9 @@ export class Annales {
     const remplaces = [paire.sujet, ...(paire.corrige ? [paire.corrige] : [])].filter((f) => lusAvant.some((x) => x.f === f.f && x.v !== f.v)).map((f) => f.f);
     const enAttente = s.attente + (c?.attente ?? 0);
     const recente = !deja || deja.sujet.f === paire.sujet.f || (ed ?? '') >= (deja.ed ?? '');
+    const libre = (id: string): string => (this.lesChapitres.some((x) => x.id === id) ? idChapitreAnnales(g.m, `${titre} ${s.couverture.sous ?? ''}`, s.couverture.partie) : id); // deux documents « Partie 1/6 »
     const chapitre: ChapitreAnnales = recente
-      ? { id: deja?.id ?? idChapitreAnnales(g.m, titre, s.couverture.partie), k: 'c', ...entete, regles: REGLES_ANNALES, ...paire, avis, attente: enAttente, consignes: sujet.consignes, formulaire: sujet.formulaire,
+      ? { id: deja?.id ?? libre(idChapitreAnnales(g.m, titre, s.couverture.partie)), k: 'c', ...entete, regles: REGLES_ANNALES, ...paire, avis, attente: enAttente, consignes: sujet.consignes, formulaire: sujet.formulaire,
         ...(deja && deja.lien !== undefined ? { lien: deja.lien } : {}), ...(autres.length ? { avant: autres } : {}) }
       : { ...deja, avant: [{ ...paire, regles: REGLES_ANNALES, ...(enAttente ? { attente: enAttente } : {}) }, ...(deja.avant ?? []).filter((x) => x.sujet.f !== paire.sujet.f)] };
     const ecarts = enAttente ? [] : reprendreEcarts(lu.ecarts, deja?.ecarts), lues = appliquerEcarts(lu.questions, ecarts, (q) => cleExamen(q.b));

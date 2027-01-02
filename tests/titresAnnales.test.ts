@@ -1,7 +1,9 @@
 // Corrections du 02/01/2027 : un nombre au bout d'une phrase ou sur une figure n'est pas le titre d'une question. Tout est inventé (ce dépôt est public).
 import { describe, expect, it } from 'vitest';
-import { assembler, lireCorrige, lireSujet, preparer, type PageAnnale } from '../src/domain/annales';
-import { grouper, notes, signalements, type FichierAnnales, type Question } from '../src/domain/questions';
+import { assembler, lireCorrige, lireCouvertureAnnale, lireSujet, preparer, type PageAnnale } from '../src/domain/annales';
+import type { Chapitre } from '../src/domain/chapitres';
+import { grouper, lienFiche, notes, signalements, type FichierAnnales, type Question } from '../src/domain/questions';
+import { fichier, monde } from './aides/mondeAnnales';
 import { cinq, couverture, ENONCE, page, vraiFaux, type LignePage } from './aides/pagesAnnales';
 
 const lire = (sujet: LignePage[][], calcul = false, corrige: PageAnnale[] | null = null) => { const s = lireSujet(preparer([couverture('FC : T', 'SUJET'), ...sujet.map((l) => page(l))]), { calcul }); return assembler(s, corrige && lireCorrige(preparer([couverture('FC : T', 'CORRIGE'), ...corrige]), s.questions), 2011); };
@@ -55,4 +57,47 @@ describe('le même PDF déposé deux fois', () => {
     expect(vu([a, { ...b, version: md5, dossier: 'autre' }])).toHaveLength(2);
     expect(vu([f('c1', 'ACC correc - Terrier.pdf', 'v1'), f('c2', 'ACC correc - Dune.pdf', 'v1')])).toHaveLength(2);
   });
+});
+
+describe('première page : thème et nom de la partie', () => {
+  const lue = (...l: string[]): unknown => { const brut = page(['Matière inventée', 'Annales Classées Corrigées', ...l, 'SUJET']), { titre, partie, theme, sous } = lireCouvertureAnnale(preparer([brut])[0]!, brut); return [titre, partie, theme, sous]; };
+  it('les lignes sous « Partie x/y » sont gardées, le titre ne change pas', () => {
+    expect(lue('Dunes et rivages :', 'Dunes mobiles – Partie 3/5', 'Les oyats')).toEqual(['Dunes mobiles', '3/5', 'Dunes et rivages', 'Les oyats']);
+    expect(lue('Dunes – Partie 1/5', 'Le vent et', 'le sable', 'Les marées')).toEqual(['Dunes', '1/5', undefined, 'Le vent et le sable · Les marées']);
+    expect(lue('Dunes et', 'rivages', 'Partie 1/6', 'Origine des dunes – Partie 1/2')).toEqual(['Dunes et rivages', '1/6', undefined, 'Origine des dunes – Partie 1/2']);
+    expect(lue('Dunes et', 'rivages')).toEqual(['Dunes et rivages', null, undefined, undefined]);
+  });
+  it('deux documents « Partie 1/6 » dont la partie est elle-même coupée en deux : deux chapitres', async () => {
+    const doc = (k: number, role: string, l: string[]): PageAnnale[] => [page(['Matière inventée', 'Annales Classées Corrigées', 'Dunes', 'Partie 1/6', `Origine des dunes – Partie ${k}/2`, role]), page(l)];
+    const f = (k: number, r: string) => fichier(`${r}${k}`, `ACC ${r} - Dunes ${k}.pdf`);
+    const m = await monde({ fichiers: [f(1, 'sujet'), f(1, 'correc'), f(2, 'sujet'), f(2, 'correc')], pdf: Object.fromEntries([1, 2].flatMap((k) => [[`sujet${k}`, doc(k, 'SUJET', ['2024', `${k}. ${ENONCE}`, ...cinq('renard')])], [`correc${k}`, doc(k, 'CORRIGE', ['2024', `Question ${k}`, ...vraiFaux('AB')])]])) });
+    await m.annales.travailler();
+    expect(m.annales.chapitres().map((c) => c.sous).sort()).toEqual(['Origine des dunes – Partie 1/2', 'Origine des dunes – Partie 2/2']);
+    expect(new Set(m.annales.chapitres().map((c) => c.id)).size).toBe(2);
+    expect(m.annales.toutes().map((q) => q.rep)).toEqual(['AB', 'AB']);
+  });
+});
+
+describe('fiche qui va avec ces annales', () => {
+  const l = (...t: string[]): Chapitre[] => t.map((titre, i) => ({ matiere: 'bca', numero: i + 1, titre, cle: `bca:${i + 1}` }) as unknown as Chapitre);
+  const va = (fiches: Chapitre[], titre: string, x: object = {}): number | null => lienFiche({ m: 'bca', titre, ...x }, fiches).numero;
+  const tests = l('Mesures des dunes : Comparaison de hauteurs observé vs observé', 'Mesures des dunes : Comparaison de hauteurs observé vs théorique', 'Mesures des dunes : Corrélation');
+  it('se détache nettement : reliée toute seule', () => {
+    expect([va(tests, 'Comparaison de hauteurs observé vs observé'), va(tests, 'Comparaison de hauteurs observé vs théorique', { theme: 'Mesures des dunes' })]).toEqual([1, 2]);
+    expect(va(l('Vent et sable - Dunes'), 'Dunes et vent et sable appliqués aux plages du nord')).toBe(1);
+    expect(va(l('Dunes mobiles : les oyats', 'Dunes mobiles : les crabes', 'Rivages'), 'Dunes mobiles', { sous: 'Les crabes', partie: '2/5' })).toBe(2);
+  });
+  it('vrai doute : demandé', () => {
+    expect(va([tests[1]!, tests[2]!], 'Comparaison de hauteurs observé vs observé')).toBeNull(); // la bonne fiche n'est pas encore là
+    expect(va(l('Dunes mobiles : les oyats', 'Dunes mobiles : les crabes'), 'Dunes mobiles')).toBeNull();
+    expect(va(l('Dunes', 'Rivages'), 'Dunes mobiles du nord et du sud')).toBeNull();
+    expect(va(l('Dunes sans vent'), 'Dunes avec vent')).toBeNull();
+    expect(lienFiche({ m: 'bca', titre: 'Comparaison de hauteurs observé vs observé', lien: 3 }, tests)).toMatchObject({ numero: 3, choisi: true });
+  });
+});
+
+it('question sans énoncé (« 12. » puis « A. ») avec une figure : lue sans plantage (« evaluating \'e.p\' », relevé sur l’iPad)', () => {
+  const feuille = page(['2017', '12.', ...cinq('renard')]);
+  const r = lireSujet(preparer([couverture('FC : T', 'SUJET'), { ...feuille, images: [{ px: '300x200', x0: 200, y0: 560, x1: 320, y1: 640 }] }]), { calcul: false });
+  expect(r.questions.map((q) => [q.n, q.enonce, q.items.length])).toEqual([[12, '', 5]]);
 });

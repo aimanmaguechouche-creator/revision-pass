@@ -164,8 +164,10 @@ export const idQuestion = (m: IdMatiere, b: Pick<Bandeau, 'annee' | 'variante'>,
 
 // ---- première page -------------------------------------------------------------------------------------------------------------------------
 export type Role = 'sujet' | 'corrige';
-export interface CouvertureAnnale { matiere: string | null; titre: string | null; partie: string | null; role: Role | null; edition: string | null }
+export interface CouvertureAnnale { matiere: string | null; titre: string | null; partie: string | null; role: Role | null; edition: string | null; sous?: string; theme?: string } // sous : le nom de la partie (« Les miroirs ») ; theme : « Tests statistiques »
 const PARTIE = /\s*[-–:(]*\s*partie\s*(\d+)(?:\s*(?:\/|sur)\s*(\d+))?\s*\)?/i;
+// « Origines et sources – Partie 1/2 » sous « Partie 1/6 » : la partie dans la partie. Deux documents qui n'ont pas la même ne sont pas le même.
+export const memeSousPartie = (a?: string, b?: string): boolean => { const [x, y] = [PARTIE.exec(a ?? ''), PARTIE.exec(b ?? '')]; return !x || !y || x[1] === y[1]; };
 export const roleDuTexte = (t: string): Role | null => { const s = sansAccents(t); return /corrig|correc/.test(s) ? 'corrige' : /sujet|enonce/.test(s) ? 'sujet' : null; };
 export function lireCouvertureAnnale(l: PageLue, brut: PageAnnale): CouvertureAnnale {
   const r: CouvertureAnnale = { matiere: null, titre: null, partie: null, role: null, edition: null };
@@ -182,6 +184,10 @@ export function lireCouvertureAnnale(l: PageLue, brut: PageAnnale): CouvertureAn
   // « Optique et Basses fréquences : » annonce le thème ; le titre est la ligne qui porte « Partie 1/2 », sinon tout ce qui suit le thème.
   const utiles = titres.length > 1 && /:\s*$/.test(titres[0]!) ? titres.slice(1) : titres;
   const k = utiles.findIndex((t) => PARTIE.test(t));
+  if (utiles !== titres) r.theme = propre(titres[0]!).replace(/[\s:]+$/, '');
+  // Sous « Partie 3/5 », le nom de la partie : une ligne par sujet ; une ligne qui commence par une minuscule continue celle d'avant.
+  const noms = k >= 0 ? utiles.slice(k + 1).map(propre).filter((t) => /\p{L}{3}/u.test(t) && !/^20\d\d\s*[-–/]/.test(t)) : [];
+  if (noms.length) r.sous = noms.reduce((a, t) => `${a}${/^\p{Ll}/u.test(t) ? ' ' : ' · '}${t}`);
   const entier = (k >= 0 ? utiles.slice(0, k + 1) : utiles).join(' ');
   const p = PARTIE.exec(entier);
   r.partie = p ? `${p[1]}${p[2] ? `/${p[2]}` : ''}` : null;
@@ -306,7 +312,7 @@ function figureDe(pages: PageLue[], zones: Zone[], q: Encours): { figures: Zone[
     f.x0 = Math.min(f.x0, l.x); f.x1 = Math.max(f.x1, l.x1); f.y0 = Math.min(f.y0, l.bas); f.y1 = Math.max(f.y1, l.haut);
   }
   const phrase = (l: Ligne): boolean => mots(l.t) > 6 && l.cellules.length < 2;
-  if ([...etiquettes].some(phrase) || surFigure(q.enonce[0]!) || q.items.some((i) => i.lignes.some((l) => surFigure(l) && Math.min(l.haut, f.y1) - Math.max(l.bas, f.y0) > 2))) doute = true;
+  if ([...etiquettes].some(phrase) || (!!q.enonce[0] && surFigure(q.enonce[0])) || q.items.some((i) => i.lignes.some((l) => surFigure(l) && Math.min(l.haut, f.y1) - Math.max(l.bas, f.y0) > 2))) doute = true;
   const g = pages.find((x) => x.p === p)!;
   return { figures: [{ p, x0: Math.max(0, f.x0 - 6), x1: Math.min(g.largeur, f.x1 + 6), y0: Math.max(g.cadre.bas, f.y0 - 4), y1: Math.min(g.cadre.haut, f.y1 + 4) }], enonce: q.enonce.filter((l) => !etiquettes.has(l)), doute };
 }

@@ -1,13 +1,13 @@
 // Les questions d'annales gardées dans le site (étape 6) : une ligne par question, une par chapitre d'annales, une par fichier scanné, toutes dans le magasin
 // « questions » (sauvegardé). Calculs purs : quoi écrire quand un fichier est lu ou relu, à quel chapitre de mes fiches il correspond, quoi lire d'abord.
 // Une question n'est JAMAIS supprimée : mes réponses (étape 7) la désignent par son identifiant.
-import { ANNONCE_UNIQUE, chercheLeFaux, estCalcul, idQuestion, MAL_LU, patronDeLaLettre, SANS_CORRIGE, TRES_DIFFERENT, type Boite, type QuestionLue, type TypeQuestion, type Zone } from './annales';
+import { memeSousPartie, ANNONCE_UNIQUE, chercheLeFaux, estCalcul, idQuestion, MAL_LU, patronDeLaLettre, SANS_CORRIGE, TRES_DIFFERENT, type Boite, type QuestionLue, type TypeQuestion, type Zone } from './annales';
 import type { Chapitre } from './chapitres';
 import { estMatiere, type Annee, type IdMatiere } from './matieres';
 import { sansAccents } from './reglages';
 import type { EcartGarde } from './numerosAnnales';
 import { grouperSeries, nomSerie, type Serie, type TypeSerie } from './series';
-import { lireNumero, memeTitre, ressemblance, titreIdentique } from './versions';
+import { listeDesMots, lireNumero, memeTitre, ressemblance, titreIdentique } from './versions';
 
 export interface ItemQuestion { l: string; t: string; v?: boolean; j?: string } // v : VRAI ou FAUX dans le corrigé détaillé ; j : sa justification
 export interface Question {
@@ -38,6 +38,7 @@ export interface PaireLue { sujet: FichierLu; corrige: FichierLu | null; refuse?
 export interface ChapitreAnnales extends PaireLue {
   id: string; k: 'c'; m: IdMatiere; titre: string; partie: string | null; ed: string | null; regles: number;
   s?: Serie; // absent : annales classées
+  sous?: string; theme?: string; // première page : nom de la partie (« Les miroirs »), et thème écrit au-dessus du titre (« Tests statistiques »)
   ecarts?: EcartGarde[]; // numéros différents entre le sujet et le corrigé (domain/numerosAnnales.ts)
   avis: string[]; attente: number;
   consignes: number | null; formulaire: number | null;
@@ -239,9 +240,9 @@ export function fusionner(anciennes: ReadonlyMap<string, Question>, l: Lecture):
 export const questionsDe = (toutes: Iterable<Question>, ch: string): Question[] => [...toutes].filter((q) => !q.hors && (q.ch === ch || q.aussi?.some((x) => x.ch === ch))).sort((a, b) => b.a - a.a || (a.v ?? '').localeCompare(b.v ?? '') || a.n - b.n);
 
 // Le chapitre d'annales déjà connu qui est celui-ci : même titre et même partie, sinon plus de la moitié de ses questions (titre changé d'une édition à l'autre).
-export function memeChapitre(l: readonly ChapitreAnnales[], toutes: ReadonlyMap<string, Question>, n: Pick<ChapitreAnnales, 'm' | 'titre' | 'partie' | 'ed'>, lues: readonly QuestionLue[], present: (fichier: string) => boolean): ChapitreAnnales | null {
+export function memeChapitre(l: readonly ChapitreAnnales[], toutes: ReadonlyMap<string, Question>, n: Pick<ChapitreAnnales, 'm' | 'titre' | 'partie' | 'ed' | 'sous'>, lues: readonly QuestionLue[], present: (fichier: string) => boolean): ChapitreAnnales | null {
   const memes = l.filter((c) => c.m === n.m);
-  const t = memes.find((c) => titreIdentique(c.titre, n.titre) && c.partie === n.partie);
+  const t = memes.find((c) => titreIdentique(c.titre, n.titre) && c.partie === n.partie && memeSousPartie(c.sous, n.sous));
   if (t) return t;
   for (const c of memes) {
     if (c.ed === n.ed && present(c.sujet.f)) continue; // deux fichiers de la même édition : deux chapitres
@@ -252,18 +253,35 @@ export function memeChapitre(l: readonly ChapitreAnnales[], toutes: ReadonlyMap<
 }
 
 // ---- le chapitre de mes fiches ---------------------------------------------------------------------------------------------------------------------------
-// Relié tout seul seulement si un seul titre est le même (« FC : » et les parties ignorés). Sinon le site propose, et c'est moi qui dis. Rien de calculé n'est écrit.
+// Relié tout seul si un seul titre est le même (« FC : » et les parties ignorés), ou si une fiche se détache nettement (`detachee`). Sinon le site propose, et c'est moi
+// qui dis. Rien de calculé n'est écrit.
 export interface LienFiche { numero: number | null; choisi: boolean; propositions: Chapitre[] } // numero null : à me demander, ou « aucun » si `choisi`
 const numeroCommun = (c: Chapitre): number => c.commun ?? c.numero;
-export function lienFiche(c: Pick<ChapitreAnnales, 'm' | 'titre' | 'lien' | 's'>, chapitres: readonly Chapitre[], montre: (n: number) => number = (n) => n): LienFiche {
+// Une fiche se détache : ses mots sont tous dans le titre des annales (avec leur thème et le nom de leur partie), ou l'inverse, et aucune autre n'en est proche. Chaque mot
+// compte autant de fois qu'il est écrit : « observé vs observé » n'est pas « observé vs théorique ». Un mot en trop de chaque côté : autre cours, jamais relié tout seul.
+const ECART = 0.25;
+function detachee(l: readonly Chapitre[], titres: readonly string[]): number | null {
+  const note = (fiche: string, t: string): number => {
+    const a = listeDesMots(fiche), b = listeDesMots(t), reste = [...b], communs = a.filter((m) => { const i = reste.indexOf(m); if (i >= 0) reste.splice(i, 1); return i >= 0; }).length;
+    if (!communs || communs < Math.min(a.length, b.length) || !memeTitre(fiche, t) || [...a, ...b].some((m) => /^(?:san|hor)$/.test(m) && !(a.includes(m) && b.includes(m)))) return 0; // « sans », « hors »
+    const n = communs / Math.max(a.length, b.length);
+    return n === 1 || (communs >= 3 && n >= 0.5) ? n : 0; // deux mots communs et un en trop (« Volcans et séismes », « … récents ») : pas assez sûr
+  };
+  const notes = new Map<number, number>();
+  for (const x of l) notes.set(numeroCommun(x), Math.max(notes.get(numeroCommun(x)) ?? 0, ...titres.map((t) => note(x.titre, t))));
+  const [un, deux] = [...notes].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  return un && un[1] - (deux?.[1] ?? 0) >= ECART ? un[0] : null;
+}
+export function lienFiche(c: Pick<ChapitreAnnales, 'm' | 'titre' | 'lien' | 's' | 'sous' | 'theme'>, chapitres: readonly Chapitre[], montre: (n: number) => number = (n) => n): LienFiche {
   const l = chapitres.filter((x) => x.matiere === c.m);
   // QE : son titre est celui d'une fiche, et son numéro le plus souvent aussi (section 6.3). Le numéro départage deux titres égaux ou proches, jamais seul.
   const titre = c.s ? c.s.titre ?? '' : c.titre, memeN = (x: Chapitre): boolean => !!c.s && c.s.n !== null && (x.fiche ?? lireNumero(x.numero).fiche) === c.s.n;
-  const propositions = l.map((x) => ({ x, n: (memeTitre(x.titre, titre) ? 1 : ressemblance(x.titre, titre)) + (memeN(x) ? 0.5 : 0) })).filter((p) => p.n >= 0.5).sort((a, b) => b.n - a.n).slice(0, 4).map((p) => p.x);
+  const titres = [titre, ...(c.theme ? [`${c.theme} ${titre}`] : []), ...(c.sous ? [`${titre} ${c.sous}`, `${c.theme ?? ''} ${titre} ${c.sous}`] : [])];
+  const propositions = l.map((x) => ({ x, n: Math.max(...titres.map((t) => (memeTitre(x.titre, t) ? 1 : ressemblance(x.titre, t)))) + (memeN(x) ? 0.5 : 0) })).filter((p) => p.n >= 0.5).sort((a, b) => b.n - a.n).slice(0, 4).map((p) => p.x);
   if (c.lien !== undefined) return { numero: c.lien === null ? null : montre(c.lien), choisi: true, propositions };
   const uns = (f: (x: Chapitre) => boolean): number[] => [...new Set(l.filter(f).map(numeroCommun))];
   const identiques = uns((x) => titreIdentique(x.titre, titre)), memes = identiques.length === 1 ? identiques : uns((x) => memeN(x) && (memeTitre(x.titre, titre) || ressemblance(x.titre, titre) >= 0.5));
-  return { numero: memes.length === 1 ? memes[0]! : null, choisi: false, propositions };
+  return { numero: memes.length === 1 ? memes[0]! : identiques.length ? null : detachee(l, titres), choisi: false, propositions };
 }
 
 // ---- quels fichiers vont ensemble (avant de les ouvrir : leurs noms seulement) --------------------------------------------------------------------------------

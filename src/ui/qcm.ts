@@ -196,6 +196,7 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
     const l = e.c ? questionsDe(annales.toutes(), e.c.id) : [];
     ecran.append(entete(e.titre, ['QCM', () => { ouvert = questionOuverte = null; }]));
     const s = etat(e);
+    if (e.c?.sous) ecran.append(h('p', { class: 'qcm-lien', 'data-nom-partie': '' }, e.c.sous));
     ecran.append(h('p', { class: 'detail' }, [e.c?.partie ? textePartie(e.c.partie).replace('p', 'P') : '', e.c?.ed ? `édition ${e.c.ed}` : '', e.c ? pluriel(l.length, 'question') : ''].filter(Boolean).join(', ')));
     if (s) ecran.append(h('p', { class: `message${s.alerte ? ' alerte-texte' : ''}`, 'data-etat-lecture': '', role: 'status' }, s.texte));
     if (s?.alerte && e.g.some((g) => g.sujet && !annales.aJour(g))) ecran.append(h('div', { class: 'actions' }, bouton('Réessayer', () => e.g.forEach((g) => annales.ouvrir(g)), '', { 'data-relire': '' })));
@@ -238,7 +239,7 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
     const choisir = (n: number | null): Promise<boolean> => { changeLien = null; return enregistrement(annales.lier(c.id, n)); };
     const choix = (l: Chapitre[]): HTMLElement[] => l.map((y) => bouton(nomDuChapitre(tous, e.m, y.numero), () => choisir(y.commun ?? y.numero), '', { 'data-lier': String(y.numero) }));
     const changer = voletChoix(c.id, nom || x.choisi ? 'Changer' : 'Choisir un autre chapitre', { 'data-changer-lien': '' }, () => [...choix(tous.filter((y) => y.matiere === e.m && y.numero !== x.numero)), x.choisi && x.numero === null ? null : bouton('Aucun chapitre', () => choisir(null), '', { 'data-lier': 'aucun' })]);
-    if (nom || x.choisi) return h('section', { class: 'grand-bloc', 'data-lien-fiche': String(x.numero ?? 'aucun') }, h('p', { class: 'qcm-lien' }, nom ? `Va avec ta fiche\u00a0: ${nom}${c.partie ? `, ${textePartie(c.partie)}` : ''}` : 'Ne va avec aucune de tes fiches'), changer);
+    if (nom || x.choisi) return h('section', { class: 'grand-bloc', 'data-lien-fiche': String(x.numero ?? 'aucun') }, h('p', { class: 'qcm-lien' }, nom ? `Va avec ta fiche\u00a0: ${nom}${c.partie ? `, ${textePartie(c.partie)}` : ''}${c.sous ? ` (${c.sous})` : ''}` : 'Ne va avec aucune de tes fiches'), changer);
     return h('section', { class: 'grand-bloc', 'data-lien-fiche': 'demander' }, h('p', { class: 'qcm-lien' }, x.propositions.length ? `Avec quel chapitre de tes fiches ${e.s ? 'va ce QE' : 'vont ces annales'}\u00a0?` : 'Aucune de tes fiches n\'a ce titre pour l\'instant.'),
       x.propositions.length ? h('div', { class: 'actions' }, ...choix(x.propositions)) : null, changer);
   }
@@ -318,6 +319,7 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
       const qs = e.c ? questionsDe(annales.toutes(), e.c.id) : [], s = etat(e);
       const annees = [...new Set(qs.map((q) => q.a))], aVerifier = qs.filter((q) => signalements(q).length).length + (e.c ? avisMontres(e.c).length + (e.c.ecarts ?? []).filter((x) => x.prop && !x.accord && trouveQuelqueChose(x)).length : 0);
       const b = h('button', { type: 'button', class: 'chap-bloc', 'data-annales': e.cle }, h('span', { class: 'chap-nom' }, `${e.titre}${e.c?.partie ? `, ${textePartie(e.c.partie)}` : ''}`),
+        e.c?.sous ? h('span', { class: 'chap-sous', 'data-nom-partie': '' }, e.c.sous) : null,
         h('span', { class: 'chap-sous' }, e.s ? [e.ed, e.c ? pluriel(qs.length, 'question') : ''].filter(Boolean).join(', ') : e.c ? `${pluriel(qs.length, 'question')}${annees.length ? `, ${annees.length > 1 ? `${Math.min(...annees)} à ${Math.max(...annees)}` : annees[0]}` : ''}` : ''),
         s ? h('span', { class: `chap-sous${s.alerte ? ' alerte-texte' : ''}`, 'data-etat-lecture': '' }, s.texte) : null,
         aVerifier ? h('span', { class: 'chap-sous alerte-texte' }, `${aVerifier} à vérifier`) : null);
