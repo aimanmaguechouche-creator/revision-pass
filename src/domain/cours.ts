@@ -39,7 +39,7 @@ export function sectionsDeMatiere(id: IdMatiere, chapitres: Chapitre[]): Section
 const rienAChoisir = (c: Chapitre): boolean => !c.choix || (c.choix.principale === ANNEE_COURANTE && !c.choix.choisie && c.choix.versions.every((v) => v.version !== ANNEE_ANCIENNE));
 export const ouvertureDirecte = (c: Chapitre): boolean => rienAChoisir(c) && !c.jumeau && !c.proche && !c.memeCours && c.parties.length <= 1 && new Set(c.parties.map((p) => p.document)).size <= 1;
 // Sans fiche principale, l'adresse garde l'année que je regarde : je la retrouve en sortant de la lecture.
-const anneeVue = (c: Chapitre): { version?: string } => (c.choix && !fichePrincipale(c) && c.version ? { version: c.version } : {});
+export const anneeVue = (c: Chapitre): { version?: string } => (c.choix && !fichePrincipale(c) && c.version ? { version: c.version } : {});
 export const routeChapitre = (c: Chapitre): RouteCours => ({ vue: 'chapitre', matiere: c.matiere, chapitre: c.numero, fichier: null, page: 1, ...anneeVue(c) });
 export const premierePage = (c: Chapitre): RouteCours => ({ vue: 'lecteur', matiere: c.matiere, chapitre: c.numero, fichier: c.document.fichier, page: 1, ...anneeVue(c) });
 export const pageDePartie = (c: Chapitre, n: number, etape: number | null = null): RouteCours => {

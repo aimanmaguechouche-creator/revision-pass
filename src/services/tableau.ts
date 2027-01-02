@@ -1,3 +1,4 @@
+import type { Question } from '../domain/questions';
 // Tableau de suivi (étape 12) : le seul service qui écrit les lignes et les J. Une action = un seul bloc dans la base (la ligne, ses J et la demande de
 // flashcards ensemble), refusé si les données ont changé ailleurs. Rien d'autre que ce qui a eu lieu n'est enregistré : dates, retards, renforts et pages
 // retrouvées dans une nouvelle fiche sont recalculés à chaque lecture. Toutes les dépendances sont passées : testé sans navigateur.
@@ -13,7 +14,9 @@ import { equilibrer, SANS_CHOIX, type Choix, type Essai, type JourneePlacee } fr
 import { avancerAvantRepos } from '../domain/repos';
 import { fraicheur, lireIdJ, prevision, relecturePrevue, scoreChapitre, TEMPS_MAX, type Fraicheur, type JourMesure } from '../domain/faireJ';
 import { cartesDesLignes, pagesDe, recaler, situerLignes, suitePages, type Etendue, type PageSuite, type Situation, type VuePages } from '../domain/pagesLigne';
+import { avecPlus, dureeAvecQcm } from '../domain/choixJ';
 import { attendusDe, choixDeCote, cleDuPlan, creneauDuSoir, enAttente, encoreJuste, entreePrevue, idPlan, joursAvecJ0Reporte, modeDuPlan, planDuJour, reserveJ0, resteDuPlan, retardDesDimanches, seancesApresRepos, seancesPrevues, suiteDuJ0, supposerFait, toutesPrevues, type Attente, type ModeChoix, type OptionsPlan, type Place, type Plan, type PlanGarde, type Relire } from '../domain/placement';
+import { rangsVus, type Vu } from '../domain/placeQuestion';
 import { repartir, type Ailleurs, type JourSource, type Repartition } from '../domain/repartition';
 import { estFerie, jourPlagesLe, occupation, plagesDuJour, tempsUtile, type Bloc, type Journee, type ReglagesPlages } from '../domain/plages';
 import { isoDe, jourRevision, vacancesLe, type Entree as Note, type Plage, type Suivi } from '../domain/revision';
@@ -25,7 +28,16 @@ import { ErreurBase, type Op } from './base';
 import type { Anatomie, DepartJ, EcritureJ, LienTableau } from './revision';
 
 const corrige = ({ sr: _, ...j }: JourJ, minutes: number): JourJ => ({ ...j, ms: minutes * 60_000 });
+// Les questions d'un J (étape 7), choisies par services/choixQcm.ts. Absentes (tant que les QCM ne sont pas lus) : les J se font sans questions.
+export interface QuestionsJ {
+  choisir: (l: Ligne, r: Rang, x: { prev: number; cartes: number; relecture: boolean }) => Question[];
+  jeu: (l: Ligne, r: Rang, x: { prev: number; cartes: number; relecture: boolean }) => string[];
+  note: (c: Chapitre) => { t: number; n: number } | null; // la dernière séance libre de 5 questions ou plus
+  travail: (c: Chapitre) => number[];
+  heureDuJ: (j: string, jour: number) => number | null;
+}
 export interface DepsTableau {
+  questions?: () => QuestionsJ | null;
   lire: (magasin: 'lignes' | 'jours' | 'corbeille' | 'placements') => Promise<Record<string, unknown>[]>;
   lireReglage: (id: string) => Promise<unknown>;
   ecrire: (ops: Op[]) => Promise<void>;
@@ -55,6 +67,7 @@ export interface DepsTableau {
   commence?: (id: string) => { ct: Contenu; prev: number; ouvert?: Ouvert } | null; // séance de J ouverte
   equilibre?: () => boolean; // interrupteur « Équilibrer les fins de journée »
   ouverte?: (id: string) => boolean; // une séance de ce J est ouverte
+  questionsOuvertes?: (id: string) => number | undefined; // séance de J ouverte : combien de questions lui ont été données ; absent : aucune séance
   travail?: () => OptionsPlan['travail']; // ce que je viens de finir dans le site, pour la pause du J suivant ; un J fait ailleurs n'a pas d'heure
   prevus?: { version: () => unknown; lignes: (reelles: Ligne[], auj: number) => Ligne[]; couvert: (jour: number) => boolean }; // J prévus des CM importés (domain/prevus.ts)
   preparer: (c: Chapitre, ligne: string, pages: PagesLigne[], depart?: Op | null) => Op | null; // demande de flashcards, à écrire avec la ligne
@@ -132,7 +145,12 @@ export class Tableau {
 
   // ---- lecture ---------------------------------------------------------------------------------------------------------------------------
   aujourdhui = (): number => jourRevision(this.d.horloge());
-  toutes = (): Ligne[] => [...this.lignes.values()].sort((a, b) => a.j0 - b.j0 || a.cree - b.cree || a.id.localeCompare(b.id));
+  // Le plan les demande des milliers de fois : triées une seule fois par changement. Une copie à chaque appel, l'appelant peut la modifier.
+  private triees: { version: number; de: unknown; lignes: Ligne[] } | null = null;
+  toutes = (): Ligne[] => {
+    if (this.triees?.version !== this.version || this.triees.de !== this.lignes) this.triees = { version: this.version, de: this.lignes, lignes: [...this.lignes.values()].sort((a, b) => a.j0 - b.j0 || a.cree - b.cree || a.id.localeCompare(b.id)) };
+    return [...this.triees.lignes];
+  };
   // Pour le plan seulement : mes cours, et les cours importés que je n'ai pas encore ajoutés. Partout ailleurs, `toutes` : un J prévu ne se commence pas, ne
   // se note pas, n'est pas compté en retard et n'a pas de carte.
   private sansPrevus = false; // « Simuler une date » : seulement mes vrais cours
@@ -192,6 +210,14 @@ export class Tableau {
   ligneDe = (c: Carte): string | null => this.vueDe(c)?.ligneDe.get(c.id) ?? null;
   commencees = (): Set<string> => new Set([...this.jours].filter(([, l]) => l.some((j) => j.r === 0 && j.etat === 'fait')).map(([id]) => id));
   pages = (l: Ligne): VuePages => { const c = this.chapitreDe(l); return (c && this.vueChapitre(c).situation.vues.get(l.id)) ?? (l.pages.length ? { ...SANS_PAGES, etat: 'ok', pages: l.pages } : SANS_PAGES); };
+  // Ce que j'ai déjà vu d'un chapitre (étape 7, domain/placeQuestion.ts) : les pages des cours dont le J0 est fait, et de ceux de `avec` (le J que je fais).
+  vuDuChapitre(c: Chapitre, avec: ReadonlySet<string> = new Set()): Vu & { suite: PageSuite[]; commencees: string[] } {
+    const auj = this.aujourdhui(), faites = this.commencees(), lignes = this.lignesDuChapitre(c), { suite, situation } = this.vueChapitre(c);
+    const vues = lignes.filter((l) => faites.has(l.id) || avec.has(l.id)), titre = (t: string): string => sansPartie(t);
+    // Un CM dont le J0 n'est pas encore fait, ou prévu dans l'emploi du temps importé : la suite du chapitre est à venir.
+    const prevu = lignes.some((l) => !vues.includes(l)) || this.lignesPrevues().some((l) => l.m === c.matiere && (memeTitre(titre(l.titre), c.titre) || ressemblance(titre(l.titre), c.titre) >= 0.5));
+    return { rangs: rangsVus(vues.map((l) => situation.vues.get(l.id)?.plage ?? null)), nb: suite.length, incomplete: c.incomplete, dernierCm: vues.length ? Math.max(...vues.map((l) => l.j0)) : null, prevu, auj, suite, commencees: vues.map((l) => l.id) };
+  }
   // Pour le générateur : les pages de ces lignes dans la fiche montrée.
   pagesDesLignes = (ids: string[]): PagesLigne[] => ids.flatMap((id) => { const l = this.lignes.get(id); if (!l) return []; const v = this.pages(l); return v.etat === 'a-verifier' ? [] : v.pages; }); // à vérifier : aucune, ma réponse d'abord
   duJour = (ids: string[]): boolean => ids.some((id) => { const l = this.lignes.get(id); return !!l && departJ(l) === this.aujourdhui(); });
@@ -210,10 +236,51 @@ export class Tableau {
     return [niveaux.filter((n) => n !== null && n >= 3).length, cartes.length];
   }
   vue(l: Ligne, jour = this.aujourdhui()): VueLigne {
-    const cartes = this.cartesDe(l), jours = this.joursDe(l.id);
-    return { ligne: l, chapitre: this.chapitreDe(l), pages: this.pages(l), etat: this.etat(l, jour), cartes: this.photo(cartes, this.aujourdhui()), fraicheur: fraicheur(jours, cartes.map((c) => this.d.historique(c.id)), jour, this.d.vacances()) };
+    const cartes = this.cartesDe(l), jours = this.joursDe(l.id), c = this.chapitreDe(l), travail = (c && this.d.questions?.()?.travail(c)) ?? []; // une séance libre compte pour tous les cours du chapitre déjà vus
+    return { ligne: l, chapitre: this.chapitreDe(l), pages: this.pages(l), etat: this.etat(l, jour), cartes: this.photo(cartes, this.aujourdhui()), fraicheur: fraicheur(jours, cartes.map((c) => this.d.historique(c.id)), jour, this.d.vacances(), travail) };
   }
-  private etat = (l: Ligne, jour = this.aujourdhui()): EtatLigne => etatLigne(l, this.joursDe(l.id), jour, this.d.vacances(), this.d.regles?.(), this.avancee(l, jour));
+  // Les J d'une ligne, pour calculer son score : sa note est celle de ses QCM les plus récents, dans un J ou dans une séance libre. Rien n'est écrit : le J passé
+  // garde la sienne. Sans séance libre plus récente, ce sont les J tels quels.
+  private notees = (id: string): JourJ[] => {
+    const jours = this.joursDe(id), x = this.d.questions?.(), l = x && jours.length ? this.lignes.get(id) : undefined, c = l && this.chapitreDe(l), libre = c && x!.note(c);
+    if (!libre) return jours;
+    const avec = jours.filter((j) => j.etat === 'fait' && !estRenfort(j) && typeof j.n === 'number').sort((a, b) => a.r - b.r).at(-1), jourLibre = jourRevision(libre.t);
+    if (avec && (avec.d > jourLibre || (avec.d === jourLibre && (x!.heureDuJ(avec.id, avec.d) ?? 0) >= libre.t))) return jours;
+    const der = avec ?? dernierFait(jours);
+    return der ? jours.map((j) => (j === der ? { ...j, n: libre.n } : j)) : jours;
+  };
+  joursAvecNote = (): string[] => [...this.jours.values()].flat().filter((j) => typeof j.n === 'number').map((j) => j.id);
+  contexte = (): object => this.jours; // les J du moment : les vrais, ou ceux d'une supposition du plan
+  etatDe = (l: Ligne): EtatLigne => this.etat(l);
+  rangsDe = (l: Ligne): number[] => { const c = this.chapitreDe(l), p = c && this.vueChapitre(c).situation.vues.get(l.id)?.plage; return p ? [...rangsVus([p])] : []; };
+  regles = (): ReglesJ | undefined => this.d.regles?.();
+  dureeDe = (l: Ligne, r: Rang, ct: Contenu): number => dureeJ(l, r, ct, ct === 'court' ? this.cartes4(l) : 0, this.d.regles?.());
+  // La durée prévue d'un J, partout (plan, écrans, agenda, séance) : la durée réglée, ou celle que demandent ses cartes et ses questions (domain/choixJ.ts).
+  // `questions` : celles fixées au départ du J ; absent : celles que le site choisirait maintenant.
+  private dureeDuJ = (l: Ligne, r: Rang, ct: Contenu, questions?: number): number => {
+    const reglee = this.dureeDe(l, r, ct), titre = this.chapitreDe(l)?.titre ?? l.titre;
+    if (l.prevu || r === 0 || !avecPlus(l.m, titre)) return reglee;
+    const cartes = this.cartesDe(l).length;
+    return dureeAvecQcm(l.m, r, { reglee, cartes, relecture: relecturePrevue(r, false, ct, cartes), titre, questions: questions ?? this.questionsDe(l, r, ct, reglee).length });
+  };
+  private dureeDuMoment = (l: Ligne, r: Rang): number => this.dureeDuJ(l, r, contenuPour(r, this.scoreDe(l.id), this.d.regles?.()));
+  ligneDuJ = (j: string): Ligne | undefined => this.lignes.get(lireIdJ(j)?.ligne ?? '');
+  // « environ 13 questions » : ce que le site choisirait maintenant ; le nombre exact est fixé au départ du J. Ni renfort, ni cours pas encore ajouté.
+  questionsPrevues(e: Pick<Entree, 'ligne' | 'r' | 'renfort' | 'contenu'>): Question[] { return e.renfort ? [] : this.questionsDe(e.ligne, e.r, e.contenu, this.dureeDe(e.ligne, e.r, e.contenu)); }
+  private questionsDe(l: Ligne, r: Rang, ct: Contenu, prev: number): Question[] {
+    const x = l.prevu ? null : this.d.questions?.(), cartes = x ? this.cartesDe(l).length : 0;
+    return x ? x.choisir(l, r, { prev, cartes, relecture: relecturePrevue(r, false, ct, cartes) }) : [];
+  }
+  // Ce J aura-t-il des questions ? Mes temps réels avec et sans questions ne se mélangent pas. Un J commencé : ce qui a été fixé à son départ.
+  private avecQuestions(l: Ligne, renfort: boolean, r: Rang): boolean {
+    if (renfort) return false;
+    const ouverte = this.d.questionsOuvertes?.(idJ(l.id, r));
+    if (ouverte !== undefined) return ouverte > 0;
+    const ct = contenuPour(r, this.scoreDe(l.id), this.d.regles?.());
+    return this.questionsDe(l, r, ct, this.dureeDe(l, r, ct)).length > 0;
+  }
+  private scoreDe = (id: string): number | null => scoreLigne(this.notees(id));
+  private etat = (l: Ligne, jour = this.aujourdhui()): EtatLigne => etatLigne(l, this.notees(l.id), jour, this.d.vacances(), this.d.regles?.(), this.avancee(l, jour));
   // Anatomie sans sa fiche : aucun J, aucun soir réservé (domain/methodeJ.ts).
   sansFiche = (l: Ligne): boolean => attendFiche(l, this.joursDe(l.id));
   quandMeme = (l: Ligne): boolean => peutQuandMeme(l, this.joursDe(l.id), this.aujourdhui());
@@ -253,7 +320,7 @@ export class Tableau {
   private avancee(l: Ligne, jour: number): number {
     const { avances, montres = [] } = this.choix(jour);
     if (!avances.length && !montres.length && !this.d.ouverte) return 0;
-    const { seance, suivant } = etatLigne(l, this.joursDe(l.id), jour, this.d.vacances(), this.d.regles?.());
+    const { seance, suivant } = etatLigne(l, this.notees(l.id), jour, this.d.vacances(), this.d.regles?.());
     if (seance || !suivant || suivant.r < 3 || suivant.date > jour + 2) return 0;
     const id = idJ(l.id, suivant.r);
     return avances.includes(id) || montres.includes(id) || this.d.ouverte?.(id) ? suivant.date - jour : 0;
@@ -287,7 +354,7 @@ export class Tableau {
   // Ce qui est prévu ces jours-là, pour le dire avant de valider : tout ce qui attend aujourd'hui, et ce qui tombe les autres jours.
   prevusLe(jours: number[]): { j: number; renforts: number; minutes: number } {
     const auj = this.aujourdhui();
-    const l = jours.flatMap((d): { renfort: boolean; duree: number }[] => { if (d !== auj) return seancesPrevues(this.lignesDuPlan(), this.joursDe, auj, d, this.d.vacances(), this.d.regles?.()); const x = this.liste(); return [...x.aujourdhui, ...x.prevus, ...x.prevusSansPlace, ...x.sansPlace, ...x.repousses, ...x.facultatif].filter((e) => !e.avance); }); // avancé : compté à sa date
+    const l = jours.flatMap((d): { renfort: boolean; duree: number }[] => { if (d !== auj) return seancesPrevues(this.lignesDuPlan(), this.joursDe, auj, d, this.d.vacances(), this.d.regles?.()).map((x) => (x.renfort ? x : { ...x, duree: this.dureeDuMoment(x.ligne, x.r) })); const x = this.liste(); return [...x.aujourdhui, ...x.prevus, ...x.prevusSansPlace, ...x.sansPlace, ...x.repousses, ...x.facultatif].filter((e) => !e.avance); }); // avancé : compté à sa date
     const renforts = l.filter((x) => x.renfort).length;
     return { j: l.length - renforts, renforts, minutes: l.reduce((s, x) => s + x.duree, 0) };
   }
@@ -307,7 +374,7 @@ export class Tableau {
     if (!(this.d.pret?.() ?? true) || jour >= DERNIER_TOUR) return SANS_CHOIX;
     const avant = this.choixPropre(jour), travailles = this.travailles(jour);
     const candidats = this.toutes().flatMap((l) => {
-      const { seance, renfort, suivant } = etatLigne(l, this.joursDe(l.id), jour, this.d.vacances(), this.d.regles?.());
+      const { seance, renfort, suivant } = etatLigne(l, this.notees(l.id), jour, this.d.vacances(), this.d.regles?.());
       return seance || (renfort && renfort.date <= jour) || travailles.has(l.id) || !suivant || suivant.r < 3 || suivant.date > jours.at(-1)! ? [] : [idJ(l.id, suivant.r)];
     });
     const essayer = (c: Choix): JourneePlacee => this.avec(jour, c, () => { return this.essaye(this.preparerPlan(jour, minute, sansCartes)); });
@@ -320,7 +387,7 @@ export class Tableau {
     return choix ? this.avec(jour, choix, faire) : faire();
   }
   private cartes4 = (l: Ligne): number => this.cartesDe(l).filter((c) => this.d.historique(c.id).at(-1)?.[1] === 4).length;
-  scoreDuChapitre = (c: Chapitre): { score: number; cours: number } | null => { const l = this.lignesDuChapitre(c).map((x) => scoreLigne(this.joursDe(x.id))).filter((x) => x !== null); const score = scoreChapitre(l); return score === null ? null : { score, cours: l.length }; };
+  scoreDuChapitre = (c: Chapitre): { score: number; cours: number } | null => { const l = this.lignesDuChapitre(c).map((x) => this.scoreDe(x.id)).filter((x) => x !== null); const score = scoreChapitre(l); return score === null ? null : { score, cours: l.length }; };
   // Dernier J de chaque ligne fait dans le site sans ressenti (app fermée juste après la dernière carte) : à donner.
   sansRessenti = (): { ligne: Ligne; jour: JourJ }[] => this.toutes().flatMap((ligne) => { const jour = dernierFait(this.joursDe(ligne.id)); return jour && (jour.s ?? null) === null && jour.ms !== undefined ? [{ ligne, jour }] : []; });
   // Lignes dont le J de ce jour contient déjà les cartes (J0 à part : ses cartes n'ont jamais été vues).
@@ -353,9 +420,9 @@ export class Tableau {
   // Tout ce dont le plan d'un jour a besoin. `sansCartes` : cartes à ne pas compter (demain : celles d'aujourd'hui, supposées faites).
   private preparerPlan(jour: number, minute: number, sansCartes: ReadonlySet<string> = new Set()): Preparation {
     const lignes = this.lignesDuPlan(), v = this.d.vacances(), pause = this.d.pause(), regles = this.d.regles?.();
-    const mesures: JourMesure[] = lignes.flatMap((l) => this.joursDe(l.id).filter((j) => j.ms !== undefined).map((j) => ({ ...j, m: l.m })));
-    const { ordre: tous, vacances, rattrape } = listeDuJour(lignes, [...this.jours.values()].flat(), {
-      auj: jour, vacances: v, cartes4: this.cartes4, prevoir: (l, renfort, r, depart) => prevision(mesures, { m: l.m, r, renfort, depart, q: false }), // questions : quand elles seront dans le site
+    const mesures = this.mesures();
+    const { ordre: tous, vacances, rattrape } = listeDuJour(lignes, [...this.jours.keys()].flatMap(this.notees), {
+      auj: jour, vacances: v, cartes4: this.cartes4, duree: this.dureeDuJ, prevoir: (l, renfort, r, depart) => prevision(mesures, { m: l.m, r, renfort, depart, q: this.avecQuestions(l, renfort, r) }),
       ...(regles ? { regles } : {}), ...(jour === this.aujourdhui() && this.d.commence ? { commence: this.d.commence } : {}), avance: (l) => this.avancee(l, jour),
     });
     const repos = this.repos(jour), choix = this.choix(jour);
@@ -455,6 +522,14 @@ export class Tableau {
     const x = this.preparerPlan(jour, minute);
     const cle = `${cleDuPlan(x.o, x.limite)}${this.equilibre() ? ' équilibré' : ''}${this.mode(jour) === 'approche' ? ' approche' : ''}${x.repos ? ' repos' : ''}${this.reposApres(jour).map((d) => ` avant ${d}`).join('')}`;
     if (this.plan?.jour === jour && encoreJuste(this.plan, x.o, cle)) return { x, plan: resteDuPlan(this.plan, x.o) };
+    if (this.d.pret?.() ?? true) { this.provisoire = null; return this.chercherPlan(jour, minute, cle); }
+    // Au démarrage, tout n'est pas encore lu : ce plan n'est pas gardé (`poserPlan`). En mémoire, le même tant que rien ne change, sinon chaque dessin le referait.
+    const entree = JSON.stringify([cle, minute, this.version, this.deplaces, x.o.pris, x.o.cartes(new Set()), x.o.eclair, x.o.anatomie, x.o.reserve, x.o.ordre.map((e) => [e.id, e.duree, e.groupe])]);
+    if (this.provisoire?.entree !== entree) this.provisoire = { entree, r: this.chercherPlan(jour, minute, cle) };
+    return this.provisoire.r;
+  }
+  private provisoire: { entree: string; r: { x: Preparation; plan: Plan } } | null = null;
+  private chercherPlan(jour: number, minute: number, cle: string): { x: Preparation; plan: Plan } {
     const choix = this.avantRepos(jour, minute) ?? this.equilibrer(jour);
     const memeMode = this.plan?.jour === jour && modeDuPlan(this.plan) === modeDuPlan({ cle }) ? this.plan : null; // un repos posé puis annulé : ce qu'il a fait avancer ne reste pas
     const venusAvant = memeMode?.venus ?? [], gardes = this.garderFaits(jour, { ...SANS_CHOIX, avances: venusAvant }, SANS_CHOIX).avances;
@@ -496,7 +571,7 @@ export class Tableau {
     const ouvre = (d: number): number | null => { let j = d; while (this.chome(j) && j < DERNIER_TOUR) j++; return j < DERNIER_TOUR ? j : null; };
     const r = repartir({
       sources, attente, travailles, vacances: v, prefere: { ...this.deplaces, ...Object.fromEntries(venus.map((id) => [id, auj])) },
-      apresJ0: (l, jour) => suiteDuJ0(l, this.joursDe(l.id), jour, v, this.d.regles?.(), ouvre, scoreLigne(this.joursDe(l.id))).map((y) => ({ ...y, entree: this.affiner(y.entree) })),
+      apresJ0: (l, jour) => suiteDuJ0(l, this.notees(l.id), jour, v, this.d.regles?.(), ouvre, this.scoreDe(l.id)).map((y) => ({ ...y, entree: this.affiner(y.entree) })),
     });
     if (libre) return { r, x1 };
     // Ceux d'aujourd'hui que le site y avait mis le restent jusqu'à ce soir : ce ne sont pas des retards.
@@ -513,11 +588,17 @@ export class Tableau {
   private chome = (d: number): boolean => this.repos(d) || !!vacancesLe(d, this.d.vacances());
   // Le contenu et la durée qu'aura ce J, d'après son score et mon temps réel : les mêmes que le jour où il sera à faire, pour que son heure ne bouge pas en arrivant.
   private affiner(e: Entree): Entree {
-    const regles = this.d.regles?.(), contenu = e.renfort ? e.contenu : contenuPour(e.r, e.score, regles), depart = e.renfort ? e.duree : dureeJ(e.ligne, e.r, contenu, contenu === 'court' ? this.cartes4(e.ligne) : 0, regles);
-    const p = !e.renfort || contenu === 'complet' ? prevision(this.mesures(), { m: e.ligne.m, r: e.r, renfort: e.renfort, depart, q: false }) : null;
+    const regles = this.d.regles?.(), contenu = e.renfort ? e.contenu : contenuPour(e.r, e.score, regles), depart = e.renfort ? e.duree : this.dureeDuJ(e.ligne, e.r, contenu);
+    const p = !e.renfort || contenu === 'complet' ? prevision(this.mesures(), { m: e.ligne.m, r: e.r, renfort: e.renfort, depart, q: this.avecQuestions(e.ligne, e.renfort, e.r) }) : null;
     return { ...e, contenu, depart, duree: p ?? depart, reel: p !== null };
   }
-  private mesures = (): JourMesure[] => this.lignesDuPlan().flatMap((l) => this.joursDe(l.id).filter((j) => j.ms !== undefined).map((j) => ({ ...j, m: l.m })));
+  // Mes temps réels : les mêmes pour tous les J du plan, relus seulement si mes cours ou mes J changent (`jours` change aussi pour une supposition du plan).
+  private mesurees: { cles: unknown[]; l: JourMesure[] } | null = null;
+  private mesures = (): JourMesure[] => {
+    const cles = [this.version, this.jours, this.lignesPrevues()];
+    if (!this.mesurees || cles.some((x, i) => x !== this.mesurees!.cles[i])) this.mesurees = { cles, l: this.lignesDuPlan().flatMap((l) => this.joursDe(l.id).filter((j) => j.ms !== undefined).map((j) => ({ ...j, m: l.m }))) };
+    return this.mesurees.l;
+  };
   // De demain au 18 avril : ce que chaque jour a de lui-même, avant de déplacer quoi que ce soit.
   private joursSuivants(vues: ReadonlySet<string>): { x1: Preparation; sources: JourSource[] } {
     const auj = this.aujourdhui(), v = this.d.vacances(), regles = this.d.regles?.(), un = auj + 1;
@@ -528,12 +609,12 @@ export class Tableau {
     while (this.chome(premier) && premier < DERNIER_TOUR) premier++;
     while (this.chome(des - 1)) des--;
     const lignes = this.lignesDuPlan();
-    const { j0: enRepos, joursDe: sansReport } = premier > auj && this.reposAvant(premier).length ? joursAvecJ0Reporte(lignes, this.joursDe, auj, premier, des, v, regles) : { j0: [], joursDe: this.joursDe };
+    const { j0: enRepos, joursDe: sansReport } = premier > auj && this.reposAvant(premier).length ? joursAvecJ0Reporte(lignes, this.notees, auj, premier, des, v, regles) : { j0: [], joursDe: this.notees };
     // CM importé un jour de repos à venir : son J0 attend le premier jour travaillé, les autres viennent après.
     const reports = new Map(lignes.filter((x) => x.prevu && x.j0 > auj && this.repos(x.j0) && !this.sansFiche(x)).map((x) => { let d = x.j0; while (this.chome(d) && d < DERNIER_TOUR) d++; return [x.id, d]; }));
     const joursDe = (id: string): JourJ[] => (reports.has(id) ? [{ id: idJ(id, 0), ligne: id, r: 0, etat: 'fait', d: reports.get(id)! }] : sansReport(id));
     const reporte = new Set([...enRepos.map((x) => x.id), ...reports.keys()]);
-    const toutes = toutesPrevues(lignes, joursDe, auj, v, regles), scores = new Map(lignes.map((l) => [l.id, scoreLigne(this.joursDe(l.id))]));
+    const toutes = toutesPrevues(lignes, joursDe, auj, v, regles), scores = new Map(lignes.map((l) => [l.id, this.scoreDe(l.id)]));
     const dates = new Map([...toutes].flatMap(([jour, l]) => l.map((x) => [x.id, jour] as const)));
     const { periodes } = this.d.plages(), pause = this.d.pause(), limite = this.d.limite(), suite = this.d.suite?.(), anatomie = this.d.anatomie?.minutes() ?? 0;
     // Les cartes qui reviennent chaque jour, en supposant celles d'avant révisées ; un jour de repos ou de vacances, elles attendent le premier jour travaillé.
@@ -613,7 +694,7 @@ export class Tableau {
       this.jours = avant; // une supposition : jamais gardée, jamais écrite
     }
   }
-  enAttente = (): Attente => enAttente(this.toutes(), this.joursDe, this.aujourdhui(), this.d.vacances(), this.d.regles?.());
+  enAttente = (): Attente => enAttente(this.toutes(), this.joursDe, this.aujourdhui(), this.d.vacances(), this.d.regles?.(), this.dureeDuMoment);
   retard = (): ReturnType<typeof retardDesDimanches> => retardDesDimanches(this.toutes(), this.joursDe, this.aujourdhui(), this.d.vacances(), this.d.regles?.(), this.repos);
   // Ce que le formulaire propose pour un chapitre : le prochain morceau de la fiche, et les autres.
   proposer(c: Chapitre, sauf?: string | readonly string[]): { suite: PageSuite[]; situation: Situation } {
@@ -827,9 +908,9 @@ export class Tableau {
   }
   // J commencé dans le site puis dit « fait » : le contenu fixé à son départ reste le sien.
   private resultat(l: Ligne, r: Rang, renfort: boolean, jour: number, x: { s: Ressenti | null; f: Photo | null } & Mesure): JourJ[] | null {
-    const jours = this.joursDe(l.id), v = this.d.vacances(), regles = this.d.regles?.();
+    const jours = this.notees(l.id), v = this.d.vacances(), regles = this.d.regles?.(); // seuls des J et des renforts neufs en sortent : la note d'une séance libre n'est jamais écrite
     const depart = this.d.commence?.(renfort ? idRenfort(l.id, r) : idJ(l.id, r));
-    const y = { ...(depart ? { ct: depart.ct, prev: depart.prev } : {}), ...x };
+    const y = { ...(depart ? { ct: depart.ct, prev: depart.prev } : renfort ? {} : { prev: this.dureeDuMoment(l, r) }), ...x };
     return renfort ? finirRenfort(l, jours, jour, v, y, regles) : finirJ(l, jours, jour, v, { ...y, cartes4: this.cartes4(l) }, regles, this.avancee(l, jour));
   }
   // Saisie du soir : les J faits hors du site, en un seul bloc. Un J qui n'est plus à faire (fait entre-temps) est laissé de côté. Renvoie combien sont notés.
@@ -860,14 +941,17 @@ export class Tableau {
       if (!x || !l || !this.exactement(l, x, auj)) return null;
       const e = this.etat(l), cartes = this.cartesDe(l), regles = this.d.regles?.();
       const ct = x.renfort ? CONTENU_RENFORT[e.renfort!.taille] : contenuPour(x.r, e.score, regles);
-      const prev = x.renfort ? e.renfort!.duree : dureeJ(l, x.r, ct, this.cartes4(l), regles);
-      return { m: l.m, c: l.c, l: l.id, renfort: x.renfort, cartes, gardes: this.inchanges(l), donnees: { ct, prev, ...(x.renfort && ct !== 'complet' && cartes.length ? { max: prev } : {}), ...(relecturePrevue(x.r, x.renfort, ct, cartes.length) ? { rl: { d: null, ms: 0, f: false } } : {}) } };
+      const reglee = x.renfort ? e.renfort!.duree : this.dureeDe(l, x.r, ct);
+      const relecture = relecturePrevue(x.r, x.renfort, ct, cartes.length), qs = x.renfort ? [] : this.d.questions?.()?.jeu(l, x.r, { prev: reglee, cartes: cartes.length, relecture }) ?? [], prev = x.renfort ? reglee : this.dureeDuJ(l, x.r, ct, qs.length);
+      return { m: l.m, c: l.c, l: l.id, renfort: x.renfort, cartes, gardes: this.inchanges(l), donnees: { ...(qs.length ? { qs } : {}), ct, prev, ...(x.renfort && ct !== 'complet' && cartes.length ? { max: prev } : {}), ...(relecture ? { rl: { d: null, ms: 0, f: false } } : {}) } };
     },
     etat: (s, jour) => { const x = lireIdJ(s.j ?? ''), l = x && this.lignes.get(x.ligne); return !l ? 'supprime' : this.exactement(l, x, jour) ? 'a-faire' : 'passe'; },
-    finir: (s, jour, reponse): EcritureJ | null => {
+    finir: (s, jour, reponse, qcm): EcritureJ | null => {
       const x = lireIdJ(s.j ?? ''), l = x && this.lignes.get(x.ligne);
       if (!l || !this.exactement(l, x, jour)) return null;
-      const ecrits = this.resultat(l, x.r, x.renfort, jour, { s: null, f: this.photo(this.cartesDuJ(l, s), jour, reponse), ct: s.ct!, prev: s.prev!, ms: tempsJ(s), t: nbTours(s), q: false, ...(s.rl && !s.rl.ms ? { sr: true as const } : {}) });
+      // Aucune de ses questions faite : mon temps se compare à un J sans questions, sinon il ferait prévoir des J trop courts.
+      const prev = s.qs?.length && !qcm ? Math.min(s.prev!, this.dureeDuJ(l, x.r, s.ct!, 0)) : s.prev!;
+      const ecrits = this.resultat(l, x.r, x.renfort, jour, { s: null, f: this.photo(this.cartesDuJ(l, s), jour, reponse), ct: s.ct!, prev, ms: tempsJ(s), t: nbTours(s), q: !!qcm, ...(qcm?.n === undefined ? {} : { n: qcm.n }), ...(s.rl && !s.rl.ms ? { sr: true as const } : {}) });
       return ecrits && this.notation(l, ecrits);
     },
     annuler: (s): EcritureJ | null => {
@@ -928,6 +1012,16 @@ export class Tableau {
     return this.seule(async () => {
       const x = lireIdJ(id), l = x && this.lignes.get(x.ligne), j = l && this.joursDe(l.id).find((y) => y.id === id);
       return !j || j.etat !== 'fait' || j.ms === undefined || !Number.isInteger(minutes) || minutes < 1 || minutes > TEMPS_MAX ? null : this.noter(l, [corrige(j, minutes)]);
+    });
+  }
+
+  // Le temps passé sur la correction, juste après « Terminer », s'ajoute au temps réel du J. Le lendemain, ou J fait hors du site : rien.
+  ajouterTemps(id: string, ms: number): Promise<boolean | null> {
+    return this.seule(async () => {
+      const x = lireIdJ(id), l = x && this.lignes.get(x.ligne), j = l && this.joursDe(l.id).find((y) => y.id === id);
+      if (!j || j.etat !== 'fait' || j.ms === undefined || j.d !== this.aujourdhui() || ms < 1000) return null;
+      await this.noter(l, [{ ...j, ms: Math.min(TEMPS_MAX * 60_000, j.ms + ms) }]);
+      return true;
     });
   }
 

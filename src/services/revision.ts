@@ -7,17 +7,19 @@ import type { IdMatiere } from '../domain/matieres';
 import { jourRevision, noter, vacancesLe, type Entree, type Intervalles, type Maitrise, type Plage, type Regles, type Suivi } from '../domain/revision';
 import {
   apresReponse, aRefaire, clePartie, duChapitre, eclairDuJour, heuresDe, jourDeSeance, memeCible, moderne, paquetMatiere, partiesCommencees, place, restantes, terminee, tourSuivant, travailFini,
-  aRelire, cartesDues, duesAnatomie, duJ, entamee, PAUSE_MAX_MS, relectureCommencee, retours, relectureFinie, toutVu, type DonneesJ, type Cible, type Colle, type Derniere, type Etat, type EtatEclair, type Heures, type PaquetMatiere, type Place, type Seance,
+  aRelire, attendQcm, cartesDues, cartesFinies, duesAnatomie, duJ, entamee, PAUSE_MAX_MS, relectureCommencee, retours, relectureFinie, toutVu, type DonneesJ, type Cible, type Colle, type Derniere, type Etat, type EtatEclair, type Heures, type PaquetMatiere, type Place, type Seance,
 } from '../domain/seance';
 import { ErreurBase, type Op } from './base';
 
 // Ce que le tableau de suivi (étape 12, services/tableau.ts) dit et écrit d'une séance de J. Le résultat du J part dans le même bloc que la fin de sa séance.
 export interface DepartJ { m: IdMatiere; c: number | null; l: string; renfort: boolean; cartes: Carte[]; donnees: DonneesJ; gardes: Op[] } // gardes : la ligne et ses J n'ont pas changé
 export interface EcritureJ { ops: Op[]; apres: () => void }
+// Ce que les QCM disent au J : des questions ont été faites, et la note de 0 à 100 (absente : moins de 5 questions).
+export interface NoteQcm { n?: number }
 export interface LienTableau {
   depart: (j: string) => DepartJ | null; // null : ce J n'est pas à faire aujourd'hui
   etat: (s: Seance, jour: number) => 'a-faire' | 'passe' | 'supprime'; // passé : fait autrement, ou remplacé par le J suivant ; supprimé : le cours l'est
-  finir: (s: Seance, jour: number, reponse?: Suivi) => EcritureJ | null; // `reponse` : celle qui s'écrit dans le même bloc
+  finir: (s: Seance, jour: number, reponse?: Suivi, qcm?: NoteQcm) => EcritureJ | null; // `reponse` : celle qui s'écrit dans le même bloc
   annuler: (s: Seance) => EcritureJ | null; // null : plus possible
   anatomie: (jour: number) => Anatomie | null;
   recharger: () => Promise<void>;
@@ -40,6 +42,7 @@ export interface DepsRevision {
   colles?: (jour: number) => Colle[]; // les colles d'un jour (étape 13 bis)
   eclair: () => boolean; // fonction facultative (section 13.1)
   repos?: (jour: number) => boolean; // « Jour de repos » : pas de J éclair à commencer
+  activite?: (seance: string) => { dernier: number; ms: number } | null; // les QCM ouverts de ce J : ma dernière action, et leur temps (étape 7)
   peutEcrire: () => boolean;
   horloge: () => number;
   nouvelId: () => string;
@@ -115,9 +118,13 @@ export class Revision {
     if (!seance) return null;
     const reste = this.reste(seance);
     const revoir = aRefaire(seance, { visible: this.sienne(seance) }, this.d.cartes());
-    const jour = jourDeSeance(seance, this.d.horloge());
+    const jour = jourDeSeance({ ...seance, dernier: this.derniereAction(seance) }, this.d.horloge());
     return { seance, reste, revoir, place: place(seance, reste, revoir), jour, ...(seance.g === 'j' ? { j: this.d.j?.().etat(seance, jour) ?? 'supprime' as const } : {}) };
   }
+  // Pendant les QCM d'un J, mes actions sont dans la séance de QCM.
+  private derniereAction = (s: Seance): number => (attendQcm(s) ? Math.max(s.dernier, this.d.activite?.(s.id)?.dernier ?? 0) : s.dernier);
+  // Le temps déjà passé sur un J ouvert, QCM compris.
+  avecQcm = (s: Seance): Seance => (attendQcm(s) ? { ...s, ms: s.ms + (this.d.activite?.(s.id)?.ms ?? 0) } : s);
   // Séance ouverte d'un J, encore à faire.
   seanceJ(j: string): EnCours | null { return this.enCours({ g: 'j', m: 'bca', c: null, p: null, j }); }
   // Celles qui ne sont pas dans la liste du jour : J commencé avant 4 h, alors que le J suivant vient d'arriver.
@@ -132,7 +139,7 @@ export class Revision {
   // Pour Google Agenda : quand ce J a été fait dans le site, et les J éclair finis.
   heuresDuJ = (j: string, jour: number): Heures | null => { const l = [...this.seances.values()].filter((s) => s.g === 'j' && s.j === j).map((s) => this.heures(s, jour)).filter((x) => x !== null); return l.sort((a, b) => b.fin - a.fin)[0] ?? null; };
   // Séance en cours pour de vrai : ouverte, et ma dernière réponse a moins de 2 h. Quittée depuis plus longtemps, l'événement suit de nouveau le plan.
-  enSeance = (objet: string): boolean => [...this.seances.values()].some((s) => s.fin === null && this.d.horloge() - s.dernier < PAUSE_MAX_MS && (s.g === 'j' ? s.j === objet : s.g === 'eclair' && idEclair(s.jour) === objet));
+  enSeance = (objet: string): boolean => [...this.seances.values()].some((s) => s.fin === null && this.d.horloge() - this.derniereAction(s) < PAUSE_MAX_MS && (s.g === 'j' ? s.j === objet : s.g === 'eclair' && idEclair(s.jour) === objet));
   eclairsFaits = (): { jour: number; m: IdMatiere; heures: Heures | null }[] => [...this.seances.values()].filter((s) => s.g === 'eclair' && s.fin !== null && !s.ab).map((s) => ({ jour: s.jour, m: s.m, heures: this.heures(s, s.jour) }));
   private heures = (s: Seance, jour: number): Heures | null => { const x = heuresDe(s, jour); return x && { debut: Math.min(x.debut, x.fin - HEURE_MIN), fin: x.fin }; };
   duesAnatomie = (jour = this.aujourdhui()): Carte[] => duesAnatomie(this.etat(), jour);
@@ -236,7 +243,7 @@ export class Revision {
       if (!vue || vue.seance.fin !== null || vue.reste[0] !== carte || !this.jouable(vue)) return null;
       const s = vue.seance;
       const suivi = this.suivis.get(carte) ?? null;
-      const n = apresReponse(s, vue, niveau, { maintenant: this.d.horloge(), jour: vue.jour, ms: s.ms + ms });
+      const n = this.apresCartes(s, apresReponse(s, vue, niveau, { maintenant: this.d.horloge(), jour: vue.jour, ms: s.ms + ms }));
       const h = noter(suivi?.h ?? [], vue.jour, niveau, this.regles());
       const nouveau: Suivi = { id: carte, h };
       const j = this.finJ(n, vue, nouveau);
@@ -249,10 +256,11 @@ export class Revision {
     });
   }
   private jouable = (x: EnCours): boolean => (x.seance.g === 'anatomie' ? x.jour === x.seance.jour : x.seance.g !== 'j' || (x.j === 'a-faire' && !aRelire(x.seance)));
+  private apresCartes = (s: Seance, n: Seance): Seance => (n.fin !== null && s.qs?.length ? cartesFinies(s, n, n.fin) : n);
   // Séance de J qui vient de finir : le J est fait dans le même bloc. Refusé plutôt que fini sans son J.
-  private finJ(n: Seance, { seance: { tous }, jour }: EnCours, reponse?: Suivi): EcritureJ {
+  private finJ(n: Seance, { seance: { tous, qs }, jour }: EnCours, reponse?: Suivi, qcm?: NoteQcm): EcritureJ {
     if (n.g !== 'j' || n.fin === null) return { ops: [], apres: () => undefined };
-    const j = this.d.j?.().finir({ ...n, ...(tous ? { tous } : {}) }, jour, reponse);
+    const j = this.d.j?.().finir({ ...n, ...(tous ? { tous } : {}), ...(qs ? { qs } : {}) }, jour, reponse, qcm);
     if (!j) throw new ErreurBase('modifie', CHANGE_AILLEURS);
     return j;
   }
@@ -266,7 +274,7 @@ export class Revision {
       const t = this.d.horloge();
       const s = f({ ...vue.seance, jour: vue.jour }, t);
       if (!s) return null;
-      const n = s.rl!.f && !s.tous?.length ? terminee(s, [], t) : s;
+      const n = s.rl!.f && !s.tous?.length ? this.apresCartes(s, terminee(s, [], t)) : s;
       const j = this.finJ(n, vue);
       await this.ecrire([this.inchangee(vue.seance), this.poser(n), ...j.ops], () => { j.apres(); this.seances.set(id, n); });
       return n;
@@ -283,13 +291,44 @@ export class Revision {
       return n;
     });
   }
+  // Passer aux QCM sans refaire les cartes ratées : toutes ont été vues au moins une fois.
+  passerAuxQcm(id: string, ms = 0): Promise<Seance | null> {
+    return this.seule(async () => {
+      const vue = this.voir(id), s = vue?.seance;
+      if (!vue || !s || s.fin !== null || attendQcm(s) || !s.qs?.length || !this.jouable(vue) || !toutVu(s, vue.reste)) return null;
+      const n: Seance = { ...cartesFinies(s, { ...s, file: [], revoir: [] }, this.d.horloge()), ms: s.ms + ms };
+      await this.ecrire([this.inchangee(s), this.poser(n)], () => void this.seances.set(id, n));
+      return n;
+    });
+  }
+  // « Terminer » les QCM d'un J : ses réponses, sa séance et le J s'écrivent dans le même bloc (`ecrire`, services/qcmDuJ.ts). `null` : ce J n'est plus à
+  // faire (noté autrement, ou remplacé par le suivant).
+  finirQcm(id: string, ecrire: (faire: (qcm: NoteQcm | null, ms: number) => Op[]) => Promise<boolean>): Promise<Seance | null> {
+    return this.seule(async () => {
+      const vue = this.voir(id);
+      if (!vue || !attendQcm(vue.seance) || vue.j !== 'a-faire') return null;
+      let n: Seance | null = null, j: EcritureJ | null = null;
+      const fait = await ecrire((qcm, ms) => {
+        const t = this.d.horloge();
+        n = terminee({ ...vue.seance, jour: vue.jour, dernier: t, ms: vue.seance.ms + ms }, [], t);
+        j = this.finJ(n, { ...vue, seance: vue.seance }, undefined, qcm ?? undefined);
+        return [this.inchangee(vue.seance), this.poser(n), ...j.ops];
+      });
+      if (!fait || !n) return null;
+      (j as EcritureJ | null)?.apres();
+      this.seances.set(id, n);
+      this.version++;
+      this.d.notifier();
+      return n;
+    });
+  }
   // « Refaire les … cartes », à la fin d'un tour. `tour` : celui affiché ; un second appui, ou un écran dépassé, ne change rien. La dernière
   // réponse reste annulable : elle ramène à la fin du tour d'avant.
   refaire(id: string, tour: number, ms = 0): Promise<Seance | null> {
     return this.seule(async () => {
       const vue = this.voir(id);
       if (!vue || vue.seance.fin !== null || vue.seance.tour !== tour || vue.reste.length || !vue.revoir.length || !this.jouable(vue)) return null;
-      const n = tourSuivant(vue.seance, vue.revoir, { maintenant: this.d.horloge(), ms: vue.seance.ms + ms });
+      const n = this.apresCartes(vue.seance, tourSuivant(vue.seance, vue.revoir, { maintenant: this.d.horloge(), ms: vue.seance.ms + ms }));
       const j = this.finJ(n, vue);
       await this.ecrire([this.inchangee(vue.seance), this.poser(n), ...j.ops], () => { j.apres(); this.seances.set(id, n); });
       return n;
@@ -299,7 +338,7 @@ export class Revision {
   annulable(): Derniere | null {
     const c = this.derniere && this.d.cartes().get(this.derniere.carte);
     const s = this.derniere && this.seances.get(this.derniere.seance);
-    if (!c || c.etat !== 'active' || !s) return null;
+    if (!c || c.etat !== 'active' || !s || (s.cf !== undefined && s.fin !== null)) return null; // J fini par ses QCM : il s'annule depuis le Planning, mes réponses restent
     return (s.g === 'j' ? this.d.j?.().annuler(s) : !this.d.dort?.(c.matiere, c.chapitre)) ? this.derniere : null;
   }
   // Remet ensemble le niveau, la date (tous deux dans l'historique) et la place dans la séance. Le temps passé, lui, reste compté.

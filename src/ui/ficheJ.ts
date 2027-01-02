@@ -21,6 +21,7 @@ import { h } from './dom';
 import { enregistrement, messageAnnulable } from './enregistre';
 import { CLASSE_PREVU, mentionDeplace, mentionPrevu, phrasePrevu, parPoints, texteAilleurs, titreDetail, type BlocJour } from './journee';
 import { lancerSeance } from './seance';
+import { nbQuestions, tachesDuJ } from './tachesJ';
 import { couleurDe, iconeDeMatiere } from './tuile';
 
 export const court = (jour: number): string => dateLisible(jour, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -112,11 +113,11 @@ export function ficheJ(d: CtxFiche) {
     const pourquoi = place || facultatif ? null : notable ? `${passe} Si tu l'as déjà fait, note-le ici.` : `${repousse ? 'Pour finir moins tard aujourd\'hui.' : 'Pas de place aujourd\'hui.'} ${passe} Tu peux quand même le faire maintenant.`;
     return {
       cle: `j:${id}`, debut: place?.debut ?? null, fin: place?.fin ?? null, genre: 'travail', attrs: { 'data-entree': `${l.id}:${e.renfort ? 'R' : ''}${e.r}`, 'data-groupe': String(e.groupe) }, couleur: couleurDe(l.m), icone: iconeDeMatiere(l.m), titre,
-      sous: [matiere(l.m)!.court, texteDuree(e.duree), ...mentions()], aFaire: !!place, actif: true, ...(place ? {} : { sansHeures: facultatif ? 'Si tu veux avancer' : ailleurs.replace(/^./, (c) => c.toUpperCase()) }),
+      sous: [matiere(l.m)!.court, texteDuree(e.duree), nbQuestions(e), ...mentions()], aFaire: !!place, actif: true, ...(place ? {} : { sansHeures: facultatif ? 'Si tu veux avancer' : ailleurs.replace(/^./, (c) => c.toUpperCase()) }),
       detail: () => [titreDetail(titre, e.score),
         h('p', {}, ...parPoints([h('span', { 'data-duree': String(e.duree) }, e.reel ? `environ ${texteDuree(e.duree)} (ton temps réel)` : `${texteDuree(e.duree)} (${e.renfort && e.contenu !== 'complet' ? 'au chronomètre' : 'durée de départ'})`), texteContenu(e)])),
         h('p', { class: 'detail' }, ...parPoints([matiere(l.m)!.court, `cours du ${court(l.j0)}`, pagesTexte(l)])),
-        mentions().length ? h('p', { class: 'dj-mentions' }, ...mentions()) : null, pourquoi ? h('p', { class: 'detail' }, pourquoi) : null, actionsJ(e, x, place, `j:${id}`)],
+        mentions().length ? h('p', { class: 'dj-mentions' }, ...mentions()) : null, pourquoi ? h('p', { class: 'detail' }, pourquoi) : null, tachesDuJ(e), actionsJ(e, x, place, `j:${id}`)],
     };
   }
   async function finir(e: Entree, s: Ressenti | null): Promise<void> {

@@ -95,6 +95,10 @@ const PAS_UN_TITRE = /supm[ée]dical|t[ée]l\s*:|fiche\s+de\s+cours|notion\s+tom
 // jamais dans un titre. Les carrés sortent selon la police : formes géométriques, cases à cocher, zone privée, caractère de remplacement.
 const LEGENDE = /(?:notions?\s+)?tomb[ée]e?s?\s+(?:une|deux|trois|quatre|\d+)\s+fois(?:\s+au\s+concours)?/giu;
 const CARRES = /[\u25A0-\u25FF\u2610-\u2612\u2750\u2751\uFFFD\uE000-\uF8FF]/gu;
+// À l'écran des QCM : le nom du module, répété devant chaque chapitre des annales, ne sert à rien. Seulement à l'affichage : le titre enregistré, qui relie les
+// questions à leur chapitre, ne change jamais.
+const MODULE = /anatomie\s+sp[ée]cialis[ée]e?\s*[:,–-]*\s*abdomen\s*,?\s*petit[\s-]+bassin\s*,?\s*(?:et|&)\s*(?:les\s+)?organes\s+g[ée]nitaux\s*[:;,.·–-]*\s*/gi;
+export const titreCourt = (t: string): string => { const r = t.normalize('NFC').replace(MODULE, '').trim(); return r && !/[·:]$/.test(r) ? r : t; }; // le module tout seul : gardé
 export const sansLegende = (x: string): string => x.replace(LEGENDE, ' ').replace(CARRES, ' ').replace(/\s+/g, ' ').trim();
 // Candidat au titre : sans bruit, avec au moins un mot de 4 lettres. « titre » finit par « : » quand c'est un intitulé à compléter.
 function candidat(x: string): { titre: string; suite: boolean } | null {

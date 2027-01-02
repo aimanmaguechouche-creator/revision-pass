@@ -430,10 +430,10 @@ function joursAu(jours: JourJ[], jour: number): JourJ[] {
 }
 export interface Attente { nombre: number; minutes: number }
 // Séances en attente à la fin d'un jour : leur date est arrivée, elles ne sont pas faites.
-export function enAttente(lignes: Ligne[], joursDe: (id: string) => JourJ[], jour: number, v: Plage[], regles?: ReglesJ): Attente {
+export function enAttente(lignes: Ligne[], joursDe: (id: string) => JourJ[], jour: number, v: Plage[], regles?: ReglesJ, duree = (l: Ligne, r: Rang): number => dureeJ(l, r, 'normal', 0, regles)): Attente {
   const l = lignes.filter((x) => jourRevision(x.cree) <= jour).flatMap((x) => {
     const e = etatLigne(x, joursAu(joursDe(x.id), jour), jour, v, regles);
-    return e.seance ? [dureeJ(x, e.seance.r, 'normal', 0, regles)] : e.renfort && e.renfort.date <= jour ? [e.renfort.duree] : [];
+    return e.seance ? [duree(x, e.seance.r)] : e.renfort && e.renfort.date <= jour ? [e.renfort.duree] : [];
   });
   return { nombre: l.length, minutes: l.reduce((s, n) => s + n, 0) };
 }

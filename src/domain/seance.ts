@@ -12,8 +12,9 @@ export type Genre = 'chapitre' | 'matiere' | 'eclair' | 'j' | 'anatomie';
 export interface Cible { g: Genre; m: IdMatiere; c: number | null; p: number | null; l?: string; j?: string }
 // Séance d'un J : tout ce qui est fixé à son départ. `max` : minutes d'un renfort au chronomètre. `rl` : relecture de la fiche, d'abord ; `d` est l'heure
 // de « Relire la fiche » (le temps court même app quittée), `ms` ce qu'elle a duré, `f` finie. `tous` : ses cartes, gardées seulement tant qu'elle est ouverte.
+// `qs` (étape 7) : les questions du J, fixées à son départ, gardées tant qu'il est ouvert ; `cf` : l'heure où ses cartes ont été finies, le J attend alors ses QCM.
 export interface Relecture { d: number | null; ms: number; f: boolean }
-export interface DonneesJ { ct: Contenu; prev: number; max?: number; rl?: Relecture; tous?: string[] }
+export interface DonneesJ { ct: Contenu; prev: number; max?: number; rl?: Relecture; tous?: string[]; qs?: string[]; cf?: number }
 export interface Seance extends Cible, Partial<DonneesJ> {
   id: string;
   jour: number; // jour de révision pour lequel les réponses comptent
@@ -93,7 +94,10 @@ export function tourSuivant(s: Seance, revoir: string[], x: { maintenant: number
   return ecoulee(s, x.ms) ? terminee(n, [], x.maintenant) : { ...n, file: revoir, revoir: [], tour: s.tour + 1, vus: 0 };
 }
 // Ligne gardée d'une séance terminée ; un J éclair garde les cartes jamais vues, pour le suivant (au-delà du tour 1, toutes l'ont été).
-export function terminee({ tous: _, ...s }: Seance, reste: string[], fin: number): Seance { return { ...s, fin, file: s.g === 'eclair' && s.tour === 1 ? reste : [], revoir: [] }; }
+export function terminee({ tous: _, qs: _q, ...s }: Seance, reste: string[], fin: number): Seance { return { ...s, fin, file: s.g === 'eclair' && s.tour === 1 ? reste : [], revoir: [] }; }
+// J avec des questions : la dernière carte ne le finit pas, ce sont les QCM (« Terminer »).
+export const cartesFinies = (ouverte: Seance, finie: Seance, maintenant: number): Seance => ({ ...finie, fin: null, ...(ouverte.tous ? { tous: ouverte.tous } : {}), qs: ouverte.qs!, cf: maintenant });
+export const attendQcm = (s: Seance): boolean => s.fin === null && s.cf !== undefined;
 // Relecture de la fiche, avant les cartes.
 export const aRelire = (s: Seance): boolean => s.fin === null && !!s.rl && !s.rl.f;
 export const relectureCommencee = (s: Seance, maintenant: number): Seance => ({ ...s, dernier: maintenant, rl: { d: maintenant, ms: 0, f: false } });
@@ -118,7 +122,7 @@ export function travailFini(l: Seance[], auj: number): { minutes: number; fin: n
   }
   return r && { minutes: r.minutes, fin: r.fin };
 }
-export const entamee = (s: Seance): boolean => s.faits > 0 || !!s.rl && (s.rl.f || s.rl.d !== null);
+export const entamee = (s: Seance): boolean => s.faits > 0 || s.cf !== undefined || !!s.rl && (s.rl.f || s.rl.d !== null);
 // « Terminer » : toutes les cartes vues au moins une fois.
 export const toutVu = (s: Seance, reste: string[]): boolean => !aRelire(s) && (s.tour > 1 || !reste.length);
 // Tours où j'ai répondu au moins une fois ; 0 : séance terminée avant les tours, on ne sait pas.

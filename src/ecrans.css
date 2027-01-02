@@ -502,3 +502,68 @@ input[type='checkbox'].interrupteur { -webkit-appearance: none; appearance: none
 /* Une image découpée dans le PDF : toujours sur fond blanc, comme le papier. */
 .qcm-images { margin: 12px 0; } .qcm-images img { display: block; width: 100%; height: auto; max-width: 900px; margin: 0 auto 8px; background: #fff; border-radius: 10px; }
 .qcm-volet > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--accent-texte); font-weight: 600; }
+
+/* Étape 7 : l'onglet QCM, la petite fenêtre, la séance, la correction et le bilan (aperçu validé le 01/01/2027) */
+.ecran-qcm .puces-matieres { flex-wrap: nowrap; overflow-x: auto; margin: 0 0 4px; padding: 2px 2px 6px; } .ecran-qcm .puce-matiere { flex: none; }
+.ecran-qcm .entete { align-items: flex-end; }
+.qcm-rang { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; } .qcm-rang > div { flex: 1 1 220px; min-width: 0; } .qcm-rang h2 { font-size: 18px; overflow-wrap: anywhere; } .qcm-rang .detail { margin: 2px 0 0; }
+.qcm-blocs { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); margin-top: 14px; }
+.qcm-bloc { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-content: start; width: 100%; min-width: 0; min-height: 96px; padding: 18px; border-radius: 18px; border: 1px solid var(--bordure); background: var(--bloc); color: var(--texte); font: inherit; text-align: left; cursor: pointer; }
+.qcm-bloc b { font-size: 17px; line-height: 1.3; color: var(--titre); overflow-wrap: anywhere; } .qcm-bloc small { font-size: 14px; color: var(--secondaire-bloc); } .qcm-bloc .a-droite { text-align: right; } .qcm-bloc .etendu { grid-column: 1 / -1; } .qcm-bloc .etendu.alerte-texte { color: var(--faux-texte); }
+.qcm-note { font-weight: 700; color: var(--titre); text-align: right; white-space: nowrap; }
+.qcm-barre { grid-column: 1 / -1; height: 6px; margin-top: 10px; border-radius: 3px; background: #222b47; overflow: hidden; } .qcm-barre i { display: block; height: 100%; background: #5fd6c4; } .qcm-barre.annales i { background: #e9c06a; }
+.qcm-lancer { display: grid; gap: 16px; } .qcm-lancer p { margin: 0; } .qcm-champ { display: grid; gap: 6px; } .qcm-champ > span { font-size: 14px; color: var(--secondaire); }
+.ecran-qcm .qcm-lancer .segments { display: flex; margin: 0; width: 100%; } .qcm-lancer .segments > button { flex: 1 1 0; padding: 4px 6px; min-width: 0; white-space: normal; line-height: 1.2; }
+.fenetre-etat-racine .fenetre[data-fenetre='lancer-qcm'] { width: min(520px, calc(100% - var(--marge-gauche) - var(--marge-droite) - 24px)); } .fenetre-etat-racine .fenetre[data-fenetre='type-erreur'] { width: min(340px, calc(100% - var(--marge-gauche) - var(--marge-droite) - 24px)); } .fenetre-etat-racine .fenetre[data-fenetre='finir-qcm'] { width: min(460px, calc(100% - var(--marge-gauche) - var(--marge-droite) - 24px)); }
+.qcm-vu { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 48px; } .qcm-vu > span { display: grid; gap: 2px; min-width: 0; } .qcm-vu small { color: var(--secondaire); font-size: 14px; }
+.qcm-ouverte { display: grid; gap: 10px; justify-items: start; } .qcm-options-depart { display: grid; gap: 12px; justify-items: start; } .qcm-annees { display: flex; flex-wrap: wrap; gap: 8px; } .qcm-annees .bouton { min-width: 72px; }
+.qcm-tete-droite { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.qcm-pied, .qcm-bas { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; } .qcm-pied { margin-top: 4px; } .qcm-pied.collant { position: sticky; bottom: 0; margin: 0 -18px -18px; padding: 12px 18px 18px; background: var(--fenetre); } .qcm-pied .principal, .qcm-bas .principal { margin-left: auto; }
+.qcm-menu { display: grid; gap: 10px; } .qcm-menu .on, .qcm-hesite.on { background: var(--n2-fond); border-color: var(--n2-bord); color: var(--n2); }
+.qcm-seance { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); } .qcm-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 44px; } .qcm-tete .detail { margin: 0; } .qcm-an { color: #e9c06a; } .qcm-tete .qcm-note { font-size: 18px; }
+.qcm-sujet { margin-top: 6px; } .qcm-sujet .qcm-enonce { font-size: 20px; line-height: 1.4; } .qcm-sujet .qcm-commun { padding: 12px 14px; border-radius: 12px; background: var(--element); }
+.qcm-props, .qcm-complements { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 10px; } .qcm-item { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.qcm-complements li { display: flex; gap: 12px; overflow-wrap: anywhere; } .qcm-complements b { color: var(--titre); } .qcm-complements span { min-width: 0; }
+.qcm-prop { flex: 1 1 0; min-width: 0; min-height: 60px; display: flex; gap: 14px; align-items: flex-start; padding: 14px; border-radius: 14px; border: 1.5px solid var(--bord-element); background: var(--element); color: var(--texte); font: inherit; font-weight: 500; line-height: 1.45; text-align: left; }
+button.qcm-prop { cursor: pointer; } .qcm-case { flex: none; width: 30px; height: 30px; border-radius: 9px; border: 1.5px solid #5b6c99; display: grid; place-items: center; font-weight: 700; font-size: 15px; } .qcm-texte { min-width: 0; overflow-wrap: anywhere; padding-top: 2px; }
+.qcm-prop.on { border-color: var(--accent); background: var(--accent-discret); } .qcm-prop.on .qcm-case { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); }
+.bouton.qcm-hesite { flex: none; width: 48px; min-width: 48px; padding: 0; font-size: 19px; color: var(--secondaire-bloc); min-height: 60px; } .bouton.qcm-hesite.on { color: var(--n2); }
+.qcm-prop.juste { border: 2px dashed var(--juste); background: transparent; } .qcm-prop.juste .qcm-case { border-color: var(--juste); color: var(--juste-texte); }
+.qcm-prop.juste.coche { border: 1.5px solid var(--juste); background: var(--juste-fond); } .qcm-prop.juste.coche .qcm-case { background: var(--juste); color: var(--sur-accent); }
+.qcm-prop.faux { background: var(--faux-fond); border-color: var(--faux); } .qcm-prop.faux .qcm-case { background: var(--faux); border-color: var(--faux); color: var(--sur-accent); }
+.qcm-prop em, .qcm-complements em { display: block; font-style: normal; font-weight: 400; font-size: 14px; margin-top: 4px; color: #c7cfe4; } .qcm-prop em:first-child { margin-top: 2px; }
+.qcm-oubli { display: inline-block; padding: 0 8px; border-radius: 6px; background: var(--juste); color: var(--sur-accent); font-size: 13px; font-weight: 700; } .qcm-type { align-self: center; flex: none; max-width: 92px; font-size: 13px; color: var(--n2); }
+.qcm-grande-note { margin: 0; font-size: 64px; line-height: 1; font-weight: 700; color: var(--titre); white-space: nowrap; } .qcm-grande-note small { font-size: 24px; color: var(--secondaire-bloc); }
+.qcm-nums { display: flex; flex-wrap: wrap; gap: 10px; } .qcm-nums .bouton { min-width: 92px; min-height: 56px; display: grid; place-content: center; text-align: center; gap: 2px; } .qcm-nums small { font-weight: 400; font-size: 13px; }
+.qcm-nums .plein { background: var(--juste-fond); border-color: var(--juste); color: var(--juste-texte); } .qcm-nums .zero { background: var(--faux-fond); border-color: var(--faux); color: var(--faux-texte); }
+.qcm-copie { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0; }
+@media (max-width: 520px) { .qcm-grande-note { font-size: 48px; } .qcm-prop { padding: 12px 10px; gap: 10px; } .qcm-type { max-width: 68px; } }
+/* Titres : 2 lignes au plus, et des cases toutes de la même hauteur. */
+.qcm-bloc b, .ecran-qcm .chap-nom, .ecran-qcm .entete-textes h1, .ecran-qcm .qcm-rang h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.qcm-blocs, .ecran-qcm .qcm-chapitres { grid-auto-rows: 1fr; } .qcm-bloc b { min-height: 2.6em; } .ecran-qcm .chap-nom { max-height: 2.5em; flex: none; }
+/* Une question, ou sa correction, remplit l'iPad sans défiler : --q et --t sont calculés par src/ui/ajusterQcm.ts (1 : la plus grande taille). */
+.ecran-qcm:has([data-question], [data-correction]) { display: flex; flex-direction: column; min-height: 100%; max-width: none; padding-bottom: 12px; }
+.ecran-qcm > .qcm-seance:has([data-question], [data-correction]) { --q: 1; --t: 1; flex: 1 0 auto; display: flex; flex-direction: column; gap: calc(12px * var(--q)); padding-bottom: 0; max-width: 1400px; width: 100%; }
+.plein-total .ecran-qcm > .qcm-seance:has([data-question], [data-correction]) { width: calc(100% - 32px); }
+.ecran-qcm :is([data-question], [data-correction]) { flex: 1 0 auto; display: flex; flex-direction: column; margin: 0; padding-top: calc(14px * var(--q)); padding-bottom: calc(18px * var(--q)); }
+.ecran-qcm :is([data-question], [data-correction]) > .qcm-props { flex: 1 0 auto; display: flex; flex-direction: column; gap: calc(12px * var(--q)); margin-top: calc(16px * var(--q)); } .ecran-qcm .qcm-seance .qcm-props > .qcm-item { flex: 1 0 auto; }
+.ecran-qcm .qcm-seance .qcm-prop { align-items: center; font-size: max(14px, calc(19px * var(--q))); line-height: 1.35; padding: calc(12px * var(--q)) calc(18px * var(--q)); gap: calc(18px * var(--q)); min-height: max(44px, calc(60px * var(--q))); }
+.ecran-qcm .qcm-seance .qcm-case { width: max(26px, calc(38px * var(--q))); height: max(26px, calc(38px * var(--q))); font-size: max(15px, calc(18px * var(--q))); } .ecran-qcm .qcm-seance .qcm-hesite { width: max(48px, calc(60px * var(--q))); min-height: max(44px, calc(60px * var(--q))); }
+.ecran-qcm .qcm-sujet .qcm-enonce { font-size: max(15px, calc(23px * var(--q))); line-height: 1.35; } .ecran-qcm .qcm-sujet .qcm-commun { font-size: max(14px, calc(18px * var(--q))); padding: calc(12px * var(--q)) 14px; margin-bottom: calc(12px * var(--q)); }
+.ecran-qcm .qcm-seance .qcm-prop em { font-size: max(13px, calc(16px * var(--q))); margin-top: calc(4px * var(--q)); }
+/* Une image : --min à --max selon la place ; la toucher l'agrandit. */
+.ecran-qcm .qcm-seance .qcm-images { margin: calc(12px * var(--q)) 0; } .qcm-image { display: block; width: min(100%, calc(var(--min) + (var(--max) - var(--min)) * var(--t, 1))); min-width: 44px; min-height: 44px; margin: 0 auto 8px; padding: 0; border: 0; background: none; cursor: zoom-in; } .qcm-images .qcm-image img { max-width: none; margin: 0; }
+/* Question en image : les cases A à E sur une ligne, toute la hauteur va à l'image. */
+.ecran-qcm .qcm-seance .qcm-props.en-rang { flex: 0 0 auto; flex-direction: row; } .ecran-qcm .qcm-seance .qcm-props.en-rang > .qcm-item { flex: 1 1 0; } .en-rang .qcm-prop { justify-content: center; } .ecran-qcm .qcm-seance .en-rang .qcm-prop em:first-child { margin-top: 0; }
+.qcm-grande { width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; margin: 0; padding: calc(var(--marge-haut) + 12px) 12px 12px; background: #0b1020f2; overflow: auto; cursor: zoom-out; } .qcm-grande::backdrop { background: #0b1020; } .qcm-grande img { display: block; height: auto; margin: 0 auto; background: #fff; border-radius: 10px; } .qcm-grande-fermer { position: fixed; top: calc(var(--marge-haut) + 12px); right: 16px; width: 48px; height: 48px; font-size: 26px; }
+@media (max-width: 700px) { .en-rang .qcm-item { flex-direction: column; } .ecran-qcm .qcm-seance .en-rang .qcm-hesite { width: 100%; } .ecran-qcm .qcm-seance .en-rang .qcm-prop { padding-inline: 2px; flex-wrap: wrap; } }
+.qcm-indice { margin: 0; flex: 0 1 auto; }
+/* Un J avec des QCM : ses flashcards, puis ses questions (aperçu validé de l'étape 7). */
+.taches { display: grid; gap: 12px; width: 100%; text-align: left; }
+.tache { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 16px; background: var(--element); border: 1px solid var(--bord-element); border-radius: 14px; }
+.tache-textes { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; } .tache .detail { margin: 0; } .tache-fait { display: inline-flex; gap: 6px; align-items: center; }
+.tache.fait { background: transparent; color: var(--texte-secondaire); }
+
+.qcm-choix-reponse { display: grid; gap: 12px; width: 100%; } .qcm-choix-reponse p { margin: 0; } .qcm-lettres-choix { display: flex; flex-wrap: wrap; gap: 10px; }
+.bouton.qcm-lettre-choix { width: 56px; min-width: 56px; min-height: 56px; padding: 0; font-size: 19px; font-weight: 700; } .qcm-lettre-choix[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); }
+.qcm-places { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 12px 0; } .qcm-place { display: grid; gap: 6px; } .qcm-place .detail { margin: 0; }

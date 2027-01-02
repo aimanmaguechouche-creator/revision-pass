@@ -5,11 +5,15 @@ import { aLieu, vuDe } from '../domain/emploi';
 import { matiere, type IdMatiere } from '../domain/matieres';
 import { choixDuModele, CONSIGNE_ANNALES, CONSIGNE_SERIES, pageDepuisGemini, pageSerieDepuisGemini, SCHEMA_ANNALES, SCHEMA_SERIES } from '../domain/scanAnnales';
 import { JOURS_A_VENIR, type FichierLu } from '../domain/questions';
-import { Annales } from './annales';
+import { CONSIGNE_REPONSES, demandeReponses, reponsesDepuisGemini, SCHEMA_REPONSES } from '../domain/reponseCorrige';
+import { Annales, type Obstacle } from './annales';
 import { chapitres, etatCours, gemini, surChangementCours } from './cours';
 import { base, enregistrer, relireBientot, sauvegarde, surRestauration } from './donnees';
 import { EDITION } from './espace';
-import { emploi, generateur, pretAGenerer, surChangementFlashcards, tableau } from './flashcards';
+import { emploi, etatFlashcards, generateur, pretAGenerer, qcmRegles, redessinerPlan, revision, surChangementFlashcards, tableau } from './flashcards';
+import { QcmDuJ } from './qcmDuJ';
+import { Reponses } from './reponses';
+import { ErreurBase, type Op } from './base';
 import { enBase64, ErreurGemini } from './gemini';
 import { nomModele } from '../domain/modeles';
 import { jetonActuel, lireEtatGoogle, surChangementGoogle } from './google';
@@ -30,7 +34,18 @@ export function chapitresConnus(m: IdMatiere): ChapitreConnu[] {
   for (const c of chapitres()) if (c.matiere === m && c.titre) { const n = c.commun ?? c.numero; if (!r.has(n)) r.set(n, { n, titre: c.titre }); }
   return [...r.values()];
 }
-export const annales = new Annales({
+// Partagé par la lecture des PDF et par « Tout placer dans le cours » (services/faireQcm.ts).
+export const placementQcm = {
+  auto: (): boolean => EDITION === 'stable' && !!jetonActuel() && navigator.onLine !== false && !generateur.enCours,
+  limite: EDITION === 'stable' ? null : 2,
+  obstacle: (): Obstacle | null => (navigator.onLine === false ? 'hors-ligne' : !jetonActuel() ? 'session' : generateur.enCours ? 'flashcards' : !pretAGenerer() ? 'sauvegarde' : null),
+  attend: (e: unknown): boolean => e instanceof ErreurGemini && !['refus', 'invalide', 'tronquee'].includes(e.code),
+  arret: (e: unknown): boolean => e instanceof ErreurLecture && e.code !== 'introuvable' && e.code !== 'incomplet',
+  horloge: (): number => Date.now(),
+  notifier: (): void => { garderAllume('annales', annales.etatTout()?.etat === 'lecture'); garderAllume('places', !!annales.placement?.enCours); ecouteurs.forEach((f) => f()); },
+};
+export const annales: Annales = new Annales({
+  ...placementQcm,
   lire: () => base.lireTout('questions'),
   ecrire: enregistrer,
   fichiers: () => etatCours().fichiersSuivis,
@@ -51,6 +66,12 @@ export const annales = new Annales({
     tache: 'rattachement', priorite: demande ? 1 : 4, consigne: CONSIGNE_CHAPITRES, schema: SCHEMA_CHAPITRES, extraction: true, contexte: `chapitre de ${questions.length} questions`,
     parties: [{ text: demandeChapitres(matiere(m)!.nom, connus, questions) }], verifier: (j) => chapitresDepuisGemini(j, connus, questions.length),
   })).resultat,
+  repondre: async (pages, questions, demande) => (await gemini.generer({
+    tache: 'corrige', priorite: demande ? 3 : 4, sansLeger: true, consigne: CONSIGNE_REPONSES, schema: SCHEMA_REPONSES, extraction: true, contexte: `réponses de ${questions.length} questions dans un corrigé`, // priorité 3 : jamais la clé payante
+    parties: [...pages.map((x) => ({ inlineData: { mimeType: 'image/jpeg', data: enBase64(x) } })), { text: demandeReponses(questions) }], verifier: (j) => reponsesDepuisGemini(j, questions),
+  })).resultat,
+  repondue: (id) => !reponses.charge || reponses.dernieres().has(id),
+  inutile: (e) => e instanceof ErreurGemini && ['invalide', 'tronquee'].includes(e.code),
   voulus: () => {
     const auj = tableau.aujourdhui();
     return {
@@ -58,20 +79,33 @@ export const annales = new Annales({
       aVenir: emploi.tous().filter((c) => c.jour >= auj && c.jour <= auj + JOURS_A_VENIR && aLieu(c)).flatMap((c) => { const v = vuDe(c); return v.m && v.titre ? [{ m: v.m, titre: v.titre }] : []; }),
     };
   },
-  auto: () => EDITION === 'stable' && !!jetonActuel() && navigator.onLine !== false && !generateur.enCours,
   relire: () => !!jetonActuel() && navigator.onLine !== false && !generateur.enCours,
   peutLire: () => pretAGenerer() && document.visibilityState === 'visible',
-  limite: EDITION === 'stable' ? null : 2,
-  obstacle: () => (navigator.onLine === false ? 'hors-ligne' : !jetonActuel() ? 'session' : generateur.enCours ? 'flashcards' : !pretAGenerer() ? 'sauvegarde' : null),
-  attend: (e) => e instanceof ErreurGemini && !['refus', 'invalide', 'tronquee'].includes(e.code),
-  arret: (e) => e instanceof ErreurLecture && e.code !== 'introuvable' && e.code !== 'incomplet',
   pause: () => attendre(1500),
-  horloge: () => Date.now(),
   journal: consigner,
-  notifier: () => { garderAllume('annales', annales.etatTout()?.etat === 'lecture'); ecouteurs.forEach((f) => f()); },
 });
 
+// Mes réponses et mes séances de QCM (étape 7). Lues avant les annales : elles ne dépendent d'aucune lecture de PDF.
+const ecrireReponses = async (ops: Op[]): Promise<void> => { if (base.lectureSeule) throw new ErreurBase('lecture-seule', base.lectureSeule); await enregistrer(ops); };
+export const reponses: Reponses = new Reponses({
+  lire: () => base.lireTout('reponses'),
+  ecrire: ecrireReponses,
+  question: (id) => annales.question(id),
+  horloge: () => Date.now(),
+  notifier: () => ecouteurs.forEach((f) => f()),
+});
+
+// Les QCM pendant un J.
+export const qcmDuJ = new QcmDuJ({ revision: () => revision, reponses: () => reponses, tableau: () => tableau, question: (id) => annales.question(id), ecrire: ecrireReponses, horloge: () => Date.now() });
+
 export async function demarrerQcm(): Promise<void> {
+  const relireReponses = (): Promise<void> => reponses.recharger().catch((e) => { consigner('réponses aux QCM', e); relireBientot(e, () => void relireReponses()); });
+  surRestauration(() => void relireReponses());
+  await relireReponses();
+  // Les QCM d'un J qui n'est plus à faire se finissent seuls. Et les J attendent que les questions soient lues (ou qu'elles ne puissent pas l'être).
+  const rangerJ = (): void => { if (etatFlashcards().charge && annales.charge && !base.lectureSeule) void qcmDuJ.ranger().catch((e) => consigner('QCM d\'un J', e)); };
+  surChangementFlashcards(rangerJ);
+  setTimeout(qcmRegles, 15_000); // au plus tard : rien ne doit retenir le plan
   const relire = (): Promise<void> => annales.recharger().then(() => void annales.travailler()).catch((e) => { consigner('lecture des annales', e); relireBientot(e, () => void relire()); });
   const reprendre = (): void => { if (annales.charge) void annales.travailler(); };
   surRestauration(() => void relire());
@@ -85,6 +119,12 @@ export async function demarrerQcm(): Promise<void> {
   window.addEventListener('offline', () => ecouteurs.forEach((f) => f()));
   setInterval(reprendre, 15 * 60_000); // pages scannées en attente d'un quota, fichier en échec : domain/questions.ts dit si c'est l'heure
   await relire();
+  qcmRegles();
+  rangerJ();
+  // Une question lue, une réponse donnée : le nombre de questions des J et les scores sont à revoir.
+  const etat = (): string => `${annales.charge} ${annales.version} ${reponses.charge} ${reponses.toutes().length} ${reponses.finies().length}`; // pas à chaque case cochée
+  let vues = etat();
+  surChangementQcm(() => { const n = etat(); if (n !== vues) { vues = n; redessinerPlan(); } });
 }
 
 // ---- une zone de page en image (sujet ou corrigé), sans filigrane, gardée dans le cache des images (recréable, jamais sauvegardé) ---------------------------

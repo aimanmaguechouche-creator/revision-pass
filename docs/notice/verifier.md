@@ -59,3 +59,21 @@ Remettre ensuite en état : supprimer le cours ajouté pour l'essai.
 8. En biostatistique, ouvrir une question avec une formule dans le corrigé : le corrigé est en image, lisible.
 9. Revenir à la liste, toucher « Tout lire maintenant » : le nombre de séries descend, l'écran reste allumé. En version de test, arrêt après 2 séries.
 10. Le toucher encore, puis « Arrêter » : « Lecture arrêtée » s'affiche.
+
+## Faire des QCM, et les QCM dans les J ([détail](etape-7-qcm.md))
+
+1. Toucher « QCM », une matière, un chapitre déjà lu, puis « Commencer » : la question s'ouvre en plein écran.
+2. Sans rien cocher, « Voir la réponse » et « Valider » sont grisés. Cocher deux cases, toucher un « ? », fermer l'app, la rouvrir, revenir à l'onglet QCM : la séance reprend à la même question, avec tes cases.
+3. Finir la séance, ouvrir une question ratée : vert plein, pointillés « Oubliée » et rouge se distinguent ; « ⋯ » propose un type d'erreur.
+4. Toucher « Lire le cours », puis le retour : tu reviens à la même question.
+5. Toucher « Demander à Gemini ou Claude », choisir une app : le texte arrive, avec l'image en biostatistique.
+6. Dans « Planning », faire un J dont la fiche dit « environ … questions » : les cartes, puis les QCM, la note, le ressenti.
+7. Dans « QCM », « Options », toucher « Tout placer dans le cours » : le nombre descend, arrêt après 2 chapitres en version de test.
+8. Ouvrir une question longue, puis sa correction : rien ne défile, « Valider » et « Suivante » sont visibles. Double appui dans le vide : tout rapetisse pour tenir au-dessus de la barre ; encore un double appui : tout regrandit.
+9. En biostatistique, toucher l'image d'une question : elle s'agrandit ; un appui la referme.
+10. Ouvrir une question placée : « Dans ta fiche : page … ». « Voir la page » montre bien la notion.
+11. Dans une correction, toucher « Corriger la réponse », changer une lettre, « Enregistrer » : la note change. Le rouvrir, « Reprendre la réponse du corrigé » : elle revient.
+12. Dans « QCM », « Options », ouvrir une question dont la réponse manquait : elle dit « lue dans le tableau », « lue par Gemini », ou propose « Mettre la réponse moi-même ».
+13. Toucher un chapitre : la fenêtre habituelle s'ouvre. « Choisir mes questions », en toucher deux, « Commencer (2) » : seulement ces deux-là, sans leur réponse.
+14. Quitter la séance, changer de matière : « Reprendre » disparaît, et revient dans la bonne matière.
+15. Une question « quelle est (quelles sont) celle(s) qui est (sont) exacte(s) ? » : deux cases peuvent être cochées, et « annoncée à réponse unique » n'est plus écrit dans « Options ».

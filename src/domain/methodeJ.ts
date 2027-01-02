@@ -212,9 +212,9 @@ const suivantDe = (l: Ligne, r: Rang, v: Plage[]): number | null => { const n = 
 
 // ---- ce qui s'écrit ----------------------------------------------------------------------------------------------------------------------------------
 // Fait dans le site : `ct` et `prev` fixés au départ du J, `ms` et `t` mesurés. Fait ailleurs : le contenu du moment, et aucun temps.
-export interface Mesure { ct?: Contenu; prev?: number; ms?: number; t?: number; q?: boolean; sr?: true }
+export interface Mesure { ct?: Contenu; prev?: number; ms?: number; t?: number; q?: boolean; sr?: true; n?: number }
 export interface Resultat extends Mesure { s: Ressenti | null; f: Photo | null; cartes4?: number }
-const mesure = ({ ms, t, q, sr }: Mesure): Mesure => ({ ...(ms === undefined ? {} : { ms }), ...(t === undefined ? {} : { t }), ...(q === undefined ? {} : { q }), ...(sr ? { sr } : {}) });
+const mesure = ({ ms, t, q, sr, n }: Mesure): Mesure => ({ ...(ms === undefined ? {} : { ms }), ...(t === undefined ? {} : { t }), ...(q === undefined ? {} : { q }), ...(sr ? { sr } : {}), ...(n === undefined ? {} : { n }) });
 // Le J du jour de cette ligne est fait : lui, les J ratés qu'il regroupe, le renfort qu'il absorbe et celui qu'il laisse. Tout s'écrit en un seul bloc.
 export function finirJ(l: Ligne, jours: JourJ[], auj: number, v: Plage[], x: Resultat, regles: ReglesJ = DEPART, avance = 0): JourJ[] | null {
   const { seance, score } = etatLigne(l, jours, auj, v, regles, avance);
@@ -298,6 +298,7 @@ export interface OptionsListe {
   vacances: Plage[];
   cartes4?: (l: Ligne) => number;
   regles?: ReglesJ;
+  duree?: (l: Ligne, r: Rang, contenu: Contenu) => number; // durée d'un J avant mes temps réels ; absent : la durée réglée
   prevoir?: (l: Ligne, renfort: boolean, r: Rang, depart: number) => number | null; // mon temps réel (domain/faireJ.ts) ; null : pas encore assez de mesures
   commence?: (id: string) => { ct: Contenu; prev: number; ouvert?: Ouvert } | null; // J ou renfort commencé, par son identifiant
   avance?: (l: Ligne) => number; // son J qui tombe dans ce nombre de jours est avancé à aujourd'hui ; 0 : non
@@ -319,7 +320,7 @@ function entrees(l: Ligne, jours: JourJ[], o: OptionsListe): Entree[] {
     const ouvert = o.commence?.(idJ(l.id, s.r)) ?? null;
     const contenu = ouvert?.ct ?? contenuPour(s.r, score, o.regles);
     const groupe: Groupe = s.r === 0 ? 1 : s.r === 1 ? 2 : s.retard > RETARD_LONG ? 3 : s.date >= o.auj ? 4 : 5;
-    return [{ ...commun, id: idJ(l.id, s.r), renfort: false, r: s.r, regroupes: s.regroupes, date: s.date, retard: s.retard, groupe, contenu, ...temps(false, s.r, ouvert?.prev ?? dureeJ(l, s.r, contenu, o.cartes4?.(l), o.regles)), commence: !!ouvert, ouvert: ouvert?.ouvert ?? null, soir: s.r === 0 && s.date === o.auj && !!matiere(l.m)?.anatomie, dispo: s.r === 0 && s.date === o.auj && l.j0 === o.auj ? l.fin ?? 0 : 0, ...(s.date > o.auj ? { avance: true as const } : {}) }];
+    return [{ ...commun, id: idJ(l.id, s.r), renfort: false, r: s.r, regroupes: s.regroupes, date: s.date, retard: s.retard, groupe, contenu, ...temps(false, s.r, ouvert?.prev ?? o.duree?.(l, s.r, contenu) ?? dureeJ(l, s.r, contenu, o.cartes4?.(l), o.regles)), commence: !!ouvert, ouvert: ouvert?.ouvert ?? null, soir: s.r === 0 && s.date === o.auj && !!matiere(l.m)?.anatomie, dispo: s.r === 0 && s.date === o.auj && l.j0 === o.auj ? l.fin ?? 0 : 0, ...(s.date > o.auj ? { avance: true as const } : {}) }];
   }
   if (!n || n.date > o.auj) return [];
   const ouvert = o.commence?.(idRenfort(l.id, n.r)) ?? null;

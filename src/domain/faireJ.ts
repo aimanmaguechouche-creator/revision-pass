@@ -59,11 +59,11 @@ export const couleurDe = (n: number): Couleur => (n <= 2 ? 'vert-fonce' : n <= 5
 export const CARTES_TRAVAIL = 10;
 export interface Fraicheur { jour: number; n: number; couleur: Couleur; vacances: boolean } // n : jours depuis, sans ceux de vacances ; `vacances` : il y en a eu
 // Le dernier travail sur une ligne : un J, un renfort, ou au moins 10 de ses cartes le même jour (toutes, si elle en a moins). null : jamais.
-export function fraicheur(jours: JourJ[], histoires: Entree[][], auj: number, v: Plage[]): Fraicheur | null {
+export function fraicheur(jours: JourJ[], histoires: Entree[][], auj: number, v: Plage[], autres: readonly number[] = []): Fraicheur | null { // autres : jours d'une séance de QCM libre, de 5 questions ou plus du chapitre (étape 7)
   const parJour = new Map<number, number>();
   for (const h of histoires) for (const [jour] of h) parJour.set(jour, (parJour.get(jour) ?? 0) + 1);
   const seuil = Math.min(CARTES_TRAVAIL, histoires.length);
-  const travail = [...jours.filter((j) => j.etat === 'fait').map((j) => j.d), ...[...parJour].filter(([, n]) => n >= seuil).map(([jour]) => jour)].filter((jour) => jour <= auj);
+  const travail = [...jours.filter((j) => j.etat === 'fait').map((j) => j.d), ...[...parJour].filter(([, n]) => n >= seuil).map(([jour]) => jour), ...autres].filter((jour) => jour <= auj);
   if (!travail.length) return null;
   const jour = Math.max(...travail);
   const n = joursSansVacances(jour, auj, v);

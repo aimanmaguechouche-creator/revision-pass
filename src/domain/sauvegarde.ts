@@ -106,6 +106,8 @@ export function compterParMagasin(tables: Tables): Record<string, number> {
   for (const nom of magasinsSauvegardes()) if (tables[nom]?.length) r[nom] = tables[nom]!.length;
   // Le magasin « questions » garde aussi une ligne par chapitre et par fichier d'annales (domain/questions.ts) : seules les vraies questions sont annoncées.
   if (r.questions) { const n = tables.questions!.filter((x) => x.k === undefined || x.k === 'q').length; if (n) r.questions = n; else delete r.questions; }
+  // Pareil pour « reponses » : une séance de QCM y a aussi sa ligne.
+  if (r.reponses) { const n = tables.reponses!.filter((x) => x.k === undefined || x.k === 'r').length; if (n) r.reponses = n; else delete r.reponses; }
   return r;
 }
 // Les réglages et les données inconnues ne comptent pas comme « des données » : une base qui n'a que ses réglages est vide.

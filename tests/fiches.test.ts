@@ -1,6 +1,6 @@
 // Identification des fiches, pages tapées / scannées / images, fichiers cumulatifs (sections 6.3, 6.3 bis, 6.5 bis).
 import { describe, expect, it } from 'vitest';
-import { couvertureDepuisGemini, identifier, indicesDuNom, lireCouverture, titresEquivalents } from '../src/domain/fiches';
+import { couvertureDepuisGemini, identifier, indicesDuNom, lireCouverture, titreCourt, titresEquivalents } from '../src/domain/fiches';
 import { analyserPages, comparerFichiers, gabaritsDeBord, normaliser, numerosImprimes, texteUtile, typerPage } from '../src/domain/pages';
 import { couverture, fichier, image, phrase, tapee } from './aides/fiches';
 
@@ -310,5 +310,13 @@ describe('un numéro entre « FC » et « actu » (31/12/2026)', () => {
     for (const nom of ['FC 4 actu - Chapitre fictif 1sur2.pdf', 'FC4 actu Chapitre fictif 1sur2.pdf', 'FC-4 actu Chapitre fictif 1sur2.pdf', 'FC 4 - actu Chapitre fictif 1sur2.pdf', 'FC 4 actualisée - Chapitre fictif 1sur2.pdf']) {
       expect(indicesDuNom(nom), nom).toMatchObject({ genre: 'fiche', numero: 4, titre: 'Chapitre fictif', partie: { n: 1, total: 2 } });
     }
+  });
+});
+
+describe('titre court, à l\'écran des QCM', () => {
+  const M = 'Anatomie spécialisée Abdomen, petit bassin et organes génitaux';
+  it('sans le nom du module, quelle que soit sa ponctuation ; le module tout seul et les autres titres ne changent pas', () => {
+    for (const t of [`${M} Organe inventé`, `${M} : Organe inventé`, `${M} – Organe inventé`, 'ANATOMIE SPECIALISEE : abdomen petit-bassin et organes genitaux\nOrgane inventé', `${M}, Organe inventé`.normalize('NFD')]) expect(titreCourt(t)).toBe('Organe inventé');
+    expect([titreCourt(`J3 · ${M} Organe inventé, partie 1 sur 2`), titreCourt(M), titreCourt(`J3 · ${M}`), titreCourt('Abdomen inventé')]).toEqual(['J3 · Organe inventé, partie 1 sur 2', M, `J3 · ${M}`, 'Abdomen inventé']);
   });
 });

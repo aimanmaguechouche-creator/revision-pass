@@ -33,3 +33,9 @@ export function redessinPrudent(zone: HTMLElement, dessiner: () => void, autres:
   window.addEventListener('click', finir, true);
   return { redessiner, apresAction, nettoyer: () => { window.removeEventListener('pointerup', lever); window.removeEventListener('pointercancel', finir); window.removeEventListener('click', finir, true); clearTimeout(clic); } };
 }
+// Plusieurs annonces d'affilée (au démarrage, chaque lecture en fait une) : un seul dessin par image. Pour un écran lent à calculer : sinon ses dessins font
+// la queue, et le prochain écran les attend tous. App en arrière-plan : le dessin se fait au retour.
+export function parImage(dessiner: () => void): { demander: () => void; arreter: () => void } {
+  let image = 0;
+  return { demander: () => { image ||= requestAnimationFrame(() => { image = 0; dessiner(); }); }, arreter: () => { cancelAnimationFrame(image); image = 0; } };
+}

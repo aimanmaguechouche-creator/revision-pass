@@ -123,7 +123,49 @@ describe('sujet et corrigé', () => {
   });
 });
 
+// Défaut du 02/01/2027 : un chapitre de 20 questions n'en donnait qu'une, sans réponse.
+describe('écritures du sujet : chaque question est reconnue, dans son année', () => {
+  const avec = (signe: string, mot: string): string[] => cinq(mot).map((t) => t.replace(/^(.)\. /, `$1${signe}`));
+  const corrige = [page([['TABLEAU DE REPONSES', 220], null, [['2025', 100], ['2024', 200], ['2023', 300], ['2022', 400]], [['Q4 : ABCD', 90], ['Q3 : BDE', 190], ['Q3 : BC', 290], ['Q3 : AE', 390]], [['Q4 : C', 190], ['Q4 : D', 390]]])];
+  const attendu = ['2025 Q4 ABCD', '2024 Q3 BDE', '2024 Q4 C', '2023 Q3 BC', '2022 Q3 AE', '2022 Q4 D'];
+  it('« A- » puis « Q3. » et « Q3 » dans le même sujet : rien ne manque, aucune année mélangée, aucun message', () => {
+    const r = lire([page([['2025', 285], `4. ${ENONCE}`, ...avec('- ', 'la lune'), ['2024', 285], `3. ${ENONCE}`, ...cinq('mars'), `4. ${ENONCE}`, ...cinq('vénus')]),
+      page([['2023', 285], `Q3. ${ENONCE}`, ...cinq('pluton')]), page([['2022', 285], `Q3 ${ENONCE}`, ...cinq('saturne'), `Q4. ${ENONCE}`, ...cinq('uranus')])], corrige);
+    expect(resume(r)).toEqual(attendu);
+    expect([r.avis, r.questions.flatMap((q) => q.avis)]).toEqual([[], []]);
+    expect(r.questions.map((q) => q.enonce)).toEqual(Array(6).fill(ENONCE));
+    expect(r.questions[0]!.items[0]).toEqual({ l: 'A', t: 'Proposition A inventée sur la lune' });
+  });
+  const sujet = (titre: (n: number) => string, signe = '. ', an = (a: string): string => a): PageAnnale[] => [page([[an('2025'), 285], `${titre(4)} ${ENONCE}`, ...avec(signe, 'la lune'), [an('2024'), 285], `${titre(3)} ${ENONCE}`, ...avec(signe, 'mars'), `${titre(4)} ${ENONCE}`, ...avec(signe, 'vénus')]),
+    page([[an('2023'), 285], `${titre(3)} ${ENONCE}`, ...avec(signe, 'pluton'), [an('2022'), 285], `${titre(3)} ${ENONCE}`, ...avec(signe, 'saturne'), `${titre(4)} ${ENONCE}`, ...avec(signe, 'uranus')])];
+  it.each(['Q#.', 'Q#', 'Q #', 'Q# :', 'Q#-', 'Q# –', 'Q#)', 'Q.#', 'Q n°#', 'QCM #.', 'QCM n°# :', 'N°#', 'Question #', 'Question n°# :', '#.', '#)', '#-', '#/', '#°)'])('titre « %s »', (t) => { expect(resume(lire(sujet((n) => t.replace('#', String(n))), corrige))).toEqual(attendu); });
+  it.each(['. ', ') ', '- ', '-', ' – ', ' : ', ' '])('proposition « A%s… »', (x) => { expect(resume(lire(sujet((n) => `${n}.`, x), corrige))).toEqual(attendu); });
+  it.each(['Année #', 'Annales #', 'Examen terminal #', 'Session #', 'PASS S2 #', '# - Session 1', 'Sujet # (suite)'])('année « %s »', (x) => { expect(resume(lire(sujet((n) => `${n}.`, '. ', (a) => x.replace('#', a)), corrige))).toEqual(attendu); });
+  it('un point oublié sur une seule proposition', () => { const r = lire([page(['2025', `4. ${ENONCE}`, ...cinq('a').map((t): [string, number] => [t.replace('C. ', 'C '), 70])])], null); expect(r.questions[0]!.items.map((i) => i.l).join('')).toBe('ABCDE'); });
+  it('une année seule avant une question est un bandeau, même si les propositions de la question d\'avant n\'ont pas été reconnues', () => {
+    const r = lire([page([['2025', 285], `4. ${ENONCE}`, 'première idée inventée', 'seconde idée inventée', ['2024', 285], `3. ${ENONCE}`, ...cinq('mars')])], null);
+    expect(r.questions.map((q) => [q.b.annee, q.n])).toEqual([[2025, 4], [2024, 3]]);
+  });
+  it('ni une question ni une proposition : quartile, coenzyme, « D-glucose », « C-terminal »', () => {
+    const r = lire([page(['2025', '4. Une série inventée a pour quartiles', 'Q1 : 12', 'Q3 : 40', 'et le cofacteur', 'Q10 est mesuré. Laquelle (lesquelles) est (sont) exacte(s) ?', 'A. Une idée sur le', 'B-cellule inventée', 'B. Une autre', 'C-terminal de la protéine', 'C. Encore', 'D-glucose inventé', 'D. Presque', 'E. Fin'])], null);
+    expect(r.questions.map((q) => [q.n, q.items.map((i) => i.l).join('')])).toEqual([[4, 'ABCDE']]);
+    expect(r.questions[0]!.items[1]!.t).toBe('Une autre C-terminal de la protéine');
+  });
+});
+
 describe('écritures du corrigé', () => {
+  it.each(['Q# : ', 'Q#. ', 'Q#- ', 'QCM # : ', '#. ', '#) ', '# '])('grille « %sACE », même pour une ou deux questions', (x) => {
+    const r = lire([page(['2025', `4. ${ENONCE}`, ...cinq('a'), '2024', `7. ${ENONCE}`, ...cinq('b')])], [page([[['2025', 100], ['2024', 200]], [[`${x.replace('#', '4')}ACE`, 90], [`${x.replace('#', '7')}BD`, 190]]])]);
+    expect([resume(r), r.avis]).toEqual([['2025 Q4 ACE', '2024 Q7 BD'], []]);
+  });
+  it.each(['Q#', 'Q#.', 'Q# :', 'QCM #', '#-', 'Correction question #', 'Question # : ACE', '#. ACE'])('titre « %s » dans le détail', (x) => {
+    expect(resume(lire([page(['2025', `4. ${ENONCE}`, ...cinq('a')])], [page(['2025', x.replace('#', '4'), ...vraiFaux('ACE')])]))).toEqual(['2025 Q4 ACE']);
+  });
+  it('grille et début du détail sur la même page : les explications ne sont pas perdues', () => {
+    const r = lire([page(['2025', `4. ${ENONCE}`, ...cinq('a'), `5. ${ENONCE}`, ...cinq('b'), `6. ${ENONCE}`, ...cinq('c')])], [page([['2025', 100], ['Q4 : ACE', 90], ['Q5 : B', 90], ['Q6 : D', 90], null, ['2025', 285], 'Question 4', ...vraiFaux('ACE')])]);
+    expect(resume(r)).toEqual(['2025 Q4 ACE', '2025 Q5 B', '2025 Q6 D']);
+    expect(r.questions[0]!.just.B).toBe('raison inventée B');
+  });
   it.each([['A. VRAI', [['A', true]]], ['B : FAUX : parce que', [['B', false]]], ['C. Vrai.', [['C', true]]], ['D) VRA', [['D', true]]], ['A. FAUX, B. VRAI et E. FAUX : tout', [['A', false], ['B', true], ['E', false]]], ['A. Vraiment pas', []], ['Faux ami', []]] as const)('%s', (t, attendu) => {
     expect(lireVraiFaux(t).map((x) => [x.l, x.v])).toEqual(attendu);
   });

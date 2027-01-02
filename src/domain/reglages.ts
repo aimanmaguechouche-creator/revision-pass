@@ -75,6 +75,14 @@ export const REGLAGES: Reglage[] = [
     mots: ['flashcards', 'avance', 'préparer', 'stable', 'demain', 'cours', 'matières', 'jours'],
   },
   {
+    id: 'placer-questions',
+    rubrique: 'fonctions',
+    nom: 'Placer les questions dans le cours',
+    explication: 'Gemini cherche la page de ta fiche qui correspond à chaque question de QCM. Une question peut alors tomber dans un J dès que ses pages sont vues, sans attendre la fin du chapitre. Éteint : aucune demande à Gemini, et les places déjà trouvées sont gardées mais ne servent plus.',
+    gemini: true,
+    mots: ['qcm', 'annales', 'page', 'fiche', 'placer', 'gemini'],
+  },
+  {
     id: 'matieres-stables',
     rubrique: 'flashcards',
     nom: 'Matières stables et jours d\'avance',
