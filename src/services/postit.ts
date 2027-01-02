@@ -22,6 +22,8 @@ export class Notes {
   charger(lignes: Record<string, unknown>[]): void { this.l = new Map(lignes.flatMap((x) => { const n = lireNote(x); return n ? [[n.id, n] as const] : []; })); }
   toutes = (): Note[] => [...this.l.values()].sort(ordreNotes);
   une = (id: string): Note | undefined => this.l.get(id);
+  // La couleur que prendra la prochaine note (à l'écran seulement : celle écrite compte aussi les notes faites).
+  couleurProchaine = (): number => couleurSuivante(this.toutes());
 
   // `null` : rien à écrire (texte vide, lecture seule).
   ajouter(texte: string, jour: number | null): Promise<Note | null> {

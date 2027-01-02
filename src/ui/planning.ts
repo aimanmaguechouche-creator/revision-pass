@@ -75,8 +75,10 @@ function choix<T extends string>(nom: string, valeur: T, options: readonly (read
 const champ = (nom: string, x: Node, ...suite: (Node | string | null)[]): HTMLElement => h('div', { class: 'champ-ligne' }, h('span', { class: 'champ-nom' }, nom), h('span', { class: 'champ-valeur' }, x, ...suite));
 
 // L'Agenda (étape 14) me fait passer ici pour ajouter un cours ou le voir dans « Mes cours » : le formulaire et le tableau n'existent qu'ici.
-let demande: { ajouter?: string; voir?: string } | null = null;
-export function demanderAuPlanning(d: { ajouter?: string; voir?: string }): void { demande = d; location.hash = '#/planning'; }
+// L'accueil (étape 15) : « Ma journée », sur un jour, avec un bloc ouvert ou une section mise sous les yeux.
+export interface Demande { ajouter?: string; voir?: string; journee?: { jour?: number; bloc?: string; section?: string } }
+let demande: Demande | null = null;
+export function demanderAuPlanning(d: Demande): void { demande = d; location.hash = '#/planning'; }
 // « Ma journée » ou « Mes cours » : le choix tient tant que l'app est ouverte.
 let vuePlanning: 'journee' | 'cours' = 'journee';
 // Dans « Ma journée » : le jour affiché (null : aujourd'hui) et le bloc que j'ai touché (null : celui du moment). Aujourd'hui à chaque ouverture de l'onglet.
@@ -195,6 +197,17 @@ export function ecranPlanning(vue?: VuePlanning): { element: HTMLElement; nettoy
     const d = demande;
     if (!d || !etatFlashcards().charge || !tableau.charge) return;
     demande = null;
+    const j = d.journee;
+    if (j) {
+      toutFermer();
+      vuePlanning = 'journee';
+      jourChoisi = j.jour !== undefined && j.jour > tableau.aujourdhui() ? j.jour : null;
+      choisi = j.bloc ?? null;
+      redessine();
+      const ou = j.section ?? (j.bloc ? '[data-detail-jour]' : null);
+      if (ou) requestAnimationFrame(() => ecran.querySelector(ou)?.scrollIntoView({ block: 'nearest' }));
+      return;
+    }
     const c = d.ajouter ? emploi.cours(d.ajouter) : undefined;
     if (c) gestes.ajouter(c); else if (d.voir) gestes.voir(d.voir);
   };

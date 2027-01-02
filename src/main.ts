@@ -2,8 +2,10 @@ import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
 import '@fontsource/inter/latin-700.css';
+import '@fontsource/patrick-hand/latin-400.css';
 import './styles.css';
 import './ecrans.css';
+import './accueil.css';
 import { analyserAncre } from './domain/routes';
 import { IDS_RUBRIQUES } from './domain/reglages';
 import { installerCapture } from './services/journal';
@@ -18,6 +20,7 @@ import { demarrerMiseAJour } from './services/miseAJour';
 import { cleLocale } from './services/espace';
 import { creerCoque } from './ui/coque';
 import { vider } from './ui/dom';
+import { ecranAccueil } from './ui/accueil';
 import { ecranAgenda } from './ui/agendaSemaine';
 import { ecranOnglet } from './ui/ecrans';
 import { ecranLectures } from './ui/qcm';
@@ -64,6 +67,10 @@ function afficher(): void {
     coque.centre.append(element);
   } else if (route.page === 'flashcards') {
     const { element, nettoyer: arret } = route.seance ? ecranSeance(route.seance) : ecranFlashcards(route.filtre, route.gerer);
+    nettoyer = arret;
+    coque.centre.append(element);
+  } else if (route.page === 'accueil') {
+    const { element, nettoyer: arret } = ecranAccueil();
     nettoyer = arret;
     coque.centre.append(element);
   } else if (route.page === 'agenda') {
