@@ -7,6 +7,7 @@ import { base } from '../services/donnees';
 import { consigner } from '../services/journal';
 import { notes, tableau } from '../services/flashcards';
 import type { NoteFaite } from '../services/postit';
+import { fenetreDemain } from './coursDemain';
 import { h } from './dom';
 import { messageAnnulable } from './enregistre';
 import { fenetreEtat } from './fenetreEtat';
@@ -18,6 +19,7 @@ interface Saisie { avant: Note | null; texte: string; quand: Quand; iso: string;
 // Gardés tant que l'app est ouverte : changer d'onglet ne perd pas ce qui est tapé.
 let saisie: Saisie | null = null;
 let tout = false; // la fenêtre « Pense-bête »
+let demain = false; // la fenêtre « Cours de demain »
 let faites: NoteFaite[] = [];
 let erreurTout: string | null = null;
 
@@ -32,7 +34,7 @@ const raison = (e: unknown): string => (e instanceof Error ? e.message : 'réess
 export interface PenseBete { bloc: (alertes: Alerte[]) => HTMLElement; fenetres: (alertes: Alerte[]) => HTMLElement | null }
 
 export function penseBete(d: { redessine: () => void; aller: (a: Alerte) => void }): PenseBete {
-  const fermer = (): void => { saisie = null; tout = false; erreurTout = null; d.redessine(); };
+  const fermer = (): void => { saisie = null; tout = demain = false; erreurTout = null; d.redessine(); };
   const lireFaites = async (): Promise<void> => {
     try { faites = await notes.faites(); } catch (e) { consigner('pense-bête', e); }
     d.redessine();
@@ -88,7 +90,7 @@ export function penseBete(d: { redessine: () => void; aller: (a: Alerte) => void
   };
   const alerte = (a: Alerte): HTMLElement => {
     const b = h('button', { type: 'button', class: `al${a.rouge ? ' rouge' : ''}`, 'data-alerte-genre': a.genre }, h('b', {}, a.titre), h('span', {}, a.detail));
-    b.addEventListener('click', () => { tout = false; d.aller(a); });
+    b.addEventListener('click', () => { tout = false; if (a.genre === 'demain') { demain = true; d.redessine(); } else d.aller(a); });
     return b;
   };
 
@@ -158,5 +160,5 @@ export function penseBete(d: { redessine: () => void; aller: (a: Alerte) => void
     ], fermer);
   }
 
-  return { bloc, fenetres: (alertes) => (saisie ? fenetreNote(saisie) : tout ? fenetreTout(alertes) : null) };
+  return { bloc, fenetres: (alertes) => (saisie ? fenetreNote(saisie) : demain ? fenetreDemain(fermer) : tout ? fenetreTout(alertes) : null) };
 }

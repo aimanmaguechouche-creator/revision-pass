@@ -109,6 +109,8 @@
 .rang { display: flex; align-items: center; gap: 12px; min-height: 52px; margin-bottom: 8px; background: var(--element); border: 1px solid var(--bord-element); border-radius: 14px; padding: 4px 6px 4px 14px; color: var(--titre); font-weight: 500; }
 .rang i { width: 14px; height: 14px; flex: none; border-radius: 3px; background: var(--p); }
 .rang > span { flex: 1; min-width: 0; overflow-wrap: anywhere; min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.rang-cm i { background: var(--c); }
+.rang p { margin: 0 8px 0 0; }
 .rang small { color: var(--secondaire-element); font-weight: 400; font-size: 13px; }
 .al-grille { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 

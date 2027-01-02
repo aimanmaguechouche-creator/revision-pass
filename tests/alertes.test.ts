@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { alertes, HEURE_COMMENCE, surAccueil, type Alerte, type SourcesAlertes } from '../src/domain/alertes';
 
 const AUJ = 20_800;
-const rien: SourcesAlertes = { auj: AUJ, minute: 10 * 60, repos: false, sauvegarde: { bloquee: null, question: null, liste: [] }, colles: [], niveaux: [], aCompleter: [], sansPlace: 0, commences: [] };
+const rien: SourcesAlertes = { auj: AUJ, minute: 10 * 60, repos: false, sauvegarde: { bloquee: null, question: null, liste: [] }, colles: [], demain: 0, niveaux: [], aCompleter: [], sansPlace: 0, commences: [] };
 const cours = (cle: string, question: string, titre: string, jour = AUJ) => ({ cle, question, titre, jour });
 const tout: SourcesAlertes = {
   ...rien, minute: HEURE_COMMENCE, sauvegarde: { bloquee: 'Sauvegarde bloquée', question: null, liste: [] }, colles: [{ m: 'biophysique', debut: 17 * 60 }],
@@ -39,6 +39,16 @@ describe('alertes', () => {
   it('J commencé : seulement à partir de 20 h 30, et après minuit', () => {
     const l = (minute: number) => alertes({ ...rien, minute, commences: ['J1 x'] }).length;
     expect([l(HEURE_COMMENCE - 1), l(HEURE_COMMENCE), l(25 * 60), l(4 * 60)]).toEqual([0, 1, 1, 0]);
+  });
+  it('cours de demain : à partir de 18 h, juste après la colle, jamais un jour de repos ni sans CM', () => {
+    const s = { ...tout, demain: 3 };
+    expect(alertes({ ...s, minute: 18 * 60 - 1 }).some((a) => a.genre === 'demain')).toBe(false);
+    const l = alertes({ ...s, minute: 18 * 60 });
+    expect(l.map((a) => a.genre).slice(0, 3)).toEqual(['sauvegarde', 'colle', 'demain']);
+    expect(vu(l)[2]).toBe('Cours de demain | 3 CM');
+    expect(alertes({ ...rien, demain: 2, minute: 26 * 60 }).map((a) => a.genre)).toEqual(['demain']); // après minuit, c'est encore le même soir
+    expect(alertes({ ...s, repos: true }).some((a) => a.genre === 'demain')).toBe(false);
+    expect(alertes({ ...rien, minute: 19 * 60 })).toEqual([]);
   });
   it('jour de repos : seulement la sauvegarde et la colle', () => { expect(alertes({ ...tout, repos: true }).map((a) => a.genre)).toEqual(['sauvegarde', 'colle']); });
   it('cours à compléter : le même cours n\'est compté qu\'une fois, avec sa première question', () => {

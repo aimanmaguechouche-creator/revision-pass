@@ -269,3 +269,25 @@ test('lecture seule (le site ouvert deux fois) : les boutons sont grisés', asyn
   await expect(second.locator('[data-commencer-accueil]')).toBeDisabled();
   await expect(second.locator('[data-reviser]')).toBeDisabled();
 });
+
+test('« Cours de demain » : à 18 h, la fenêtre, « Ouvrir la fiche » et le retour à l\'accueil', async ({ page }) => {
+  const d = chargee();
+  const semaine = d.reglages!.find((x) => x.id === 'edt:2027-01-11') as { valeur: { cours: unknown[] } };
+  semaine.valeur.cours.push(COURS('2027-01-13', 840, 900, 'Sujet sans fiche inventé', 'bca'), COURS('2027-01-13', 960, 1020, 'Membre inventé', 'anat-tronc'),
+    COURS('2027-01-13', 1020, 1080, 'Cours annulé inventé', 'bca', { corr: { annule: true } }));
+  await avecAgenda(page, '2027-01-12T18:05:00+01:00', new FauxAgenda(), d);
+  await accueil(page);
+  const a = page.locator('.acc-alertes [data-alerte-genre="demain"]');
+  await expect(a).toContainText('Cours de demain');
+  await a.click();
+  const f = page.locator('[data-fenetre="demain"]');
+  await expect(f.locator('[data-cm-demain]')).toContainText(['8 h', '14 h', '16 h']);
+  await expect(f).not.toContainText('annulé');
+  await expect(f).toContainText('Pas de fiche trouvée');
+  await expect(f).toContainText('La fiche arrive après le cours');
+  await capture(page, 'demain');
+  await f.locator('[data-fiche-demain]').first().click();
+  await expect(page.locator('[data-retour-ailleurs]')).toHaveText('Accueil');
+  await page.locator('[data-retour-ailleurs]').click();
+  await expect(page.locator('[data-ecran="accueil"]')).toBeVisible();
+});

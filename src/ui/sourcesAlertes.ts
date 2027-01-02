@@ -5,6 +5,7 @@ import { estRenfort, minuteDuJour, type Rang } from '../domain/methodeJ';
 import { vientDe } from '../domain/prevus';
 import { sansAucunJour, nomJ } from '../domain/semaine';
 import { sauvegarde } from '../services/donnees';
+import { cmDeDemain } from './coursDemain';
 import { emploi, revision, tableau, tutorat, validation } from '../services/flashcards';
 import type { ListeJour } from '../services/tableau';
 
@@ -32,6 +33,7 @@ export function sourcesAlertes(liste: () => ListeJour, maintenant = Date.now()):
     auj, minute, repos: tableau.repos(auj),
     sauvegarde: { bloquee: ind.etat === 'bloquee' ? ind.libelle : null, question: p === 'question-premiere' || p === 'proposition' || p === 'conflit' ? QUESTIONS[p] : null, liste: sauvegarde.alertes() },
     colles: tutorat.colles(auj + 1),
+    demain: cmDeDemain().length,
     niveaux: tableau.sansRessenti().map(({ ligne: l, jour }) => ({ nom: `J${jour.r} ${tableau.nomDe(l)}`, jour: jour.d! })),
     aCompleter: aCompleter(),
     sansPlace: sansAucunJour(liste()).length,

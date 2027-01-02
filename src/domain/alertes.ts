@@ -4,7 +4,7 @@ import { matiere, type IdMatiere } from './matieres';
 import { texteHeure } from './plages';
 import { dateLisible } from './revision';
 
-export type GenreAlerte = 'sauvegarde' | 'colle' | 'ressenti' | 'completer' | 'sans-place' | 'commence';
+export type GenreAlerte = 'sauvegarde' | 'colle' | 'demain' | 'ressenti' | 'completer' | 'sans-place' | 'commence';
 // Un titre et, dessous, une ligne de détail.
 export interface Alerte { genre: GenreAlerte; nombre: number; titre: string; detail: string; rouge: boolean }
 export interface Cours { cle: string; question: string; titre: string; jour: number } // une question à laquelle répondre
@@ -12,6 +12,7 @@ export interface SourcesAlertes {
   auj: number; // jour de révision
   minute: number; // minutes dans le jour de révision
   repos: boolean; // jour de repos : seulement la sauvegarde et la colle
+  demain: number; // CM de demain (ni annulé, ni mineure)
   // `bloquee` : le libellé du nuage quand la sauvegarde est bloquée ; `question` : quand elle attend ma réponse ; `liste` : sauvegarde.alertes().
   sauvegarde: { bloquee: string | null; question: string | null; liste: readonly { id: string; texte: string }[] };
   colles: readonly { m: IdMatiere; debut: number }[]; // demain
@@ -21,6 +22,7 @@ export interface SourcesAlertes {
   commences: readonly string[]; // J commencés aujourd'hui et pas finis
 }
 export const HEURE_COMMENCE = 20 * 60 + 30;
+export const HEURE_DEMAIN = 18 * 60;
 export const ALERTES_SUR_ACCUEIL = 3;
 
 const ligne = (genre: GenreAlerte, nombre: number, titre: string, detail: string, rouge = false): Alerte => ({ genre, nombre, titre, detail, rouge });
@@ -43,6 +45,7 @@ export function alertes(s: SourcesAlertes): Alerte[] {
       : ligne('colle', colles.length, `${colles.length} colles demain`, colles.map((c) => `${matiere(c.m)!.court} à ${texteHeure(c.debut)}`).join(', ')));
   }
   if (!s.repos) {
+    if (s.demain && s.minute >= HEURE_DEMAIN) l.push(ligne('demain', s.demain, 'Cours de demain', `${s.demain} CM`));
     const n = s.niveaux;
     if (n.length) l.push(ligne('ressenti', n.length, n.length === 1 ? 'Ton niveau manque' : `Ton niveau manque sur ${n.length} J`, n.length === 1 ? `${n[0]!.nom}, fait ${quand(n[0]!.jour, s.auj)}` : n.map((x) => x.nom).join(', ')));
     const c = s.aCompleter.filter((x, i, tous) => tous.findIndex((y) => y.cle === x.cle) === i);
