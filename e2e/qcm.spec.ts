@@ -179,3 +179,45 @@ test('« Tout lire maintenant » : combien il en reste, écran gardé allumé, a
   await verifierZones(page, 'QCM tout lu');
   expect(erreurs).toEqual([]);
 });
+
+test('réponse pas trouvée dans le corrigé : Gemini la cherche une seule fois, et je peux toujours la mettre moi-même', async ({ page }) => {
+  const g: FauxGemini = { pages: 0, ranges: [], incomplet: true };
+  const { erreurs } = await preparer(page, g);
+  await ouvrirOptions(page);
+  await page.locator('[data-puce-matiere="bca"]').click();
+  expect(g.cherchees).toBeUndefined(); // rien avant que j'ouvre
+  await page.locator('[data-annales]').filter({ hasText: 'Loutre' }).click();
+  await page.locator('[data-question="bca:2024:1"], [data-question^="bca:2024:1@"]').click({ timeout: 30_000 });
+  await expect(page.locator('[data-origine-reponse="gemini"]')).toHaveText('Réponse lue par Gemini dans le corrigé.', { timeout: 30_000 });
+  await expect(page.locator('[data-reponses]')).toHaveText('Réponses : A, D');
+  await expect(page.locator('[data-signalement]')).toHaveCount(0);
+  await verifierZones(page, 'QCM réponse de Gemini');
+
+  // Gemini ne sait pas : à vérifier, et le bouton pour la mettre moi-même.
+  await page.locator('[data-question-suivante]').click();
+  await expect(page.locator('[data-signalement]').first()).toBeVisible();
+  const volet = page.locator('[data-corriger-reponse]');
+  await expect(volet.locator('summary')).toHaveText('Mettre la réponse moi-même');
+  await volet.locator('summary').click();
+  await expect(volet.locator('[data-enregistrer-reponse]')).toBeDisabled();
+  await volet.locator('[data-lettre="C"]').click();
+  await expect(volet.locator('[data-lettre="C"]')).toHaveAttribute('aria-pressed', 'true');
+  await verifierZones(page, 'QCM ma réponse');
+  await volet.locator('[data-enregistrer-reponse]').click();
+  await expect(page.locator('[data-origine-reponse="moi"]')).toContainText('Mise par toi.');
+  await expect(page.locator('[data-reponses]')).toHaveText('Réponse : C');
+  await expect(page.locator('[data-signalement]')).toHaveCount(0);
+
+  // App rouverte : tout est gardé, rien n'est redemandé ; je peux revenir à celle du corrigé.
+  await page.reload();
+  await page.locator('[data-puce-matiere="bca"]').click();
+  await page.locator('[data-annales]').filter({ hasText: 'Loutre' }).click();
+  await page.locator('[data-question]').nth(1).click();
+  await expect(page.locator('[data-reponses]')).toHaveText('Réponse : C');
+  await volet.locator('summary').click();
+  await volet.locator('[data-reprendre-corrige]').click();
+  await expect(page.locator('[data-signalement]').first()).toBeVisible();
+  expect(g.cherchees).toEqual(['2 images']);
+  expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
+  expect(erreurs).toEqual([]);
+});

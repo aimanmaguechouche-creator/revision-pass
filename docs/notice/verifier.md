@@ -72,3 +72,5 @@ Remettre ensuite en état : supprimer le cours ajouté pour l'essai.
 8. Ouvrir une question longue, puis sa correction : rien ne défile, « Valider » et « Suivante » sont visibles. Double appui dans le vide : tout rapetisse pour tenir au-dessus de la barre ; encore un double appui : tout regrandit.
 9. En biostatistique, toucher l'image d'une question : elle s'agrandit ; un appui la referme.
 10. Ouvrir une question placée : « Dans ta fiche : page … ». « Voir la page » montre bien la notion.
+11. Dans une correction, toucher « Corriger la réponse », changer une lettre, « Enregistrer » : la note change. Le rouvrir, « Reprendre la réponse du corrigé » : elle revient.
+12. Dans « QCM », « Options », ouvrir une question dont la réponse manquait : elle dit « lue dans le tableau », « lue par Gemini », ou propose « Mettre la réponse moi-même ».

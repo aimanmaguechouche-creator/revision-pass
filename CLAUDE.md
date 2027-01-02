@@ -44,7 +44,7 @@ Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; 
 ## État d'avancement
 - **Étape 7 (répondre aux QCM, QCM dans les J, place dans le cours) : à tester sur l'iPad** (01/01/2027, `claude/wizardly-clarke-g76pjj`). Avant d'y toucher : `docs/notice/etape-7-qcm.md`. Règles :
   - Taille d'une question : calculée pour tenir sans défiler (`src/ui/ajusterQcm.ts`), jamais une taille fixe dans le CSS.
-  - Note toujours d'après `rep`, jamais VRAI/FAUX. Séance de QCM dans `reponses`, jamais dans `seances`.
+  - Note toujours d'après `rep` (recalculée si je corrige la réponse), jamais VRAI/FAUX. Séance de QCM dans `reponses`, jamais dans `seances`.
   - « Où est une question » : `placeDe` ; « est-elle possible » : `estPossible` (`src/domain/placeQuestion.ts`) ; rien d'autre ne le décide.
   - QCM d'un J : jeu fixé au départ (`qs`), tout se finit dans un seul bloc (`src/services/qcmDuJ.ts`). Les dates et l'ordre ne dépendent jamais des questions ; les heures, seulement dans les matières de `avecPlus` (`src/domain/choixJ.ts`). Durée d'un J : toujours `dureeDuJ` (`src/services/tableau.ts`) ; nombre de questions : toujours sur la durée réglée (`dureeDe`). Aucune règle ne suppose que le J30 est le dernier.
   - Place (`pl`) : écrite seulement par `src/services/annales.ts` ; `par: 'moi'` jamais remplacée, une question placée jamais redemandée. La lecture des PDF passe toujours avant (`tourner`).
@@ -53,11 +53,11 @@ Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; 
   - Séries (`s` : `qe`, `seance`, `colle`, `ebc` ; `src/domain/series.ts`) : sujet et corrigé de la même série, sinon rien n'est lu ; « Qsupp » est un autre document. Leur `a` n'est pas une année de concours.
   - Chapitre d'une question de Séance, colle ou EBC (`chap`, `src/domain/chapitreQuestion.ts`) : mon choix (`par: 'moi'`) jamais changé, une question rangée jamais redemandée à Gemini.
   - Identifiant d'une question : matière, année (et variante), numéro ; série : sorte, édition, nom, numéro ; jamais changé, jamais supprimée : l'étape 7 y accrochera mes réponses. Un seul fichier écrit le magasin « questions » : `src/services/annales.ts`.
-  - Page tapée : jamais envoyée à Gemini. Version de test : seulement ce que j'ouvre.
+  - Page tapée : jamais envoyée à Gemini, sauf un corrigé où une réponse n'a pas été trouvée (`src/domain/reponseCorrige.ts`, une fois par version du corrigé ; il rapporte, il ne corrige jamais). Version de test : seulement ce que j'ouvre.
   - Question « inexacte » : vert = à cocher (les FAUX), libellés inchangés, grille jamais inversée. Numéros en double ou manquants : jamais de corrigé deviné. « ! » : vraie anomalie seulement.
   - « Tout lire maintenant » (`toutLire`, `src/services/annales.ts`) : état en mémoire, jamais la clé payante ; 2 séries en version de test. « Arrêter » coupe aussi la lecture automatique.
   - Relire tous les chapitres : `REGLES_ANNALES`, jamais `REGLES`.
-  - Réponse : le détail VRAI/FAUX s'il est complet, sinon la grille ; contradiction : rien à l'écran, les deux valeurs gardées. Propositions à l'écran : `itemsMontres` (`src/domain/questions.ts`).
+  - Réponse : la mienne (`moi`), le détail VRAI/FAUX s'il est complet, la grille, puis Gemini (`rg`) ; `rep` est toujours calculée par `avecAjouts`. Même année et même numéro dans deux chapitres : les deux gardées (`<id>@<chapitre>`) ; contradiction : rien à l'écran, les deux valeurs gardées. Propositions à l'écran : `itemsMontres` (`src/domain/questions.ts`).
 - **Le J0 d'anatomie attend la fiche** (01/01/2027, `claude/sweet-keller-jr1hrw`, à tester sur l'iPad). Avant d'y toucher : `docs/notice/anatomie-fiche.md`. Règles :
   - `dep` (`Ligne`, facultatif, anatomie seulement) : le jour d'où partent les J ; une liste : en attente, chapitres refusés. Toujours `departJ(l)` pour « le jour du J0 », `l.j0` pour la date du CM. `attendFiche` / `tableau.sansFiche` : aucun J.
   - Rattachée toute seule seulement par `ficheSure` (`src/services/tableau.ts`), appelée par `src/services/validation.ts`.

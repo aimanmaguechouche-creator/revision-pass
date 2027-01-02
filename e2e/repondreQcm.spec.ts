@@ -88,6 +88,20 @@ test('une séance entière : fenêtre, cases, réouverture, bilan, correction, t
   await page.reload();
   await expect(page.locator('[data-type-choisi="confusion"]')).toBeVisible();
 
+  // Le site s'est trompé de réponse : je la corrige ici, ma note suit ; je peux reprendre celle du corrigé.
+  const changer = page.locator('[data-changer-reponse]'), fenetre = page.locator('[data-fenetre="corriger-reponse"]');
+  await changer.click();
+  await fenetre.locator(`[data-lettre="${oubliee(premiere)}"]`).click();
+  await fenetre.locator('[data-lettre="E"]').click();
+  await verifierZones(page, 'QCM corriger la réponse');
+  await fenetre.locator('[data-enregistrer-reponse]').click();
+  await expect(fenetre).toHaveCount(0);
+  await expect(page.locator('[data-points]')).toHaveText('1 / 1');
+  await changer.click();
+  await expect(fenetre.locator('[data-origine-reponse="moi"]')).toContainText('Mise par toi.');
+  await fenetre.locator('[data-reprendre-corrige]').click();
+  await expect(page.locator('[data-points]')).toHaveText('0,6 / 1');
+
   // « Lire le cours » ouvre la fiche et ramène exactement ici.
   const ici = await page.evaluate(() => location.hash);
   await page.locator('[data-lire-cours]').click();

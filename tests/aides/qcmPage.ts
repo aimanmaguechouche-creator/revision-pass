@@ -48,9 +48,14 @@ function seriesFictives(drive: FauxDrive) {
   serie(qe, 'Colle 52', ['Colle n°52'], ['Un,'], ['D']);
   poser(bca, 'EBC 91 sujet.pdf', pdf([SCAN])); poser(bca, 'EBC 91 correc.pdf', pdf([SCAN]));
 }
-export interface FauxGemini { pages: number; ranges: string[] }
+// incomplet : un chapitre de plus, dont le corrigé ne donne pas la réponse en clair ; `cherchees` : les demandes « retrouve la réponse dans le corrigé ».
+export interface FauxGemini { pages: number; ranges: string[]; incomplet?: boolean; cherchees?: string[] }
 function repondreGemini(g: FauxGemini, corps: { contents: { parts: { text?: string; inlineData?: unknown }[] }[] }): unknown {
   const parts = corps.contents.flatMap((c) => c.parts), texte = parts.map((p) => p.text ?? '').join('\n');
+  if (texte.includes('Questions à retrouver dans le corrigé')) {
+    (g.cherchees ??= []).push(`${parts.filter((p) => p.inlineData).length} images`);
+    return { questions: [{ question: 1, statut: 'trouvee', reponses: 'AD', vrais: '', faux: '', extrait: PIEGE }, { question: 2, statut: 'je ne sais pas', reponses: '', vrais: '', faux: '', extrait: '' }] };
+  }
   if (parts.some((p) => p.inlineData)) { // première image : le sujet ; seconde : le corrigé
     const corrige = ++g.pages === 2;
     return { couverture: null, questions: [{ numero: 1, commun: null, enonce: `Scannée ${PIEGE}`, items: [...'ABCDE'].map((lettre) => ({ lettre, texte: corrige ? '' : `item ${lettre}`, vrai: corrige ? lettre === 'B' : null, justification: null })), reponse: null, figure: false, haut: 100, bas: 400 }] };
@@ -62,7 +67,12 @@ function repondreGemini(g: FauxGemini, corps: { contents: { parts: { text?: stri
 export async function preparer(page: Page, g?: FauxGemini): Promise<{ erreurs: string[]; lus: string[]; drive: FauxDrive }> {
   const drive = new FauxDrive(), erreurs: string[] = [], lus: string[] = [];
   annalesFictives(drive);
-  if (g) seriesFictives(drive);
+  if (g && !g.incomplet) seriesFictives(drive);
+  if (g?.incomplet) {
+    const acc = [...drive.fichiers.values()].find((f) => f.name === 'ACC Chapitre fictif sujet.pdf')!.parents!, poser = (name: string, l: PageAnnale[]) => drive.ajouter({ name, mimeType: 'application/pdf', parents: acc, contenu: pdf(l) });
+    poser('ACC Loutre inventee sujet.pdf', [couverture('Loutre inventée', 'SUJET'), feuille(['2024', `1. Un, ${ENONCE}`, ...cinq('un')]), feuille(['2024', `2. Deux, ${ENONCE}`, ...cinq('deux')])]);
+    poser('ACC Loutre inventee corrigé.pdf', [couverture('Loutre inventée', 'CORRIGE'), feuille(['2024', 'Question 1', 'A. VRAI mais pas pour la raison inventée', 'Question 2', 'Voir le cours inventé.'])]);
+  }
   page.on('pageerror', (e) => erreurs.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') erreurs.push(m.text()); });
   await page.route('https://accounts.google.com/gsi/client', (r) => r.fulfill({ contentType: 'application/javascript', body: FAUX_GIS }));
