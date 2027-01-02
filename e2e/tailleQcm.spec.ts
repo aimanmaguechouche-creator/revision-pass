@@ -69,15 +69,17 @@ test('question et correction : tout tient sans défiler, en plein écran et hors
   expect((await mesure(page)).texte).toBe(avant.texte);
 });
 
-test('beaucoup trop longue : le texte reste lisible, la page défile, « Valider » reste à l’écran', async ({ page }) => {
+test('beaucoup trop longue : le texte reste lisible, la page défile, rien ne recouvre les propositions', async ({ page }) => {
   await preparer(page, '2027-01-12T13:05:00Z', { questions: QS } as never);
   await ouvrir(page, 3, false);
   const m = await mesure(page);
   expect(m.defile).toBeGreaterThan(0);
-  expect([m.texte, m.boutons]).toEqual([14, true]);
+  expect(m.texte).toBe(14);
   await page.locator('.centre').evaluate((x) => x.scrollTo(0, x.scrollHeight));
   await expect(page.locator('[data-proposition="E"]')).toBeInViewport({ ratio: 1 });
-  await page.locator('[data-proposition="E"]').click({ position: { x: 20, y: 20 } });
+  await expect(page.locator('[data-valider]')).toBeInViewport({ ratio: 1 });
+  await verifierZones(page, 'QCM trop long');
+  await page.locator('[data-proposition="E"]').click();
   await expect(page.locator('[data-proposition="E"]')).toHaveAttribute('aria-pressed', 'true');
 });
 

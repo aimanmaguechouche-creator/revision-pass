@@ -1,7 +1,7 @@
 // Une question (ou sa correction) tient sur l'écran, le plus grand possible : l'écran est mesuré, puis tout est réduit du strict nécessaire (src/ecrans.css).
 //   --q : taille des textes, des cases et des espaces. 1 : ma référence (plein écran, cinq propositions courtes) ; MIN : le plus petit qui reste lisible.
 //   --t : taille des images, de la plus petite lisible (0) à la plus grande (1) ; les toucher les agrandit.
-// Rien n'est lisible plus petit : l'écran défile, et les boutons du bas restent visibles (`defile`).
+// Rien n'est lisible plus petit : l'écran défile. Les boutons restent à la suite, jamais par-dessus une proposition.
 import { h } from './dom';
 
 export const MIN = 0.5; // les espaces ; les textes, eux, ne descendent jamais sous 14 px (13 px pour une explication)
@@ -20,12 +20,11 @@ export function ajusterQcm(ecran: HTMLElement): { mesurer: () => void; nettoyer:
     vu = `${centre.clientWidth} ${centre.clientHeight}`;
     if (bloc.querySelector('details[open]')) return; // une page de consignes ouverte : elle défile, la question ne rapetisse pas
     const essai = (q: number, t: number): boolean => { bloc.style.setProperty('--q', String(q)); bloc.style.setProperty('--t', String(t)); return centre.scrollHeight <= centre.clientHeight; };
-    bloc.classList.remove('defile');
-    let q = 1, t = 1;
     if (!essai(1, 1)) {
+      let q: number, t: number;
       // Question en image : c'est elle qu'on lit, elle prend la place d'abord. Sinon, le texte d'abord, puis la figure.
       if (bloc.querySelector('.qcm-props.lettres')) { t = plusGrand((x) => essai(MIN, x), 0); q = plusGrand((x) => essai(x, t), MIN); } else { q = plusGrand((x) => essai(x, 0), MIN); t = plusGrand((x) => essai(q, x), 0); }
-      bloc.classList.toggle('defile', !essai(q, t));
+      essai(q, t);
     }
   };
   // Dès que l'écran est affiché, puis à chaque changement de place (écran tourné). Après la mesure, jamais pendant : sinon le navigateur signale une boucle.
