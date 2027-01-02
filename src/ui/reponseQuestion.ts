@@ -1,6 +1,6 @@
 // La réponse d'une question : d'où elle vient, et la corriger soi-même (retouches du 02/01/2027). Partagé par « Options » (ui/qcm.ts) et la correction d'une séance
 // (ui/seanceQcm.ts). Il n'écrit que par `annales.repondreMoi` : ma réponse l'emporte sur tout, et aucune relecture ne la change.
-import { reponseDuCorrige, sourceReponse, type Question } from '../domain/questions';
+import { listeJustes, reponseDuCorrige, sourceReponse, type Question } from '../domain/questions';
 import { aUneSeule, cocher, texteLettre, VIDE, type Saisie } from '../domain/reponses';
 import { annales } from '../services/qcm';
 import { bouton } from './bouton';
@@ -13,6 +13,8 @@ export function origineReponse(q: Question): HTMLElement | null {
   const texte = s === 'moi' ? `Mise par toi. ${corrige ? `Le corrigé lu par le site disait\u00a0: ${liste(corrige)}.` : 'Le site ne l\'avait pas trouvée dans le corrigé.'}` : s === 'tableau' ? (q.s ? null : 'Réponse lue dans le tableau.') : s === 'gemini' ? 'Réponse lue par Gemini dans le corrigé.' : null;
   return !texte ? null : h('p', { class: 'detail', 'data-origine-reponse': s! }, texte);
 }
+// « E (1,3,5) » : les propositions justes d'un patron de réponses, quand le corrigé ne les détaille pas.
+export function propositionsJustes(q: Question): HTMLElement | null { const l = listeJustes(q); return l ? h('p', { class: 'detail', 'data-propositions-justes': '' }, `Propositions justes\u00a0: ${l}`) : null; }
 // Cinq lettres à cocher, puis « Enregistrer ». Rien n'est écrit avant ; un redessin de l'écran ne fait pas perdre ce qui est coché.
 let coche: { id: string; rep: string | null; s: Saisie } | null = null;
 export const oublierChoix = (): void => { coche = null; };

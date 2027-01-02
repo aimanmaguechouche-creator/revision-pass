@@ -30,7 +30,8 @@ export function nomChapitre(n: number, titre?: string | null): string {
 // Plus strict que `titresEquivalents` (qui se contente du même début) : une erreur mélangerait deux cours. Dans le doute, deux chapitres séparés.
 const PETITS = new Set(['le', 'la', 'les', 'un', 'une', 'de', 'du', 'des', 'd', 'l', 'et', 'en', 'a', 'au', 'aux', 'par', 'pour', 'sur', 'dans', 'avec']);
 const DECISIFS = /^(?:non|sans|hors|\d+|[ivx]+)$/; // négation ou numéro : présent des deux côtés, ou d'aucun
-const motsDuTitre = (t: string): Set<string> => new Set(sansAccents(sansBruit(t.replace(/_/g, ' ')).replace(/\b\d+\s*sur\s*\d+\b/gi, ' ')).split(/[^a-z0-9]+/).filter((m) => m && !PETITS.has(m)).map((m) => (m.length > 3 ? m.replace(/[sx]$/, '') : m)));
+export const listeDesMots = (t: string): string[] => sansAccents(sansBruit(t.replace(/_/g, ' ')).replace(/\b\d+\s*sur\s*\d+\b/gi, ' ')).split(/[^a-z0-9]+/).filter((m) => m && !PETITS.has(m)).map((m) => (m.length > 3 ? m.replace(/[sx]$/, '') : m));
+const motsDuTitre = (t: string): Set<string> => new Set(listeDesMots(t));
 const inclus = (a: Set<string>, b: Set<string>): boolean => [...a].every((x) => b.has(x));
 export function titreIdentique(a: string, b: string): boolean {
   const [x, y] = [motsDuTitre(a), motsDuTitre(b)];

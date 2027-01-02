@@ -68,6 +68,8 @@ export interface PageLue { p: number; type: TypePageAnnale; lignes: Ligne[]; ima
 
 const TITRE_SEUL = /^(?:q(?:uestion)?\s*(?:n\s*[°º]\s*)?\d{1,2}\s*[.:)]?|\d{1,2}\s*[.)])$/i;
 const gabarit = (t: string): string => sansAccents(t).replace(/\d+/g, '#');
+// Seule sur sa ligne au-dessus de questions : ni PASS ni année d'examen sûre. Ce qui suit n'est à personne, jusqu'à la prochaine vraie année.
+const ANNEE_SCOLAIRE = /^20\d\d\s*[-–/]\s*20\d\d$/;
 const PIED = /^supmedical\b.*\d{5}|tel\s*:\s*0\d/;
 // En-tête ou pied d'examen : « Nom : … Prénom : … », « Numéro d'étudiant », « Page 3/12 », le titre de l'examen recopié sur les pages. Il n'est pas toujours au bord de la
 // page : une question coupée par un changement de page le recevait au milieu de son énoncé. Mêmes règles pour le texte et pour ce que Gemini a lu.
@@ -96,13 +98,15 @@ export function preparer(pages: PageAnnale[]): PageLue[] {
   const seuil = Math.max(2, Math.ceil(pages.length / 2));
   // Plus loin du bord : la même ligne à la même hauteur sur la moitié des pages. Le titre de l'examen, lui, est reconnu où qu'il soit, s'il revient ; jamais sur la
   // première page, où il dit ce qu'est le document.
-  const jamaisEntete = (t: string): boolean => /\?|proposition|^grille|^tableau/i.test(t) || TITRE_SEUL.test(t) || LETTRE.test(t) || !!lireBandeau(t) || !!lireFiliere(t) || /^(?:questions?\b|\d{1,2}\s*[.)]\s*\S)/i.test(t) || lireVraiFaux(t).length > 0;
+  const jamaisEntete = (t: string): boolean => ANNEE_SCOLAIRE.test(t) || /\?|proposition|^grille|^tableau/i.test(t) || TITRE_SEUL.test(t) || LETTRE.test(t) || !!lireBandeau(t) || !!lireFiliere(t) || /^(?:questions?\b|\d{1,2}\s*[.)]\s*\S)/i.test(t) || lireVraiFaux(t).length > 0;
   const avec = brutes.filter((ls) => ls.length >= 2).length, ailleurs = (l: Ligne, oui: (x: Ligne) => boolean): number => brutes.filter((ls) => ls.some((x) => gabarit(x.t) === gabarit(l.t) && oui(x))).length;
   // Sur la première page, seulement sous un item A : au-dessus, c'est la couverture.
   const premierA = brutes[0]?.findIndex((l) => LETTRE.test(l.t)) ?? -1, sousA = new Set(premierA < 0 ? [] : brutes[0]!.slice(premierA + 1));
   const entete = (l: Ligne, h: number): boolean => (l.p > 1 || sousA.has(l)) && (LIGNE_IDENTITE.test(l.t) || COMMENCE_PAR_NOM.test(l.t) || LIGNE_PAGE.test(l.t) || (!jamaisEntete(l.t) && (((l.y > h * 0.8 || l.y < h * 0.15) && ailleurs(l, (x) => Math.abs(x.y - l.y) < 4) >= Math.max(2, Math.ceil(avec / 2)))
     || (TITRE_EXAMEN.test(sansAccents(l.t)) && ailleurs(l, () => true) >= 2))));
-  const bord = (l: Ligne, h: number): boolean => entete(l, h) || /^20\d\d\s*[-–/]\s*20\d\d$/.test(l.t) || (l.y < h * 0.1 && /^\d{1,3}$/.test(l.t)) || PIED.test(sansAccents(l.t)) || (auBord(l, h) && !/^\d{1,2}\s*[.)]\s+\S|^question\s*\d.*\?/i.test(l.t) && !lireBandeau(l.t) && (compte.get(gabarit(l.t)) ?? 0) >= seuil);
+  // « 2025-2026 » : l'édition, en haut ou en bas de page. Au milieu, « 2024 - 2025 » annonce des questions d'une année que le site ne sait pas ranger (voir ANNEE_SCOLAIRE).
+  const edition = (l: Ligne, h: number): boolean => ANNEE_SCOLAIRE.test(l.t) && (l.p === 1 || l.y > h * 0.88 || l.y < h * 0.1 || brutes.filter((ls) => ls.some((x) => x.t === l.t && Math.abs(x.y - l.y) < 4)).length >= 2);
+  const bord = (l: Ligne, h: number): boolean => entete(l, h) || edition(l, h) || (l.y < h * 0.1 && /^\d{1,3}$/.test(l.t)) || PIED.test(sansAccents(l.t)) || (auBord(l, h) && !/^\d{1,2}\s*[.)]\s+\S|^question\s*\d.*\?/i.test(l.t) && !lireBandeau(l.t) && (compte.get(gabarit(l.t)) ?? 0) >= seuil);
   const utiles = brutes.map((ls, i) => ls.filter((l) => !bord(l, pages[i]!.hauteur)));
   const tapee = utiles.map((ls) => ls.reduce((s, l) => s + mots(l.t), 0) >= MOTS_TAPEE);
   const avecTexte = pages.filter((_, i) => utiles[i]!.length >= 2); // une page scannée n'a aucun texte : elle ne compte pas
@@ -126,38 +130,44 @@ export function preparer(pages: PageAnnale[]): PageLue[] {
 
 // ---- année d'un bandeau --------------------------------------------------------------------------------------------------------------
 // Une question = matière + année d'examen + numéro. Une même année peut avoir deux épreuves : la variante les sépare (« paces », « mai »).
-export type Filiere = 'pass' | 'paces';
+export type Filiere = 'pass' | 'paces' | 'las'; // las : lue pour être écartée, jamais confondue avec PASS
 export interface Bandeau { annee: number; variante: string | null; annulee: boolean; libelle: string }
 const MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'septembre', 'octobre', 'novembre', 'decembre'];
+export const estLas = (b: Pick<Bandeau, 'variante'>): boolean => /^las(?:-|$)/.test(b.variante ?? '');
+// « L.AS », « LAS-2 », « LAS 1 » : la même chose. « PASS / LAS » : aussi pour PASS, donc gardé.
+const lisserLas = (s: string): string => s.replace(/\bl\s?\.\s?a\.?\s?s\b\.?/g, 'las').replace(/\blas\s?[-–]?\s?[1-3]\b/g, 'las').replace(/\bpass\s*(?:[/&+,-]|et|ou)\s*las\b|\blas\s*(?:[/&+,-]|et|ou)\s*pass\b/g, 'pass');
+const SUPPLEMENTAIRES = /^(?:acc|annales?(?:\s+classees?)?)\s+supp?lement/; // une nouvelle série d'années commence
 // « 2025 », « 2021 PASS », « Juin 2024 », « Mai 2024 (annulée) », « 2013 2nd édition », « Année 2025-2026 » (examen de 2026). Autre chose dans la ligne : null.
 export function lireBandeau(t: string, filiere: Filiere | null = null): Bandeau | null {
-  const s = sansAccents(t).replace(/[()[\]:.,]/g, ' ').replace(/\s+/g, ' ').trim();
+  const s = lisserLas(sansAccents(t)).replace(/[()[\]:.,]/g, ' ').replace(/\s+/g, ' ').trim();
   if (s.length > 45) return null;
   const a = /(?:^|\s)(20\d\d)(?:\s*[-–/]\s*(20\d\d))?(?=\s|$)/.exec(s);
   if (!a || (a[2] && (Number(a[2]) !== Number(a[1]) + 1 || !/annee/.test(s)))) return null;
   const annee = Number(a[2] ?? a[1]);
   let f = filiere, mois: string | null = null, edition: string | null = null, annulee = false;
   for (const m of s.replace(a[0], ' ').split(/[\s–-]+/).filter(Boolean)) {
-    if (m === 'pass' || m === 'paces') f = m;
+    if (m === 'pass' || m === 'paces' || (m === 'las' && !/\bpass\b/.test(s))) f = m;
     else if (MOIS.includes(m)) mois = m;
     else if (/^(?:1re|1ere|premiere|2e|2de|2nde?|2eme|seconde|deuxieme)$/.test(m)) edition = /^(?:1|p)/.test(m) ? null : '2e-edition';
     else if (/^annulee?s?$/.test(m)) annulee = true;
     else if (/\bsession\s*2\b/.test(s) && m === '2' || m === 'rattrapage') edition = '2e-session';
-    else if (!/^(?:annee|universitaire|concours|examen|epreuve|terminale?|session|edition|annales?|sujets?|suite|normale?|de|du|d|las|[12]|s[12]|ue\s*\d{0,2})$/.test(m)) return null;
+    else if (!/^(?:annee|universitaire|concours|examen|epreuve|terminale?|session|edition|annales?|sujets?|suite|normale?|de|du|d|las|[12]|s[12]|ue\s*\d{0,2})$/.test(m) && !(/\blas\b/.test(s) && /^(?:l[123]|mineure|majeure|sante|option|licence|parcours|acces|filiere)$/.test(m))) return null;
   }
   const habituelle: Filiere = annee >= 2021 ? 'pass' : 'paces'; // sans précision, ou écrite dans une édition et pas dans l'autre : la même question
   const v = [f && f !== habituelle ? f : null, mois, edition, annulee && !mois && !edition ? 'annulee' : null].filter(Boolean);
   // « PACES » puis « 2021 » sur deux lignes : le libellé affiché dit les deux.
-  const libelle = filiere && filiere !== habituelle && !/pass|paces/.test(s) ? `${propre(t)} ${filiere.toUpperCase()}` : propre(t);
+  const libelle = filiere && filiere !== habituelle && !/pass|paces|las/.test(s) ? `${propre(t)} ${filiere.toUpperCase()}` : propre(t);
   return { annee, variante: v.length ? v.join('-') : null, annulee, libelle };
 }
-const lireFiliere = (t: string): Filiere | null => { const m = /^(?:annales?\s+)?(pass|paces)$/.exec(sansAccents(t).trim()); return (m?.[1] as Filiere | undefined) ?? null; };
+const lireFiliere = (t: string): Filiere | null => { const m = /^(?:annales?\s+|filiere\s+)?[([]?(pass|paces|las)[)\]]?$/.exec(lisserLas(sansAccents(t)).trim()); return (m?.[1] as Filiere | undefined) ?? null; };
 export const idQuestion = (m: IdMatiere, b: Pick<Bandeau, 'annee' | 'variante'>, n: number): string => `${m}:${b.annee}${b.variante ? `-${b.variante}` : ''}:${n}`;
 
 // ---- première page -------------------------------------------------------------------------------------------------------------------------
 export type Role = 'sujet' | 'corrige';
-export interface CouvertureAnnale { matiere: string | null; titre: string | null; partie: string | null; role: Role | null; edition: string | null }
+export interface CouvertureAnnale { matiere: string | null; titre: string | null; partie: string | null; role: Role | null; edition: string | null; sous?: string; theme?: string } // sous : le nom de la partie (« Les miroirs ») ; theme : « Tests statistiques »
 const PARTIE = /\s*[-–:(]*\s*partie\s*(\d+)(?:\s*(?:\/|sur)\s*(\d+))?\s*\)?/i;
+// « Origines et sources – Partie 1/2 » sous « Partie 1/6 » : la partie dans la partie. Deux documents qui n'ont pas la même ne sont pas le même.
+export const memeSousPartie = (a?: string, b?: string): boolean => { const [x, y] = [PARTIE.exec(a ?? ''), PARTIE.exec(b ?? '')]; return !x || !y || x[1] === y[1]; };
 export const roleDuTexte = (t: string): Role | null => { const s = sansAccents(t); return /corrig|correc/.test(s) ? 'corrige' : /sujet|enonce/.test(s) ? 'sujet' : null; };
 export function lireCouvertureAnnale(l: PageLue, brut: PageAnnale): CouvertureAnnale {
   const r: CouvertureAnnale = { matiere: null, titre: null, partie: null, role: null, edition: null };
@@ -174,6 +184,10 @@ export function lireCouvertureAnnale(l: PageLue, brut: PageAnnale): CouvertureAn
   // « Optique et Basses fréquences : » annonce le thème ; le titre est la ligne qui porte « Partie 1/2 », sinon tout ce qui suit le thème.
   const utiles = titres.length > 1 && /:\s*$/.test(titres[0]!) ? titres.slice(1) : titres;
   const k = utiles.findIndex((t) => PARTIE.test(t));
+  if (utiles !== titres) r.theme = propre(titres[0]!).replace(/[\s:]+$/, '');
+  // Sous « Partie 3/5 », le nom de la partie : une ligne par sujet ; une ligne qui commence par une minuscule continue celle d'avant.
+  const noms = k >= 0 ? utiles.slice(k + 1).map(propre).filter((t) => /\p{L}{3}/u.test(t) && !/^20\d\d\s*[-–/]/.test(t)) : [];
+  if (noms.length) r.sous = noms.reduce((a, t) => `${a}${/^\p{Ll}/u.test(t) ? ' ' : ' · '}${t}`);
   const entier = (k >= 0 ? utiles.slice(0, k + 1) : utiles).join(' ');
   const p = PARTIE.exec(entier);
   r.partie = p ? `${p[1]}${p[2] ? `/${p[2]}` : ''}` : null;
@@ -198,7 +212,8 @@ const COMMUNES = /^(?:questions?\s+(?:n\s*[°º]\s*)?(\d{1,2})\s*(?:et|a|-|–|&
 const QUESTION = /^(?:(?:correction|corrig[ée])\s+(?:de\s+la\s+)?)?question\s*(?:n\s*[°º]\s*)?(\d{1,2})(?!\d)\s*[.:)–-]*\s*(.*)$/i;
 // « Q3. », « Q3 Parmi… », « Q n°3 : », « QCM 3 - » : la même annonce, abrégée. Sans signe derrière, il faut une majuscule (« Q10 est un cofacteur » n'en est pas une).
 const Q_COURT = /^(?:(?:QCM|QCS|QRM|QRU|Q|Exercice|EXERCICE)\s*\.?\s*(?:[nN]\s*[°º]\s*)?|[nN]\s*[°º]\s*)(\d{1,2})(?!\d)(?:\s*[.:)/°–—-]+\s*(?![\d=<>])|\s+(?=[\p{Lu}«"“])|\s*$)(.*)$/u;
-const NUMERO = /^(\d{1,2})(?:\s*([.)]|°\s*\)?|[-–—:/](?=\s*(?:\p{Lu}[\p{L}'’\s]|$)))\s*|\s+[-–]\s+|\s+)(.*)$/u;
+// « 45° » dans une figure et « 37°C » ne sont pas des titres ; « 3°) » et « 3° Parmi… » en sont.
+const NUMERO = /^(\d{1,2})(?:\s*([.)]|°\s*\)|°(?=\s*(?!C\b)\p{Lu})|[-–—:/](?=\s*(?:\p{Lu}[\p{L}'’\s]|$)))\s*|\s+[-–]\s+|\s+)(.*)$/u;
 // « A. », « A) », « A : », et « A- » suivi d'un blanc ou d'un mot (« D-glucose », « C-terminal », « E-cadhérine » n'en sont pas).
 const LETTRE = /^(?:[-–—•▪□☐○●*]\s*)?[([]?\s*([A-E])\s*(?:[.):\]]+|[-–—/](?=\s|\p{Lu}[\p{Ll}'’]|$))\s*(.*)$/u;
 const LETTRE_NUE = /^([A-E])\s+(?=[\p{Lu}\d])(.*)$/u; // « C Les cellules… » : le point oublié
@@ -297,7 +312,7 @@ function figureDe(pages: PageLue[], zones: Zone[], q: Encours): { figures: Zone[
     f.x0 = Math.min(f.x0, l.x); f.x1 = Math.max(f.x1, l.x1); f.y0 = Math.min(f.y0, l.bas); f.y1 = Math.max(f.y1, l.haut);
   }
   const phrase = (l: Ligne): boolean => mots(l.t) > 6 && l.cellules.length < 2;
-  if ([...etiquettes].some(phrase) || surFigure(q.enonce[0]!) || q.items.some((i) => i.lignes.some((l) => surFigure(l) && Math.min(l.haut, f.y1) - Math.max(l.bas, f.y0) > 2))) doute = true;
+  if ([...etiquettes].some(phrase) || (!!q.enonce[0] && surFigure(q.enonce[0])) || q.items.some((i) => i.lignes.some((l) => surFigure(l) && Math.min(l.haut, f.y1) - Math.max(l.bas, f.y0) > 2))) doute = true;
   const g = pages.find((x) => x.p === p)!;
   return { figures: [{ p, x0: Math.max(0, f.x0 - 6), x1: Math.min(g.largeur, f.x1 + 6), y0: Math.max(g.cadre.bas, f.y0 - 4), y1: Math.min(g.cadre.haut, f.y1 + 4) }], enonce: q.enonce.filter((l) => !etiquettes.has(l)), doute };
 }
@@ -413,8 +428,11 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
     const s = sansAccents(l.t);
     const f = fixe ? null : lireFiliere(l.t);
     const enCause = !!q && !q.items.length && !/\bcar\b/.test(sansAccents(joindre(q.enonce)));
-    if (f) { fermer({ p: l.p, haut: haut(g, l) }); preambule = []; filiere = f; b = null; section = null; commun = null; return; }
+    if (f === 'las' && g.p === 1 && !b && !finies.length) return; // « LAS-2 » sur la couverture : il y a aussi des questions PASS dedans
     const avantQuestion = !!suite && (!!annonceQuestion(suite.t) || COMMUNES.test(sansAccents(suite.t)) || (NUMERO.exec(suite.t)?.[2] !== undefined && /\?|proposition|laquelle|lesquelles/.test(sansAccents(suite.t))));
+    if (fixe && ANNEE_SCOLAIRE.test(l.t)) return;
+    const nouvelle = !fixe && (SUPPLEMENTAIRES.test(s) || (ANNEE_SCOLAIRE.test(l.t) && (avantQuestion || !q)));
+    if (f || nouvelle) { fermer({ p: l.p, haut: haut(g, l) }); preambule = []; filiere = f ?? (SUPPLEMENTAIRES.test(s) ? null : filiere); b = null; section = null; commun = null; return; }
     const nb = fixe || (enCause && !avantQuestion && q!.enonce.length && l.x > q!.x + 2 && !/[?:.]$/.test(q!.enonce.at(-1)!.t)) ? null : lireBandeau(l.t, filiere);
     if (nb) { fermer({ p: l.p, haut: haut(g, l) }); preambule = []; b = nb; section = null; commun = null; dansConsignes = false; return; }
     // Consignes (« Questions à patron de réponses ») : en tête du sujet, ou en tête d'une section.
@@ -436,17 +454,19 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
       dansCommun = true; dansConsignes = false;
       return;
     }
-    const mq = annonceQuestion(l.t, !!q && !complete());
+    // Dans des données communes à 16 et 17, « 80. » est la fin d'une phrase coupée : seuls 16 et 17, ou une vraie phrase, ouvrent une question.
+    const attendue = (n: number): boolean => !dansCommun || (n >= commun!.de && n <= commun!.a);
+    const court = annonceQuestion(l.t), mq = annonceQuestion(l.t, (!!q && !complete()) || dansCommun) ?? (dansCommun && court && attendue(Number(court[1])) ? court : null);
     if (mq) { dansConsignes = false; ouvrir(g, l, Number(mq[1]), mq[2]!); return; }
     const mn = NUMERO.exec(l.t);
     if (mn && Number(mn[1]) >= 1 && Number(mn[1]) <= 80) {
       const n = Number(mn[1]), point = !!mn[2], reste = mn[3]!;
-      if (!q) { if (point || LARGE(reste)) { dansConsignes = false; ouvrir(g, l, n, reste); return; } } else {
+      if (!q) { if ((point || LARGE(reste)) && (attendue(n) || (/^[\p{Lu}«"“]/u.test(reste) && mots(reste) > 3))) { dansConsignes = false; ouvrir(g, l, n, reste); return; } } else {
         const attendu = q.items.length ? (/\d/.test(q.items[0]!.l) ? q.items.length + 1 : null) : q.enonce.length ? 1 : null;
         const commeUnItem = point && attendu === n && n <= 5 && !(q.items.length >= 4 && Math.abs(l.x - q.x) < 6 && Math.abs(l.x - q.items[0]!.x) > 6);
         if (!commeUnItem) {
           const aGauche = l.x <= q.x + 10;
-          if (complete() ? (point && (LARGE(reste) || n > q.n || !reste)) || (LARGE(reste) && aGauche && n > q.n && /^\p{Lu}/u.test(reste)) : q.items.length || !enCause || annonces.cause ? point && LARGE(reste) && aGauche && n > q.n : false) { ouvrir(g, l, n, reste); return; }
+          if (complete() ? (point && (reste ? LARGE(reste) || n > q.n : aGauche)) || (LARGE(reste) && aGauche && n > q.n && /^\p{Lu}/u.test(reste)) : q.items.length || !enCause || annonces.cause ? point && LARGE(reste) && aGauche && n > q.n : false) { ouvrir(g, l, n, reste); return; }
         }
       }
     }
@@ -509,9 +529,11 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
     const items = e.items.map((i) => ({ l: i.l, t: joindre(i.lignes) }));
     const enonce = joindre([...e.preambule, ...f.enonce], true);
     const c = e.commun && e.commun.lignes.length ? e.commun : null;
-    const type = typeDe(enonce, items, annonces, e.section, o.calcul);
+    // Une figure à côté des propositions les mélange (« A. » disparaît dans une ligne) : la question est montrée en image, ses cinq lettres y sont.
+    const melangees = o.calcul && !items.length && !/\bcar\b/.test(sansAccents(enonce)) && e.enonce.some((l) => /^E\s*[.)]/.test(l.t)) && e.enonce.filter((l) => LETTRE.test(l.t)).length >= 3;
+    const type = typeDe(enonce, melangees ? [{ l: 'A', t: '' }] : items, annonces, e.section, o.calcul);
     const signaux: string[] = [];
-    if (items.length !== 5 && !(type === 'cause' && /\bcar\b/.test(sansAccents(enonce))) && !(type === 'patron' && items.length === 4)) signaux.push(items.length ? `${items.length} items lus au lieu de 5` : 'aucun item lu');
+    if (!melangees && items.length !== 5 && !(type === 'cause' && /\bcar\b/.test(sansAccents(enonce))) && !(type === 'patron' && items.length === 4)) signaux.push(items.length ? `${items.length} items lus au lieu de 5` : 'aucun item lu');
     const texte = enonce + items.map((i) => i.t).join(' ');
     const g0 = c && pages.find((x) => x.p === c.lignes[0]!.p)!;
     const zonesCommun = c ? zoneDe(pages, { p: c.lignes[0]!.p, haut: haut(g0!, c.lignes[0]!) }, c.fin) : [];
@@ -532,14 +554,19 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
 }
 
 // ---- corrigé --------------------------------------------------------------------------------------------------------------------------------------
-export interface ReponseGrille { b: Bandeau; n: number; rep: string; annulee: boolean; gemini?: true }
+// justes : question à patron, la liste écrite à côté ou sous la lettre (« E (1,3,5) » : '135'). vide : « Q9 : - », le corrigé n'en donne aucune. illisible : le texte d'une case pas comprise.
+export interface ReponseGrille { b: Bandeau; n: number; rep: string; annulee: boolean; gemini?: true; justes?: string; vide?: true; illisible?: string }
 // dite : les lettres annoncées, à la fin d'une explication, ou pour la question entière (`entiere` : « Réponse(s) : ABCD » seul sur sa ligne) ; sansMot : items dont la correction est écrite sans le mot VRAI ni FAUX.
 export interface DetailCorrige { b: Bandeau; n: number; vf: Record<string, boolean>; just: Record<string, string>; zones: Zone[]; gemini: boolean; dite?: string; entiere?: true; sansMot?: string[] }
 export interface CorrigeLu { grille: ReponseGrille[]; details: DetailCorrige[]; avis: string[] }
-const CASE = /^(?:Q(?:uestion|CM|CS|RM|RU)?\s*\.?\s*(?:n\s*[°º]\s*)?)?(\d{1,2})\s*[:.)=–—-]*\s*((?:[A-E][\s,]*){1,5}|annul[ée]e)?\s*(?:\((.*)\))?$/i;
+const CASE = /^(?:Q(?:uestion|CM|CS|RM|RU)?\s*\.?\s*(?:n\s*[°º]\s*)?)?(\d{1,2})\s*[:.)=‐‑‒–—−-]*\s*((?:[A-E][\s,]*){1,5}|annul[ée]e)?\s*(?:\((.*)\))?$/i;
+const CASE_VIDE = /^Q\D{0,12}\d{1,2}\s*[:.)=]?\s*[‐‑‒–—−-]+$/i;
 // « 5. ACE », « 5 ACE » : seulement sous une année et sur une page sans VRAI ni FAUX (`large`), sinon ce pourrait être autre chose.
 const estCase = (t: string, large = false): boolean => /^Q/i.test(t) ? /^Q(?:uestion|CM|CS|RM|RU)?\s*\.?\s*(?:n\s*[°º]\s*)?\d/i.test(t) : /^\d{1,2}\s*:\s*[A-E]{1,5}$/.test(t) || (large && /^\d{1,2}\s*[.)=–—-]*\s*[A-E]{1,5}$/.test(t));
 
+// « (1,3,5) », « (1) » : la suite de la case au-dessus (propositions justes d'un patron de réponses), jamais un en-tête (« 2024 (2) » se lit comme une année).
+const LISTE = /^\(\s*[1-5](?:\s*[,;.\s]\s*[1-5])*\s*[,;.]?\s*\)$/;
+const chiffres = (t: string): string => [...new Set(t.replace(/[^1-5]/g, ''))].sort().join('');
 // La grille se lit par colonnes : chaque « Q5 : ACE » prend l'année écrite au-dessus d'elle. « PASS / PACES », « Juin / Mai », « 2nde édition » : sur leur propre ligne.
 export function lireGrille(pages: PageLue[], fixe: Bandeau | null = null): { grille: ReponseGrille[]; pages: Set<number>; avis: string[] } {
   const grille: ReponseGrille[] = [], lues = new Set<number>(), avis: string[] = [];
@@ -548,24 +575,27 @@ export function lireGrille(pages: PageLue[], fixe: Bandeau | null = null): { gri
     if (g.type !== 'texte') continue;
     const annoncee = g.lignes.some((l) => /tableau.{0,6}reponses/.test(sansAccents(l.t)));
     // Deux colonnes serrées se touchent parfois (« 2018 2017 ») : chaque année et chaque « Q5 » recommence une case, à sa vraie place.
-    const lignes = g.lignes.map((l) => l.cellules.flatMap((c): Cellule[] => {
+    const placees = g.lignes.map((l) => ({ y: l.y, l: l.cellules.flatMap((c): Cellule[] => {
       const r: Cellule[] = [];
-      for (const m of c.m ?? [c]) { const d = r.at(-1); if (d && !/^\s*(?:Q\s*\d|20\d\d)/i.test(m.t)) { d.t += m.t; d.x1 = m.x1; } else r.push({ x: m.x, x1: m.x1, t: m.t }); }
+      for (const m of c.m ?? [c]) { const d = r.at(-1); if (d && !/^\s*(?:Q\s*\d|20\d\d)/i.test(m.t) && !(/^\s*\(/.test(m.t) && LISTE.test(propre(d.t)))) { d.t += m.t; d.x1 = m.x1; } else r.push({ x: m.x, x1: m.x1, t: m.t }); }
       return r.map((x) => ({ ...x, t: propre(x.t) }));
     }).flatMap((c): Cellule[] => {
-      const t = c.t.split(/\s+(?=Q\s*\d|20\d\d)/i);
+      const t = c.t.split(/^\(\s*[1-5]/.test(c.t) ? /(?<=\))\s*(?=\(\s*[1-5])|\s+(?=Q\s*\d|20\d\d)/i : /\s+(?=Q\s*\d|20\d\d)/i);
       return t.length < 2 ? [c] : t.map((x, i) => ({ t: x, x: c.x + ((c.x1 - c.x) * i) / t.length, x1: c.x + ((c.x1 - c.x) * (i + 1)) / t.length }));
-    }));
-    const large = !g.lignes.some((l) => lireVraiFaux(l.t).length) && lignes.flat().some((c) => !!lireBandeau(c.t));
-    const cases = lignes.flat().filter((c) => estCase(c.t, large) && CASE.exec(c.t)?.[2]);
+    }) }));
+    const listes = placees.flatMap((p) => p.l.filter((c) => LISTE.test(c.t)).map((c) => ({ c, y: p.y })));
+    const lignes = placees.map((p) => ({ y: p.y, l: p.l.filter((c) => !LISTE.test(c.t)) }));
+    const posees: { r: ReponseGrille; c: Cellule; y: number }[] = [];
+    const large = !g.lignes.some((l) => lireVraiFaux(l.t).length) && lignes.some((p) => p.l.some((c) => !!lireBandeau(c.t)));
+    const cases = lignes.flatMap((p) => p.l).filter((c) => estCase(c.t, large) && CASE.exec(c.t)?.[2]);
     if (cases.length < (annoncee || large ? 1 : 3)) continue;
     lues.add(g.p);
     let entetes: { c: Cellule; seule: boolean }[] = [];
     let reponsesVues = false;
-    for (const l of lignes) {
+    for (const { y, l } of lignes) {
       const rep = l.filter((c) => estCase(c.t, large));
       if (!rep.length) {
-        const e = l.filter((c) => lireBandeau(c.t) || lireBandeau(`2024 ${c.t}`));
+        const e = l.filter((c) => lireBandeau(c.t) || lireBandeau(`2024 ${c.t}`) || ANNEE_SCOLAIRE.test(c.t));
         if (!e.length) continue;
         if (reponsesVues) { entetes = []; reponsesVues = false; }
         entetes.push(...e.map((c) => ({ c, seule: e.length === 1 && !!lireFiliere(c.t) })));
@@ -577,12 +607,23 @@ export function lireGrille(pages: PageLue[], fixe: Bandeau | null = null): { gri
         const annee = entetes.filter((e) => /20\d\d/.test(e.c.t)).sort((a, b) => Math.abs(centre(a.c) - centre(c)) - Math.abs(centre(b.c) - centre(c)))[0];
         const autres = entetes.filter((e) => e !== annee && !/20\d\d/.test(e.c.t) && (e.seule || Math.abs(centre(e.c) - centre(c)) < 28));
         const b = fixe ?? (annee && lireBandeau([annee.c.t, ...autres.map((e) => e.c.t)].join(' ')));
+        const k = Number(/\d{1,2}/.exec(c.t)?.[0]);
+        if (b && CASE_VIDE.test(c.t)) { grille.push({ b, n: k, rep: '', annulee: false, vide: true }); continue; }
+        if (b && k && !m) { grille.push({ b, n: k, rep: '', annulee: false, illisible: c.t }); continue; }
         if (!m || !b) { avis.push(`grille, page ${g.p} : « ${c.t} » pas comprise`); continue; }
         const annulee = /annul/i.test(`${m[2] ?? ''} ${m[3] ?? ''}`);
         const lettres = /annul/i.test(m[2] ?? '') ? '' : [...new Set((m[2] ?? '').toUpperCase().replace(/[^A-E]/g, ''))].sort().join('');
-        if (!lettres && !annulee) { avis.push(`grille, page ${g.p} : pas de réponse pour « ${c.t} »`); continue; }
-        grille.push({ b, n: Number(m[1]), rep: lettres, annulee });
+        if (!lettres && !annulee) { grille.push({ b, n: Number(m[1]), rep: '', annulee: false, illisible: c.t }); continue; }
+        const r: ReponseGrille = { b, n: Number(m[1]), rep: lettres, annulee, ...(lettres.length === 1 && LISTE.test(`(${m[3] ?? ''})`) ? { justes: chiffres(m[3]!) } : {}) };
+        posees.push({ r, c, y });
+        grille.push(r);
       }
+    }
+    // À sa droite sur la même ligne, sinon juste au-dessus, dans la même colonne. Sans case au-dessus : ignorée, elle ne change aucune réponse.
+    for (const x of listes) {
+      const pres = posees.filter((p) => p.r.rep.length === 1 && !p.r.justes && (Math.abs(p.y - x.y) < 3 ? x.c.x >= p.c.x1 - 2 && x.c.x - p.c.x1 < 30 : p.y > x.y && p.y - x.y < 40 && (Math.abs(centre(p.c) - centre(x.c)) < 30 || (x.c.x < p.c.x1 && x.c.x1 > p.c.x))))
+        .sort((a, b) => a.y - b.y || Math.abs(centre(a.c) - centre(x.c)) - Math.abs(centre(b.c) - centre(x.c)))[0];
+      if (pres) pres.r.justes = chiffres(x.c.t);
     }
   }
   return { grille, pages: lues, avis };
@@ -656,7 +697,8 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number; 
     if (g.type === 'scan' && fixe) continue; // voir la fin : seules celles où il manque des numéros comptent
     if (g.type === 'scan') { if (!b || b.annee >= min) avis.push(`corrigé, page ${g.p} : image pas encore lue`); continue; }
     const marge = Math.min(...g.lignes.map((l) => l.x));
-    for (const brute of fixe ? apresCouverture(g) : g.lignes) {
+    const lignes = fixe ? apresCouverture(g) : g.lignes;
+    for (const [i, brute] of lignes.entries()) {
       if (consignesIgnorees.has(brute)) { fermer({ p: brute.p, haut: haut(g, brute) }); continue; }
       let l = brute;
       const ensemble = fixe && TITRE_ET_REPONSE.exec(l.t);
@@ -664,14 +706,18 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number; 
       const rep = fixe && d ? lireReponse(l.t) : null;
       if (rep) { grille.push({ b: fixe!, n: d!.n, rep, annulee: false }); d!.dernier = null; continue; }
       const f = fixe ? null : lireFiliere(l.t);
-      if (f) { fermer({ p: l.p, haut: haut(g, l) }); filiere = f; b = null; continue; }
+      if (f === 'las' && g.p === 1 && !b && !faits.length) continue;
+      const suppl = !fixe && SUPPLEMENTAIRES.test(sansAccents(l.t));
+      if (fixe && ANNEE_SCOLAIRE.test(l.t)) continue;
+      const seule = ANNEE_SCOLAIRE.test(l.t) && (!d || /^\d{1,2}\s*[.):]?$/.test(lignes[i + 1]?.t ?? '') || !!annonceQuestion(lignes[i + 1]?.t ?? ''));
+      if (f || suppl || seule) { fermer({ p: l.p, haut: haut(g, l) }); filiere = f ?? (suppl ? null : filiere); b = null; continue; }
       const nb = fixe ? null : lireBandeau(l.t, filiere);
       if (nb) { fermer({ p: l.p, haut: haut(g, l) }); b = nb; continue; }
       if (!b) continue;
       const vf = lireVraiFaux(l.t);
       if (vf.length && d) {
         // Une réponse déjà donnée revient : le titre de la question suivante n'a pas été reconnu. Mieux vaut le dire que mélanger deux questions.
-        if (vf.some((x) => d!.vf[x.l] !== undefined)) { avis.push(`${d.b.libelle}, question ${d.n} : une réponse écrite deux fois dans le corrigé détaillé`); fermer({ p: l.p, haut: haut(g, l) }); continue; }
+        if (vf.some((x) => d!.vf[x.l] !== undefined)) { if (d.b.annee >= min && !estLas(d.b)) avis.push(`${d.b.libelle}, question ${d.n} : une réponse écrite deux fois dans le corrigé détaillé`); fermer({ p: l.p, haut: haut(g, l) }); continue; }
         // Une ligne peut grouper des items : ils partagent la même explication, sa suite comprise.
         const partagee: Ligne[] = vf.reste ? [{ ...l, t: vf.reste }] : [];
         for (const x of vf) { d.vf[x.l] = x.v; d.just[x.l] = partagee; }
@@ -680,7 +726,9 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number; 
       }
       // Un nombre seul sans point n'est un titre qu'à gauche de la page : au milieu, c'est un morceau de formule (le bas d'une fraction).
       const titre = annonceQuestion(l.t), mq = titre ?? /^(\d{1,2})\s*[.):/–—-]$/.exec(l.t) ?? (l.x < marge + 40 ? /^(\d{1,2})$/.exec(l.t) : null) ?? /^(\d{1,2})\s*[.:)]\s*[A-E]{1,5}$/.exec(l.t) ?? recopiee(l.t);
-      if (mq && !COMMUNES.test(sansAccents(l.t)) && ((titre && mots(titre[2]!) < 3) || ici(Number(mq[1])))) {
+      // « 19. » que le sujet n'a pas, mais suivi de « A. VRAI » : une autre question (numéros différents), jamais la suite de celle d'avant.
+      const premiere = (): boolean => /^\d{1,2}\s*[.):]?$/.test(l.t) && lireVraiFaux((lignes[i + 1] ?? pages.find((x) => x.p > g.p)?.lignes[0])?.t ?? '').some((x) => x.l === 'A' || x.l === '1');
+      if (mq && !COMMUNES.test(sansAccents(l.t)) && ((titre && mots(titre[2]!) < 3) || ici(Number(mq[1])) || premiere())) {
         fermer({ p: l.p, haut: haut(g, l) });
         d = { b, n: Number(mq[1]), debut: { p: l.p, haut: haut(g, l) }, vf: {}, just: {}, dernier: null, dites: [], sansMot: [], entiere: null };
         continue;
@@ -758,7 +806,7 @@ export function completer(q: Pick<QuestionSujet, 'type' | 'items' | 'enonce'>, d
   return vf;
 }
 export const TRES_DIFFERENT = 'La grille et le corrigé détaillé ne disent pas la même chose';
-export interface QuestionLue extends QuestionSujet { rep: string | null; grille: string | null; detail: string | null; vf: Record<string, boolean>; just: Record<string, string>; zonesCorrige: Zone[]; annulee: boolean }
+export interface QuestionLue extends QuestionSujet { rep: string | null; grille: string | null; detail: string | null; vf: Record<string, boolean>; just: Record<string, string>; zonesCorrige: Zone[]; annulee: boolean; justes?: string; vide?: true }
 const meme = (a: Bandeau, b: Bandeau): boolean => a.annee === b.annee && a.variante === b.variante;
 
 // Un corrigé n'est jamais rattaché au hasard. `perdues` : questions dont le numéro n'est pas sûr (écrit deux fois, ou pas à sa place), sans réponse, et dites.
@@ -797,9 +845,28 @@ function une<T extends { b: Bandeau; n: number }>(l: readonly T[], dit: (x: T) =
 }
 const ditVF = (x: { vf: Record<string, boolean> }): string => Object.keys(x.vf).sort().map((l) => l + String(x.vf[l])).join('');
 const contredit = <T extends { b: Bandeau; n: number }>(l: readonly T[], dit: (x: T) => string, q: { b: Bandeau; n: number }): boolean => new Set(l.filter((x) => x.n === q.n && meme(x.b, q.b)).map(dit).filter(Boolean)).size > 1;
-export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { questions: QuestionLue[]; avis: string[]; ecartees: QuestionSujet[] } { // ecartees : avant la limite
+// ---- numéros différents entre le sujet et le corrigé -----------------------------------------------------------------------------------------------------------
+// Une correction que son numéro ne permet pas de donner à une question ; `rep` : ce que dit le tableau pour ce numéro.
+export interface CorrectionSeule { n: number; libelle: string; rep: string | null; d: Omit<DetailCorrige, 'b' | 'n'> | null }
+export interface Ecart { k: string; libelle: string; questions: number[]; corrections: CorrectionSeule[] } // k : l'examen (« 2022 », « 2021-paces »)
+export const NUMEROS_DIFFERENTS = `le sujet et le corrigé n'ont pas les mêmes numéros : ${SANS_CORRIGE}`;
+export const cleExamen = (b: Pick<Bandeau, 'annee' | 'variante'>): string => `${b.annee}${b.variante ? `-${b.variante}` : ''}`;
+// Sujet 3, 4 ; corrigé 4, 5 : le 4 commun n'est pas sûr, tout peut être décalé d'un numéro. Un numéro commun n'est mis en doute que s'il est entre un numéro
+// qui manque dans le corrigé et un numéro en trop, assez proches pour que l'un soit l'autre.
+export function numerosDouteux(sujet: readonly number[], corrige: readonly number[]): Set<number> {
+  const s = new Set(sujet), c = new Set(corrige), communs = [...s].filter((n) => c.has(n)), r = new Set<number>();
+  for (const x of s) if (!c.has(x)) for (const y of c) if (!s.has(y)) { const entre = communs.filter((n) => n > Math.min(x, y) && n < Math.max(x, y)); if (Math.abs(x - y) <= entre.length + 2) entre.forEach((n) => r.add(n)); }
+  return r;
+}
+const sac = (t: string): Set<string> => new Set(sansAccents(t).split(/[^a-z0-9]+/).filter((m) => m.length > 4));
+// Combien d'explications parlent des mots de leur proposition : dit si cette correction est bien celle de cette question.
+const accord = (q: QuestionSujet, d: DetailCorrige): number => q.items.filter((i) => { const m = sac(i.t); return d.just[i.l] && [...sac(d.just[i.l]!)].some((x) => m.has(x)); }).length;
+export interface Assemblage { ecarts: Ecart[]; questions: QuestionLue[]; avis: string[]; ecartees: QuestionSujet[]; las: QuestionSujet[] } // ecartees : avant la limite ; las : les questions LAS du sujet
+export function assembler(s: SujetLu, corrige: CorrigeLu | null, anneeMin: number): Assemblage {
+  // Les blocs LAS sortent avant tout rapprochement : ni montrés, ni signalés, et leurs réponses ne vont jamais à une question PASS.
+  const c = corrige && { ...corrige, grille: corrige.grille.filter((x) => !estLas(x.b)), details: corrige.details.filter((x) => !estLas(x.b)) }, las = s.questions.filter((q) => estLas(q.b));
   const avis = [...s.avis, ...(c?.avis ?? [])];
-  const { gardees: utiles, perdues } = sansDoublons(s.questions.filter((q) => q.b.annee >= anneeMin), !!s.serie, avis);
+  const { gardees: utiles, perdues } = sansDoublons(s.questions.filter((q) => q.b.annee >= anneeMin && !estLas(q.b)), !!s.serie, avis);
   // Même année et même numéro ; le libellé de l'année peut varier entre le sujet et le corrigé (« 2024 », « Juin 2024 ») tant qu'une seule question convient.
   const trouver = <T extends { b: Bandeau; n: number }>(l: T[], q: { b: Bandeau; n: number }): T | undefined => {
     const exacte = l.find((x) => x.n === q.n && meme(x.b, q.b));
@@ -812,9 +879,28 @@ export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { 
   const decale = (b: Bandeau): boolean => !!c && utiles.some((q) => meme(q.b, b) && !trouver(c.grille, q)) && c.details.some((d) => meme(d.b, b)) && utiles.filter((q) => meme(q.b, b)).every((q) => trouver(c.details, q))
     && c.grille.some((g) => meme(g.b, b) && !utiles.some((q) => trouver([g], q)) && !c.details.some((d) => d.n === g.n && meme(d.b, b)));
   const decales = new Map<string, boolean>(), horsService = (b: Bandeau): boolean => { const k = `${b.annee}-${b.variante}`; if (!decales.has(k)) decales.set(k, decale(b)); return decales.get(k)!; };
+  const examens = [...new Map(utiles.map((q) => [cleExamen(q.b), q.b])).entries()].map(([k, b]) => ({ k, b, qs: utiles.filter((q) => meme(q.b, b)) }));
+  const deExamen = <T extends { b: Bandeau; n: number }>(l: readonly T[], b: Bandeau): T[] => {
+    const siens = l.filter((x) => meme(x.b, b)), autres = l.filter((x) => x.b.annee === b.annee && !utiles.some((q) => meme(q.b, x.b)));
+    return siens.length ? siens : examens.filter((e) => e.b.annee === b.annee).length === 1 && new Set(autres.map((x) => x.b.variante)).size === 1 ? autres : [];
+  };
+  const douteux = new Map<string, { d: Set<number>; g: Set<number> }>();
+  if (c) for (const { k, b, qs } of examens) {
+    const ds = deExamen(c.details, b), gs = horsService(b) ? [] : deExamen(c.grille, b), n = qs.map((q) => q.n);
+    const sur = (x: number): boolean => {
+      // Le tableau qui dit la même chose ne prouve rien : il a les numéros du même corrigé. Seuls les mots des explications relient une correction à sa question.
+      const d = ds.find((y) => y.n === x), q = qs.find((y) => y.n === x);
+      if (!d || !q) return false;
+      const a = accord(q, d);
+      return a > 1 && qs.every((y) => y === q || accord(y, d) < a);
+    };
+    const dd = new Set([...numerosDouteux(n, ds.map((x) => x.n))].filter((x) => !sur(x)));
+    const dg = new Set([...numerosDouteux(n, gs.map((x) => x.n))].filter((x) => { const q = qs.find((y) => y.n === x), d = ds.find((y) => y.n === x), g = gs.find((y) => y.n === x); return !(q && d && g && !dd.has(x) && reponsesDuDetail(q.type, q.items, q.enonce, d.vf) === g.rep); }));
+    douteux.set(k, { d: dd, g: dg });
+  }
   const questions = utiles.map((q): QuestionLue => {
-    const perdue = perdues.get(q);
-    const g = c && !perdue && !horsService(q.b) ? trouver(une(c.grille, (x) => x.rep), q) : null, d = c && !perdue ? trouver(une(c.details, ditVF), q) : null;
+    const perdue = perdues.get(q), dout = douteux.get(cleExamen(q.b));
+    const g = c && !perdue && !dout?.g.has(q.n) && !horsService(q.b) ? trouver(une(c.grille, (x) => x.rep), q) : null, d = c && !perdue && !dout?.d.has(q.n) ? trouver(une(c.details, ditVF), q) : null;
     const signaux = [...q.avis, ...(c && perdue ? [perdue] : [])];
     const vf = d ? completer(q, d, g?.rep || null) : {};
     const juges = Object.keys(vf).filter((l) => q.items.some((i) => i.l === l) || !q.items.length);
@@ -830,17 +916,29 @@ export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { 
     // donne aucune réponse : la grille, et c'est dit.
     if (grille && detail === '') signaux.push(`${TRES_DIFFERENT} : ${grille} dans la grille, aucune bonne réponse dans le détail (la grille est gardée)`);
     const rep = detail || grille;
-    if (c && !rep && !perdue) signaux.push(contredit(c.grille, (x) => x.rep, q) || contredit(c.details, ditVF, q) ? `le corrigé donne deux réponses différentes à ce numéro : ${SANS_CORRIGE}` : 'pas de réponse trouvée dans le corrigé');
+    const vide = !!g?.vide && !rep && !juges.length; // « Q9 : - » : le corrigé le dit lui-même, rien à vérifier
+    if (!rep && !perdue && (dout?.d.has(q.n) || dout?.g.has(q.n))) signaux.push(NUMEROS_DIFFERENTS); else if (c && !rep && !perdue && !vide) signaux.push(contredit(c.grille, (x) => x.rep, q) || contredit(c.details, ditVF, q) ? `le corrigé donne deux réponses différentes à ce numéro : ${SANS_CORRIGE}` : `pas de réponse trouvée dans le corrigé${g?.illisible ? ` : « ${g.illisible} » pas comprise dans le tableau` : ''}`);
     const type = q.type === 'unique' && rep && rep.length > 1 ? 'multiple' : q.type;
     if (q.type !== 'multiple' && type === 'multiple') signaux.push(ANNONCE_UNIQUE);
-    return { ...q, type, rep, grille, detail, vf, just: d?.just ?? {}, zonesCorrige: d?.zones ?? [], annulee: q.b.annulee || !!g?.annulee || !!g?.b.annulee, gemini: q.gemini || !!d?.gemini || !!g?.gemini, avis: signaux };
+    return { ...q, type, rep, grille, detail, vf, just: d?.just ?? {}, zonesCorrige: d?.zones ?? [], annulee: q.b.annulee || !!g?.annulee || !!g?.b.annulee, gemini: q.gemini || !!d?.gemini || !!g?.gemini, avis: signaux, ...(type === 'patron' && g?.justes && rep === grille ? { justes: g.justes } : {}), ...(vide ? { vide } : {}) };
   });
   if (c) {
     const sansSujet = new Map<string, string>();
     for (const x of [...c.grille, ...c.details]) if (x.b.annee >= anneeMin && !utiles.some((q) => trouver([x], q)) && !('rep' in x && horsService(x.b))) sansSujet.set(`${x.b.annee}-${x.b.variante} ${x.n}`, `${x.b.libelle}, question ${x.n} : dans le corrigé, pas dans le sujet`);
     avis.push(...sansSujet.values());
   }
-  return { questions, avis, ecartees: s.questions.filter((q) => q.b.annee < anneeMin) };
+  const ecarts = !c ? [] : examens.flatMap(({ k, b, qs }): Ecart[] => {
+    const dout = douteux.get(k)!, n = new Set(qs.map((q) => q.n)), seul = (x: { n: number }, s: Set<number>): boolean => !n.has(x.n) || s.has(x.n);
+    const sans = questions.filter((q) => qs.some((y) => y.n === q.n) && meme(q.b, b) && !q.rep && !q.vide && ![...perdues.keys()].some((y) => y.n === q.n && meme(y.b, b)));
+    const ds = une(deExamen(c.details, b), ditVF).filter((x) => seul(x, dout.d)), gs = horsService(b) ? [] : une(deExamen(c.grille, b), (x) => x.rep).filter((x) => x.rep && seul(x, dout.g));
+    const corrections = [...new Set([...ds, ...gs].map((x) => x.n))].sort((x, y) => x - y).map((x): CorrectionSeule => {
+      const d = ds.find((y) => y.n === x), g = gs.find((y) => y.n === x);
+      const { b: _, n: __, ...reste } = d ?? { b: 0, n: 0 } as unknown as DetailCorrige;
+      return { n: x, libelle: (d ?? g)!.b.libelle, rep: g?.rep ?? null, d: d ? reste : null };
+    }).filter((x) => x.rep || Object.keys(x.d!.vf).length || x.d!.dite);
+    return sans.length && corrections.length ? [{ k, libelle: b.libelle, questions: sans.map((q) => q.n), corrections }] : [];
+  });
+  return { ecarts, questions, avis, ecartees: s.questions.filter((q) => q.b.annee < anneeMin && !estLas(q.b)), las };
 }
 
 export const ANNEE_MIN = 2021, ANNEE_MIN_CALCUL = 2011;

@@ -62,7 +62,7 @@ export function ecranQcm(filtre?: FiltreChapitre): { element: HTMLElement; netto
     const s = etat(e), lu = !!e.c && x.total > 0;
     const b = h('button', { type: 'button', class: 'qcm-bloc', 'data-document': e.c?.id ?? e.cle },
       h('b', {}, e.titre), h('span', { class: 'qcm-note' }, x.note === null ? '' : texteNote(x.note)),
-      h('small', {}, [e.c?.partie ? majuscule(textePartie(e.c.partie)) : '', e.s ? e.ed ?? '' : annees(questionsDoc(e))].filter(Boolean).join(' · ')), h('small', { class: 'a-droite' }, lu ? `${x.faites} sur ${x.total} faite${x.total > 1 ? 's' : ''}` : ''),
+      h('small', {}, [e.c?.partie ? majuscule(textePartie(e.c.partie)) : '', e.c?.sous ?? '', e.s ? e.ed ?? '' : annees(questionsDoc(e))].filter(Boolean).join(' · ')), h('small', { class: 'a-droite' }, lu ? `${x.faites} sur ${x.total} faite${x.total > 1 ? 's' : ''}` : ''),
       s ? h('small', { class: `etendu${s.alerte ? ' alerte-texte' : ''}`, 'data-etat-lecture': '' }, s.texte) : e.c && !x.total ? h('small', { class: 'etendu' }, 'Aucune question avec sa réponse') : null, lu ? sansJ(e) : null,
       lu ? (() => { const t = h('i', {}); t.style.width = `${(x.faites / x.total) * 100}%`; return h('span', { class: `qcm-barre${e.s ? '' : ' annales'}`, 'aria-hidden': 'true' }, t); })() : null);
     b.addEventListener('click', () => ouvrir(e));
