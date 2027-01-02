@@ -5,7 +5,7 @@ import type { TypeQuestion, Zone } from '../domain/annales';
 import { seRange } from '../domain/chapitreQuestion';
 import { nomDuChapitre, type Chapitre } from '../domain/chapitres';
 import { EDITIONS, MATIERES, type IdMatiere } from '../domain/matieres';
-import { avisMontres, corrigeEnImage, itemsMontres, lienFiche, mentionGemini, qeRemplaces, questionsDe, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type ItemMontre, type Question } from '../domain/questions';
+import { avisMontres, corrigeEnImage, itemsMontres, lienFiche, mentionGemini, qeRemplaces, questionsDe, sansReponseDite, signalements, type ChapitreAnnales, type FichierLu, type Groupe, type ItemMontre, type Question } from '../domain/questions';
 import type { FiltreChapitre } from '../domain/routes';
 import type { Serie, TypeSerie } from '../domain/series';
 import { chapitreMontre, chapitres, surChangementCours } from '../services/cours';
@@ -126,8 +126,9 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
             : [q.commun ? h('p', { class: 'qcm-commun', 'data-commun': '' }, q.commun) : null, h('p', { class: 'qcm-enonce', 'data-enonce': '' }, q.enonce), q.figures.length ? zonesEnImages(fichier(q.sujet), q.figures, 'Figure', true) : null]),
           h('ol', { class: 'qcm-items' }, ...itemsMontres(q).map(item))),
         h('section', { class: 'grand-bloc', 'data-question-reponse': '' },
-          h('p', { class: 'qcm-reponse', 'data-reponses': q.rep ?? '' }, q.rep ? `Réponse${q.rep.length > 1 ? 's' : ''}\u00a0: ${[...q.rep].join(', ')}` : 'Réponse pas trouvée'),
+          h('p', { class: 'qcm-reponse', 'data-reponses': q.rep ?? '' }, q.rep ? `Réponse${q.rep.length > 1 ? 's' : ''}\u00a0: ${[...q.rep].join(', ')}` : sansReponseDite(q) ? 'Pas de réponse dans le corrigé' : 'Réponse pas trouvée'),
           h('p', { class: 'detail' }, `${TYPES[q.type]}${q.par === 'gemini' ? ', lue par Gemini' : ''}`),
+          sansReponseDite(q) ? h('p', { class: 'detail', 'data-sans-reponse': '' }, 'Elle n\'est ni notée ni proposée dans tes QCM.') : null,
           propositionsJustes(q),
           origineReponse(q),
           ...avis.map((t) => h('p', { class: 'message alerte-texte', 'data-signalement': '' }, `À vérifier\u00a0: ${t}`)),

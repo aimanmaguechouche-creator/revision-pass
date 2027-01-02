@@ -4,7 +4,7 @@ import { MATIERES } from '../domain/matieres';
 import { nomDuChapitre } from '../domain/chapitres';
 import type { TypeQuestion } from '../domain/annales';
 import { titreCourt } from '../domain/fiches';
-import { corrigeEnImage, itemsMontres, type Question } from '../domain/questions';
+import { corrigeEnImage, itemsMontres, sansReponseDite, type Question } from '../domain/questions';
 import { anneeDe, ERREURS, lettresDe, mauvaises, NOMS_ERREURS, note20, pointsDe, repDe, saisieDe, sansCase, texteDemande, texteLettre, texteNote, textePoints, type Reponse, type SeanceQcm } from '../domain/reponses';
 import { ancreSeance, ancreSeanceQcm } from '../domain/routes';
 import { estSeanceDuJ, idQcmDuJ } from '../domain/reponses';
@@ -174,7 +174,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
         h('p', {}, !vides ? 'Toutes les questions ont une réponse.' : `${une ? 'Une question n\'a' : `${vides} questions n'ont`} aucune case cochée\u00a0: ${une ? 'elle ne comptera' : 'elles ne compteront'} pas${duJ() ? `, ${une ? 'elle reviendra' : 'elles reviendront'} au J suivant` : ''}.`),
         h('div', { class: 'qcm-pied' }, bouton('Continuer', fermer), bouton('Terminer', () => finir(), 'principal', { 'data-confirmer-fin': '' }))], fermer));
     }
-    if (fenetre?.quoi === 'reponse' && q && r) ecran.append(fenetreEtat('Corriger la réponse', 'corriger-reponse', [h('p', { class: 'qcm-reponse' }, q.rep ? `Réponse du site\u00a0: ${[...q.rep].join(', ')}` : 'Réponse pas trouvée'), ...[origineReponse(q)].filter((x): x is HTMLElement => !!x), choixReponse(q, fermer)], fermer));
+    if (fenetre?.quoi === 'reponse' && q && r) ecran.append(fenetreEtat('Corriger la réponse', 'corriger-reponse', [h('p', { class: 'qcm-reponse' }, q.rep ? `Réponse du site\u00a0: ${[...q.rep].join(', ')}` : sansReponseDite(q) ? 'Pas de réponse dans le corrigé' : 'Réponse pas trouvée'), ...[origineReponse(q)].filter((x): x is HTMLElement => !!x), choixReponse(q, fermer)], fermer));
     if (fenetre?.quoi === 'erreur' && q && r) {
       const l = fenetre.l;
       ecran.append(fenetreEtat(`Proposition ${l} : pourquoi ?`, 'type-erreur', [h('div', { class: 'qcm-menu' }, ...ERREURS.map((e) => {

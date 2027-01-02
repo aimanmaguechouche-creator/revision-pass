@@ -15,6 +15,7 @@ export interface Question {
   image: boolean; zones: Zone[]; zonesCommun: Zone[]; figures: Zone[]; zonesCorrige: Zone[]; // places dans le sujet, sauf la dernière
   ch: string; sujet: string; corrige: string | null; ed: string | null; par: 'texte' | 'gemini'; avis: string[];
   justes?: string; // patron de réponses : les propositions justes écrites dans le tableau (« E (1,3,5) » : '135')
+  vide?: true; // « Q9 : - » dans le tableau : le corrigé ne donne pas de réponse. Rien à vérifier ni à chercher
   mod?: string[]; // ce qui a changé à la dernière édition : lettres des items, « énoncé », « réponses »
   aussi?: { ch: string; rep: string | null }[]; // la même question, classée aussi dans un autre chapitre
   hors?: true; // lue à tort sous cette année par d'anciennes règles, jamais eu de réponse : gardée, plus montrée, et sa place est libre pour la vraie question
@@ -85,7 +86,7 @@ export function signalements(q: Question): string[] {
   const avis = q.detail ? q.avis.filter((x) => !x.startsWith(TRES_DIFFERENT)) : q.avis; // enregistré avant le 01/01/2027 : le détail l'emporte, plus rien à signaler
   const source = sourceReponse(q), utiles = source === 'moi' || source === 'gemini' ? avis.filter((x) => !SANS_REPONSE.test(x)) : source === 'tableau' && tableauSuffit(q) ? avis.filter((x) => !INCOMPLET.test(x)) : avis;
   const illisible = q.par === 'gemini' && [q.enonce, q.commun ?? '', ...q.items.map((i) => i.t)].some((t) => /\[illisible\]/i.test(t));
-  return [...(illisible ? [MOT_ILLISIBLE] : []), ...utiles, ...(q.rg && !q.rep ? ['Gemini n\'a pas trouvé la réponse dans le corrigé : tu peux la mettre toi-même'] : []), ...(q.aussi ?? []).filter((x) => x.rep && q.rep && x.rep !== q.rep).map((x) => `le même numéro est classé dans un autre chapitre, avec une autre réponse : ${x.rep}`)];
+  return [...(illisible ? [MOT_ILLISIBLE] : []), ...utiles, ...(q.rg && !q.rep && !q.vide ? ['Gemini n\'a pas trouvé la réponse dans le corrigé : tu peux la mettre toi-même'] : []), ...(q.aussi ?? []).filter((x) => x.rep && q.rep && x.rep !== q.rep).map((x) => `le même numéro est classé dans un autre chapitre, avec une autre réponse : ${x.rep}`)];
 }
 
 // ---- les propositions d'une question, à l'écran ------------------------------------------------------------------------------------------------------
@@ -103,6 +104,7 @@ export function itemsMontres(q: Pick<Question, 'type' | 'items' | 'image' | 'rep
   });
 }
 
+export const sansReponseDite = (q: Pick<Question, 'rep' | 'vide'>): boolean => !q.rep && !!q.vide;
 // Patron : « 1, 3, 5 », la liste écrite dans le tableau, quand aucun corrigé détaillé ne dit VRAI ou FAUX.
 export const listeJustes = (q: Pick<Question, 'type' | 'detail' | 'justes'> & Partial<Pick<Question, 'moi'>>): string | null => (q.type === 'patron' && !q.moi && !q.detail && q.justes ? [...q.justes].join(', ') : null);
 
@@ -135,7 +137,7 @@ export function enQuestion(m: IdMatiere, q: QuestionLue, l: Pick<Lecture, 'chapi
     id: l.chapitre.s ? idQuestionSerie(l.chapitre.id, q.n) : idQuestion(m, q.b, q.n), k: 'q', m, ...(l.chapitre.s ? { s: l.chapitre.s.t } : {}), a: q.b.annee, v: q.b.variante, n: q.n, bandeau: q.b.libelle, annulee: q.annulee, type: q.type, enonce: q.enonce, commun: q.commun,
     items: q.items.map((i) => ({ l: i.l, t: i.t, ...(q.vf[i.l] !== undefined ? { v: q.vf[i.l]! } : {}), ...(q.just[i.l] ? { j: q.just[i.l]! } : {}) })),
     rep: q.rep, grille: q.grille, detail: q.detail, image: q.image, zones: q.zones, zonesCommun: q.zonesCommun, figures: q.figures, zonesCorrige: q.zonesCorrige,
-    ch: l.chapitre.id, sujet: l.fichiers.sujet, corrige: l.fichiers.corrige, ed: l.chapitre.ed, par: q.gemini ? 'gemini' : 'texte', avis: q.avis, ...(q.justes ? { justes: q.justes } : {}),
+    ch: l.chapitre.id, sujet: l.fichiers.sujet, corrige: l.fichiers.corrige, ed: l.chapitre.ed, par: q.gemini ? 'gemini' : 'texte', avis: q.avis, ...(q.justes ? { justes: q.justes } : {}), ...(q.vide ? { vide: true as const } : {}),
   };
 }
 // Deux chapitres, deux questions différentes, le même numéro : la seconde prend un identifiant à elle, le même sur tous mes appareils, et n'est pas perdue.

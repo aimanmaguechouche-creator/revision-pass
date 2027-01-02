@@ -5,7 +5,7 @@ import { ranger, versionCorrige, type FichierLu, type Question } from './questio
 
 export const LOT_REPONSES = 20; // questions par appel
 export const MAX_PAGES = 20; // pages du corrigé par appel : une demande à Gemini ne dépasse pas 20 Mo
-export const aChercher = (q: Question, corrige: FichierLu | null): boolean => !q.rep && !q.hors && !!corrige && q.corrige === corrige.f && q.rg?.v !== versionCorrige(corrige);
+export const aChercher = (q: Question, corrige: FichierLu | null): boolean => !q.rep && !q.vide && !q.hors && !!corrige && q.corrige === corrige.f && q.rg?.v !== versionCorrige(corrige);
 // Les pages à envoyer : toutes, sauf dans un très long corrigé, où celles des questions cherchées passent d'abord, puis leurs voisines.
 export function pagesAEnvoyer(nb: number, l: readonly Pick<Question, 'zonesCorrige'>[]): number[] {
   const siennes = new Set(l.flatMap((q) => q.zonesCorrige.map((z) => z.p))), toutes = Array.from({ length: nb }, (_, i) => i + 1);

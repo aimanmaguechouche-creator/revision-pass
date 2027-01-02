@@ -532,12 +532,13 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
 }
 
 // ---- corrigé --------------------------------------------------------------------------------------------------------------------------------------
-// justes : question à patron, la liste écrite à côté ou sous la lettre (« E (1,3,5) » : '135').
-export interface ReponseGrille { b: Bandeau; n: number; rep: string; annulee: boolean; gemini?: true; justes?: string }
+// justes : question à patron, la liste écrite à côté ou sous la lettre (« E (1,3,5) » : '135'). vide : « Q9 : - », le corrigé n'en donne aucune. illisible : le texte d'une case pas comprise.
+export interface ReponseGrille { b: Bandeau; n: number; rep: string; annulee: boolean; gemini?: true; justes?: string; vide?: true; illisible?: string }
 // dite : les lettres annoncées, à la fin d'une explication, ou pour la question entière (`entiere` : « Réponse(s) : ABCD » seul sur sa ligne) ; sansMot : items dont la correction est écrite sans le mot VRAI ni FAUX.
 export interface DetailCorrige { b: Bandeau; n: number; vf: Record<string, boolean>; just: Record<string, string>; zones: Zone[]; gemini: boolean; dite?: string; entiere?: true; sansMot?: string[] }
 export interface CorrigeLu { grille: ReponseGrille[]; details: DetailCorrige[]; avis: string[] }
-const CASE = /^(?:Q(?:uestion|CM|CS|RM|RU)?\s*\.?\s*(?:n\s*[°º]\s*)?)?(\d{1,2})\s*[:.)=–—-]*\s*((?:[A-E][\s,]*){1,5}|annul[ée]e)?\s*(?:\((.*)\))?$/i;
+const CASE = /^(?:Q(?:uestion|CM|CS|RM|RU)?\s*\.?\s*(?:n\s*[°º]\s*)?)?(\d{1,2})\s*[:.)=‐‑‒–—−-]*\s*((?:[A-E][\s,]*){1,5}|annul[ée]e)?\s*(?:\((.*)\))?$/i;
+const CASE_VIDE = /^Q\D{0,12}\d{1,2}\s*[:.)=]?\s*[‐‑‒–—−-]+$/i;
 // « 5. ACE », « 5 ACE » : seulement sous une année et sur une page sans VRAI ni FAUX (`large`), sinon ce pourrait être autre chose.
 const estCase = (t: string, large = false): boolean => /^Q/i.test(t) ? /^Q(?:uestion|CM|CS|RM|RU)?\s*\.?\s*(?:n\s*[°º]\s*)?\d/i.test(t) : /^\d{1,2}\s*:\s*[A-E]{1,5}$/.test(t) || (large && /^\d{1,2}\s*[.)=–—-]*\s*[A-E]{1,5}$/.test(t));
 
@@ -584,10 +585,13 @@ export function lireGrille(pages: PageLue[], fixe: Bandeau | null = null): { gri
         const annee = entetes.filter((e) => /20\d\d/.test(e.c.t)).sort((a, b) => Math.abs(centre(a.c) - centre(c)) - Math.abs(centre(b.c) - centre(c)))[0];
         const autres = entetes.filter((e) => e !== annee && !/20\d\d/.test(e.c.t) && (e.seule || Math.abs(centre(e.c) - centre(c)) < 28));
         const b = fixe ?? (annee && lireBandeau([annee.c.t, ...autres.map((e) => e.c.t)].join(' ')));
+        const k = Number(/\d{1,2}/.exec(c.t)?.[0]);
+        if (b && CASE_VIDE.test(c.t)) { grille.push({ b, n: k, rep: '', annulee: false, vide: true }); continue; }
+        if (b && k && !m) { grille.push({ b, n: k, rep: '', annulee: false, illisible: c.t }); continue; }
         if (!m || !b) { avis.push(`grille, page ${g.p} : « ${c.t} » pas comprise`); continue; }
         const annulee = /annul/i.test(`${m[2] ?? ''} ${m[3] ?? ''}`);
         const lettres = /annul/i.test(m[2] ?? '') ? '' : [...new Set((m[2] ?? '').toUpperCase().replace(/[^A-E]/g, ''))].sort().join('');
-        if (!lettres && !annulee) { avis.push(`grille, page ${g.p} : pas de réponse pour « ${c.t} »`); continue; }
+        if (!lettres && !annulee) { grille.push({ b, n: Number(m[1]), rep: '', annulee: false, illisible: c.t }); continue; }
         const r: ReponseGrille = { b, n: Number(m[1]), rep: lettres, annulee, ...(lettres.length === 1 && LISTE.test(`(${m[3] ?? ''})`) ? { justes: chiffres(m[3]!) } : {}) };
         posees.push({ r, c, y });
         grille.push(r);
@@ -686,7 +690,7 @@ export function lireCorrige(pages: PageLue[], connues: { b: Bandeau; n: number; 
       const vf = lireVraiFaux(l.t);
       if (vf.length && d) {
         // Une réponse déjà donnée revient : le titre de la question suivante n'a pas été reconnu. Mieux vaut le dire que mélanger deux questions.
-        if (vf.some((x) => d!.vf[x.l] !== undefined)) { avis.push(`${d.b.libelle}, question ${d.n} : une réponse écrite deux fois dans le corrigé détaillé`); fermer({ p: l.p, haut: haut(g, l) }); continue; }
+        if (vf.some((x) => d!.vf[x.l] !== undefined)) { if (d.b.annee >= min) avis.push(`${d.b.libelle}, question ${d.n} : une réponse écrite deux fois dans le corrigé détaillé`); fermer({ p: l.p, haut: haut(g, l) }); continue; }
         // Une ligne peut grouper des items : ils partagent la même explication, sa suite comprise.
         const partagee: Ligne[] = vf.reste ? [{ ...l, t: vf.reste }] : [];
         for (const x of vf) { d.vf[x.l] = x.v; d.just[x.l] = partagee; }
@@ -773,7 +777,7 @@ export function completer(q: Pick<QuestionSujet, 'type' | 'items' | 'enonce'>, d
   return vf;
 }
 export const TRES_DIFFERENT = 'La grille et le corrigé détaillé ne disent pas la même chose';
-export interface QuestionLue extends QuestionSujet { rep: string | null; grille: string | null; detail: string | null; vf: Record<string, boolean>; just: Record<string, string>; zonesCorrige: Zone[]; annulee: boolean; justes?: string }
+export interface QuestionLue extends QuestionSujet { rep: string | null; grille: string | null; detail: string | null; vf: Record<string, boolean>; just: Record<string, string>; zonesCorrige: Zone[]; annulee: boolean; justes?: string; vide?: true }
 const meme = (a: Bandeau, b: Bandeau): boolean => a.annee === b.annee && a.variante === b.variante;
 
 // Un corrigé n'est jamais rattaché au hasard. `perdues` : questions dont le numéro n'est pas sûr (écrit deux fois, ou pas à sa place), sans réponse, et dites.
@@ -845,10 +849,11 @@ export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { 
     // donne aucune réponse : la grille, et c'est dit.
     if (grille && detail === '') signaux.push(`${TRES_DIFFERENT} : ${grille} dans la grille, aucune bonne réponse dans le détail (la grille est gardée)`);
     const rep = detail || grille;
-    if (c && !rep && !perdue) signaux.push(contredit(c.grille, (x) => x.rep, q) || contredit(c.details, ditVF, q) ? `le corrigé donne deux réponses différentes à ce numéro : ${SANS_CORRIGE}` : 'pas de réponse trouvée dans le corrigé');
+    const vide = !!g?.vide && !rep && !juges.length; // « Q9 : - » : le corrigé le dit lui-même, rien à vérifier
+    if (c && !rep && !perdue && !vide) signaux.push(contredit(c.grille, (x) => x.rep, q) || contredit(c.details, ditVF, q) ? `le corrigé donne deux réponses différentes à ce numéro : ${SANS_CORRIGE}` : `pas de réponse trouvée dans le corrigé${g?.illisible ? ` : « ${g.illisible} » pas comprise dans le tableau` : ''}`);
     const type = q.type === 'unique' && rep && rep.length > 1 ? 'multiple' : q.type;
     if (q.type !== 'multiple' && type === 'multiple') signaux.push(ANNONCE_UNIQUE);
-    return { ...q, type, rep, grille, detail, vf, just: d?.just ?? {}, zonesCorrige: d?.zones ?? [], annulee: q.b.annulee || !!g?.annulee || !!g?.b.annulee, gemini: q.gemini || !!d?.gemini || !!g?.gemini, avis: signaux, ...(type === 'patron' && g?.justes && rep === grille ? { justes: g.justes } : {}) };
+    return { ...q, type, rep, grille, detail, vf, just: d?.just ?? {}, zonesCorrige: d?.zones ?? [], annulee: q.b.annulee || !!g?.annulee || !!g?.b.annulee, gemini: q.gemini || !!d?.gemini || !!g?.gemini, avis: signaux, ...(type === 'patron' && g?.justes && rep === grille ? { justes: g.justes } : {}), ...(vide ? { vide } : {}) };
   });
   if (c) {
     const sansSujet = new Map<string, string>();
