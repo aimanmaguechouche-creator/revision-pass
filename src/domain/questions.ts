@@ -16,6 +16,7 @@ export interface Question {
   ch: string; sujet: string; corrige: string | null; ed: string | null; par: 'texte' | 'gemini'; avis: string[];
   mod?: string[]; // ce qui a changé à la dernière édition : lettres des items, « énoncé », « réponses »
   aussi?: { ch: string; rep: string | null }[]; // la même question, classée aussi dans un autre chapitre
+  hors?: true; // lue à tort sous cette année par d'anciennes règles, jamais eu de réponse : gardée, plus montrée, et sa place est libre pour la vraie question
   s?: TypeSerie; // QE, Séance, colle ou EBC : `a` est alors l'année de fin de l'édition, pas une année d'examen
   chap?: ChapitreQuestion; // Séance, colle, EBC : le chapitre de cette question (domain/chapitreQuestion.ts)
   pl?: PlaceCours; // sa place dans ma fiche (étape 7, domain/placeCours.ts)
@@ -32,6 +33,7 @@ export interface ChapitreAnnales extends PaireLue {
   s?: Serie; // absent : annales classées
   avis: string[]; attente: number;
   consignes: number | null; formulaire: number | null;
+  bloque?: string[]; // questions pas ajoutées : un autre chapitre avait déjà cette année et ce numéro
   lien?: number | null; // mon choix : numéro du chapitre de mes fiches, null : aucun. Absent : calculé d'après le titre
   avant?: PaireLue[]; // éditions d'avant : certaines de leurs questions n'ont pas été reprises
 }
@@ -121,7 +123,7 @@ function relue(a: Question, n: Question, remplace: boolean): Question | null {
   if (plusAncienne(n.ed, a.ed)) return null;
   const nouvelle = plusAncienne(a.ed, n.ed), change = changements(a, n);
   // Un scan ne remplace une lecture du texte que s'il apporte du nouveau : des réponses qui manquaient, ou une édition plus récente qui dit autre chose (« à vérifier »).
-  const garder = (!n.items.length && a.items.length > 0) || (a.par === 'texte' && n.par === 'gemini' && !(!a.rep && n.rep) && !(nouvelle && change.length && n.rep));
+  const garder = !a.hors && ((!n.items.length && a.items.length > 0) || (a.par === 'texte' && n.par === 'gemini' && !(!a.rep && n.rep) && !(nouvelle && change.length && n.rep)));
   const q: Question = garder ? placesDe(a, n) : { ...n, ...(a.aussi ? { aussi: a.aussi } : {}), ...(a.chap && (a.chap.par === 'moi' || proches(a, n)) ? { chap: a.chap } : {}), ...(a.pl && (a.pl.par === 'moi' || proches(a, n)) ? { pl: a.pl } : {}) };
   if (!garder) {
     // Une lecture plus pauvre (corrigé absent) n'efface pas ce que le site savait.
@@ -132,9 +134,9 @@ function relue(a: Question, n: Question, remplace: boolean): Question | null {
   }
   return identique({ ...a, aussi: null }, { ...q, aussi: null }) ? null : q;
 }
-export interface Fusion { ecrire: Question[]; nouvelles: number; modifiees: number; avis: string[] }
+export interface Fusion { ecrire: Question[]; nouvelles: number; modifiees: number; avis: string[]; bloque: string[] }
 export function fusionner(anciennes: ReadonlyMap<string, Question>, l: Lecture): Fusion {
-  const r: Fusion = { ecrire: [], nouvelles: 0, modifiees: 0, avis: [] };
+  const r: Fusion = { ecrire: [], nouvelles: 0, modifiees: 0, avis: [], bloque: [] };
   const remplaces = l.remplaces ?? [], lues = new Set<string>();
   for (const lue of l.questions) {
     const n = enQuestion(l.chapitre.m, lue, l);
@@ -142,7 +144,8 @@ export function fusionner(anciennes: ReadonlyMap<string, Question>, l: Lecture):
     const a = anciennes.get(n.id);
     if (!a) { r.ecrire.push(n); r.nouvelles++; continue; }
     if (a.ch !== n.ch) {
-      if (!proches(a, n)) { r.avis.push(`${n.bandeau}, question ${n.n} : un autre chapitre a déjà une question différente avec cette année et ce numéro, celle-ci n'est pas ajoutée`); continue; }
+      if (a.hors) { r.ecrire.push(n); r.nouvelles++; continue; }
+      if (!proches(a, n)) { r.bloque.push(n.id); r.avis.push(`${n.bandeau}, question ${n.n} : un autre chapitre a déjà une question différente avec cette année et ce numéro, celle-ci n'est pas ajoutée`); continue; }
       const aussi = [...(a.aussi ?? []).filter((x) => x.ch !== n.ch), { ch: n.ch, rep: n.rep }];
       if (!identique(aussi, a.aussi)) r.ecrire.push({ ...a, aussi });
       continue;
@@ -155,12 +158,14 @@ export function fusionner(anciennes: ReadonlyMap<string, Question>, l: Lecture):
   // Une question qui n'est plus dans un PDF remplacé garde son texte et ses réponses, mais plus ses images : leurs places ne valent que pour l'ancien.
   for (const a of anciennes.values()) {
     if (a.ch !== l.chapitre.id || lues.has(a.id)) continue;
+    // Même PDF, tout lu, et cette question n'y est pas : elle venait d'une autre année (ou d'un morceau de texte).
+    if (!a.rep && !a.hors && a.par === 'texte' && a.sujet === l.fichiers.sujet && !remplaces.length && !l.chapitre.attente && l.questions.length) { r.ecrire.push({ ...a, hors: true }); continue; }
     const sujet = remplaces.includes(a.sujet) && !a.avis.includes(DISPARUE), corrige = !!a.corrige && remplaces.includes(a.corrige) && a.zonesCorrige.length > 0;
     if (sujet || corrige) r.ecrire.push({ ...a, ...(sujet ? { zones: [], zonesCommun: [], figures: [], image: false, avis: [...a.avis, DISPARUE] } : {}), ...(corrige ? { zonesCorrige: [] } : {}) });
   }
   return r;
 }
-export const questionsDe = (toutes: Iterable<Question>, ch: string): Question[] => [...toutes].filter((q) => q.ch === ch || q.aussi?.some((x) => x.ch === ch)).sort((a, b) => b.a - a.a || (a.v ?? '').localeCompare(b.v ?? '') || a.n - b.n);
+export const questionsDe = (toutes: Iterable<Question>, ch: string): Question[] => [...toutes].filter((q) => !q.hors && (q.ch === ch || q.aussi?.some((x) => x.ch === ch))).sort((a, b) => b.a - a.a || (a.v ?? '').localeCompare(b.v ?? '') || a.n - b.n);
 
 // Le chapitre d'annales déjà connu qui est celui-ci : même titre et même partie, sinon plus de la moitié de ses questions (titre changé d'une édition à l'autre).
 export function memeChapitre(l: readonly ChapitreAnnales[], toutes: ReadonlyMap<string, Question>, n: Pick<ChapitreAnnales, 'm' | 'titre' | 'partie' | 'ed'>, lues: readonly QuestionLue[], present: (fichier: string) => boolean): ChapitreAnnales | null {

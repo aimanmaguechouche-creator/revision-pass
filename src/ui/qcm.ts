@@ -282,7 +282,7 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
     if (places) ecran.append(places);
     ecran.append(segments(LISTES, listeOuverte, (v) => aller(() => { listeOuverte = v; }), 'Annales, QCM sup, colles ou EBC'));
     const nombres: Partial<Record<IdMatiere, number>> = {};
-    for (const q of annales.toutes()) if (dansListe(q.s, listeOuverte)) nombres[q.m] = (nombres[q.m] ?? 0) + 1;
+    for (const q of annales.toutes()) if (!q.hors && dansListe(q.s, listeOuverte)) nombres[q.m] = (nombres[q.m] ?? 0) + 1;
     matiereOuverte ??= annales.toutes()[0]?.m ?? annales.groupes()[0]?.m ?? 'biomarqueurs';
     ecran.append(pucesMatieres(matiereOuverte, (m) => aller(() => { matiereOuverte = m; }), { nombres }));
     const l = entrees(matiereOuverte).filter((e) => dansListe(e.s?.t, listeOuverte));

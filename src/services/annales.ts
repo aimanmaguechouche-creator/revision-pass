@@ -17,7 +17,7 @@ import type { Op } from './base';
 import type { EcrirePlaces, LotPlace, Placeur } from './placeur';
 
 // À augmenter quand la lecture s'améliore : chaque chapitre est alors relu une fois (sans nouvel appel à Gemini).
-export const REGLES_ANNALES = 5; // 2 : explication partagée par les items groupés, détail complet avant la grille ; 3 : titres en haut de page du corrigé, items groupés « A, C. Faux » ; 4 : questions « inexactes », pages de consignes, en-têtes ; 5 : page scannée au milieu d'un sujet, pied de la première page
+export const REGLES_ANNALES = 6; // 2 : explication partagée par les items groupés, détail complet avant la grille ; 3 : titres en haut de page du corrigé, items groupés « A, C. Faux » ; 4 : questions « inexactes », pages de consignes, en-têtes ; 5 : page scannée au milieu d'un sujet, pied de la première page ; 6 : « Q3. », « Q3 », « A- », années mélangées
 const ESSAI_MS = 60 * 60_000; // chapitre en échec, ou pages scannées en attente : réessayé au bout d'une heure, ou dès que je l'ouvre
 
 export interface PdfAnnales { nb: number; page: (n: number) => Promise<PageAnnale>; jpeg: (n: number) => Promise<Uint8Array>; fermer: () => Promise<void> }
@@ -93,14 +93,16 @@ export class Annales {
     const liens = new Map(this.lesChapitres.flatMap((c) => [c, ...(c.avant ?? [])]).flatMap((x) => (x.corrige ? [[x.sujet.f, x.corrige.f] as const] : [])));
     return grouper(this.fichiers(), liens);
   }
-  aJour = (g: Groupe): boolean => aJour(g, this.lesChapitres, REGLES_ANNALES) && !this.aChercher(g);
+  // Une question refusée parce qu'un autre chapitre avait pris son numéro à tort : sa place est libre depuis, ce chapitre est relu.
+  private libere = (g: Groupe): boolean => !!this.chapitreDe(g)?.bloque?.some((id) => this.questions.get(id)?.hors);
+  aJour = (g: Groupe): boolean => aJour(g, this.lesChapitres, REGLES_ANNALES) && !this.aChercher(g) && !this.libere(g);
   // QE sans corrigé d'après les noms, alors que des corrigés de QE restent seuls dans la matière : leurs premières pages sont comparées, une fois.
   private cherches = new Set<string>();
   private orphelins = (g: Groupe): Groupe[] => (g.s?.t === 'qe' && g.sujet && !g.corrige ? this.groupes().filter((x) => x.s?.t === 'qe' && !x.sujet && x.m === g.m && x.annee === g.annee) : []);
   private cleCherche = (g: Groupe, l: Groupe[]): string => [g.sujet!, ...l.map((x) => x.corrige!)].map((f) => `${f.id}:${f.version}`).join('|');
   private aChercher = (g: Groupe): boolean => { const l = this.orphelins(g); return l.length > 0 && !this.chapitreDe(g) && !this.cherches.has(this.cleCherche(g, l)); };
   chapitreDe = (g: Groupe): ChapitreAnnales | undefined => chapitreDuGroupe(g, this.lesChapitres);
-  ancienneLecture = (g: Groupe): boolean => { const e = paireDuGroupe(g, this.lesChapitres); return !!e && e.regles !== REGLES_ANNALES; };
+  ancienneLecture = (g: Groupe): boolean => { const e = paireDuGroupe(g, this.lesChapitres); return !!e && (e.regles !== REGLES_ANNALES || this.libere(g)); };
   // ---- « Tout lire maintenant » : la même lecture, pour toutes les matières, sans ouvrir chaque série
   private tout: { faits: Set<string>; lues: number; fini: boolean; coupure: boolean } | null = null;
   private arrete = false; // arrêté par moi : plus rien ne se lit tout seul, sauf ce que j'ouvre, jusqu'à ce bouton ou à la prochaine ouverture de l'app
@@ -358,7 +360,7 @@ export class Annales {
         ...(deja && deja.lien !== undefined ? { lien: deja.lien } : {}), ...(autres.length ? { avant: autres } : {}) }
       : { ...deja, avant: [{ ...paire, regles: REGLES_ANNALES, ...(enAttente ? { attente: enAttente } : {}) }, ...(deja.avant ?? []).filter((x) => x.sujet.f !== paire.sujet.f)] };
     const f = fusionner(this.questions, { chapitre: { ...chapitre, ed }, questions: lu.questions, fichiers: { sujet: paire.sujet.f, corrige: paire.corrige?.f ?? null }, remplaces });
-    if (recente) chapitre.avis.push(...f.avis);
+    if (recente) { chapitre.avis.push(...f.avis); if (f.bloque.length) chapitre.bloque = f.bloque; }
     await this.enregistrer([chapitre], f.ecrire, tour);
     this.erreurs.delete(g.cle);
     if (!this.aJour(g) && !enAttente) this.erreurs.set(g.cle, { message: 'Ce chapitre sera relu plus tard.', quand: this.d.horloge() + ESSAI_MS }); // jamais relu en boucle

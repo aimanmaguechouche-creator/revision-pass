@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { PageAnnale } from '../src/domain/annales';
 import { choisirModele, type ModeleClasse } from '../src/domain/gemini';
 import type { Chapitre, FichierSuivi } from '../src/domain/chapitres';
-import { corrigeEnImage, grouper, itemsMontres, lienFiche, mentionGemini, ordonner, signalements, titreDuNom, type FichierAnnales, type Question, type Voulus } from '../src/domain/questions';
+import { corrigeEnImage, grouper, itemsMontres, lienFiche, mentionGemini, ordonner, questionsDe, signalements, titreDuNom, type FichierAnnales, type Question, type Voulus } from '../src/domain/questions';
 import { classer, RAISON_ANNALES, RAISON_SERIES, reglagesMatieresParDefaut } from '../src/domain/rangement';
 import { choixDuModele, pageDepuisGemini, type PageGemini } from '../src/domain/scanAnnales';
 import { controleIntegrite, texteComptes, compterParMagasin } from '../src/domain/sauvegarde';
@@ -177,6 +177,42 @@ describe('règles de lecture améliorées (REGLES_ANNALES)', () => {
     expect(m.e.ouverts.sort()).toEqual(['c1', 'c2', 's1', 's2']);
     expect(a.toutes().map((q) => [q.id, q.rep, q.ed]).sort()).toEqual([['bca:2024:8', 'B', '2025-2026'], ['bca:2025:5', 'AC', '2026-2027']]);
     expect(a.aLire()).toEqual([]);
+  });
+});
+
+describe('questions rangées dans une mauvaise année par d’anciennes règles', () => {
+  const L: Q[] = [{ a: '2025', n: 5, mot: 'girafe', rep: 'AC' }, { a: '2024', n: 8, mot: 'tortue', rep: 'B' }];
+  it('relues toutes seules : la fausse n’est plus montrée, rien n’est supprimé, mes réponses et mes places restent', async () => {
+    const m = await monde({ auto: false, fichiers: deux(), pdf: paire(L) });
+    m.annales.ouvrir(m.annales.groupes()[0]!);
+    await m.annales.travailler();
+    const page1 = { f: 'fiche', md5: null, p: 3 }, moi = { pl: { par: 'moi', page: page1, fin: page1 }, chap: { n: 2, par: 'moi' } };
+    const [vraie, autre] = [m.annales.question('bca:2024:8')!, m.annales.question('bca:2025:5')!];
+    // Ce qu'une lecture d'avant a pu laisser : « 2024, 8 » écrite aussi en « 2025, 8 », sans réponse.
+    await m.base.ecrire([{ store: 'questions', put: { ...vraie, id: 'bca:2025:8', a: 2025, bandeau: '2025', rep: null, grille: null, detail: null } as never }, { store: 'questions', put: { ...autre, ...moi } as never },
+      { store: 'questions', put: { ...m.annales.chapitres()[0]!, regles: 5 } as never }, { store: 'reponses', put: { id: 'r1', k: 'r', question: 'bca:2025:5', c: 'AC' } }]);
+    const a = await m.rouvrir();
+    await a.travailler();
+    expect(questionsDe(a.toutes(), a.chapitres()[0]!.id).map((q) => [q.id, q.rep])).toEqual([['bca:2025:5', 'AC'], ['bca:2024:8', 'B']]);
+    expect(a.question('bca:2025:8')).toMatchObject({ hors: true, enonce: vraie.enonce });
+    expect(a.question('bca:2025:5')).toMatchObject(moi);
+    expect(await m.base.lireTout('reponses')).toEqual([{ id: 'r1', k: 'r', question: 'bca:2025:5', c: 'AC' }]);
+    expect(a.aLire()).toEqual([]);
+  });
+  it('sa place est rendue au chapitre qui a la vraie question, même lu avant', async () => {
+    const B: Q[] = [{ a: '2025', n: 8, mot: 'chêne', rep: 'DE' }];
+    const m = await monde({ fichiers: [...deux({}, 's0', 'c0', 'Arbres'), ...deux()], pdf: { ...paire(B, { s: 's0', c: 'c0', titre: 'Arbres' }), ...paire(L) } });
+    await m.annales.travailler();
+    const fausse = { ...m.annales.question('bca:2024:8')!, id: 'bca:2025:8', a: 2025, bandeau: '2025', rep: null, grille: null, detail: null };
+    await m.base.ecrire([{ store: 'questions', put: fausse as never }, ...m.annales.chapitres().map((c) => ({ store: 'questions', put: { ...c, regles: 5 } as never }) as const)]);
+    m.e.ouverts = [];
+    const a = await m.rouvrir();
+    await a.travailler();
+    expect(a.question('bca:2025:8')).toMatchObject({ rep: 'DE', ch: 'chapitre:bca:arbres' });
+    expect(a.question('bca:2025:8')!.hors).toBeUndefined();
+    expect(a.chapitres().flatMap((c) => c.avis)).toEqual([]);
+    expect(a.aLire()).toEqual([]);
+    expect(m.e.ouverts.length).toBeLessThanOrEqual(6); // jamais en boucle
   });
 });
 
