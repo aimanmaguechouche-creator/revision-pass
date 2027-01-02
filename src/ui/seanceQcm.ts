@@ -22,7 +22,7 @@ import { icone } from './icones';
 import { lotImages, oublierLot, zonesEnImages, type LotImages } from './imagesQcm';
 import { copierTexte, fichierImage, partagerQuestion } from './partageQuestion';
 import { ligneProgression, pleinEcran } from './pleinEcran';
-import { choixReponse, oublierChoix, origineReponse } from './reponseQuestion';
+import { choixReponse, oublierChoix, origineReponse, propositionsJustes } from './reponseQuestion';
 import { redessinPrudent } from './redessin';
 import { partirLire } from './retourLecture';
 
@@ -142,7 +142,7 @@ export function ecranSeanceQcm(id: string, n: number | null): { element: HTMLEle
     lien?.addEventListener('click', () => { quitteVersCours = true; partirLire(lire!, { texte: 'QCM', ancre: location.hash }); });
     ecran.append(h('div', { class: 'seance-corps qcm-seance' },
       h('section', { class: 'grand-bloc', 'data-correction': q.id }, entete(q, h('span', { class: 'qcm-tete-droite' }, bouton('Corriger la réponse', () => { oublierChoix(); fenetre = { quoi: 'reponse' }; maj(); }, 'petit', { 'data-changer-reponse': '' }), h('b', { class: 'qcm-note', 'data-points': '' }, textePoints(pointsDe(q, r))))), p.element, complements(q, true),
-        h('ol', { class: `qcm-props${q.image ? ` lettres${enImage ? ' en-rang' : ''}` : ''}` }, ...lettresDe(q).map(item)), p.corrige),
+        h('ol', { class: `qcm-props${q.image ? ` lettres${enImage ? ' en-rang' : ''}` : ''}` }, ...lettresDe(q).map(item)), propositionsJustes(q), p.corrige),
       copie ? h('p', { class: 'message qcm-copie', role: 'status' }, copie, ' ', bouton('Copier le texte', async () => { copie = (await copierTexte(texte)) ? 'Texte copié\u00a0: colle-le dans Gemini ou Claude.' : 'Copie impossible ici.'; maj(); }, 'petit', { 'data-copier': '' })) : null,
       h('div', { class: 'qcm-bas' }, i ? bouton('Précédente', () => { if (ouverte) aller(i - 1); else if (!trop()) voir(i - 1); }, '', { 'data-precedente': '' }) : null, lien, demander,
         !ouverte && i < total - 1 ? bouton('Bilan', () => voir(null), '', { 'data-bilan': '' }) : null,

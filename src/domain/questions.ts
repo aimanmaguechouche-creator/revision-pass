@@ -14,6 +14,7 @@ export interface Question {
   enonce: string; commun: string | null; items: ItemQuestion[]; rep: string | null; grille: string | null; detail: string | null;
   image: boolean; zones: Zone[]; zonesCommun: Zone[]; figures: Zone[]; zonesCorrige: Zone[]; // places dans le sujet, sauf la dernière
   ch: string; sujet: string; corrige: string | null; ed: string | null; par: 'texte' | 'gemini'; avis: string[];
+  justes?: string; // patron de réponses : les propositions justes écrites dans le tableau (« E (1,3,5) » : '135')
   mod?: string[]; // ce qui a changé à la dernière édition : lettres des items, « énoncé », « réponses »
   aussi?: { ch: string; rep: string | null }[]; // la même question, classée aussi dans un autre chapitre
   hors?: true; // lue à tort sous cette année par d'anciennes règles, jamais eu de réponse : gardée, plus montrée, et sa place est libre pour la vraie question
@@ -90,8 +91,8 @@ export function signalements(q: Question): string[] {
 // ---- les propositions d'une question, à l'écran ------------------------------------------------------------------------------------------------------
 // vrai : ce que dit le corrigé, sinon ce que la réponse permet d'affirmer ; juste : fond vert. Rien d'enregistré.
 export interface ItemMontre extends ItemQuestion { vrai: boolean | undefined; juste: boolean }
-export function itemsMontres(q: Pick<Question, 'type' | 'items' | 'image' | 'rep' | 'enonce'> & Partial<Pick<Question, 'moi'>>): ItemMontre[] {
-  const patron = q.type === 'patron', combinaison = patron ? patronDeLaLettre(q.rep) : null, faux = q.type !== 'cause' && chercheLeFaux(q.enonce);
+export function itemsMontres(q: Pick<Question, 'type' | 'items' | 'image' | 'rep' | 'enonce'> & Partial<Pick<Question, 'moi' | 'justes'>>): ItemMontre[] {
+  const patron = q.type === 'patron', combinaison = patron ? patronDeLaLettre(q.rep) ?? (!q.moi && q.justes ? q.justes : null) : null, faux = q.type !== 'cause' && chercheLeFaux(q.enonce);
   // Question en image : les cinq, même celles que la lecture du texte n'a pas trouvées (l'image les montre). Un patron peut n'en avoir que quatre.
   const complets = !q.image || (patron && q.items.length === 4) ? q.items : [...(patron ? '12345' : 'ABCDE')].map((l) => q.items.find((i) => i.l === l) ?? { l, t: '' });
   return complets.map((i) => {
@@ -101,6 +102,9 @@ export function itemsMontres(q: Pick<Question, 'type' | 'items' | 'image' | 'rep
     return { ...i, vrai, juste: patron ? vrai === !faux : !!cochee };
   });
 }
+
+// Patron : « 1, 3, 5 », la liste écrite dans le tableau, quand aucun corrigé détaillé ne dit VRAI ou FAUX.
+export const listeJustes = (q: Pick<Question, 'type' | 'detail' | 'justes'> & Partial<Pick<Question, 'moi'>>): string | null => (q.type === 'patron' && !q.moi && !q.detail && q.justes ? [...q.justes].join(', ') : null);
 
 // Une explication avec une fraction ou une formule perd sa mise en page dans le texte d'un PDF (« e−λλk P(X = k) = k ! ») : l'image du corrigé est montrée à la place.
 // En biostatistique et en biophysique, tout calcul écrit ; ailleurs, seulement les signes d'un éditeur de formules. Le texte reste enregistré.
@@ -131,7 +135,7 @@ export function enQuestion(m: IdMatiere, q: QuestionLue, l: Pick<Lecture, 'chapi
     id: l.chapitre.s ? idQuestionSerie(l.chapitre.id, q.n) : idQuestion(m, q.b, q.n), k: 'q', m, ...(l.chapitre.s ? { s: l.chapitre.s.t } : {}), a: q.b.annee, v: q.b.variante, n: q.n, bandeau: q.b.libelle, annulee: q.annulee, type: q.type, enonce: q.enonce, commun: q.commun,
     items: q.items.map((i) => ({ l: i.l, t: i.t, ...(q.vf[i.l] !== undefined ? { v: q.vf[i.l]! } : {}), ...(q.just[i.l] ? { j: q.just[i.l]! } : {}) })),
     rep: q.rep, grille: q.grille, detail: q.detail, image: q.image, zones: q.zones, zonesCommun: q.zonesCommun, figures: q.figures, zonesCorrige: q.zonesCorrige,
-    ch: l.chapitre.id, sujet: l.fichiers.sujet, corrige: l.fichiers.corrige, ed: l.chapitre.ed, par: q.gemini ? 'gemini' : 'texte', avis: q.avis,
+    ch: l.chapitre.id, sujet: l.fichiers.sujet, corrige: l.fichiers.corrige, ed: l.chapitre.ed, par: q.gemini ? 'gemini' : 'texte', avis: q.avis, ...(q.justes ? { justes: q.justes } : {}),
   };
 }
 // Deux chapitres, deux questions différentes, le même numéro : la seconde prend un identifiant à elle, le même sur tous mes appareils, et n'est pas perdue.
@@ -160,7 +164,7 @@ function relue(a: Question, n: Question, remplace: boolean): Question | null {
   if (!garder) {
     // Une lecture plus pauvre (corrigé absent) n'efface pas ce que le site savait.
     const memes = lettres(a.enonce) === lettres(n.enonce) && a.items.length === n.items.length && a.items.every((i, k) => i.l === n.items[k]!.l && lettres(i.t) === lettres(n.items[k]!.t));
-    if (!n.rep && a.rep && memes && !n.avis.some((x) => x.includes(SANS_CORRIGE))) Object.assign(q, { rep: a.rep, grille: a.grille, detail: a.detail, items: a.items, corrige: a.corrige, zonesCorrige: a.corrige === n.corrige ? n.zonesCorrige : a.zonesCorrige, avis: a.avis.filter((x) => x !== DISPARUE) });
+    if (!n.rep && a.rep && memes && !n.avis.some((x) => x.includes(SANS_CORRIGE))) Object.assign(q, { rep: a.rep, grille: a.grille, detail: a.detail, items: a.items, ...(a.justes ? { justes: a.justes } : {}), corrige: a.corrige, zonesCorrige: a.corrige === n.corrige ? n.zonesCorrige : a.zonesCorrige, avis: a.avis.filter((x) => x !== DISPARUE) });
     const mod = nouvelle || remplace || a.sujet !== n.sujet ? changements(a, q) : [];
     if (mod.length) q.mod = mod; else if (a.mod) q.mod = a.mod;
   }

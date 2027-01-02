@@ -532,7 +532,8 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
 }
 
 // ---- corrigé --------------------------------------------------------------------------------------------------------------------------------------
-export interface ReponseGrille { b: Bandeau; n: number; rep: string; annulee: boolean; gemini?: true }
+// justes : question à patron, la liste écrite à côté ou sous la lettre (« E (1,3,5) » : '135').
+export interface ReponseGrille { b: Bandeau; n: number; rep: string; annulee: boolean; gemini?: true; justes?: string }
 // dite : les lettres annoncées, à la fin d'une explication, ou pour la question entière (`entiere` : « Réponse(s) : ABCD » seul sur sa ligne) ; sansMot : items dont la correction est écrite sans le mot VRAI ni FAUX.
 export interface DetailCorrige { b: Bandeau; n: number; vf: Record<string, boolean>; just: Record<string, string>; zones: Zone[]; gemini: boolean; dite?: string; entiere?: true; sansMot?: string[] }
 export interface CorrigeLu { grille: ReponseGrille[]; details: DetailCorrige[]; avis: string[] }
@@ -540,6 +541,9 @@ const CASE = /^(?:Q(?:uestion|CM|CS|RM|RU)?\s*\.?\s*(?:n\s*[°º]\s*)?)?(\d{1,2}
 // « 5. ACE », « 5 ACE » : seulement sous une année et sur une page sans VRAI ni FAUX (`large`), sinon ce pourrait être autre chose.
 const estCase = (t: string, large = false): boolean => /^Q/i.test(t) ? /^Q(?:uestion|CM|CS|RM|RU)?\s*\.?\s*(?:n\s*[°º]\s*)?\d/i.test(t) : /^\d{1,2}\s*:\s*[A-E]{1,5}$/.test(t) || (large && /^\d{1,2}\s*[.)=–—-]*\s*[A-E]{1,5}$/.test(t));
 
+// « (1,3,5) », « (1) » : la suite de la case au-dessus (propositions justes d'un patron de réponses), jamais un en-tête (« 2024 (2) » se lit comme une année).
+const LISTE = /^\(\s*[1-5](?:\s*[,;.\s]\s*[1-5])*\s*[,;.]?\s*\)$/;
+const chiffres = (t: string): string => [...new Set(t.replace(/[^1-5]/g, ''))].sort().join('');
 // La grille se lit par colonnes : chaque « Q5 : ACE » prend l'année écrite au-dessus d'elle. « PASS / PACES », « Juin / Mai », « 2nde édition » : sur leur propre ligne.
 export function lireGrille(pages: PageLue[], fixe: Bandeau | null = null): { grille: ReponseGrille[]; pages: Set<number>; avis: string[] } {
   const grille: ReponseGrille[] = [], lues = new Set<number>(), avis: string[] = [];
@@ -548,21 +552,24 @@ export function lireGrille(pages: PageLue[], fixe: Bandeau | null = null): { gri
     if (g.type !== 'texte') continue;
     const annoncee = g.lignes.some((l) => /tableau.{0,6}reponses/.test(sansAccents(l.t)));
     // Deux colonnes serrées se touchent parfois (« 2018 2017 ») : chaque année et chaque « Q5 » recommence une case, à sa vraie place.
-    const lignes = g.lignes.map((l) => l.cellules.flatMap((c): Cellule[] => {
+    const placees = g.lignes.map((l) => ({ y: l.y, l: l.cellules.flatMap((c): Cellule[] => {
       const r: Cellule[] = [];
-      for (const m of c.m ?? [c]) { const d = r.at(-1); if (d && !/^\s*(?:Q\s*\d|20\d\d)/i.test(m.t)) { d.t += m.t; d.x1 = m.x1; } else r.push({ x: m.x, x1: m.x1, t: m.t }); }
+      for (const m of c.m ?? [c]) { const d = r.at(-1); if (d && !/^\s*(?:Q\s*\d|20\d\d)/i.test(m.t) && !(/^\s*\(/.test(m.t) && LISTE.test(propre(d.t)))) { d.t += m.t; d.x1 = m.x1; } else r.push({ x: m.x, x1: m.x1, t: m.t }); }
       return r.map((x) => ({ ...x, t: propre(x.t) }));
     }).flatMap((c): Cellule[] => {
-      const t = c.t.split(/\s+(?=Q\s*\d|20\d\d)/i);
+      const t = c.t.split(/^\(\s*[1-5]/.test(c.t) ? /(?<=\))\s*(?=\(\s*[1-5])|\s+(?=Q\s*\d|20\d\d)/i : /\s+(?=Q\s*\d|20\d\d)/i);
       return t.length < 2 ? [c] : t.map((x, i) => ({ t: x, x: c.x + ((c.x1 - c.x) * i) / t.length, x1: c.x + ((c.x1 - c.x) * (i + 1)) / t.length }));
-    }));
-    const large = !g.lignes.some((l) => lireVraiFaux(l.t).length) && lignes.flat().some((c) => !!lireBandeau(c.t));
-    const cases = lignes.flat().filter((c) => estCase(c.t, large) && CASE.exec(c.t)?.[2]);
+    }) }));
+    const listes = placees.flatMap((p) => p.l.filter((c) => LISTE.test(c.t)).map((c) => ({ c, y: p.y })));
+    const lignes = placees.map((p) => ({ y: p.y, l: p.l.filter((c) => !LISTE.test(c.t)) }));
+    const posees: { r: ReponseGrille; c: Cellule; y: number }[] = [];
+    const large = !g.lignes.some((l) => lireVraiFaux(l.t).length) && lignes.some((p) => p.l.some((c) => !!lireBandeau(c.t)));
+    const cases = lignes.flatMap((p) => p.l).filter((c) => estCase(c.t, large) && CASE.exec(c.t)?.[2]);
     if (cases.length < (annoncee || large ? 1 : 3)) continue;
     lues.add(g.p);
     let entetes: { c: Cellule; seule: boolean }[] = [];
     let reponsesVues = false;
-    for (const l of lignes) {
+    for (const { y, l } of lignes) {
       const rep = l.filter((c) => estCase(c.t, large));
       if (!rep.length) {
         const e = l.filter((c) => lireBandeau(c.t) || lireBandeau(`2024 ${c.t}`));
@@ -581,8 +588,16 @@ export function lireGrille(pages: PageLue[], fixe: Bandeau | null = null): { gri
         const annulee = /annul/i.test(`${m[2] ?? ''} ${m[3] ?? ''}`);
         const lettres = /annul/i.test(m[2] ?? '') ? '' : [...new Set((m[2] ?? '').toUpperCase().replace(/[^A-E]/g, ''))].sort().join('');
         if (!lettres && !annulee) { avis.push(`grille, page ${g.p} : pas de réponse pour « ${c.t} »`); continue; }
-        grille.push({ b, n: Number(m[1]), rep: lettres, annulee });
+        const r: ReponseGrille = { b, n: Number(m[1]), rep: lettres, annulee, ...(lettres.length === 1 && LISTE.test(`(${m[3] ?? ''})`) ? { justes: chiffres(m[3]!) } : {}) };
+        posees.push({ r, c, y });
+        grille.push(r);
       }
+    }
+    // À sa droite sur la même ligne, sinon juste au-dessus, dans la même colonne. Sans case au-dessus : ignorée, elle ne change aucune réponse.
+    for (const x of listes) {
+      const pres = posees.filter((p) => p.r.rep.length === 1 && !p.r.justes && (Math.abs(p.y - x.y) < 3 ? x.c.x >= p.c.x1 - 2 && x.c.x - p.c.x1 < 30 : p.y > x.y && p.y - x.y < 40 && (Math.abs(centre(p.c) - centre(x.c)) < 30 || (x.c.x < p.c.x1 && x.c.x1 > p.c.x))))
+        .sort((a, b) => a.y - b.y || Math.abs(centre(a.c) - centre(x.c)) - Math.abs(centre(b.c) - centre(x.c)))[0];
+      if (pres) pres.r.justes = chiffres(x.c.t);
     }
   }
   return { grille, pages: lues, avis };
@@ -758,7 +773,7 @@ export function completer(q: Pick<QuestionSujet, 'type' | 'items' | 'enonce'>, d
   return vf;
 }
 export const TRES_DIFFERENT = 'La grille et le corrigé détaillé ne disent pas la même chose';
-export interface QuestionLue extends QuestionSujet { rep: string | null; grille: string | null; detail: string | null; vf: Record<string, boolean>; just: Record<string, string>; zonesCorrige: Zone[]; annulee: boolean }
+export interface QuestionLue extends QuestionSujet { rep: string | null; grille: string | null; detail: string | null; vf: Record<string, boolean>; just: Record<string, string>; zonesCorrige: Zone[]; annulee: boolean; justes?: string }
 const meme = (a: Bandeau, b: Bandeau): boolean => a.annee === b.annee && a.variante === b.variante;
 
 // Un corrigé n'est jamais rattaché au hasard. `perdues` : questions dont le numéro n'est pas sûr (écrit deux fois, ou pas à sa place), sans réponse, et dites.
@@ -833,7 +848,7 @@ export function assembler(s: SujetLu, c: CorrigeLu | null, anneeMin: number): { 
     if (c && !rep && !perdue) signaux.push(contredit(c.grille, (x) => x.rep, q) || contredit(c.details, ditVF, q) ? `le corrigé donne deux réponses différentes à ce numéro : ${SANS_CORRIGE}` : 'pas de réponse trouvée dans le corrigé');
     const type = q.type === 'unique' && rep && rep.length > 1 ? 'multiple' : q.type;
     if (q.type !== 'multiple' && type === 'multiple') signaux.push(ANNONCE_UNIQUE);
-    return { ...q, type, rep, grille, detail, vf, just: d?.just ?? {}, zonesCorrige: d?.zones ?? [], annulee: q.b.annulee || !!g?.annulee || !!g?.b.annulee, gemini: q.gemini || !!d?.gemini || !!g?.gemini, avis: signaux };
+    return { ...q, type, rep, grille, detail, vf, just: d?.just ?? {}, zonesCorrige: d?.zones ?? [], annulee: q.b.annulee || !!g?.annulee || !!g?.b.annulee, gemini: q.gemini || !!d?.gemini || !!g?.gemini, avis: signaux, ...(type === 'patron' && g?.justes && rep === grille ? { justes: g.justes } : {}) };
   });
   if (c) {
     const sansSujet = new Map<string, string>();

@@ -23,7 +23,7 @@ import { h } from './dom';
 import { enregistrement } from './enregistre';
 import { icone } from './icones';
 import { lotImages, oublierLot, zonesEnImages as zonesEn, type LotImages } from './imagesQcm';
-import { choixReponse, origineReponse } from './reponseQuestion';
+import { choixReponse, origineReponse, propositionsJustes } from './reponseQuestion';
 import { redessinPrudent } from './redessin';
 import { pucesMatieres, segments } from './segments';
 
@@ -128,6 +128,7 @@ export function ecranLectures(filtre?: FiltreChapitre): { element: HTMLElement; 
         h('section', { class: 'grand-bloc', 'data-question-reponse': '' },
           h('p', { class: 'qcm-reponse', 'data-reponses': q.rep ?? '' }, q.rep ? `Réponse${q.rep.length > 1 ? 's' : ''}\u00a0: ${[...q.rep].join(', ')}` : 'Réponse pas trouvée'),
           h('p', { class: 'detail' }, `${TYPES[q.type]}${q.par === 'gemini' ? ', lue par Gemini' : ''}`),
+          propositionsJustes(q),
           origineReponse(q),
           ...avis.map((t) => h('p', { class: 'message alerte-texte', 'data-signalement': '' }, `À vérifier\u00a0: ${t}`)),
           q.mod?.length ? h('p', { class: 'detail', 'data-modifiee': '' }, `Changé dans la dernière édition\u00a0: ${q.mod.join(', ')}`) : null),
