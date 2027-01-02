@@ -5,16 +5,18 @@ import { resolve } from 'node:path';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { anneeMin, assembler, estCalcul, idQuestion, lireCorrige, lireCouvertureAnnale, lireSujet, preparer, type PageAnnale, type PageLue, type QuestionLue, type SujetLu } from '../src/domain/annales';
+import { anneeMin, assembler, cleExamen, estCalcul, idQuestion, lireCorrige, lireCouvertureAnnale, lireSujet, preparer, type PageAnnale, type PageLue, type QuestionLue, type SujetLu } from '../src/domain/annales';
 import type { FichierSuivi } from '../src/domain/chapitres';
 import type { IdMatiere } from '../src/domain/matieres';
+import { appliquerEcarts } from '../src/domain/numerosAnnales';
 import { RAISON_ANNALES } from '../src/domain/rangement';
 import { Annales } from '../src/services/annales';
 import { BaseLocale } from '../src/services/base';
 import { dessinerZone, lirePageAnnale } from '../src/services/pdf';
 
 const ICI = resolve(import.meta.dirname, '../../revision-pass-tests');
-interface Attendu { m: IdMatiere; sujet: string; corrige: string; titre: string; partie: string | null; grille: boolean; consignes?: number; formulaire?: number; questions: Record<string, string>; figures?: Record<string, number[]>; avis?: Record<string, string>; partages?: [string, string, string, string][] } // avis : signalements voulus ; partages : question, items groupés, début et fin de leur explication
+// suite : documents du 02/01/2027, vérifiés à l'œil pour leurs réponses seulement (certains ont une question en image, un titre « QCM 4 »…). avisDocument : ce que la lecture signale.
+interface Attendu { suite?: true; sous?: string; association?: Record<string, string>; avisDocument?: string[]; desaccord?: string; m: IdMatiere; sujet: string; corrige: string; titre: string; partie: string | null; grille: boolean; consignes?: number; formulaire?: number; questions: Record<string, string | null>; figures?: Record<string, number[]>; avis?: Record<string, string>; partages?: [string, string, string, string][] } // avis : signalements voulus ; partages : question, items groupés, début et fin de leur explication
 const attendus = existsSync(resolve(ICI, 'annales.json')) ? JSON.parse(readFileSync(resolve(ICI, 'annales.json'), 'utf8')) as Attendu[] : [];
 
 async function lire(nom: string): Promise<PageAnnale[]> {
@@ -36,15 +38,17 @@ describe.each(attendus.map((a, i) => ({ nom: `chapitre ${i + 1} (${a.m})`, a }))
   }, 60_000);
 
   it('première page : titre, partie, sujet ou corrigé', () => {
-    expect(lireCouvertureAnnale(s[0]!, brutS[0]!)).toMatchObject({ titre: a.titre, partie: a.partie, role: 'sujet' });
+    expect(lireCouvertureAnnale(s[0]!, brutS[0]!)).toMatchObject({ titre: a.titre, partie: a.partie, role: 'sujet', ...(a.sous ? { sous: a.sous } : {}) });
     expect(lireCouvertureAnnale(c[0]!, brutC[0]!)).toMatchObject({ titre: a.titre, partie: a.partie, role: 'corrige' });
   });
   it('chaque question a son année, son numéro et les réponses de SupMédical', () => {
     expect(Object.fromEntries(lu.questions.map((q) => [cle(q), q.rep]))).toEqual(a.questions);
-    if (a.grille) expect(lu.questions.filter((q) => !q.grille).map(cle)).toEqual([]);
-    expect(lu.avis).toEqual([]);
+    if (a.grille) expect(lu.questions.filter((q) => !q.grille && !q.vide).map(cle)).toEqual([]);
+    expect(lu.avis).toEqual(a.avisDocument ?? []);
     expect(Object.fromEntries(lu.questions.filter((q) => q.avis.length).map((q) => [cle(q), q.avis.join(' ; ')]))).toEqual(a.avis ?? {});
   });
+  it('consignes et formulaire repérés', () => { expect([sujet.consignes, sujet.formulaire]).toEqual([a.consignes ?? null, a.formulaire ?? null]); });
+  if (a.suite) return;
   it('items groupés sur une ligne : la même explication entière pour chacun', () => {
     for (const [k, lettres, debut, fin] of a.partages ?? []) for (const l of lettres) {
       const j = lu.questions.find((q) => cle(q) === k)!.just[l] ?? '';
@@ -71,7 +75,6 @@ describe.each(attendus.map((a, i) => ({ nom: `chapitre ${i + 1} (${a.m})`, a }))
       expect(l.slice(i ? 0 : 1).filter((t) => /^Question \d+\.?$|^\d+\.$/.test(t)), cle(q)).toEqual([]);
     }
   });
-  it('consignes et formulaire repérés', () => { expect([sujet.consignes, sujet.formulaire]).toEqual([a.consignes ?? null, a.formulaire ?? null]); });
   it('figures découpées autour de l’image, sans rien autour', () => {
     expect(lu.questions.filter((q) => q.figures.length).map(cle).sort()).toEqual(Object.keys(a.figures ?? {}).sort());
     for (const [k, [p, x0, y0, x1, y1]] of Object.entries(a.figures ?? {}) as [string, [number, number, number, number, number]][]) {
@@ -94,7 +97,7 @@ it('lecture complète, coupée puis reprise : rien n’est refait, tout est là,
   const neuf = (): Annales => new Annales({
     lire: () => base.lireTout('questions'), ecrire: async (ops) => { await base.ecrire(ops); }, fichiers: () => fichiers,
     ouvrir: async (f) => { ouverts.push(f.id); if (ouverts.length === 4) { ouvert = false; throw new Error('app fermée'); } const p = await lire(f.nom); return { nb: p.length, page: async (n) => p[n - 1]!, jpeg: async () => new Uint8Array(1), fermer: async () => undefined }; },
-    chapitres: () => [], repondre: async () => { throw new Error('jamais'); }, repondue: () => false, inutile: () => false, ranger: async () => { throw new Error('pas ici'); }, gemini: async () => { gemini++; throw new Error('jamais'); }, voulus: () => ({ suivi: [], aVenir: [] }), auto: () => true, relire: () => true, peutLire: () => ouvert, limite: null, obstacle: () => null, attend: () => false, arret: () => false, pause: async () => undefined, horloge: () => 1, journal: () => undefined, notifier: () => undefined });
+    chapitres: () => [], repondre: async () => { throw new Error('jamais'); }, associer: async () => { throw new Error('jamais'); }, repondue: () => false, inutile: () => false, ranger: async () => { throw new Error('pas ici'); }, gemini: async () => { gemini++; throw new Error('jamais'); }, voulus: () => ({ suivi: [], aVenir: [] }), auto: () => true, relire: () => true, peutLire: () => ouvert, limite: null, obstacle: () => null, attend: () => false, arret: () => false, pause: async () => undefined, horloge: () => 1, journal: () => undefined, notifier: () => undefined });
   let annales = neuf();
   await annales.recharger();
   await annales.travailler();
@@ -104,19 +107,21 @@ it('lecture complète, coupée puis reprise : rien n’est refait, tout est là,
   annales = neuf();
   await annales.recharger();
   await annales.travailler();
-  expect(ouverts).toHaveLength(2 + 2 + 2 * (attendus.length - 1)); // le chapitre fini n'est pas rouvert
+  const encore = ouverts.slice(4).filter((f, i, l) => l.indexOf(f) < i);
+  expect(encore).toEqual(attendus.filter((a) => 'desaccord' in a).map((a) => a.corrige)); // tableau et détail en désaccord : ce corrigé est rouvert pour Gemini, lui seul
+  expect(ouverts).toHaveLength(2 + 2 + 2 * (attendus.length - 1) + encore.length); // le chapitre fini n'est pas rouvert
   expect(gemini).toBe(0);
   const toutes = Object.fromEntries(annales.toutes().map((q) => [q.id, q.rep]));
   expect(toutes).toEqual(Object.assign({}, ...attendus.map((a) => Object.fromEntries(Object.entries(a.questions).map(([k, v]) => [`${a.m}:${k}`, v])))));
   expect(annales.toutes().filter((q) => q.a < (q.m === 'biostat' || q.m === 'biophysique' ? 2011 : 2021))).toEqual([]);
-  expect(annales.chapitres().flatMap((c) => c.avis)).toEqual([]);
+  expect(annales.chapitres().flatMap((c) => c.avis)).toEqual(attendus.flatMap((a) => a.avisDocument ?? []));
   console.log(`${annales.toutes().length} questions, ${Math.round(JSON.stringify(await base.lireTout('questions')).length / 1024)} Ko`);
 }, 60_000);
 
 // Images montrées à l'écran : fond blanc, ni filigrane ni voile gris (B et C).
 it('découpes dessinées sans filigrane ni voile', async () => {
   const { createCanvas } = await import('@napi-rs/canvas');
-  for (const a of attendus) {
+  for (const a of attendus.filter((x) => !x.suite)) { // les autres ont des photos, grises elles-mêmes : découpes regardées à l'œil
     const doc = await getDocument({ data: new Uint8Array(readFileSync(resolve(ICI, 'Annales', a.sujet))), isEvalSupported: false, verbosity: 0 } as never).promise;
     const brutes: PageAnnale[] = [];
     for (let n = 1; n <= doc.numPages; n++) brutes.push(await lirePageAnnale(doc, n, OPS as never));
@@ -132,3 +137,13 @@ it('découpes dessinées sans filigrane ni voile', async () => {
     }
   }
 }, 60_000);
+
+// Numéros différents : l'association acceptée donne les réponses du corrigé, relevées à l'œil (champ `association`).
+it('association acceptée : les bonnes réponses', async () => {
+  for (const a of attendus.filter((x) => x.association)) {
+    const sujet = lireSujet(preparer(await lire(a.sujet)), { calcul: estCalcul(a.m) });
+    const lu = assembler(sujet, lireCorrige(preparer(await lire(a.corrige)), sujet.questions), anneeMin(a.m)), cle = (q: QuestionLue): string => idQuestion(a.m, q.b, q.n).replace(`${a.m}:`, '');
+    const l = appliquerEcarts(lu.questions, lu.ecarts.map((e) => ({ ...e, prop: e.questions.map((_, i) => i), accord: 'oui' as const })), (q) => cleExamen(q.b));
+    expect(Object.fromEntries(l.filter((q) => cle(q) in a.association!).map((q) => [cle(q), q.rep]))).toEqual(a.association);
+  }
+});
