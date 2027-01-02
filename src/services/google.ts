@@ -304,10 +304,11 @@ function redirigerVersGoogle(choisir: boolean): void {
 }
 
 // À appeler avant de démarrer la navigation du site : lit le jeton dans l'ancre, vérifie state, nettoie l'adresse.
-export function traiterRetourRedirection(): void {
+// Vrai : j'arrive bien de la connexion Google (la page où j'étais est alors gardée, étape 15).
+export function traiterRetourRedirection(): boolean {
   const attendu = localStorage.getItem(CLE_STATE);
   const r = lireRetourRedirection(location.hash, attendu);
-  if (r.type === 'aucun') return;
+  if (r.type === 'aucun') return false;
   history.replaceState(null, '', location.pathname + location.search);
   localStorage.removeItem(CLE_STATE);
   const mode = localStorage.getItem(CLE_RETOUR);
@@ -315,10 +316,11 @@ export function traiterRetourRedirection(): void {
   if (r.type === 'refus') {
     consigner('connexion Google', new Error(`retour refusé : ${r.raison}`));
     fixer(reglages.compte ? 'expiree' : 'deconnecte', 'La connexion Google n\'a pas abouti. Réessaie.');
-    return;
+    return true;
   }
   choixVolontaire = mode === 'choix';
   void adopterJeton(r.jeton, r.dureeS);
+  return true;
 }
 
 export { ErreurGoogle };

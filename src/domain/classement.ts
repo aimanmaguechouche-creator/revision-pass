@@ -60,6 +60,8 @@ export const CLES_LOCALES: Record<string, DefinitionMagasin & { pourquoi: string
   'pass.page': { classe: 'jamais', pourquoi: 'dernière page ouverte, pour rouvrir l\'app là où elle était (réouverture, retour de la connexion Google) ; propre à l\'appareil' },
   'pass.google.jeton': { classe: 'jamais', pourquoi: 'jeton d\'accès Google (environ 1 h) gardé entre deux ouvertures pour ne pas rouvrir la fenêtre de connexion à chaque fois ; secret, jamais dans une sauvegarde, effacé dès qu\'il expire' },
   'pass.agenda.vue': { classe: 'jamais', pourquoi: 'la présentation choisie dans l\'onglet Agenda (Liste ou Grille) ; propre à l\'appareil, jamais dans une sauvegarde' },
+  'pass.depart': { classe: 'jamais', pourquoi: 'l\'heure à laquelle j\'ai vu le site pour la dernière fois, pour rouvrir sur l\'accueil après 10 minutes ; propre à l\'appareil' },
+  'pass.pause': { classe: 'jamais', pourquoi: 'les heures du travail sans arrêt et de la pause en cours ; propres à l\'appareil' },
   'pass.brouillons': { classe: 'jamais', pourquoi: 'texte tapé dans une carte et pas encore enregistré ; propre à l\'appareil, effacé dès « Enregistrer » ou « Annuler »' },
   'pass.journal': { classe: 'jamais', pourquoi: 'journal d\'erreurs de l\'appareil (diagnostic)' },
 };

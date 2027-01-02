@@ -79,6 +79,9 @@ export function semaine(lundi: number, s: Sources): Semaine {
   return { lundi, jours, attente: auj ? sansAucunJour(s.liste()) : [] };
 }
 
+// Un seul jour, le même contenu que dans la semaine (agenda du jour de l'accueil, étape 15).
+export const unJour = (jour: number, s: Sources): Colonne => colonne(jour, s);
+
 function colonne(jour: number, s: Sources): Colonne {
   const { auj } = s;
   const tous: Omit<BlocSemaine, 'jour'>[] = [];

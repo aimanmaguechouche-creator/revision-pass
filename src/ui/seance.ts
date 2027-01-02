@@ -1,5 +1,6 @@
 // Séance de flashcards (étape 10) : la carte qui se retourne, les 4 niveaux avec le prochain retour, annuler, modifier, supprimer, le bilan.
 // Aucune donnée ici : tout passe par `revision` (services/revision.ts), qui a déjà écrit la réponse quand l'écran avance.
+import { enPause, signalerTravail } from './pause';
 import { lieuDeLaSource, morceauxLatex, NOMS_PAQUETS, type Carte } from '../domain/flashcards';
 import { ficheDe, nomDuChapitre, trouverChapitre } from '../domain/chapitres';
 import { matiere, type IdMatiere } from '../domain/matieres';
@@ -28,7 +29,7 @@ import { icone } from './icones';
 import { cartesParMatiere } from './journee';
 import { ligneProgression, pleinEcran } from './pleinEcran';
 import { redessinPrudent } from './redessin';
-import { partirLire, venuDeAgenda } from './retourLecture';
+import { partirLire, venuDeAccueil, venuDeAgenda } from './retourLecture';
 import { texteCarte } from './texteCarte';
 import { tachesOuvertes } from './tachesJ';
 import { tuileMatiere, tuileOutil } from './tuile';
@@ -98,12 +99,13 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   let debloquer: (() => void) | null = null;
   const plein = pleinEcran();
 
-  // Temps actif : en pause quand l'app est en arrière-plan. Écrit avec chaque réponse.
+  // Temps actif : en pause quand l'app est en arrière-plan ou pendant ma pause (ui/pause.ts). Écrit avec chaque réponse.
   let cumul = 0;
-  let depuis: number | null = document.visibilityState === 'visible' ? Date.now() : null;
+  const compte = (): boolean => document.visibilityState === 'visible' && !enPause();
+  let depuis: number | null = compte() ? Date.now() : null;
   const surVisibilite = (): void => {
     if (depuis !== null) cumul += Math.max(0, Date.now() - depuis);
-    depuis = document.visibilityState === 'visible' ? Date.now() : null;
+    depuis = compte() ? Date.now() : null;
   };
   const prendreTemps = (): number => {
     const ms = cumul + (depuis === null ? 0 : Math.max(0, Date.now() - depuis));
@@ -112,6 +114,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     return ms;
   };
   document.addEventListener('visibilitychange', surVisibilite);
+  document.addEventListener('pass-pause', surVisibilite);
 
   const cible = (): Cible | null => cibleDe(route);
   // Vers la fiche : la séance reste ouverte, et le retour de la fiche y ramène.
@@ -138,8 +141,9 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
     gele = true;
     const ms = prendreTemps();
     erreur = '';
+    const relue = trouver()?.rl?.d ?? null; // une relecture en cours : le travail a commencé avec elle
     try {
-      if (await f(ms) !== null) { apres(); changeeA = performance.now(); } else cumul += ms;
+      if (await f(ms) !== null) { apres(); changeeA = performance.now(); signalerTravail(relue, trouver()?.rl?.d != null); } else cumul += ms;
     } catch (e) {
       cumul += ms;
       consigner('séance de flashcards', e);
@@ -166,10 +170,10 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
   // Quitter ou terminer ramène là d'où la séance a été lancée : la page du chapitre, l'onglet Flashcards ou le Planning.
   const versChapitre = route.g === 'chapitre' && !route.onglet ? `#/cours/${route.m}/${route.c}` : null;
   const planning = route.g === 'j' || route.g === 'anatomie' || ('planning' in route && route.planning === true);
-  const agenda = planning && venuDeAgenda();
-  const quitter = agenda ? '#/agenda' : planning ? '#/planning' : versChapitre ?? '#/flashcards';
-  const lienRetour = (): HTMLElement => h('a', { class: 'bouton icone', href: quitter, 'data-quitter': '', title: 'Quitter la séance' }, icone('ChevronLeft', 24), cache(agenda ? 'Agenda' : planning ? 'Planning' : versChapitre ? 'Page du chapitre' : 'Flashcards'));
-  const lienFin = (classe: string): HTMLElement => h('a', { class: classe, href: quitter, 'data-fini': '' }, agenda ? 'Retour à l\'Agenda' : planning ? 'Retour au Planning' : versChapitre ? 'Page du chapitre' : 'Retour aux flashcards');
+  const agenda = planning && venuDeAgenda(), accueil = planning && venuDeAccueil();
+  const quitter = accueil ? '#/accueil' : agenda ? '#/agenda' : planning ? '#/planning' : versChapitre ?? '#/flashcards';
+  const lienRetour = (): HTMLElement => h('a', { class: 'bouton icone', href: quitter, 'data-quitter': '', title: 'Quitter la séance' }, icone('ChevronLeft', 24), cache(accueil ? 'Accueil' : agenda ? 'Agenda' : planning ? 'Planning' : versChapitre ? 'Page du chapitre' : 'Flashcards'));
+  const lienFin = (classe: string): HTMLElement => h('a', { class: classe, href: quitter, 'data-fini': '' }, accueil ? 'Retour à l\'accueil' : agenda ? 'Retour à l\'Agenda' : planning ? 'Retour au Planning' : versChapitre ? 'Page du chapitre' : 'Retour aux flashcards');
   const nomJ = (j: string): string => { const x = lireIdJ(j); return x ? nomEntree({ renfort: x.renfort, r: x.r, regroupes: [] }) : 'J'; };
   const ceJ = (): string => (route.g === 'j' && lireIdJ(route.j)?.renfort ? 'ce renfort' : 'ce J');
   const titreLigne = (l: Ligne | undefined): string => (l ? tableau.nomDe(l) : 'Cours supprimé');
@@ -518,6 +522,7 @@ export function ecranSeance(route: RouteSeance): { element: HTMLElement; nettoye
       arrets.forEach((f) => f());
       plein.nettoyer();
       document.removeEventListener('visibilitychange', surVisibilite);
+      document.removeEventListener('pass-pause', surVisibilite);
       debloquer?.();
       const s = vue ? revision.seance(vue) : undefined;
       if (s && s.fin === null && !quitteVersCours && !revision.enSommeil(s) && (s.g === 'j' ? !entamee(s) : !s.faits || !courant(s))) void revision.terminer(s.id).catch((e) => consigner('séance de flashcards', e)); // ouverte sans répondre : aucune trace ; plus aucune carte : terminée
