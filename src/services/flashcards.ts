@@ -37,6 +37,7 @@ import { Validation } from './validation';
 import { estLeSoir, lireReglagesAvance, REGLAGE_AVANCE, type ReglagesAvance } from '../domain/avance';
 import { prochaineRemiseAZero } from '../domain/gemini';
 import { Tutorat } from './tutorat';
+import { Notes } from './postit';
 import { voulusTutorat, type Creneau } from '../domain/tutorat';
 import { estFixe, type Voulu } from '../domain/envoiAgenda';
 import { voulusCours } from '../domain/fixes';
@@ -98,6 +99,7 @@ const recharger = (): Promise<void> => reglagesBase.enFile(async () => {
   const lignesReglages = await base.lireTout('reglages');
   emploi.charger(lignesReglages);
   tutorat.charger(lignesReglages);
+  notes.charger(lignesReglages);
   reglagesAvance = lireReglagesAvance(await valeur(REGLAGE_AVANCE));
   journees = new Map(lignesReglages.flatMap((r) => { const jour = String(r.id).startsWith(REGLAGE_JOURNEE) ? jourDe(String(r.id).slice(REGLAGE_JOURNEE.length)) : null; return jour === null ? [] : [[jour, lireJournee(r.valeur)] as const]; }));
   reglagesAgenda = lireReglagesAgenda(await valeur(REGLAGE_AGENDA));
@@ -208,6 +210,17 @@ export const tutorat = new Tutorat({
   restaurer: async (cle) => { const oui = await base.restaurerDeCorbeille(cle); if (oui) sauvegarde.apresModification(); return oui; },
   peutEcrire: () => charge && !base.lectureSeule,
   horloge: () => Date.now(),
+  notifier,
+});
+// Mes notes du pense-bête (étape 15) : `notes` est le seul à écrire leurs lignes.
+export const notes = new Notes({
+  lire: async (id) => ((await base.lire('reglages', id)) as { valeur?: unknown } | undefined)?.valeur,
+  ecrire: (ops) => enregistrer(ops),
+  enFile: (f) => reglagesBase.enFile(f),
+  corbeille: () => base.lireTout('corbeille'),
+  peutEcrire: () => charge && !base.lectureSeule,
+  horloge: () => Date.now(),
+  identifiant: () => crypto.randomUUID(),
   notifier,
 });
 // Ce que Google Agenda montre à heure fixe. Version de test : avec les J, dans « Révisions (TEST) » ; version stable : dans mon agenda principal.
