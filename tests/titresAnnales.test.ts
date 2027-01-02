@@ -1,0 +1,28 @@
+// Corrections du 02/01/2027 : un nombre au bout d'une phrase ou sur une figure n'est pas le titre d'une question. Tout est inventé (ce dépôt est public).
+import { describe, expect, it } from 'vitest';
+import { assembler, lireCorrige, lireSujet, preparer, type PageAnnale } from '../src/domain/annales';
+import { cinq, couverture, ENONCE, page, type LignePage } from './aides/pagesAnnales';
+
+const lire = (sujet: LignePage[][], calcul = false, corrige: PageAnnale[] | null = null) => { const s = lireSujet(preparer([couverture('FC : T', 'SUJET'), ...sujet.map((l) => page(l))]), { calcul }); return assembler(s, corrige && lireCorrige(preparer([couverture('FC : T', 'CORRIGE'), ...corrige]), s.questions), 2011); };
+
+describe('un nombre qui n’est pas un titre', () => {
+  it('données communes coupées sur « 80. » en haut de page : la question 16 est lue', () => {
+    const r = lire([['2017', `15. ${ENONCE}`, ...cinq('renard')], ['Questions 16 et 17 : données communes.', 'La moyenne inventée du second groupe vaut 280 avec un écart-type estimé de', '80.', 'On souhaite savoir si la hauteur des terriers change.', `16. ${ENONCE}`, ...cinq('loutre'), `17. ${ENONCE}`, ...cinq('castor')]],
+      false, [page([['TABLEAU DE REPONSES', 220], ['2017', 200], ['Q15 : A', 200], ['Q16 : B', 200], ['Q17 : C', 200]])]);
+    expect([r.questions.map((q) => [q.n, q.rep, q.items.length]), r.avis]).toEqual([[[15, 'A', 5], [16, 'B', 5], [17, 'C', 5]], []]);
+    expect(r.questions[1]!.commun).toMatch(/écart-type estimé de 80\.\sOn souhaite/);
+  });
+  it('« Q3 » seul après des données communes ouvre bien la question 3 ; « Q1 : 12 » (un quartile), non', () => {
+    const r = lire([['2017', 'Questions 3 et 4 : données communes', 'Voici les quartiles inventés des terriers mesurés ce jour-là :', 'Q1 : 12', 'Q3', ENONCE, ...cinq('loutre'), 'Q4', ENONCE, ...cinq('castor')]]);
+    expect(r.questions.map((q) => [q.n, q.items.length])).toEqual([[3, 5], [4, 5]]);
+  });
+  it('« 45° » sur une figure, ou « 37°C » : pas un titre ; un nombre décalé à droite après le dernier item non plus', () => {
+    const r = lire([['2017', `3. ${ENONCE}`, ...cinq('renard').slice(0, 4), 'E. Cinquième, de', ['45.', 130], ['45°', 200], ['37°C pendant la nuit', 130], `5. ${ENONCE}`, ...cinq('loutre')]]);
+    expect(r.questions.map((q) => q.n)).toEqual([3, 5]);
+  });
+  it('question en image dont une figure mélange les propositions : une seule réponse, sans alerte', () => {
+    const r = lire([['2017', ['1. Un objet inventé est placé devant un miroir. Son image est :', 70], ['L A. droite', 60], ['B. renversée', 90], ['C.', 90], ['L renversée et petite', 60], ['D. droite et petite', 90], ['E. floue', 90]]], true);
+    expect(r.questions.map((q) => [q.type, q.image, q.avis])).toEqual([['unique', true, []]]);
+    expect(lire([['2017', ['1. Un objet inventé est placé devant un miroir.', 70], 'Et rien de plus.']], true).questions[0]!.avis).toEqual(['aucun item lu']);
+  });
+});

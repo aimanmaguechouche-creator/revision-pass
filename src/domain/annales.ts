@@ -206,7 +206,8 @@ const COMMUNES = /^(?:questions?\s+(?:n\s*[°º]\s*)?(\d{1,2})\s*(?:et|a|-|–|&
 const QUESTION = /^(?:(?:correction|corrig[ée])\s+(?:de\s+la\s+)?)?question\s*(?:n\s*[°º]\s*)?(\d{1,2})(?!\d)\s*[.:)–-]*\s*(.*)$/i;
 // « Q3. », « Q3 Parmi… », « Q n°3 : », « QCM 3 - » : la même annonce, abrégée. Sans signe derrière, il faut une majuscule (« Q10 est un cofacteur » n'en est pas une).
 const Q_COURT = /^(?:(?:QCM|QCS|QRM|QRU|Q|Exercice|EXERCICE)\s*\.?\s*(?:[nN]\s*[°º]\s*)?|[nN]\s*[°º]\s*)(\d{1,2})(?!\d)(?:\s*[.:)/°–—-]+\s*(?![\d=<>])|\s+(?=[\p{Lu}«"“])|\s*$)(.*)$/u;
-const NUMERO = /^(\d{1,2})(?:\s*([.)]|°\s*\)?|[-–—:/](?=\s*(?:\p{Lu}[\p{L}'’\s]|$)))\s*|\s+[-–]\s+|\s+)(.*)$/u;
+// « 45° » dans une figure et « 37°C » ne sont pas des titres ; « 3°) » et « 3° Parmi… » en sont.
+const NUMERO = /^(\d{1,2})(?:\s*([.)]|°\s*\)|°(?=\s*(?!C\b)\p{Lu})|[-–—:/](?=\s*(?:\p{Lu}[\p{L}'’\s]|$)))\s*|\s+[-–]\s+|\s+)(.*)$/u;
 // « A. », « A) », « A : », et « A- » suivi d'un blanc ou d'un mot (« D-glucose », « C-terminal », « E-cadhérine » n'en sont pas).
 const LETTRE = /^(?:[-–—•▪□☐○●*]\s*)?[([]?\s*([A-E])\s*(?:[.):\]]+|[-–—/](?=\s|\p{Lu}[\p{Ll}'’]|$))\s*(.*)$/u;
 const LETTRE_NUE = /^([A-E])\s+(?=[\p{Lu}\d])(.*)$/u; // « C Les cellules… » : le point oublié
@@ -447,17 +448,19 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
       dansCommun = true; dansConsignes = false;
       return;
     }
-    const mq = annonceQuestion(l.t, !!q && !complete());
+    // Dans des données communes à 16 et 17, « 80. » est la fin d'une phrase coupée : seuls 16 et 17, ou une vraie phrase, ouvrent une question.
+    const attendue = (n: number): boolean => !dansCommun || (n >= commun!.de && n <= commun!.a);
+    const court = annonceQuestion(l.t), mq = annonceQuestion(l.t, (!!q && !complete()) || dansCommun) ?? (dansCommun && court && attendue(Number(court[1])) ? court : null);
     if (mq) { dansConsignes = false; ouvrir(g, l, Number(mq[1]), mq[2]!); return; }
     const mn = NUMERO.exec(l.t);
     if (mn && Number(mn[1]) >= 1 && Number(mn[1]) <= 80) {
       const n = Number(mn[1]), point = !!mn[2], reste = mn[3]!;
-      if (!q) { if (point || LARGE(reste)) { dansConsignes = false; ouvrir(g, l, n, reste); return; } } else {
+      if (!q) { if ((point || LARGE(reste)) && (attendue(n) || (/^[\p{Lu}«"“]/u.test(reste) && mots(reste) > 3))) { dansConsignes = false; ouvrir(g, l, n, reste); return; } } else {
         const attendu = q.items.length ? (/\d/.test(q.items[0]!.l) ? q.items.length + 1 : null) : q.enonce.length ? 1 : null;
         const commeUnItem = point && attendu === n && n <= 5 && !(q.items.length >= 4 && Math.abs(l.x - q.x) < 6 && Math.abs(l.x - q.items[0]!.x) > 6);
         if (!commeUnItem) {
           const aGauche = l.x <= q.x + 10;
-          if (complete() ? (point && (LARGE(reste) || n > q.n || !reste)) || (LARGE(reste) && aGauche && n > q.n && /^\p{Lu}/u.test(reste)) : q.items.length || !enCause || annonces.cause ? point && LARGE(reste) && aGauche && n > q.n : false) { ouvrir(g, l, n, reste); return; }
+          if (complete() ? (point && (reste ? LARGE(reste) || n > q.n : aGauche)) || (LARGE(reste) && aGauche && n > q.n && /^\p{Lu}/u.test(reste)) : q.items.length || !enCause || annonces.cause ? point && LARGE(reste) && aGauche && n > q.n : false) { ouvrir(g, l, n, reste); return; }
         }
       }
     }
@@ -520,9 +523,11 @@ export function lireSujet(pages: PageLue[], o: OptionsSujet): SujetLu {
     const items = e.items.map((i) => ({ l: i.l, t: joindre(i.lignes) }));
     const enonce = joindre([...e.preambule, ...f.enonce], true);
     const c = e.commun && e.commun.lignes.length ? e.commun : null;
-    const type = typeDe(enonce, items, annonces, e.section, o.calcul);
+    // Une figure à côté des propositions les mélange (« A. » disparaît dans une ligne) : la question est montrée en image, ses cinq lettres y sont.
+    const melangees = o.calcul && !items.length && !/\bcar\b/.test(sansAccents(enonce)) && e.enonce.some((l) => /^E\s*[.)]/.test(l.t)) && e.enonce.filter((l) => LETTRE.test(l.t)).length >= 3;
+    const type = typeDe(enonce, melangees ? [{ l: 'A', t: '' }] : items, annonces, e.section, o.calcul);
     const signaux: string[] = [];
-    if (items.length !== 5 && !(type === 'cause' && /\bcar\b/.test(sansAccents(enonce))) && !(type === 'patron' && items.length === 4)) signaux.push(items.length ? `${items.length} items lus au lieu de 5` : 'aucun item lu');
+    if (!melangees && items.length !== 5 && !(type === 'cause' && /\bcar\b/.test(sansAccents(enonce))) && !(type === 'patron' && items.length === 4)) signaux.push(items.length ? `${items.length} items lus au lieu de 5` : 'aucun item lu');
     const texte = enonce + items.map((i) => i.t).join(' ');
     const g0 = c && pages.find((x) => x.p === c.lignes[0]!.p)!;
     const zonesCommun = c ? zoneDe(pages, { p: c.lignes[0]!.p, haut: haut(g0!, c.lignes[0]!) }, c.fin) : [];
