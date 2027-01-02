@@ -562,6 +562,7 @@ Source : règlement des études PASS 2026-2027, Université de Lille.
 Écran découpé en 3 zones.
 
 ### 5.1 Moitié gauche : agenda du jour
+- **Fait à l'étape 15** (02/01/2027, [notice](notice/etape-15-accueil.md), qui l'emporte sur les puces ci-dessous) : l'agenda montre le même contenu que l'onglet Agenda, jamais avant aujourd'hui ; toucher un bloc ouvre le Planning sur ce jour ; le doigt glissé change de jour (pas le trackpad ni le curseur).
 - Vue « jour » façon Google Agenda : colonne d'heures, avec tous mes événements Google Agenda (CM, TD, tutorat, pauses) et les J placés sur des créneaux horaires. Même code couleur par matière que l'onglet Agenda (section 11.3).
 - Flèches **‹ ›** autour de la date pour changer de jour, bouton **« Aujourd'hui »**.
 - **Glisser pour changer de jour** : glissement horizontal au doigt ou à l'Apple Pencil, glissement à deux doigts sur le trackpad, ou cliquer-glisser avec le curseur. Le jour suit le mouvement, puis se cale sur le jour précédent ou suivant.
@@ -569,6 +570,7 @@ Source : règlement des études PASS 2026-2027, Université de Lille.
 - L'agenda affiché est celui choisi dans le réglage « Agenda suivi » (section 11.2).
 
 ### 5.2 En haut à droite : bloc « Ma journée »
+- **Fait à l'étape 15** : grand bloc (travail commencé, puis de maintenant, puis le prochain ; jamais un J prévu), trois petits blocs (Mes J, cartes à revoir, jours avant le 3 mai et une barre par matière). **Réouverture après 10 minutes ou plus** sans avoir vu le site : on arrive sur l'accueil (sauf séance, fiche, fenêtre ou texte pas enregistré).
 - **Prochaine tâche**, en grand, avec un bouton « Commencer ».
   - Exemple : « 14 h 45 · J7 Cytosquelette · 1 h ».
   - Le bouton ouvre directement les bonnes flashcards ou le bon QCM.
@@ -579,6 +581,7 @@ Source : règlement des études PASS 2026-2027, Université de Lille.
 - Ce bloc reste toujours sur aujourd'hui, même si on change de jour à gauche.
 
 ### 5.3 En bas à droite : pense-bête
+- **Fait à l'étape 15** : notes (140 signes, 3 par ligne), alertes dans cet ordre : sauvegarde, colle de demain, cours de demain (dès 18 h), niveau manquant, cours à compléter, J sans place, J commencé pas fini (dès 20 h 30) ; 3 sur l'accueil. **Pas de saisie des J à 20 h 30 sur l'accueil** (remplace la dernière puce). **Remis à plus tard** : le minuteur affiché pendant un J et la rubrique « Fonctions par onglet » (section 13.1).
 - **Alertes automatiques**, qui disparaissent seules quand le problème est réglé :
   - J prévu non validé ;
   - flashcards en retard ;
@@ -1854,7 +1857,7 @@ Les deux placent les J **autour de mes événements fixes**.
 - **Tests sur mes PDF privés** : ils forment une suite à part (`npm run test:prives`), lancée dans la session Claude Code, où le dépôt privé est disponible (cloné à côté du dépôt public, ou copié dans `.tmp-tests/`, section 2.2 bis), et jamais dans GitHub Actions (le dépôt public n'y a pas accès). Sans ces fichiers, cette suite s'arrête avec un message clair au lieu d'échouer : ce n'est pas un test affaibli. Tout ce qui se teste sans mes fichiers (PDF fictifs créés par un script, réponses de Gemini simulées) est dans la suite normale, qui tourne aussi dans GitHub Actions.
 - Les erreurs sont enregistrées dans un **journal** consultable dans les réglages (« Signaler un problème » copie le journal pour que je le donne à Claude Code). Le journal copié ne contient **jamais** la clé Gemini, les jetons Google ni de texte de mes cours : ils sont masqués automatiquement (clés `AIza…` et `AQ.…`, jetons Google `ya29.…`, adresses e-mail, liens Drive, et tout texte envoyé à Gemini).
 - **Tests qui dépendent de l'heure** (J, répétition espacée, tâches du soir, remise à zéro du quota, changements d'heure) : ils utilisent une horloge simulée, jamais l'heure réelle, pour donner le même résultat quel que soit le jour où ils tournent.
-- **Alertes avant le pense-bête** : tant que le pense-bête n'existe pas (étape 15), toute alerte prévue pour lui (sauvegarde, fichiers disparus du Drive, contrôle de charge et ses propositions…) s'affiche dans une liste provisoire, ouverte depuis l'indicateur de sauvegarde (section 2.3), avec les mêmes textes, boutons et règles de disparition. Tant qu'une alerte de cette liste n'a pas été vue, un petit nombre orange s'affiche sur l'icône de nuage. L'étape 15 les reprend dans le pense-bête.
+- **Alertes avant le pense-bête** : tant que le pense-bête n'existe pas (étape 15), toute alerte prévue pour lui (sauvegarde, fichiers disparus du Drive, contrôle de charge et ses propositions…) s'affiche dans une liste provisoire, ouverte depuis l'indicateur de sauvegarde (section 2.3), avec les mêmes textes, boutons et règles de disparition. Tant qu'une alerte de cette liste n'a pas été vue, un petit nombre orange s'affiche sur l'icône de nuage. L'étape 15 les reprend dans le pense-bête (la sauvegarde y figure en tête ; le panneau du nuage reste comme il est).
 - Aucun message d'erreur technique incompréhensible : toujours une phrase en français qui dit ce qui s'est passé et quoi faire.
 
 ---
@@ -2089,7 +2092,7 @@ Chaque étape se termine par une démonstration sur iPad et ma validation.
 | 13 bis | Import du PDF d'emploi du temps (filtre Médecine, section 10.6 bis) et de celui de la mineure (section 10.6 bis-2), ajout rétroactif des cours passés à partir de ces PDF (section 10.1 bis), « Changer ce cours » (section 10.6 bis-3), formulaire tutorat (section 10.6), budget du jour (section 2.4) et cartes préparées d'avance des matières stables (section 9.1) | Seuls les cours « Médecine : oui » sont importés, la mineure occupe mes vendredis, et « Changer ce cours » corrige l'agenda en quelques secondes ; le compteur affiche le seuil réservé, et les cartes d'une matière stable sont préparées avant le J0, puis actives sans nouvel appel quand j'ajoute le cours |
 | 14 | Onglet Agenda : vue semaine de l'agenda principal, couleurs et légende, fiche de J (l'agenda adaptatif arrive à l'étape 14 bis) | La semaine affiche mes cours et mes J aux bonnes couleurs, et un clic sur un J ouvre sa fiche |
 | 14 bis | Agenda adaptatif et bascule avec aperçu (sections 11.1 et 11.2) | Je bascule d'un agenda à l'autre sans J incohérent, et Google Agenda montre ensuite l'agenda suivi, sans doublon |
-| 15 | Accueil complet : agenda du jour, Ma journée, pense-bête, saisie à 20 h 30, rappel « cours du jour », cours de demain (section 7.3 bis), mode concentration, organisation de la page Réglages (section 13) et rubrique « Fonctions par onglet » (section 13.1) avec les interrupteurs des fonctions déjà codées | Le bouton « Commencer » lance la bonne tâche en mode concentration |
+| 15 | Accueil complet : agenda du jour, Ma journée, pense-bête (sans saisie à 20 h 30 ; réouverture sur l'accueil après 10 min ; remis à plus tard : minuteur affiché pendant un J, « Fonctions par onglet »), rappel « cours du jour », cours de demain (section 7.3 bis), mode concentration, organisation de la page Réglages (section 13) et rubrique « Fonctions par onglet » (section 13.1) avec les interrupteurs des fonctions déjà codées | Le bouton « Commencer » lance la bonne tâche en mode concentration |
 | 15 bis | Podcast du cours de demain (section 7.6) : texte, voix, mini fiche, prétest, lecteur, écoute écran verrouillé, partage vers l'iPhone, repli sur la voix de l'iPad | La veille au soir, j'écoute écran verrouillé le podcast de 3 minutes d'un cours du lendemain ; il ne dit rien qui ne soit dans la fiche ou les annales, et cite les notions ✪✪✪ |
 | 16 | Actualisations automatiques (pas de modification, bleu, bleu barré), notifications. Les actualisations reçues avant cette étape sont toutes traitées à ce moment-là | Sur la fiche Membranes, les passages ajoutés et retirés sont détectés |
 | 17 | Moyennes et statistiques, points chauds, angles morts (section 12.4), rattrapage prioritaire (section 10.5 quater), calendrier de régularité, moyenne et classement du tutorat, bilan du dimanche | Les moyennes correspondent à un calcul fait à la main |

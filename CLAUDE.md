@@ -42,6 +42,11 @@ Historique des étapes terminées (tests iPad, défauts corrigés et leur cause,
 Nom de la branche et lien de la demande de fusion ; fait, partiel ou pas fait ; commandes de vérification lancées et leur résultat (une ligne chacune) ; vérifications à faire sur l'iPad (seulement ce que les tests n'ont pas pu prouver) ; questions ; ce que je dois faire.
 
 ## État d'avancement
+- **Étape 15, accueil et pense-bête : à tester sur l'iPad** (02/01/2027, `claude/practical-sagan-4mj01v`). Avant d'y toucher : `docs/notice/etape-15-accueil.md`. Règles :
+  - L'accueil n'écrit que mes notes (`postit:<id>` des réglages, par `src/services/postit.ts` seul) ; il ne change ni les J, ni leur ordre, ni leur place. Format des données inchangé.
+  - Alertes : `src/domain/alertes.ts`, jamais enregistrées. `tableau.ensemble()` une fois par dessin.
+  - Retour sur l'accueil après 10 min, sauf séance, fiche, fenêtre ou texte pas enregistré. Pause : jamais au milieu d'une question, jamais comptée dans le temps du J.
+  - Remis à plus tard : minuteur affiché pendant un J, rubrique « Fonctions par onglet ».
 - **Étape 7 (répondre aux QCM, QCM dans les J, place dans le cours) : à tester sur l'iPad** (01/01/2027, `claude/wizardly-clarke-g76pjj`). Avant d'y toucher : `docs/notice/etape-7-qcm.md`. Règles :
   - Taille d'une question : calculée pour tenir sans défiler (`src/ui/ajusterQcm.ts`), jamais une taille fixe dans le CSS.
   - Note toujours d'après `rep` (recalculée si je corrige la réponse), jamais VRAI/FAUX. Séance de QCM dans `reponses`, jamais dans `seances`.

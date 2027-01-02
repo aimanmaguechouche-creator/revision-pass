@@ -77,3 +77,13 @@ Remettre ensuite en état : supprimer le cours ajouté pour l'essai.
 13. Toucher un chapitre : la fenêtre habituelle s'ouvre. « Choisir mes questions », en toucher deux, « Commencer (2) » : seulement ces deux-là, sans leur réponse.
 14. Quitter la séance, changer de matière : « Reprendre » disparaît, et revient dans la bonne matière.
 15. Une question « quelle est (quelles sont) celle(s) qui est (sont) exacte(s) ? » : deux cases peuvent être cochées, et « annoncée à réponse unique » n'est plus écrit dans « Options ».
+
+## Accueil et pense-bête ([détail](etape-15-accueil.md))
+
+1. Toucher « + », écrire une note, « Aujourd'hui », « Ajouter ». Fermer l'app, la rouvrir : la note est là.
+2. Toucher la note, « Fait », puis « Annuler ».
+3. Appui long sur une note, puis la glisser : l'ordre change. Un appui court l'ouvre.
+4. Glisser le doigt sur « Agenda du jour » : le jour change. Défiler de haut en bas : il ne change pas.
+5. Toucher « Commencer », répondre à une carte, quitter : tu reviens à l'accueil, le grand bloc dit « Reprendre ».
+6. Aller sur « Agenda », quitter l'app 10 minutes, revenir : tu es sur l'accueil. Moins de 10 minutes : la même page.
+7. Après 1 h 30 de travail : « Pause de 15 min », fermer l'app, revenir : le temps qui reste est juste, puis « On reprend ? ».
