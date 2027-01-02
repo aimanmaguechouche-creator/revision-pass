@@ -14,6 +14,7 @@ import { base, sauvegarde, surChangementBase } from '../services/donnees';
 import { surChangementCours } from '../services/cours';
 import { agenda, etatFlashcards, revision, surChangementFlashcards, tableau, tutorat } from '../services/flashcards';
 import { boutonReglages } from './boutonReglages';
+import { enDeplacement } from './deplacer';
 import { h } from './dom';
 import { icone } from './icones';
 import { cartesParMatiere } from './journee';
@@ -222,6 +223,7 @@ export function ecranAccueil(): { element: HTMLElement; nettoyer: () => void } {
 
   // ---- le dessin -------------------------------------------------------------------------------------------------------------------
   const dessiner = (): void => {
+    if (enDeplacement()) return; // une note est sous mon doigt : la redessiner me la ferait lâcher
     calculs = null;
     const maintenant = Date.now();
     dessinee = Math.floor(maintenant / 60_000);

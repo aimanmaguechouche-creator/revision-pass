@@ -80,6 +80,21 @@ export class Notes {
       return true;
     });
   }
+  // Mon ordre à moi : le rang de chaque note déplacée, toutes en une seule écriture. Le texte est relu : un changement venu d'ailleurs reste.
+  ordonner(ids: readonly string[]): Promise<boolean> {
+    return this.d.enFile(async () => {
+      if (!this.d.peutEcrire()) return false;
+      const neuves: Note[] = [];
+      for (const [rang, id] of ids.entries()) {
+        const valeur = await this.d.lire(idPostit(id)), n = valeur === undefined ? null : lireNote({ id: idPostit(id), valeur });
+        if (n && n.rang !== rang) neuves.push({ ...n, rang });
+      }
+      if (neuves.length) await this.d.ecrire(neuves.map((n) => ({ store: 'reglages', put: ligneDe(n) })));
+      for (const n of neuves) this.l.set(n.id, n);
+      this.d.notifier();
+      return true;
+    });
+  }
   private refuserTropLong(texte: string): void { if (!texteValable(texte)) throw new Error('Une note fait 140 signes au plus.'); }
   private async inchangee(avant: Note): Promise<void> {
     const valeur = await this.d.lire(idPostit(avant.id)), la = valeur === undefined ? null : lireNote({ id: idPostit(avant.id), valeur });

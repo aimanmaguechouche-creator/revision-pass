@@ -21,6 +21,8 @@ function montrer(texte: string, erreur: boolean): void {
   if (minuteur) clearTimeout(minuteur);
   minuteur = setTimeout(() => { signe!.hidden = true; }, erreur ? 8000 : 2500);
 }
+// Une écriture refusée, dite à l'écran.
+export const messageRefus = (texte: string): void => montrer(texte, true);
 // Un choix enregistré que je peux reprendre tout de suite : le même signe, avec « Annuler » pendant quelques secondes.
 const ANNULABLE_MS = 8000;
 export function messageAnnulable(texte: string, annuler: () => Promise<unknown>): void {

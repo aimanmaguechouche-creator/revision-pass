@@ -336,9 +336,15 @@ test('pause : refusée, puis acceptée, app fermée pendant, « On reprend ? » 
   expect(Math.max(...seances.map((s) => s.ms ?? 0))).toBeLessThan(60_000); // les 16 minutes de pause n'y sont pas
 });
 
+// La place d'un élément à l'écran. L'écran peut se redessiner juste à ce moment (l'élément est alors remplacé) : on mesure de nouveau.
+async function place(l: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  let r: Awaited<ReturnType<Locator['boundingBox']>> = null;
+  await expect.poll(async () => (r = await l.boundingBox()) !== null).toBe(true);
+  return r!;
+}
 // Un geste du doigt. Chromium : de vrais doigts (le navigateur défile lui-même). WebKit de bureau n'a pas `Touch` : les événements sont fabriqués.
 async function doigt(page: Page, cible: Locator, dx: number, dy: number, dureeAvant = 0): Promise<void> {
-  const r = (await cible.boundingBox())!, x = r.x + r.width / 2, y = r.y + r.height / 2;
+  const r = await place(cible), x = r.x + r.width / 2, y = r.y + r.height / 2;
   if (page.context().browser()!.browserType().name() === 'chromium') {
     const cdp = await page.context().newCDPSession(page);
     const a = (type: string, px: number, py: number) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: type === 'touchEnd' ? [] : [{ x: px, y: py }] });
@@ -385,5 +391,39 @@ test.describe('avec le doigt', () => {
     await jour(0);
     await doigt(page, page.locator('[data-encours]'), 0, 0);
     await expect(page.locator('[data-detail-jour="j:a:0"]')).toBeVisible();
+  });
+  test('notes : un appui court ouvre, un appui long puis glisser change l\'ordre, sur l\'accueil et dans la fenêtre ; refusé, l\'ordre d\'avant revient', async ({ page }) => {
+    await avecAgenda(page, MARDI, new FauxAgenda(), chargee());
+    await accueil(page);
+    for (const x of ['trois', 'deux', 'un']) await ajouter(page, `Note ${x}`);
+    const vers = async (qui: Locator, sur: Locator, attente: number): Promise<void> => {
+      const a = await place(qui), b = await place(sur);
+      await doigt(page, qui, b.x + b.width / 2 - a.x - a.width / 2, b.y + b.height / 2 - a.y - a.height / 2, attente);
+    };
+    await doigt(page, note(page, 'Note un'), 0, 0);
+    await expect(page.locator('[data-texte-note]')).toHaveValue('Note un');
+    await page.locator('[data-fermer-fenetre]').click();
+    await vers(note(page, 'Note un'), note(page, 'Note trois'), 550);
+    await expect(page.locator('[data-note] > span')).toHaveText(['Note deux', 'Note trois', 'Note un']);
+    await expect(page.locator('[data-texte-note]')).toHaveCount(0); // un appui long ne s'ouvre pas
+    await page.reload();
+    await expect(page.locator('[data-note] > span')).toHaveText(['Note deux', 'Note trois', 'Note un']);
+    await page.locator('[data-tout-voir]').click();
+    await expect(page.locator('[data-fenetre="pense-bete"]')).toContainText('Aucune.'); // les notes faites sont lues : la fenêtre ne bouge plus
+    const rang = (x: string): Locator => page.locator('[data-rang-note]', { hasText: x }).locator('span');
+    await vers(rang('Note un'), rang('Note deux'), 550);
+    await expect(page.locator('[data-rang-note] > span')).toHaveText(['Note un', 'Note deux', 'Note trois']);
+    await page.waitForTimeout(400);
+    await page.evaluate(() => {
+      const ouvrir = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function (this: IDBDatabase, n: string | string[], m?: IDBTransactionMode, o?: IDBTransactionOptions) {
+        if (m === 'readwrite' && [n].flat().includes('reglages')) throw new DOMException('plein', 'QuotaExceededError');
+        return ouvrir.call(this, n, m, o);
+      };
+    });
+    await vers(rang('Note trois'), rang('Note un'), 550);
+    await expect(page.locator('[data-enregistre="non"]')).toContainText('Ordre pas enregistré');
+    await expect(page.locator('[data-rang-note] > span')).toHaveText(['Note un', 'Note deux', 'Note trois']);
+    erreurs.length = 0; // l'erreur consignée par le site est voulue ici
   });
 });

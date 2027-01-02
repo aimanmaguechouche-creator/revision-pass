@@ -9,8 +9,9 @@ import { notes, tableau } from '../services/flashcards';
 import type { NoteFaite } from '../services/postit';
 import { fenetreDemain } from './coursDemain';
 import { h } from './dom';
-import { messageAnnulable } from './enregistre';
+import { messageAnnulable, messageRefus } from './enregistre';
 import { fenetreEtat } from './fenetreEtat';
+import { deplacable } from './deplacer';
 import { champDate } from './heure';
 import { icone } from './icones';
 
@@ -63,6 +64,14 @@ export function penseBete(d: { redessine: () => void; aller: (a: Alerte) => void
       if (tout) await lireFaites(); else d.redessine();
     } catch (e) { consigner('pense-bête', e); dire(`Pas enregistré : ${raison(e)}`); d.redessine(); }
   }
+  // Appui long puis glisser : le nouvel ordre est enregistré ; refusé, l'ancien revient et c'est dit.
+  async function ordonner(ids: string[] | null): Promise<void> {
+    if (!ids) { d.redessine(); return; }
+    try { if (!(await notes.ordonner(ids))) messageRefus('Ordre pas enregistré : le site est en lecture seule.'); }
+    catch (e) { consigner('pense-bête', e); messageRefus(`Ordre pas enregistré : ${raison(e)}`); }
+    d.redessine();
+    if (tout) await lireFaites();
+  }
   let envoi = false; // double appui
   async function valider(s: Saisie): Promise<void> {
     if (envoi) return;
@@ -102,7 +111,7 @@ export function penseBete(d: { redessine: () => void; aller: (a: Alerte) => void
     voir.addEventListener('click', ouvrirTout);
     return h('section', { class: 'grand acc-pense', 'data-pense-bete': '' },
       h('div', { class: 'acc-notes' }, h('div', { class: 'haut' }, h('h2', {}, 'Pense-bête'), plus),
-        h('div', { class: 'mots', 'data-defile-acc': 'notes', 'data-notes': String(l.length) }, ...l.map((n) => mot(n, auj)))),
+        deplacable(h('div', { class: 'mots', 'data-defile-acc': 'notes', 'data-notes': String(l.length) }, ...l.map((n) => mot(n, auj))), '[data-note]', (ids) => { void ordonner(ids); })),
       h('div', { class: 'acc-alertes' }, h('div', { class: 'haut' }, h('h2', {}, 'Alertes'), voir),
         ...(vues.montrees.length ? vues.montrees.map(alerte) : [h('p', { class: 'detail', 'data-aucune-alerte': '' }, 'Rien à signaler')])));
   }
@@ -140,7 +149,7 @@ export function penseBete(d: { redessine: () => void; aller: (a: Alerte) => void
       const b = h('button', { type: 'button', class: 'bouton', ...attrs, ...verrou() }, geste);
       b.addEventListener('click', f);
       const texte = h('span', {}, n.texte, sous ? h('small', {}, sous) : null);
-      return h('div', { class: `rang c${attrs['data-remettre'] === undefined ? n.couleur : 'faite'}` }, h('i', { 'aria-hidden': 'true' }), texte, b);
+      return h('div', { class: `rang c${attrs['data-remettre'] === undefined ? n.couleur : 'faite'}`, ...(attrs['data-faire-note'] ? { 'data-rang-note': n.id } : {}) }, h('i', { 'aria-hidden': 'true' }), texte, b);
     };
     const ouvrir = (n: Note): HTMLElement => {
       const x = rang(n, n.jour === null ? null : dateNote(n.jour, auj), 'Fait', () => { void faite(n, dire); }, { 'data-faire-note': n.id });
@@ -154,7 +163,7 @@ export function penseBete(d: { redessine: () => void; aller: (a: Alerte) => void
     const l = notes.toutes();
     return fenetreEtat('Pense-bête', 'pense-bete', [
       erreurTout ? h('p', { class: 'message alerte-texte', role: 'alert' }, erreurTout) : h('span', {}),
-      h('h3', {}, 'Mes notes'), ...(l.length ? l.map(ouvrir) : [h('p', { class: 'detail' }, 'Aucune note.')]),
+      h('h3', {}, 'Mes notes'), l.length ? deplacable(h('div', { class: 'rangs' }, ...l.map(ouvrir)), '[data-rang-note]', (ids) => { void ordonner(ids); }) : h('p', { class: 'detail' }, 'Aucune note.'),
       h('h3', {}, 'Alertes'), alertes.length ? h('div', { class: 'al-grille' }, ...alertes.map(alerte)) : h('p', { class: 'detail' }, 'Rien à signaler'),
       h('h3', {}, 'Faites, gardées 30 jours'), ...(faites.length ? faites.map((x) => rang(x.note, ecartee(x.date), 'Remettre', () => { void remettre(x.cle, dire); }, { 'data-remettre': x.note.id })) : [h('p', { class: 'detail' }, 'Aucune.')]),
     ], fermer);

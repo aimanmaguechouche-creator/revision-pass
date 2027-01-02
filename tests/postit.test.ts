@@ -75,6 +75,19 @@ describe('mes notes', () => {
     expect([await t.ajouter('b', null), await t.faite(a)]).toEqual([null, null]);
     expect(textes((await e.ouvrir()).toutes())).toEqual(['a2']);
   });
+  it('mon ordre : toutes les notes déplacées en une seule écriture, gardé à la réouverture ; refusé, rien ne change', async () => {
+    const e = await monde(), t = await e.ouvrir();
+    for (const x of ['a', 'b', 'c']) await t.ajouter(x, null); // à l'écran : c, b, a
+    const id = (x: string): string => t.toutes().find((n) => n.texte === x)!.id, voulu = [id('a'), id('c'), id('b')];
+    e.panne = true;
+    await expect(t.ordonner(voulu)).rejects.toThrow('plein');
+    expect(textes(t.toutes())).toEqual(['c', 'b', 'a']);
+    e.panne = false;
+    await t.ordonner(voulu);
+    expect([textes(t.toutes()), textes((await e.ouvrir()).toutes())]).toEqual([['a', 'c', 'b'], ['a', 'c', 'b']]);
+    await t.ajouter('d', null);
+    expect(textes(t.toutes())).toEqual(['d', 'a', 'c', 'b']);
+  });
   it('ligne illisible : ignorée, jamais effacée', async () => {
     const e = await monde(), valeur = { texte: 12, jour: null };
     await e.base.ecrire([{ store: 'reglages', put: { id: 'postit:x', valeur } }]);
